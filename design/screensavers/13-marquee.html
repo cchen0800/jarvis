@@ -84,7 +84,8 @@ function lineSpecs(now) {
   return [
     {look: 'o', speed: 22, dir: -1, sep: 'c', words: [day, [month + ' ' + pad(now.getDate()), 'f'], now.getFullYear() + '']},
     {look: 'f', speed: 34, dir: 1, sep: 'd', words: [d.weather.where, [d.weather.sky + ' ' + d.weather.temp + '°', 'o'], 'Low ' + d.weather.low + '°']},
-    {look: 'o', speed: 27, dir: -1, sep: 's', words: [d.music.track, ['by ' + d.music.artist, 'f'], 'Now playing']},
+    // Nothing playing is a line of its own, not an error (the TV sends no song then).
+    {look: 'o', speed: 27, dir: -1, sep: 's', words: d.music && d.music.track ? [d.music.track, ['by ' + (d.music.artist || 'someone'), 'f'], 'Now playing'] : ['Quiet', ['nothing playing', 'f'], 'Now playing']},
     {look: 'a', speed: 41, dir: 1, sep: 'd', words: [greeting(now.getHours()), ['Chris', 'ao']]},
     {look: 'f', speed: 30, dir: -1, sep: 'c', words: lit.map((l, i) => i % 2 ? [l.name + ' ' + l.value, 'o'] : l.name + ' ' + l.value).concat(['Living room'])},
   ];

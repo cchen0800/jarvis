@@ -33,6 +33,11 @@ What must hold, and what these tests check in a real browser engine:
 - both ends of every part's move are written down (the bedroom TV's engine
   gets a frame it must work out wrong, and the part jumps at the end);
 - a page that says nothing about its home screen still gets a screensaver.
+
+Chris, 2026-10-09: "themes match when the screen is unlocked". The picture
+does not leave on a wake any more. A scene of the screensaver's own drops
+behind the page and stays there, under the home screen, which fades in over
+it; only the clock, the cards and the rest of the screensaver's own parts go.
 """
 import unittest
 from pathlib import Path
@@ -113,7 +118,8 @@ class TheClockIsTheHingeTests(unittest.TestCase):
         self.assertTrue(first["passes"], "the home screen takes presses from the first moment")
         self.assertEqual(first["digits"], "hidden")
         self.assertSameBoxes(last["big"], last["small"])
-        self.assertTrue(after["saverHidden"])
+        self.assertTrue(after["rested"], "the picture stays, under the home screen")
+        self.assertEqual(got["after"]["under"], "aurora", "and the page is told which")
         self.assertEqual(after["digits"], "visible")
         self.assertEqual(after["tiles"], [1, 1, 1, 1])
         self.assertEqual(after["parts"], [1, 1])
@@ -133,8 +139,9 @@ class TheClockIsTheHingeTests(unittest.TestCase):
         self.assertLess(before["veil"], 1)
         self.assertAlmostEqual(turned["veil"], before["veil"], delta=0.02, msg="the picture does not jump at the turn")
         self.assertEqual(turned["top"], before["top"], "the clock does not jump at the turn")
-        self.assertLess(later["veil"], turned["veil"], "and it is on its way out")
-        self.assertTrue(after["saverHidden"])
+        self.assertGreaterEqual(later["veil"], turned["veil"] - 0.02, "and it stays, under the home screen")
+        self.assertTrue(after["rested"])
+        self.assertEqual(after["home"], 1, "the home screen was never taken away")
         self.assertEqual(after["digits"], "visible")
         self.assertEqual(after["tiles"], [1, 1, 1, 1])
         self.assertEqual(after["moving"], 0)
@@ -218,8 +225,11 @@ class TheClockIsTheHingeTests(unittest.TestCase):
         place, as one thing. Under a solid picture it is never faded."""
         self.open()
         solid = self.run_js("""saver.show({scene:'aurora'});await wait(500);const up=look().home;
-          """ + FINISH + """saver.hide();await wait(400);const away=look().home;""" + AWAY + """return {up,away};""")
-        self.assertEqual(solid, {"up": 1, "away": 1}, "a solid picture covers the home screen by itself")
+          """ + FINISH + """saver.hide();await wait(400);const away=look().home;""" + AWAY + """return {up,away,after:look().home};""")
+        self.assertEqual(solid["up"], 1, "a solid picture covers the home screen by itself")
+        self.assertGreater(solid["away"], 0)
+        self.assertLess(solid["away"], 1, "on a wake the home screen fades in over the picture, which stays")
+        self.assertEqual(solid["after"], 1)
         self.open()
         got = self.run_js("""$('.jsb-veil').style.background='transparent';
           saver.show({scene:'aurora'});const first=look();await wait(500);const mid=look();
@@ -285,7 +295,7 @@ class TheClockIsTheHingeTests(unittest.TestCase):
                 self.assertEqual(got[way]["digits"], "visible", "%s, %s: the home clock stays" % (what, way))
                 self.assertEqual(got[way]["parts"], [1, 1], "%s, %s: and so do the parts beside it" % (what, way))
             self.assertNotEqual(got["up"]["big"][0][:2], got["up"]["small"][0][:2], what)
-            self.assertTrue(got["after"]["saverHidden"], what)
+            self.assertTrue(got["after"]["away"], what)
             self.assertEqual(got["after"]["moving"], 0, what)
 
     def test_a_page_that_says_nothing_about_its_home_screen_still_works(self):
@@ -295,10 +305,67 @@ class TheClockIsTheHingeTests(unittest.TestCase):
         self.assertEqual(got["first"]["digits"], "visible", "no clock is asked to step aside")
         self.assertEqual(got["up"]["veil"], 1)
         self.assertEqual(got["up"]["top"], "none")
-        self.assertTrue(got["after"]["saverHidden"])
+        self.assertTrue(got["after"]["away"])
         self.assertEqual(got["after"]["tiles"], [1, 1, 1, 1])
         self.assertEqual(got["after"]["moving"], 0)
 
+
+    def test_a_scene_rests_under_the_home_screen_and_comes_back_up_from_there(self):
+        """Chris, 2026-10-09: the screen he unlocks matches the screensaver.
+        After a wake the scene keeps running under the home screen, with
+        none of the screensaver's own words left; the next time it comes up
+        it is already there, so nothing dissolves in or out."""
+        self.open()
+        got = self.run_js("""saver.show({scene:'aurora'});""" + FINISH + """saver.hide();""" + AWAY + """
+          const rested=look(),stage=getComputedStyle($('.jsb-stage')).visibility,clicks=getComputedStyle($('.jsb')).pointerEvents;
+          const z=getComputedStyle($('.jsb')).zIndex;
+          saver.show({scene:'aurora'});const veils=[look().veil];await wait(300);veils.push(look().veil);const mid=look();
+          """ + FINISH + """return {rested,stage,clicks,z,veils,mid,up:look()};""")
+        self.assertTrue(got["rested"]["rested"])
+        self.assertEqual(got["rested"]["under"], "aurora")
+        self.assertEqual(got["stage"], "hidden", "the clock and the cards are gone")
+        self.assertEqual(got["clicks"], "none", "a press goes to the home screen")
+        self.assertEqual(got["z"], "-1", "the picture lies under the page")
+        self.assertEqual(got["rested"]["home"], 1)
+        self.assertEqual(got["veils"], [1, 1], "the picture is already up: it does not dissolve in again")
+        self.assertLess(got["mid"]["home"], 1, "the home screen fades off it instead")
+        self.assertFalse(got["up"]["rested"])
+        self.assertFalse(got["up"]["low"], "once up, the screensaver is on top again")
+        self.assertEqual(got["up"]["top"], "none")
+        self.assertEqual(got["up"]["moving"], 0)
+
+    def test_the_phones_pick_rests_under_the_home_screen(self):
+        self.open()
+        got = self.run_js("""saver.rest({scene:'sky'});const sky=look();
+          saver.pause(true);const paused=getComputedStyle($('.jsb')).visibility;saver.pause(false);
+          const back=getComputedStyle($('.jsb')).visibility;
+          saver.rest({scene:'not-a-scene'});return {sky,paused,back,none:look()};""")
+        self.assertTrue(got["sky"]["rested"])
+        self.assertEqual(got["sky"]["under"], "sky")
+        self.assertEqual(got["paused"], "hidden", "an app over the home screen stops it being drawn")
+        self.assertEqual(got["back"], "visible")
+        self.assertTrue(got["none"]["saverHidden"], "a pick it does not know leaves nothing under the page")
+        self.assertIsNone(got["none"]["under"])
+
+    def test_the_home_screen_wears_a_themes_type_and_only_a_safe_one(self):
+        self.open()
+        got = self.run_js("""const html=document.documentElement,css=v=>html.style.getPropertyValue(v);
+          JarvisStandby.wear({clock:{family:'"Instrument Serif", serif',weight:'400',style:'italic',spacing:'-0.025em'},
+            css:['https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@1&display=swap','https://evil.example/x.css','javascript:alert(1)']});
+          const on={typed:html.classList.contains('jsb-typed'),font:css('--theme-clock-font'),style:css('--theme-clock-style'),
+            text:css('--theme-text-font'),links:$$('link[rel=stylesheet]').map(l=>l.href).filter(h=>h.startsWith('http'))};
+          JarvisStandby.wear({clock:{family:'x"; } body { display:none',weight:900}});
+          const bad={typed:html.classList.contains('jsb-typed'),font:css('--theme-clock-font')};
+          JarvisStandby.wear(null);
+          return {on,bad,off:{typed:html.classList.contains('jsb-typed'),font:css('--theme-clock-font')}};""")
+        self.assertTrue(got["on"]["typed"])
+        self.assertEqual(got["on"]["font"], '"Instrument Serif","JSB Instrument Serif","JSB Geist",sans-serif',
+                         "a face the TVs carry is drawn from their own files when the web font is late")
+        self.assertEqual(got["on"]["style"], "italic")
+        self.assertEqual(got["on"]["text"], got["on"]["font"], "with no face for the date, the date wears the clock's")
+        self.assertEqual(got["on"]["links"], ["https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@1&display=swap"])
+        self.assertEqual(got["bad"], {"typed": False, "font": ""}, "a name that is not a font name is not worn")
+        self.assertEqual(got["off"], {"typed": False, "font": ""})
 
 if __name__ == "__main__":
     unittest.main()

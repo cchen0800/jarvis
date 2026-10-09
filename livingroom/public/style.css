@@ -2780,3 +2780,41 @@ body.under .tv-stage > [data-panel]:not([data-panel="apps"]) {
     transition: opacity 400ms ease !important;
   }
 }
+
+/* While a theme runs under Home, the home clock and date wear the type of
+   the theme's own clock (tvos/standby.js, `wear`), so a wake keeps the look
+   the screensaver had (Chris, 2026-10-09). A wide face is set smaller. */
+html.jsb-typed .home-clock {
+  font-family: var(--theme-clock-font);
+  font-weight: var(--theme-clock-weight);
+  font-style: var(--theme-clock-style);
+  letter-spacing: var(--theme-clock-spacing);
+  text-transform: var(--theme-clock-caps);
+  font-size: calc(76px * var(--theme-clock-scale, 1));
+}
+html.jsb-typed .home-clock small {
+  font-family: Geist, sans-serif;
+  font-style: normal;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+html.jsb-typed .home-date {
+  font-family: var(--theme-text-font);
+  font-weight: var(--theme-text-weight);
+  font-style: var(--theme-text-style);
+  letter-spacing: var(--theme-text-spacing);
+  text-transform: var(--theme-text-caps);
+}
+/* A theme's clock sets its digits as the face draws them, with no fixed
+   cells (those are for the big clock growing out of this one, which a
+   theme does not do). */
+html.jsb-typed .home-clock {
+  font-variant-numeric: normal;
+}
+html.jsb-typed .home-clock :is(.jsb-cell, .jsb-colon) {
+  width: auto;
+}
+html.jsb-typed .home-clock .jsb-colon {
+  padding: 0 0.03em;
+}

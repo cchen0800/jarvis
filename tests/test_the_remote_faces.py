@@ -119,9 +119,14 @@ class TheScreensaverFaceTests(unittest.TestCase):
 
     def test_the_tv_page_says_and_the_status_carries_it(self) -> None:
         server._tvos_standby_state({"on": True, "view": "07-skyspace"})
-        self.assertEqual(server._tvos_standby_now(), {"on": True, "view": "07-skyspace"})
-        server._tvos_standby_state({"on": True, "view": "../../etc"})
+        self.assertEqual(server._tvos_standby_now(), {"on": True, "view": "07-skyspace", "under": None})
+        server._tvos_standby_state({"on": True, "view": "../../etc", "under": "<b>"})
         self.assertIsNone(server._tvos_standby_now()["view"])
+        self.assertIsNone(server._tvos_standby_now()["under"])
+        # Awake, the page says what rests under its home screen, so the
+        # phone wears the same picture (Chris, 2026-10-09).
+        server._tvos_standby_state({"on": False, "under": "smiski"})
+        self.assertEqual(server._tvos_standby_now(), {"on": False, "view": None, "under": "smiski"})
         # A page that stopped talking three minutes ago is not believed.
         server._TVOS_STANDBY["at"] -= server.STANDBY_FRESH_S + 1
         self.assertFalse(server._tvos_standby_now()["on"])
@@ -132,6 +137,8 @@ class TheScreensaverFaceTests(unittest.TestCase):
         hands.standby = lambda: {"on": True, "view": "flow"}
         r = tvos.Remote(hands, tvos.Recent(Path(tempfile.mkdtemp()) / "r.json"))
         self.assertEqual(r.status()["ambient"], {"sleeping": True, "view": "flow"})
+        hands.standby = lambda: {"on": False, "view": None, "under": "74-cloud-door"}
+        self.assertEqual(r.status()["ambient"], {"sleeping": False, "view": None, "under": "74-cloud-door"})
         fake.state = {"open": True, "src": "https://www.netflix.com/browse", "title": ""}
         self.assertNotIn("ambient", r.status())
 

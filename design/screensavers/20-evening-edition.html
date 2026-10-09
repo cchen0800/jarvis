@@ -97,7 +97,7 @@ const cap = el('div', 'ev-cap', 'Cover: the shape of tonight, printed live');
 const mk = (label, text) => el('div', 'ev-line', el('small', '', label), el('span', '', text));
 const lines = el('div', 'ev-lines',
   mk('Weather', `${data.weather.temp}° and ${data.weather.sky.toLowerCase()}, a low of ${data.weather.low}° in ${data.weather.where}`),
-  mk('On the stereo', `${data.music.track}, by ${data.music.artist}`),
+  mk('On the stereo', data.music && data.music.track ? `${data.music.track}, by ${data.music.artist}` : 'Nothing tonight'),
   // The headline already has its own column below, so the third cover line
   // is the room.
   mk('In the room', data.lights.map(l => l.on ? `${l.name.toLowerCase()} at ${l.value}` : `${l.name.toLowerCase()} off`)

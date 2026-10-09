@@ -877,7 +877,8 @@ class Hands:
     # or None) answers {ok, say} in the page's words.
     ultra_do: Callable[[str, int | None], dict] | None = None
     # Whether the launcher's screensaver is up, as the TV page last said
-    # ({"on": bool, "view": theme id}). Optional: a test leaves it out.
+    # ({"on": bool, "view": theme id, "under": what rests under the home
+    # screen}). Optional: a test leaves it out.
     standby: Callable[[], dict] | None = None
     # What the app's page has selected: {"tag": "a"}, {} for nothing, or
     # None when the TV did not say. A link also carries its words ("text"),
@@ -941,6 +942,11 @@ class Remote:
         saver = self.hands.standby() if self.hands.standby and not p.get("open") else None
         if saver is not None:
             out["ambient"] = {"sleeping": bool(saver.get("on")), "view": saver.get("view")}
+            # What rests under the home screen once it is awake (the scene
+            # or theme the screensaver went away from), so the phone can
+            # wear the same picture.
+            if saver.get("under"):
+                out["ambient"]["under"] = saver["under"]
         # Where the slider starts, from what was last read: no call to the TV.
         known = self.hands.volume_known() if self.hands.volume_known else None
         if known:

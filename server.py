@@ -5957,6 +5957,10 @@ TVOS_VIDEO = re.compile(r"^[a-z0-9-]+\.mp4$")
 # One still of each clip, and of each theme, for the phone's Settings page.
 TVOS_STILL = re.compile(r"^[a-z0-9-]+\.jpg$")
 THEME_THUMB = re.compile(r"^thumbs/\d\d-[a-z0-9-]+\.jpg$")
+# A large still of each screensaver choice (tools/theme_posters.mjs): the
+# phone wears the TV's screensaver behind its glass, and the Themes page shows
+# them big. `-tall` is cut for a phone held upright, `-tile` is for the grid.
+THEME_POSTER = re.compile(r"^posters/(\d\d-[a-z0-9-]+|smiski-(day|night|dark)|flow|aurora|sky)(-tall|-tile)?\.jpg$")
 # The fifty screensaver themes in design/screensavers. tvos/standby.js shows
 # one at a time in a frame, from /tvos/themes/. Only names in the folder's
 # own pattern are served, and a theme page may load Google Fonts and cdnjs
@@ -6409,6 +6413,11 @@ def _tvos_standby() -> dict:
         out["layouts"] = wallpapers.layouts()
     except Exception:
         pass
+    # The favourite and deleted themes: Left and Right follow them.
+    try:
+        out["themePrefs"] = wallpapers.theme_prefs()
+    except Exception:
+        pass
     try:
         out["music"] = tvos_mod.standby_music(spotify.current(), time.time())
     except Exception:
@@ -6427,17 +6436,19 @@ STANDBY_FRESH_S = 180
 
 def _tvos_standby_state(body: dict) -> dict:
     body = body or {}
-    view = body.get("view")
+    view, under = body.get("view"), body.get("under")
     if not isinstance(view, str) or not re.fullmatch(r"[a-z0-9-]{1,60}", view):
         view = None
-    _TVOS_STANDBY.update(on=bool(body.get("on")), view=view, at=time.time())
+    if not isinstance(under, str) or not re.fullmatch(r"[a-z0-9-]{1,60}", under):
+        under = None
+    _TVOS_STANDBY.update(on=bool(body.get("on")), view=view, under=under, at=time.time())
     return {"ok": True}
 
 
 def _tvos_standby_now() -> dict:
     s = _TVOS_STANDBY
     on = bool(s["on"]) and time.time() - s["at"] < STANDBY_FRESH_S
-    return {"on": on, "view": s["view"] if on else None}
+    return {"on": on, "view": s["view"] if on else None, "under": s.get("under")}
 
 
 def _tvos_shot() -> tuple[bytes | None, str]:
@@ -7087,7 +7098,8 @@ ROUTES = {
         "/wallpapers": lambda q, b: {"ok": True, "wallpapers": wallpapers.gallery(),
                                      "rooms": wallpapers.chosen(),
                                      "themes": wallpapers.themes(),
-                                     "layouts": wallpapers.layouts()},
+                                     "layouts": wallpapers.layouts(),
+                                     "prefs": wallpapers.theme_prefs()},
         "/timers":   lambda q, b: timers.list_timers(),
         "/costs":    lambda q, b: costs.summary(),
         "/conversation": lambda q, b: (
@@ -7188,6 +7200,11 @@ ROUTES = {
                         saver=b.get("saver")),
         # Where a picture theme's words stand (design/screensavers/picture.js).
         "/wallpapers/layout": lambda q, b: wallpapers.set_layout(b.get("theme"), b.get("layout")),
+        # Favourite and deleted themes, for both rooms (the Themes page).
+        "/wallpapers/themes": lambda q, b: wallpapers.set_theme_pref(
+                        b.get("theme"),
+                        favorite=bool(b["favorite"]) if "favorite" in b else None,
+                        deleted=bool(b["deleted"]) if "deleted" in b else None),
         # Light sync (tvos/lightsync.html). The page posts each frame's strip
         # colours here; homectl/strip.py streams them and ends the sync when
         # the page goes quiet.
@@ -7807,6 +7824,8 @@ class Handler(BaseHTTPRequestHandler):
             asset = THEMES_DIR / name
             if THEME_THUMB.match(name) and asset.is_file():
                 return self._send_jpeg(asset)
+            if THEME_POSTER.match(name) and asset.is_file():
+                return self._send_jpeg(asset, "image/jpeg", "max-age=3600")
             if THEME_PICTURE.match(name) and asset.is_file():
                 if name.endswith(".mp4"):
                     return self._send_mp4(asset, "max-age=300")

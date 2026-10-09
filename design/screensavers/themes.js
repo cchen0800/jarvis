@@ -283,70 +283,70 @@ window.THEMES = [
  {
   "id": "41-first-light",
   "name": "First light",
-  "group": "Bedroom",
+  "group": "Dim",
   "family": "Bedroom",
   "pitch": "A slow sunrise that warms the room from deep red to soft gold before you wake."
  },
  {
   "id": "42-rain-on-the-pane",
   "name": "Rain on the pane",
-  "group": "Bedroom",
+  "group": "Dim",
   "family": "Bedroom",
   "pitch": "Rain beads on a dark window while blurred street lamps glow warm behind it."
  },
  {
   "id": "43-andon",
   "name": "Andon",
-  "group": "Bedroom",
+  "group": "Dim",
   "family": "Bedroom",
   "pitch": "A Japanese paper lamp glows low on the floor, and a pine branch shadow sways on the shoji."
  },
  {
   "id": "44-three-candles",
   "name": "Three candles",
-  "group": "Bedroom",
+  "group": "Dim",
   "family": "Bedroom",
   "pitch": "Three candles burn on a dark oak sill, with their warm light on the wall behind."
  },
  {
   "id": "45-moon-tide",
   "name": "Moon tide",
-  "group": "Bedroom",
+  "group": "Dim",
   "family": "Bedroom",
   "pitch": "A slow sea at night with a path of moonlight on the water."
  },
  {
   "id": "46-red-observatory",
   "name": "Red observatory",
-  "group": "Bedroom",
+  "group": "Dim",
   "family": "Bedroom",
   "pitch": "A star field in pure dim red, like an observatory at night, so your eyes stay ready for sleep."
  },
  {
   "id": "47-breathe",
   "name": "Breathe",
-  "group": "Bedroom",
+  "group": "Dim",
   "family": "Bedroom",
   "pitch": "A soft glowing orb that grows and shrinks at six breaths a minute, so you can breathe along and fall asleep."
  },
  {
   "id": "48-night-train",
   "name": "Night train",
-  "group": "Bedroom",
+  "group": "Dim",
   "family": "Bedroom",
   "pitch": "Watch a snowy pine forest slide past the window of a slow night train in the north."
  },
  {
   "id": "49-moon-jellies",
   "name": "Moon jellies",
-  "group": "Bedroom",
+  "group": "Dim",
   "family": "Bedroom",
   "pitch": "Soft amber jellyfish pulse and drift up through a dark tank, like an aquarium at closing time."
  },
  {
   "id": "50-last-light",
   "name": "Last light",
-  "group": "Bedroom",
+  "group": "Dim",
   "family": "Bedroom",
   "pitch": "Desert dunes at dusk that grow darker by the minute, so the screen helps you wind down for bed."
  },

@@ -124,7 +124,7 @@ function tickerText() {
   const items = [
     d.headline.title,
     `${d.weather.where} ${d.weather.temp}° ${d.weather.sky} / low ${d.weather.low}°`,
-    `Now playing: ${d.music.track} / ${d.music.artist}`,
+    d.music && d.music.track ? `Now playing: ${d.music.track} / ${d.music.artist}` : 'Now playing: nothing',
     now.toLocaleDateString('en-US', {weekday: 'long', month: 'short', day: 'numeric'}),
     'Living room: ' + d.lights.filter(l => l.on).map(l => `${l.name} ${l.value}`).join(', '),
   ];

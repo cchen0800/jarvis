@@ -59,6 +59,18 @@
 //   saver.rest({scene})   the home screen shows; run this theme under it
 //   saver.pause(true)     an app covers the home screen; stop drawing
 //   mount({onUnder(id)})  told when a theme comes under the page, or goes
+//
+// The five scenes stay under the home screen too (Chris, 2026-10-09: "themes
+// match when the screen is unlocked"). On a wake the Smiski clip, the flow
+// of light, the aurora, the sky or the photo does not dissolve away: the
+// screensaver drops behind the page (`.jsb.rested`) with its clock and
+// cards gone, and the home screen fades in over the same picture. `onUnder`
+// is then told the scene's name.
+//
+// A theme says what type its clock is set in ({type} from frame.js). While
+// that theme runs under the page, the page's home clock and date wear the
+// same type: `html.jsb-typed` and the --theme-* variables on the root
+// element, with the theme's web font loaded into the page.
 (function() {
   'use strict';
   // name -> [family, weight, style].
@@ -153,9 +165,12 @@
   }
   function drawDigits(node,text) {
     if(!node) return;
-    if(!seats.has(node)) {
-      seats.add(node);node.classList.add('jsb-digits');
-      const c=fitSeat(node);
+    // A theme under the page can change the clock's type, so the cells are
+    // measured again whenever the font is not the one they were cut for.
+    const c=getComputedStyle(node),font=`${c.fontStyle} ${c.fontWeight} ${c.fontFamily}`;
+    if(!seats.has(node) || node.dataset.font!==font) {
+      seats.add(node);seated.add(node);node.classList.add('jsb-digits');node.dataset.font=font;
+      fitSeat(node);
       // Measured again once the font itself is here, not its stand-in.
       document.fonts?.load?.(`${c.fontStyle} ${c.fontWeight} 100px ${c.fontFamily}`,'0123456789:').then(()=>fitSeat(node),()=>{});
     }
@@ -176,6 +191,66 @@
     if(window.THEMES) return ready();
     if(!BASE.includes('themes/')) return;
     const s=document.createElement('script');s.src=BASE+'themes.js';s.onload=ready;document.head.append(s);
+  }
+
+  // ------------------------------------------------------------ type
+  // The type a theme's clock is set in (frame.js says it), worn by the
+  // page's home clock and date while that theme runs under the page. A face
+  // the TVs carry in fonts/ is drawn from there; any other comes from
+  // Google Fonts, the way the theme itself loaded it.
+  const LOCAL={'Anton':'JSB Anton','Nunito':'JSB Nunito','Instrument Serif':'JSB Instrument Serif','Bricolage Grotesque':'JSB Bricolage',
+    'Unbounded':'JSB Unbounded','Big Shoulders Display':'JSB Big Shoulders','Geist':'JSB Geist'};
+  function cleanFace(f) {
+    if(!f || typeof f!=='object') return null;
+    const family=firstFamily(f.family||'');
+    if(!/^[A-Za-z0-9 -]{1,48}$/.test(family)) return null;
+    const weight=Math.round(Number(f.weight)/100)*100;
+    return {family,weight:weight>=100 && weight<=900?weight:400,style:f.style==='italic'?'italic':'normal',
+      spacing:/^(-?\d{0,2}(\.\d{1,4})?(em|px)|normal)$/.test(String(f.spacing||''))?String(f.spacing):'normal',
+      caps:f.caps==='uppercase'?'uppercase':'none'};
+  }
+  const stack=f=>[`"${f.family}"`,...(LOCAL[f.family]?[`"${LOCAL[f.family]}"`]:[]),'"JSB Geist"','sans-serif'].join(',');
+  const FONT_CSS=/^https:\/\/fonts\.googleapis\.com\/css2?\?[A-Za-z0-9_.,:;@&=+%-]{1,600}$/,linked=new Set();
+  function linkFonts(list) {
+    for(const href of (Array.isArray(list)?list:[]).slice(0,4)) {
+      if(typeof href!=='string' || !FONT_CSS.test(href) || linked.has(href)) continue;
+      linked.add(href);
+      const l=document.createElement('link');l.rel='stylesheet';l.href=href;document.head.append(l);
+    }
+  }
+  // Every home clock drawn in our cells, so a change of type cuts new ones.
+  const seated=new Set();
+  function refitSeats() {
+    for(const n of seated) {
+      if(!n.isConnected) {seated.delete(n);continue;}
+      const c=getComputedStyle(n);n.dataset.font=`${c.fontStyle} ${c.fontWeight} ${c.fontFamily}`;fitSeat(n);
+    }
+  }
+  let worn='';
+  function wear(type) {
+    const top=document.documentElement,clock=cleanFace(type?.clock),text=cleanFace(type?.text)||clock;
+    const key=clock?JSON.stringify([clock,text]):'';
+    if(key===worn) return;
+    worn=key;
+    top.classList.toggle('jsb-typed',Boolean(clock));
+    const PARTS=['font','weight','style','spacing','caps'];
+    if(!clock) {
+      for(const k of ['clock','text']) for(const p of PARTS) top.style.removeProperty(`--theme-${k}-${p}`);
+      top.style.removeProperty('--theme-clock-scale');
+      return refitSeats();
+    }
+    linkFonts(type.css);
+    for(const [k,f] of [['clock',clock],['text',text]]) {
+      top.style.setProperty(`--theme-${k}-font`,stack(f));top.style.setProperty(`--theme-${k}-weight`,String(f.weight));
+      top.style.setProperty(`--theme-${k}-style`,f.style);top.style.setProperty(`--theme-${k}-spacing`,f.spacing);
+      top.style.setProperty(`--theme-${k}-caps`,f.caps);
+    }
+    // A wide face is set smaller, so the time keeps about the width the
+    // home screen made room for.
+    const fit=()=>{const w=parseFloat(widths(clock.style,clock.weight,stack(clock)).digit)||.6;
+      top.style.setProperty('--theme-clock-scale',Math.min(1,.7/w).toFixed(3));refitSeats();};
+    fit();
+    document.fonts?.load?.(`${clock.style} ${clock.weight} 100px ${stack(clock)}`,'0123456789:').then(()=>{if(worn===key) fit();},()=>{});
   }
 
   function load() {try {return JSON.parse(localStorage.getItem(KEY)||'{}')||{};} catch {return {};}}
@@ -598,7 +673,15 @@
     // The photo scene needs photos; the drawn ones always work.
     const available=()=>SCENES.filter(s=>s!=='photos' || data.photos.length);
     const isTheme=id=>themes.some(t=>t.id===id);
-    const ring=()=>[...available(),...themes.map(t=>t.id)];
+    // Left and right walk the favourite themes first, then the scenes, then
+    // the other themes. A deleted theme is left out, though one that is
+    // the room's pick still shows (the phone's Themes page, 2026-10-09).
+    const listed=list=>Array.isArray(list)?list.filter(id=>typeof id==='string'):[];
+    function ring() {
+      const p=data.themePrefs||{},gone=new Set(listed(p.deleted)),favs=listed(p.favorites);
+      const live=themes.filter(t=>!gone.has(t.id)),fav=new Set(favs.filter(id=>live.some(t=>t.id===id)));
+      return [...live.filter(t=>fav.has(t.id)).map(t=>t.id),...available(),...live.filter(t=>!fav.has(t.id)).map(t=>t.id)];
+    }
 
     // ---------------------------------------------------------- themes
     // The room as a theme's cards want it (design/screensavers/frame.js).
@@ -632,6 +715,7 @@
     addEventListener('message',e=>{
       if(!frame || e.source!==frame.contentWindow || !e.data || typeof e.data!=='object') return;
       if(typeof e.data.keys==='string') {themeKeys=shown && ['up','all'].includes(e.data.keys)?e.data.keys:'';themeKeysAt=Date.now();}
+      if(e.data.type && typeof e.data.type==='object') {frameType=e.data.type;wear(frameType);}
       if(!shown) return;
       if(e.data.story===1 && data.headlines.length>1) turnStory();
       if(typeof e.data.light==='string') {const l=data.lights.slice(0,3).find(x=>x.key===e.data.light);if(l) opts.onToggleLight?.(l.key);}
@@ -647,7 +731,7 @@
       frame.contentWindow?.postMessage({key:name},location.origin);
       return true;
     }
-    let paused=false;
+    let paused=false,frameType=null;
     function openTheme(id) {
       if(frame?.dataset.id===id) return;
       closeTheme();
@@ -659,17 +743,51 @@
       // its own layout never shows first.
       frame.src=BASE+id+'.html'+(layoutOf(id)?'?layout='+encodeURIComponent(layoutOf(id)):'');
       under.append(frame);under.hidden=false;feedIsland();
-      try {opts.onUnder?.(id);} catch {}
+      frameType=null;wear(null);
+      tellUnder();
     }
     function closeTheme() {
       if(!frame) return;
       themeKeys='';
       frame.remove();frame=null;under.hidden=true;island=null;feedIsland();
-      try {opts.onUnder?.(null);} catch {}
+      frameType=null;wear(null);
+      tellUnder();
+    }
+    // What runs under the page: a theme's id, the scene resting there, or
+    // nothing.
+    const underNow=()=>frame?.dataset.id||(rested || root.classList.contains('low')?scene:null);
+    let toldUnder;
+    function tellUnder() {
+      const now=underNow();
+      if(now===toldUnder) return;
+      toldUnder=now;
+      try {opts.onUnder?.(now);} catch {}
+    }
+    // ------------------------------------------- resting under the page
+    // A scene of our own stays under the home screen after a wake (Chris,
+    // 2026-10-09): the screensaver drops behind the page (`low`) and, once
+    // the move is over, keeps only its picture (`rested`). It runs while
+    // the home screen shows, and stops while an app covers it.
+    let rested=false;
+    function runScene() {
+      const on=shown || (rested && !paused);
+      if(scene==='flow' && on) flow.start();else flow.stop();
+      if(scene==='smiski' && on) smiski.start();else smiski.stop();
+    }
+    function lie() {
+      rested=true;root.hidden=false;
+      root.classList.remove('on','leaving','bare');root.classList.add('low','rested');
+      runScene();tellUnder();
+    }
+    function rise() {
+      if(!rested) return;
+      rested=false;root.classList.remove('rested');
+      if(!shown) {root.hidden=true;root.classList.remove('low');}
+      runScene();tellUnder();
     }
     function announce() {
-      const t=themes.find(x=>x.id===scene);
-      label.textContent=t?`${t.name} · ${themes.indexOf(t)+1} of ${themes.length}`:cap(scene);
+      const t=themes.find(x=>x.id===scene),list=ring();
+      label.textContent=(t?t.name:cap(scene))+(list.includes(scene)?` · ${list.indexOf(scene)+1} of ${list.length}`:'');
       label.classList.add('on');clearTimeout(nameTimer);
       nameTimer=setTimeout(()=>label.classList.remove('on'),4000);
     }
@@ -690,14 +808,13 @@
       }
       for(const s of SCENES) scenes[s].classList.toggle('on',s===scene);
       themeBox.classList.toggle('on',themed);
-      if(themed) openTheme(scene);else closeTheme();
+      if(themed) {rise();openTheme(scene);} else closeTheme();
       if(shown && quick) announce();
       [...pager.children].forEach((p,i)=>{p.classList.toggle('on',SCENES[i]===scene);p.hidden=!available().includes(SCENES[i]);});
       root.dataset.scene=scene;
       credit.textContent='';
       if(scene==='photos') drawPhoto(true);
-      if(scene==='flow' && shown) flow.start();else flow.stop();
-      if(scene==='smiski' && shown) smiski.start();else smiski.stop();
+      runScene();tellUnder();
     }
     function turn() {
       if(pinnedScene || Date.now()-sceneAt<SCENE_MS) return;
@@ -742,18 +859,19 @@
     // home screen itself fades then, as one and in its place. Under a solid
     // picture it is left alone: two fades at once would dip to black.
     const seeThrough=()=>/^transparent$|^rgba\(.*,\s*0\)$|\/\s*0\)$/.test(getComputedStyle(veil).backgroundColor);
-    const wholeOf=home=>seeThrough() && laidOut(home.whole)?home.whole:null;
+    const wholeOf=(home,lying)=>(lying || seeThrough()) && laidOut(home.whole)?home.whole:null;
     const GONE={opacity:0};
     let gone=0,cardsDue=0,themeDue=0;
     function putAway() {
       if(shown) return;
-      root.hidden=true;root.classList.remove('leaving');
-      land('own');carry(null);
-      // A theme is a whole page. One that is the scene stays on under the
-      // home screen; anything else is closed a moment after the home
-      // screen is back, not in the same frame.
       clearTimeout(themeDue);
-      if(isTheme(scene)) postTheme();else themeDue=setTimeout(()=>{if(!shown) closeTheme();},600);
+      // A scene of our own stays as the home screen's picture: only the
+      // clock and the cards go (they are hidden before the moves let go).
+      if(!isTheme(scene)) {lie();land('own');carry(null);return;}
+      root.hidden=true;root.classList.remove('leaving','low');
+      land('own');carry(null);
+      // A theme is a whole page, and it stays on under the home screen.
+      postTheme();
     }
     // Coming up, a little over two seconds. The picture dissolves over the
     // home screen, which holds still, and settles from a touch closer. The
@@ -763,12 +881,17 @@
     const cover=on=>document.documentElement.classList.toggle('jsb-covered',on);
     function comeUp(fresh) {
       clearTimeout(gone);clearTimeout(cardsDue);clearTimeout(themeDue);
+      // A scene resting under the home screen is already up: it stays
+      // under the page (`low`) while the home screen fades off it.
+      // So is one on its way under it (a wake turned round on its way).
+      const lying=rested || root.classList.contains('low');rested=false;root.classList.remove('rested');
       root.hidden=false;void root.offsetWidth;root.classList.add('on');root.classList.remove('bare','leaving');
       if(fresh) step();
       drawCards();
-      if(!able(root)) {land('own');land('home');carry(null);cover(true);tick('roll');return;}
+      const atop=()=>{if(shown) {root.classList.remove('low');tellUnder();}};
+      if(!able(root)) {land('own');land('home');carry(null);cover(true);atop();tick('roll');return;}
       // A screen that asks for less motion gets the plain fade.
-      if(calm()) {land('home');carry(null);fly('own',root,GONE,true,{duration:300,easing:'linear'}).finished.then(()=>{if(shown) {land('own');cover(true);}},()=>{});tick('roll');return;}
+      if(calm()) {land('home');carry(null);fly('own',lying?stage:root,GONE,true,{duration:300,easing:'linear'}).finished.then(()=>{if(shown) {land('own');cover(true);atop();}},()=>{});tick('roll');return;}
       // The digits are drawn before they are measured. A clock that grows
       // out of the home screen's already says the time; one with no clock
       // to grow out of opens from zero, as it always has.
@@ -776,9 +899,11 @@
       const home=homeNow(),at=seat(home.clock);
       if(at) carry(home.clock);else if(fresh) tick('roll');
       const mine=hold();
-      fly('own',veil,GONE,true,{duration:1400,easing:SWELL});
+      if(!lying) {
+        fly('own',veil,GONE,true,{duration:1400,easing:SWELL});
+        fly('own',backdrop,{transform:'scale(1.08)'},true,{duration:2200,easing:SWELL});
+      }
       for(const n of nightLayers) fly('own',n,GONE,true,{duration:1400,easing:SWELL});
-      fly('own',backdrop,{transform:'scale(1.08)'},true,{duration:2200,easing:SWELL});
       if(at) {
         fly('own',top,{transform:at},true,{duration:1500,easing:SWELL});
         for(const n of [clock.ampm,sub]) fly('own',n,GONE,true,{duration:600,delay:900,easing:FADE});
@@ -790,7 +915,7 @@
       for(const n of [pager,credit]) fly('own',n,GONE,true,{duration:600,delay:1700,easing:FADE});
       // The home screen's half: only what is in the big clock's way fades,
       // and only when the big clock stands on the home clock.
-      const parts=at?beside(home):[],whole=wholeOf(home),named=new Set([...parts,whole]);
+      const parts=at?beside(home):[],whole=wholeOf(home,lying),named=new Set([...parts,whole]);
       for(const n of [...flights.home.keys()]) if(!named.has(n)) drop('home',n);
       for(const n of parts) fly('home',n,GONE,false,{duration:350,easing:FADE});
       if(whole) fly('home',whole,GONE,false,{duration:900,easing:FADE});
@@ -799,7 +924,7 @@
         // all of it is let go at once, and the home screen is hidden (with
         // a theme the veil is see-through, and the home screen's parts
         // would stand back up behind it).
-        ()=>{if(shown) {cover(true);land('own');land('home');carry(null);}});
+        ()=>{if(shown) {cover(true);land('own');land('home');carry(null);atop();}});
     }
     // Going away, one second. The cards drop, the picture swells past and
     // dissolves off the home screen, which is already in its place, and
@@ -807,10 +932,19 @@
     // presses from the first moment.
     function goAway() {
       clearTimeout(gone);clearTimeout(cardsDue);cards.style.visibility='';
+      // Whether the picture had covered the home screen, or was fading it:
+      // only then does the home screen fade back in over a picture that
+      // stays. A wake in the first moment of coming up leaves the home
+      // screen as it was, whole, and the picture settles under it.
+      const hadCovered=document.documentElement.classList.contains('jsb-covered');
       root.classList.remove('on');cover(false);
       if(!able(root)) {land('home');return putAway();}
       root.classList.add('leaving');
-      if(calm()) {land('home');carry(null);fly('own',root,GONE,false,{duration:180,easing:'linear'});gone=setTimeout(putAway,200);return;}
+      // A scene of our own stays: it drops behind the page, and the home
+      // screen fades in over the same picture.
+      const staying=!isTheme(scene);
+      if(staying) {root.classList.add('low');tellUnder();}
+      if(calm()) {land('home');carry(null);fly('own',staying?stage:root,GONE,false,{duration:180,easing:'linear'});gone=setTimeout(putAway,200);return;}
       const home=homeNow(),at=seat(home.clock);
       carry(at?home.clock:null);
       const mine=hold();
@@ -821,13 +955,15 @@
         fly('own',top,{transform:at},false,{duration:AWAY_MS,easing:SETTLE});
         for(const n of [clock.ampm,sub]) fly('own',n,GONE,false,{duration:300,easing:FADE});
       } else fly('own',top,{opacity:0,transform:'translateY(-14px)'},false,{duration:400,easing:FADE});
-      fly('own',veil,GONE,false,{duration:900,easing:FADE});
+      if(!staying) {
+        fly('own',veil,GONE,false,{duration:900,easing:FADE});
+        fly('own',backdrop,{transform:'scale(1.08)'},false,{duration:AWAY_MS,easing:SETTLE});
+      }
       for(const n of nightLayers) fly('own',n,GONE,false,{duration:900,easing:FADE});
-      fly('own',backdrop,{transform:'scale(1.08)'},false,{duration:AWAY_MS,easing:SETTLE});
       // The home screen's half. A part it no longer names is let go at
       // once, so a wake can never leave one switched off. The parts beside
       // the clock come back as the big clock lands.
-      const parts=at?beside(home):[],whole=wholeOf(home),named=new Set([...parts,whole]);
+      const parts=at?beside(home):[],whole=wholeOf(home,staying && (hadCovered || flights.home.has(home.whole))),named=new Set([...parts,whole]);
       for(const n of [...flights.home.keys()]) if(!named.has(n)) drop('home',n);
       const back=parts.map(n=>fly('home',n,GONE,true,{duration:450,delay:500,easing:FADE}));
       if(whole) back.push(fly('home',whole,GONE,true,{duration:900,easing:FADE}));
@@ -887,7 +1023,9 @@
       },
       hide() {
         if(!shown) return;
-        shown=false;themeKeys='';flow.stop();smiski.stop();timers.forEach(clearInterval);timers=[];
+        shown=false;themeKeys='';timers.forEach(clearInterval);timers=[];
+        // A theme stops its own drawing; a scene of ours goes on under the
+        // home screen (putAway), so it is not stopped on the way.
         settling.forEach(a=>a.cancel());settling.clear();
         postTheme();
         goAway();
@@ -896,17 +1034,27 @@
       // under it; anything else means nothing runs under it.
       rest(pick={}) {
         if(shown) return;
-        const want=HELD[pick.scene]?'smiski':pick.scene;
-        if(isTheme(want)) {pinnedScene=want;setScene(want);}
-        else if(!themes.length && THEME_ID.test(want||'')) wanted=want;
-        else closeTheme();
+        const clip=HELD[pick.scene]||null,want=clip?'smiski':pick.scene;
+        if(isTheme(want)) {pinnedScene=want;setScene(want);return;}
+        if(!themes.length && THEME_ID.test(want||'')) {wanted=want;return;}
+        if(!SCENES.includes(want)) {closeTheme();rise();return;}
+        // A scene of our own rests under the home screen, as it would after
+        // a wake.
+        if(want!=='smiski') smiski.stop();
+        smiski.hold(clip);
+        if((pick.photo||null)!==pinnedPhoto) {pinnedPhoto=pick.photo||null;photoAt=-1;}
+        pinnedScene=want;setScene(want);
+        if(scene==='photos') drawPhoto(true);
+        lie();
       },
       // An app covers the home screen: the theme under it stops drawing.
       pause(on) {
         if(paused===Boolean(on)) return;
-        paused=Boolean(on);feedIsland();postTheme();
+        paused=Boolean(on);root.classList.toggle('paused',paused);feedIsland();postTheme();runScene();
       },
-      get under() {return frame?.dataset.id||null;},
+      get under() {return underNow();},
+      // The type the theme under the page wears, as frame.js said it.
+      get type() {return frameType;},
       // Left and right change the scene and keep it; up and down hide or
       // show the cards. Anything else is not ours: the page wakes the TV.
       // A theme that took the remote comes first (themeKey).
@@ -938,5 +1086,5 @@
     return api;
   }
 
-  window.JarvisStandby={mount,islandFeed,digits:drawDigits,awayMs:AWAY_MS,fonts:Object.keys(FONTS),scenes:SCENES,base:BASE};
+  window.JarvisStandby={mount,islandFeed,digits:drawDigits,wear,awayMs:AWAY_MS,fonts:Object.keys(FONTS),scenes:SCENES,base:BASE};
 })();

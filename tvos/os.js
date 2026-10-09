@@ -643,8 +643,8 @@
   function sayStandby(now=false) {
     if(!tv || (!now && (!standbyOn || Date.now()-standbySaidAt<60000))) return;
     standbySaidAt=Date.now();
-    const view=standbyOn?saver?.where?.()?.scene:null;saidView=view;
-    api('/standby/state',{on:standbyOn,...(view?{view}:{})}).catch(()=>{});
+    const view=standbyOn?saver?.where?.()?.scene:null,under=saver?.under||null;saidView=view;
+    api('/standby/state',{on:standbyOn,...(view?{view}:{}),...(under?{under}:{})}).catch(()=>{});
   }
   // The launcher rests (sinks back and dims, then holds still) while an app
   // covers it, and comes forward when the app is gone. The screensaver has
@@ -726,7 +726,7 @@
     // A story's picture comes through the room's own /photo route: hotlinked,
     // some news CDNs hand a TV a 1x1 pixel.
     const headlines=(extras.headlines || []).map(h=>h.image?{...h,photo:'/photo?src='+encodeURIComponent(h.image)+(TOKEN?'&token='+encodeURIComponent(TOKEN):'')}:h);
-    saver.update({room:ROOM || 'Lights',weather:w,photos:extras.photos || [],music:extras.music || null,headlines,layouts:extras.layouts || {},
+    saver.update({room:ROOM || 'Lights',weather:w,photos:extras.photos || [],music:extras.music || null,headlines,layouts:extras.layouts || {},themePrefs:extras.themePrefs || {},
       lights:lights.filter(l=>l.reachable!==false).map(l=>({key:l.name,name:title(l),on:!!l.on,brightness:l.brightness,dimmable:!isPlug(l),
         color:/^[0-9a-f]{6}$/i.test(l.color || '')?'#'+l.color:'#ffa757'}))});
   }
@@ -861,6 +861,8 @@
       // A theme under the page: the page goes see-through where the
       // wallpaper was, so the theme shows through it.
       document.body.classList.toggle('under',Boolean(id));underRun();
+      // The phone wears what rests under the home screen, so it is told.
+      if(!standbyOn) sayStandby(true);
     }}) || null;
     setInterval(()=>{
       if(document.hidden) return;

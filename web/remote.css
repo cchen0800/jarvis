@@ -772,3 +772,99 @@ label.buzz > input { position: absolute; width: 1px; height: 1px; margin: 0; opa
 input.buzz { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; border-radius: inherit; cursor: inherit;
   -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
 button:disabled > .buzz { display: none; }
+
+/* ------------------------------------------------------------ Themes page
+   Every screensaver, big (remote.js, the Themes page). Full screen on a
+   phone: a theme opens over the grid. On a laptop the page is a large
+   window, and the open theme stands beside the grid. One glass layer for
+   the whole page; nothing inside it blurs again. */
+.ic.s12 { width: 12px; height: 12px; }
+.pill.small { height: 30px; padding: 0 12px; border-radius: 15px; font-size: 12px; }
+.saver-card #saver-themes { margin-top: 14px; }
+.wall-pick .fav { position: absolute; top: 5px; right: 5px; width: 20px; height: 20px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: #ffd36b; color: #2a1c00; }
+.wall-pick .fav .ic { fill: currentColor; }
+
+.gallery { width: 100vw; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; color: var(--ink); overflow: hidden;
+  background: rgba(10, 12, 18, .8); -webkit-backdrop-filter: blur(30px) saturate(1.2); backdrop-filter: blur(30px) saturate(1.2); }
+.gallery[open] { display: flex; flex-direction: column; animation: sheet-in .28s var(--ease-out); }
+.gallery:focus { outline: none; }
+.gallery::backdrop { background: rgba(4, 6, 10, .5); }
+.gallery[open]::backdrop { animation: fade .28s var(--ease-out); }
+.g-head { display: flex; align-items: center; gap: 10px; padding: calc(var(--top) + 4px) 16px 12px; }
+.g-head h2 { flex: 1; min-width: 0; font-size: 28px; font-weight: 800; letter-spacing: -.02em; }
+.g-size { flex: none; width: 150px; }
+.g-size button { height: 34px; }
+.g-filters { padding: 2px 16px 12px; }
+.g-filters .n { font-size: 12px; font-weight: 600; opacity: .55; }
+.g-filters button[aria-pressed="true"] .n { opacity: .5; }
+.g-body { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.g-grid { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px calc(var(--bottom) + 28px);
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px 14px; align-content: start; }
+.gallery.small .g-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 10px; }
+.g-empty { grid-column: 1 / -1; text-align: center; padding: 48px 0; }
+.g-tile { position: relative; min-width: 0; }
+.g-open { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; --press: .98; }
+.g-pic { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 20px; overflow: hidden; background: rgba(255, 255, 255, .06);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .28); transition: box-shadow .2s ease; }
+.g-pic img, .g-pic .drawn { display: block; width: 100%; height: 100%; object-fit: cover; }
+.g-name { margin-top: 8px; font-size: 16px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-meta { font-size: 13px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gallery.small .g-pic { border-radius: 14px; }
+.gallery.small .g-name { margin-top: 6px; font-size: 14px; }
+.gallery.small .g-meta { font-size: 12px; }
+.g-used { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: 700;
+  background: var(--white); color: var(--dark); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gallery.small .g-used { left: 6px; bottom: 6px; padding: 3px 8px; font-size: 11px; }
+.g-tile.open .g-pic { box-shadow: 0 0 0 3px #fff, 0 10px 30px rgba(0, 0, 0, .28); }
+.g-marks { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
+.g-mark { width: 40px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center; color: rgba(255, 255, 255, .94);
+  background: rgba(8, 10, 16, .55); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18); --press: .88;
+  transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease, opacity .2s ease; }
+.gallery.small .g-marks { top: 6px; right: 6px; gap: 4px; }
+.gallery.small .g-mark { width: 34px; height: 34px; }
+.g-star[aria-pressed="true"], #gd-fav[aria-pressed="true"] { background: #ffd36b; color: #2a1c00; border-color: #ffd36b; }
+.g-star[aria-pressed="true"] .ic, #gd-fav[aria-pressed="true"] .ic { fill: currentColor; }
+/* With a mouse, a tile's buttons show on the tile under it; a star that is
+   on always shows. */
+@media (hover: hover) {
+  .g-tile:not(:hover):not(:focus-within) .g-mark:not([aria-pressed="true"]) { opacity: 0; }
+  .g-open:hover .g-pic { box-shadow: 0 0 0 2px rgba(255, 255, 255, .5), 0 10px 30px rgba(0, 0, 0, .28); }
+}
+
+.g-detail { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px calc(var(--bottom) + 28px);
+  display: flex; flex-direction: column; gap: 14px; background: #0b0d13; animation: sheet-up .28s var(--ease-out); }
+.g-back { align-self: flex-start; display: flex; align-items: center; gap: 2px; padding-left: 8px; }
+/* On a phone an open theme has the whole page: the filters and sizes wait. */
+@media (max-width: 959px) { .gallery.detail :is(.g-filters, .g-size) { visibility: hidden; } }
+.g-preview { position: relative; flex: none; aspect-ratio: 16 / 9; border-radius: 22px; overflow: hidden; background: #000; box-shadow: 0 16px 40px rgba(0, 0, 0, .4); }
+.g-preview > * { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: cover; pointer-events: none; }
+.g-preview > .drawn { display: block; }
+.g-info { display: flex; flex-direction: column; gap: 4px; }
+.g-info h3 { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
+.g-info .note { margin: 6px 0 0; font-size: 15px; line-height: 1.45; color: var(--ink-2); }
+.g-info .note:empty { display: none; }
+#gd-use { flex: none; background: var(--white); color: var(--dark); border-color: var(--white); }
+#gd-use:disabled { background: var(--fill); color: var(--ink-2); border-color: transparent; opacity: 1; }
+.g-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.g-actions .pill { height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 14px; }
+.g-actions .pill:disabled { opacity: .45; }
+
+@media (min-width: 560px) {
+  .g-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gallery.small .g-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 960px) {
+  .gallery { width: min(1480px, calc(100vw - 48px)); height: calc(100% - 48px); margin: auto; border-radius: 30px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), 0 30px 90px rgba(0, 0, 0, .5); }
+  .g-head { padding: 22px 26px 12px; }
+  .g-filters { padding: 2px 26px 14px; margin: 0; flex-wrap: wrap; overflow: visible; }
+  .g-grid, .gallery.small .g-grid { padding: 6px 26px 32px; }
+  .g-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 28px 18px; }
+  .gallery.small .g-grid { grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 20px 12px; }
+  .gallery.detail .g-body { grid-template-columns: minmax(0, 1fr) 460px; }
+  .g-detail { position: static; padding: 20px 26px 28px; background: rgba(255, 255, 255, .035); border-left: .5px solid var(--line); animation: none; }
+  .g-back { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gallery[open], .g-detail { animation: fade .15s ease; }
+}

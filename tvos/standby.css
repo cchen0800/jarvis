@@ -173,3 +173,12 @@ html.jsb-covered .stage,html.jsb-covered .tv-stage{visibility:hidden}
 .jsb-name{position:absolute;left:50%;top:72px;transform:translateX(-50%);white-space:nowrap;padding:12px 22px;border-radius:999px;background:rgb(12 13 19 / .62);
   border:1px solid var(--line);font-size:22px;letter-spacing:.02em;color:#fffce1;opacity:0;transition:opacity .5s ease}
 .jsb-name.on{opacity:1;transition-duration:.2s}
+
+/* A scene of our own rests under the home screen after a wake (standby.js,
+   `lie`): the screensaver drops behind the page (`low`), and once the move
+   is over only its picture is left (`rested`). An app over the home screen
+   stops it being drawn (`paused`). */
+.jsb.low{z-index:-1}
+.jsb.rested{pointer-events:none;cursor:auto}
+.jsb.rested .jsb-stage,.jsb.rested .jsb-night-red,.jsb.rested .jsb-night-dim{visibility:hidden}
+.jsb.rested.paused{visibility:hidden}

@@ -280,6 +280,9 @@
     const sign = cfg.sign || '"Big Shoulders Display", "Anton", sans-serif';
     const kana = cfg.kana || '"Dela Gothic One", "Hiragino Sans", "Yu Gothic", sans-serif';
     const framed = window.parent !== window;
+    // The time is painted on the city's signs, so the TV's home screen is
+    // told their face to wear (frame.js, Frame.face).
+    Frame.face?.({family: sign.split(',')[0].replace(/"/g, '').trim(), weight: 800, style: 'normal'});
 
     // ---------------------------------------------------------- the picture and the canvas
     const world = el('div', 'city-world');

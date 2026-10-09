@@ -12,11 +12,20 @@ const layouts = (row) =>
       .slice(0, 99),
   );
 
+// The favourite and deleted themes, as the phone's Themes page keeps them:
+// two short lists of theme ids. The screensaver walks them with Left and Right.
+const themeIds = (list) =>
+  (Array.isArray(list) ? list : []).filter((k) => typeof k === "string" && /^\d\d-[a-z0-9-]{1,56}$/.test(k)).slice(0, 99);
+const themePrefs = (row) => ({
+  favorites: themeIds(row?.favorites),
+  deleted: themeIds(row?.deleted),
+});
+
 export class Ambient {
   constructor({ bridge, clock = Date.now } = {}) {
     this.bridge = bridge;
     this.clock = clock;
-    this.cached = { weather: null, wallpapers: [], music: null, headlines: [], layouts: {} };
+    this.cached = { weather: null, wallpapers: [], music: null, headlines: [], layouts: {}, themePrefs: themePrefs() };
     this.at = 0;
   }
   // One headline's picture, by its place in the list, as a small JPEG data
@@ -53,6 +62,7 @@ export class Ambient {
             music: result.music || null,
             headlines: result.headlines || [],
             layouts: layouts(result.layouts),
+            themePrefs: themePrefs(result.themePrefs),
           };
           this.at = this.clock();
           return { ...this.cached, available: true };

@@ -37,7 +37,8 @@
   sync();
   window.woke=0;
   window.toggled=[];
-  window.saver=JarvisStandby.mount({onWake() {window.woke++;},onToggleLight(key) {window.toggled.push(key);},
+  window.under=null;
+  window.saver=JarvisStandby.mount({onWake() {window.woke++;},onToggleLight(key) {window.toggled.push(key);},onUnder(id) {window.under=id;},
     ...(location.search.includes('bare')?{}:{home:()=>({clock:$('#time'),parts:$$('#ampm,#date'),whole:$('#home')})})});
   for(const way of ['show','hide']) {const go=saver[way];saver[way]=(...a)=>{sync();return go(...a);};}
   saver.update({room:'Test',weather:{temp:61,sky:'clear',low:52}});
@@ -47,7 +48,8 @@
   const box=n=>{const b=n.getBoundingClientRect();return [b.left,b.top,b.width,b.height];};
   window.moves=()=>document.getAnimations().filter(a=>!(a instanceof CSSAnimation) && !(a instanceof CSSTransition));
   window.look=()=>({big:$$('.jsb-top .jsb-cell,.jsb-top .jsb-colon').map(box),small:$$('#time>span').map(box),
-    saverHidden:$('.jsb').hidden,passes:getComputedStyle($('.jsb')).pointerEvents==='none',veil:Number(getComputedStyle($('.jsb-veil')).opacity),
+    saverHidden:$('.jsb').hidden,rested:$('.jsb').classList.contains('rested'),low:$('.jsb').classList.contains('low'),
+    away:$('.jsb').hidden || $('.jsb').classList.contains('rested'),under:window.under,passes:getComputedStyle($('.jsb')).pointerEvents==='none',veil:Number(getComputedStyle($('.jsb-veil')).opacity),
     top:getComputedStyle($('.jsb-top')).transform,digits:$('#time').style.visibility || 'visible',
     tiles:$$('#row button:not(#gone)').map(n=>Number(getComputedStyle(n).opacity)),lifted:getComputedStyle($('.lifted')).transform,
     parts:$$('#ampm,#date').map(n=>Number(getComputedStyle(n).opacity)),moving:moves().length,

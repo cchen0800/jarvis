@@ -36,6 +36,9 @@
                        stay the screensaver's), 'all', or '' (none). Opened
                        alone in a browser, the keyboard does the same.
     Frame.nextStory()  asks the TV to turn to the next story
+    Frame.face(clock, text)  names the type of a clock drawn on a canvas, so
+                       the TV's home screen can wear it: {family, weight,
+                       style}; the frame finds an HTML clock by itself
     Frame.onRun(fn)    runs fn(true or false) when the theme starts or stops
                        being shown (an app covers the home screen, the page
                        is hidden), so a theme can pause a video with the loop
@@ -268,6 +271,10 @@
   }
   function set(next) {
     const changed = new Set();
+    // The TV's weather names no place, and a failed read sends none: a
+    // theme always gets a whole weather, the last one it had and West LA
+    // for the place (Chris's), so `d.weather.where` never says undefined.
+    if ('weather' in next) next = {...next, weather: next.weather ? {where: 'West LA', ...next.weather} : data.weather};
     for (const k of PARTS) {
       if (!(k in next)) continue;
       const text = JSON.stringify(next[k] ?? null);
@@ -339,12 +346,88 @@
     if (typeof e.data.bare === 'boolean') document.documentElement.classList.toggle('fr-bare', e.data.bare);
     if (typeof e.data.home === 'boolean' && e.data.home !== Frame.home) {
       Frame.home = e.data.home;
-      document.documentElement.classList.toggle('fr-home', e.data.home);
+      goHome(e.data.home);
       fire(new Set(['home']));
       tellKeys();
     }
     if (typeof e.data.run === 'boolean') { paused = !e.data.run; if (!paused) start(); tellRun(); }
+    if (e.data.room || 'layout' in e.data) typeSoon();
   });
+
+  // ------------------------------------------------------------ the words
+  // Under the TV's home screen a theme's words go (the rules that start
+  // `.fr-home ... {display:none}`, in any of its style sheets). They fade
+  // first, as the home screen fades in over the scene, and fade back as the
+  // screensaver comes up, so one clock hands over to the other with no jump
+  // (Chris, 2026-10-09).
+  function homeHides() {
+    const found = [];
+    for (const sheet of document.styleSheets) {
+      let rules;
+      try { rules = sheet.cssRules; } catch { continue; }   // a font sheet from another site
+      for (const r of rules || []) {
+        if (!r.selectorText || r.style?.display !== 'none') continue;
+        for (const part of r.selectorText.split(',')) {
+          const sel = part.trim();
+          if (sel.startsWith('.fr-home ')) found.push(sel.slice(9));
+        }
+      }
+    }
+    return found.length ? [...document.querySelectorAll(found.join(','))] : [];
+  }
+  function goHome(on) {
+    const html = document.documentElement;
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden || still !== null;
+    const shades = () => [...document.querySelectorAll('.pic-homeshade,.city-homeshade')];
+    if (on) {
+      const list = calm ? [] : homeHides();
+      const fades = list.map(n => n.animate([{opacity: 1}, {opacity: 0}], {duration: 380, easing: 'cubic-bezier(.37,0,.63,1)', fill: 'forwards'}));
+      Promise.allSettled(fades.map(a => a.finished)).then(() => {
+        if (Frame.home) {
+          html.classList.add('fr-home');
+          if (!calm) for (const n of shades()) n.animate([{opacity: 0}, {opacity: 1}], {duration: 500, easing: 'ease-out'});
+        }
+        for (const a of fades) a.cancel();
+      });
+    } else {
+      html.classList.remove('fr-home');
+      if (!calm) for (const n of homeHides()) n.animate([{opacity: 0}, {opacity: 1}], {duration: 620, easing: 'cubic-bezier(.2,.8,.2,1)'});
+    }
+  }
+
+  // ------------------------------------------------------------ the type
+  // The TV's home screen sets its clock and date in this theme's type while
+  // the theme runs under it (tvos/standby.js, `wear`). The clock is the
+  // element marked data-clock, else a theme's own *-hm, else the frame's;
+  // the date is data-date, else a theme's own *-date, else the frame's. A
+  // theme that draws its words on a canvas names its faces with
+  // Frame.face({family, weight, style}, textFace).
+  let ownFace = null, saidType = '', typeDue = 0;
+  function faceOf(node) {
+    if (!node) return null;
+    const c = getComputedStyle(node), size = parseFloat(c.fontSize) || 1, ls = parseFloat(c.letterSpacing);
+    return {family: c.fontFamily, weight: c.fontWeight, style: c.fontStyle,
+      spacing: Number.isFinite(ls) && ls ? (ls / size).toFixed(3) + 'em' : 'normal',
+      caps: c.textTransform === 'uppercase' ? 'uppercase' : 'none'};
+  }
+  function sayType() {
+    if (!framed) return;
+    const pick = list => list.map(s => [...document.querySelectorAll(s)]).flat()
+      .find(n => !n.classList.contains('fr-hm') && !n.classList.contains('fr-date'));
+    const clockNode = document.querySelector('[data-clock]') || pick(['[class*="-hm"]']) || hm;
+    const dateNode = document.querySelector('[data-date]') || pick(['.pic-date', '[class$="-date"]']) || date;
+    const type = {clock: ownFace?.clock || faceOf(clockNode), text: ownFace?.text || ownFace?.clock || faceOf(dateNode),
+      css: [...document.querySelectorAll('link[rel="stylesheet"][href^="https://fonts.googleapis.com/"]')].map(l => l.href)};
+    const text = JSON.stringify(type);
+    if (text === saidType) return;
+    saidType = text;
+    post({type});
+  }
+  function typeSoon() { clearTimeout(typeDue); typeDue = setTimeout(sayType, 400); }
+  if (framed) {
+    addEventListener('load', typeSoon);
+    document.fonts?.ready?.then(typeSoon);
+  }
   // Alone in a browser: the sample stories take turns, so the news
   // animation can be watched without a TV.
   let sample = 0;
@@ -363,6 +446,7 @@
     remote(fn) { keyFn = fn; tellKeys(); },
     take(mode) { if (mode !== keyMode) { keyMode = mode; tellKeys(); } },
     nextStory() { if (framed) post({story: 1}); else turn(); },
+    face(clock, text) { ownFace = clock ? {clock, text: text || clock} : null; typeSoon(); },
     sky,
     gl,
     el,

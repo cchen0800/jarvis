@@ -248,7 +248,8 @@ def themes() -> list[dict]:
             rows = json.loads(text[text.index("["):text.rindex("]") + 1])
             _themes.update(at=at, rows=sorted(
                 ({"id": r["id"], "name": str(r.get("name") or r["id"])[:60],
-                  "group": str(r.get("group") or "")[:40]}
+                  "group": str(r.get("group") or "")[:40],
+                  "pitch": str(r.get("pitch") or "")[:240]}
                  for r in rows if isinstance(r, dict) and THEME_ID.match(str(r.get("id") or ""))
                  and r["id"] != "00-example"), key=lambda r: r["id"], reverse=True))
     except (OSError, ValueError):
@@ -300,6 +301,63 @@ def set_layout(theme, layout) -> dict:
         tmp.write_text(json.dumps(row))
         tmp.replace(LAYOUTS_FILE)
     return {"ok": True, "theme": theme, "layout": layout or "", "layouts": row}
+
+
+# --- Favourite and deleted themes ---------------------------------------------
+# Chris, 2026-10-09: "a page ... where I can favorite and delete themes I don't
+# like". One list for both rooms and the phone. A favourite comes first, on
+# the phone and in both TVs' Left and Right. A deleted theme leaves the
+# phone's lists and the TVs' Left and Right, and can be brought back: its
+# files stay in design/screensavers until somebody removes them from the
+# repo (tools/theme_prune.py). A room that rests on a theme keeps it until
+# another is picked.
+PREFS_FILE = config.APP_DIR / "var" / "theme_prefs.json"
+_prefs_lock = threading.Lock()
+
+
+def theme_prefs() -> dict:
+    """{"favorites": [ids], "deleted": [ids]}, each in the order marked."""
+    try:
+        row = json.loads(PREFS_FILE.read_text())
+    except (OSError, ValueError):
+        row = {}
+    if not isinstance(row, dict):
+        row = {}
+    known = {t["id"] for t in themes()}
+    keep = lambda v: list(dict.fromkeys(i for i in v if isinstance(i, str) and i in known)) \
+        if isinstance(v, list) else []
+    return {"favorites": keep(row.get("favorites")), "deleted": keep(row.get("deleted"))}
+
+
+def set_theme_pref(theme, favorite=None, deleted=None) -> dict:
+    """Mark a theme a favourite or not, deleted or back. Deleting takes it
+    off the favourites, and a favourite is never deleted."""
+    if not any(t["id"] == theme for t in themes()):
+        raise ValueError("That theme is not on the TV.")
+    if favorite is None and deleted is None:
+        raise ValueError("Say favorite or deleted.")
+    with _prefs_lock:
+        row = theme_prefs()
+        favs, gone = row["favorites"], row["deleted"]
+        if favorite is not None:
+            if favorite and theme not in favs:
+                favs.append(theme)
+            if favorite and theme in gone:
+                gone.remove(theme)
+            if not favorite and theme in favs:
+                favs.remove(theme)
+        if deleted is not None:
+            if deleted and theme not in gone:
+                gone.append(theme)
+            if deleted and theme in favs:
+                favs.remove(theme)
+            if not deleted and theme in gone:
+                gone.remove(theme)
+        PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = PREFS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(row))
+        tmp.replace(PREFS_FILE)
+    return {"ok": True, "theme": theme, "favorite": theme in favs, "deleted": theme in gone, "prefs": row}
 
 
 def _saver(value) -> str | None:

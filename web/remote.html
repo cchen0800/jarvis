@@ -77,6 +77,9 @@
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 5v5h-5"/><path d="M19.4 10A8 8 0 1 0 20 14"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 6.5h15M9.5 6.5V4.5h5v2M6.5 6.5l1 13h9l1-13M10 10.5v6M14 10.5v6"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4.5 11.5 9 16"/><path d="M4.5 11.5h10a5 5 0 0 1 0 10H11"/></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></symbol>
   </defs>
 </svg>
@@ -314,6 +317,7 @@
           <span class="sub">Screensaver</span>
           <span class="saver-name" id="theme-name">Themes</span>
           <span class="sub" id="theme-count"></span>
+          <button type="button" class="pill small" id="saver-themes" data-gallery>All themes</button>
           <div class="transport">
             <button type="button" class="round big" data-theme-step="-1" data-needs="themes" aria-label="Previous theme"><svg class="ic s26" aria-hidden="true"><use href="#i-left"/></svg></button>
             <button type="button" class="play wide" id="wake" data-press>Wake</button>
@@ -405,7 +409,7 @@
     <div id="scene-list" class="scene-list"></div>
     <button type="button" class="row link" id="new-scene">New scene</button>
 
-    <h2>Screensaver</h2>
+    <div class="row-head"><h2>Screensaver</h2><button type="button" class="pill" id="all-themes" data-gallery>All themes</button></div>
     <p class="note" id="wall-note"></p>
     <div class="seg" role="group" aria-label="Collection"><button type="button" data-source="smiski" aria-pressed="false">Smiski</button><button type="button" data-source="themes" aria-pressed="false">Themes</button><button type="button" data-source="bing" aria-pressed="true">Photos</button><button type="button" data-source="wallhaven" aria-pressed="false">Art</button></div>
     <div id="walls" class="walls" role="group" aria-label="Screensaver"></div>
@@ -474,6 +478,35 @@
   <span class="rule" aria-hidden="true"></span>
   <a id="app-link" role="menuitem" href="/app">Open the Jarvis app<svg class="ic s16 bold" aria-hidden="true"><use href="#i-out"/></svg></a>
 </div>
+
+<!-- Themes: every screensaver, big. Favorite one, delete one, use one.
+     Full screen on a phone; on a laptop the grid with the open theme beside it. -->
+<dialog id="gallery" class="gallery" aria-labelledby="gallery-title" tabindex="-1" autofocus>
+  <div class="g-head">
+    <h2 id="gallery-title">Themes</h2>
+    <div class="seg g-size" role="group" aria-label="Size"><button type="button" data-size="big" aria-pressed="true">Large</button><button type="button" data-size="small" aria-pressed="false">Small</button></div>
+    <button type="button" class="pill" id="gallery-done">Done</button>
+  </div>
+  <div class="chips g-filters" id="gallery-filters" role="group" aria-label="Show"></div>
+  <div class="g-body">
+    <div class="g-grid" id="gallery-grid" role="list" aria-labelledby="gallery-title"></div>
+    <section class="g-detail" id="gallery-detail" aria-labelledby="gd-name" hidden>
+      <button type="button" class="pill g-back" id="gd-back"><svg class="ic s16 bold" aria-hidden="true"><use href="#i-left"/></svg>Themes</button>
+      <div class="g-preview" id="gd-preview"></div>
+      <div class="g-info">
+        <h3 id="gd-name"></h3>
+        <span class="sub" id="gd-group"></span>
+        <p class="note" id="gd-pitch"></p>
+      </div>
+      <div class="seg g-rooms" id="gd-rooms" role="group" aria-label="TV"><button type="button" data-g-room="bedroom" aria-pressed="true">Bedroom</button><button type="button" data-g-room="living" aria-pressed="false">Living room</button></div>
+      <button type="button" class="pill big" id="gd-use">Use</button>
+      <div class="g-actions">
+        <button type="button" class="pill" id="gd-fav" aria-pressed="false"><svg class="ic s18" aria-hidden="true"><use href="#i-star"/></svg><span>Favorite</span></button>
+        <button type="button" class="pill" id="gd-del"><svg class="ic s18" aria-hidden="true"><use href="#i-trash"/></svg><span>Delete</span></button>
+      </div>
+    </section>
+  </div>
+</dialog>
 
 <!-- The TV itself, in either room: power, the input and the sleep timer.
      The bedroom's is the Fire TV (/tv), the living room's the LG (/living-tv). -->

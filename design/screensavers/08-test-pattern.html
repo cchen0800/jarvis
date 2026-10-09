@@ -99,7 +99,7 @@ function bitsOf(str) {
 function dataString(salt) {
   const d = new Date(), w = Frame.data.weather;
   return [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(),
-          w.temp, w.low, w.sky, Frame.data.music.track, salt].join('|');
+          w.temp, w.low, w.sky, Frame.data.music?.track || '', salt].join('|');
 }
 
 // ------------------------------------------------------------ patterns
@@ -361,7 +361,7 @@ function bitPicture(w, h, cell, seed, density) {
       if (r() < density) { g.fillStyle = r() < .15 ? RED : (r() < .25 ? GREY : '#fff'); g.fillRect(x, y, cell, cell); }
   return p.toDataURL();
 }
-Frame.cards.querySelector('.fr-art').style.backgroundImage = `url(${bitPicture(16, 16, 1, hash(Frame.data.music.track), .5)})`;
+Frame.cards.querySelector('.fr-art').style.backgroundImage = `url(${bitPicture(16, 16, 1, hash(Frame.data.music?.track || 'quiet'), .5)})`;
 {
   // The headline picture: a barcode made from the headline itself.
   const p = document.createElement('canvas');

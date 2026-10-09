@@ -1199,12 +1199,16 @@
     ambientLoading = true;
     try {
       const data = await api("/api/ambient");
+      const hadPhotos = (ambient.wallpapers || []).length > 0;
       ambient = data;
       if (tv) loadStoryPhotos();
       if (tv) {
         renderWeather();
         renderBackdrop();
         updateSaverData();
+        // A photo kept as the screensaver can rest under Home only once
+        // the photos are here: the first answer puts it there.
+        if (!hadPhotos && (ambient.wallpapers || []).length) restKept();
       } else {
         renderSceneChoices();
         renderWallpaperGallery();
@@ -1399,6 +1403,7 @@
       music: musicArt() ? ambient.music : null,
       photos: pool.map((w) => ({ src: w.src, title: w.title, credit: w.credit })),
       layouts: ambient.layouts || {},
+      themePrefs: ambient.themePrefs || {},
       headlines: (ambient.headlines || []).map((h) =>
         storyPhotos.get(h.title) ? { ...h, photo: storyPhotos.get(h.title) } : h,
       ),
@@ -1519,9 +1524,16 @@
   // A theme kept as the screensaver runs on under Home while the TV is
   // awake, for continuity (Chris, 2026-10-04): tvos/standby.js keeps its
   // frame in a layer under the page, and Home goes see-through over it.
+  // Since 2026-10-09 a scene of the screensaver's own (Smiski, the flow,
+  // the aurora, the sky, a photo) rests under Home the same way, so Home
+  // always wears the screensaver it wakes from.
   function restKept() {
     if (!tv || !saver?.rest || sleeping()) return;
-    saver.rest({ scene: kept.scene });
+    const scene = SCENE_VIEWS[kept.scene] || (direct(kept.scene) ? { scene: kept.scene } : {});
+    const photo = kept.wallpaper
+      ? (ambient.wallpapers || []).find((w) => w.id === kept.wallpaper)?.src
+      : undefined;
+    saver.rest({ scene: scene.scene, photo });
   }
   // Start the kept screensaver. One that cannot show now (its pictures did
   // not load) gives way to Smiski, so an idle TV never stays lit.

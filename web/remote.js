@@ -118,6 +118,8 @@
   // tapped) or 'pad' (the dock's Pointer). A change on the TV puts it away.
   let shown = '';
   let walls = [], choices = {}, source = null, themes = [], layouts = {};
+  // The favourite and deleted themes (the Themes page, /wallpapers/themes).
+  let prefs = {favorites: [], deleted: []};
   let speed = Number(store.get('speed', 1.5));
   if (!(speed >= 0.5 && speed <= 3)) speed = 1.5;
 
@@ -1106,7 +1108,7 @@
     sized?.observe(seg);
   }
   sized?.observe(bar);
-  addEventListener('resize', () => { glideBar(null, null, true); for (const seg of $$('.seg')) glideSeg(seg, true); });
+  addEventListener('resize', () => { glideBar(null, null, true); for (const seg of $$('.seg')) glideSeg(seg, true); paintWall(); });
 
   for (const b of tabs) b.addEventListener('click', () => {
     haptic();
@@ -3437,13 +3439,44 @@
     const list = pool(a.scene === 'landscape' ? 'bing' : 'wallhaven');
     return list.find(w => w.id === a.wallpaper) || nowPick(list);
   }
-  function currentWall() {
+  // The room's photo: the one its photo screensaver shows, or would.
+  function photoWall() {
     if (!walls.length) return null;
     const tv = onTv();
     if (tv) return tv;
     const c = choice();
     if (c.rotate) return nowPick(pool(c.source)) || walls[0];
     return walls.find(w => w.id === c.id) || pool(c.source)[0] || walls[0];
+  }
+  // The phone wears the room's screensaver (Chris, 2026-10-09: the phone
+  // "doesn't match up to the screensaver from the theme"). A theme, a Smiski
+  // clip or a drawn scene shows its poster (design/screensavers/posters,
+  // made by tools/theme_posters.mjs): what the TV shows asleep, or what
+  // rests under its home screen once awake, else the room's pick. Only the
+  // photo screensaver shows a photo, as before. A phone held upright gets
+  // the poster cut for it (-tall).
+  const SCENE_POSTERS = ['smiski-day', 'smiski-night', 'smiski-dark', 'flow', 'aurora', 'sky'];
+  const smiskiNow = () => { const h = new Date().getHours(); return h < 6 || h >= 18 ? 'smiski-night' : 'smiski-day'; };
+  const posterId = id => id === 'smiski' ? smiskiNow() : SCENE_POSTERS.includes(id) || themes.some(t => t.id === id) ? id : null;
+  function saverShown() {
+    const a = here().status?.ambient;
+    for (const id of [a?.sleeping ? a.view : null, a?.under, room.key === 'living' ? a?.view : null])
+      if (id === 'photos' || posterId(id)) return id;
+    return choice().saver;
+  }
+  const noPoster = new Set();
+  function posterWall() {
+    const id = saverShown(), p = id === 'photos' ? null : posterId(id);
+    if (!p) return null;
+    const big = '/tvos/themes/posters/' + p + (innerHeight > innerWidth ? '-tall' : '') + '.jpg';
+    // A poster not made yet falls back to the tile the Settings page shows.
+    const small = /^\d\d-/.test(p) ? '/tvos/themes/thumbs/' + p + '.jpg' : p.startsWith('smiski') ? '/tvos/video/' + p + '.jpg' : '';
+    const src = noPoster.has(big) ? small : big;
+    if (!src || noPoster.has(src)) return null;
+    return {id: 'saver:' + src, phone: src, sample: src, own: true, saver: id, from: 'saver', title: saverLabel(id)};
+  }
+  function currentWall() {
+    return posterWall() || photoWall();
   }
   async function loadWalls() {
     try {
@@ -3452,9 +3485,11 @@
       choices = got.rooms || {};
       themes = got.themes || [];
       layouts = got.layouts || {};
+      if (got.prefs) prefs = got.prefs;
     } catch { /* keep what we have */ }
     paintWall();
     if (panel === 'settings') paintSettings();
+    paintGallery();
   }
   function paintWall() {
     const w = currentWall();
@@ -3466,7 +3501,10 @@
       if (shownWall !== w.id) return;
       imgs[layer].classList.remove('on'); next.classList.add('on'); layer = 1 - layer;
     };
-    next.onerror = () => { if (shownWall === w.id) shownWall = null; };
+    next.onerror = () => {
+      if (w.own) noPoster.add(w.phone);
+      if (shownWall === w.id) { shownWall = null; if (w.own) paintWall(); }
+    };
     next.src = w.phone;
     theme(w);
   }
@@ -3475,6 +3513,12 @@
     const box = $('#credit'), want = panel === null && Boolean(w);
     reveal(box, want, 'credit');
     if (!want) return;
+    if (w.own) {
+      $('#credit-title').textContent = w.title;
+      $('#credit-line').textContent = 'Screensaver on the ' + room.tv;
+      $('#credit-tv').textContent = '';
+      return;
+    }
     const art = w.from !== 'bing';
     const title = w.title || (art ? 'Curated art' : 'Bing photo');
     $('#credit-title').textContent = title.charAt(0).toUpperCase() + title.slice(1);
@@ -3509,7 +3553,7 @@
   }
   async function sample(w) {
     try {
-      const r = await fetch('/photo?src=' + encodeURIComponent(w.sample), {credentials: 'same-origin',
+      const r = await fetch(w.own ? w.sample : '/photo?src=' + encodeURIComponent(w.sample), {credentials: 'same-origin',
         headers: TOKEN ? {Authorization: 'Bearer ' + TOKEN} : {}, signal: AbortSignal.timeout(20000)});
       if (!r.ok) return null;
       const bmp = await createImageBitmap(await r.blob());
@@ -3534,7 +3578,7 @@
       x += Math.cos(h) * wgt; y += Math.sin(h) * wgt; weight += wgt;
     }
     light /= n || 1;
-    const glass = (0.2 + light * 0.28).toFixed(2), scrim = (0.04 + light * 0.14).toFixed(2);
+    const glass = (0.2 + light * 0.28).toFixed(2), scrim = (0.04 + light * 0.24).toFixed(2);
     const top = topOf(d);
     if (weight / (n || 1) < 0.02) return {accent: '#ffd2a1', glass, scrim, top};
     let hue = Math.atan2(y, x) * 180 / Math.PI;
@@ -3566,6 +3610,8 @@
   // the Smiski clips, taking turns by the hour or one held up, and the
   // three drawn scenes with the fifty themes after them.
   const isPhotos = s => s === 'bing' || s === 'wallhaven';
+  function isFav(id) { return prefs.favorites.includes(id); }
+  function isGone(id) { return prefs.deleted.includes(id); }
   const photoSource = () => isPhotos(source) ? source : choice().source || 'bing';
   const tabOf = id => id === 'photos' ? null : id.startsWith('smiski') ? 'smiski' : 'themes';
   const SMISKI = [['smiski', 'Auto'], ['smiski-day', 'Day'], ['smiski-night', 'Night'], ['smiski-dark', 'Dark']];
@@ -3573,8 +3619,14 @@
   function saverTiles(tab) {
     // The themes come newest first (the Mini sends them so), and the three
     // drawn scenes, the oldest of all, close the row.
-    if (tab === 'themes') return [...themes.map(t => ({id: t.id, name: t.name, img: '/tvos/themes/thumbs/' + t.id + '.jpg'})),
-      ...DRAWN.map(([id, name]) => ({id, name}))];
+    // A favourite comes first; a deleted theme is left out, unless it is
+    // the one the TV rests on.
+    if (tab === 'themes') {
+      const saver = choice().saver, kept = themes.filter(t => !isGone(t.id) || t.id === saver);
+      return [...kept.filter(t => isFav(t.id)), ...kept.filter(t => !isFav(t.id))]
+        .map(t => ({id: t.id, name: t.name, img: '/tvos/themes/thumbs/' + t.id + '.jpg', fav: isFav(t.id)}))
+        .concat(DRAWN.map(([id, name]) => ({id, name})));
+    }
     // Auto wears the clip the hour would play: day from 6 AM to 6 PM.
     const h = new Date().getHours(), now = h < 6 || h >= 18 ? 'smiski-night' : 'smiski-day';
     return SMISKI.map(([id, name]) => ({id, name, img: '/tvos/video/' + (id === 'smiski' ? now : id) + '.jpg'}));
@@ -3588,15 +3640,22 @@
     $('#wall-note').textContent = photos ? 'Picking one shows it on the ' + room.tv + ' as its screensaver, and here behind the glass.'
       : 'What the ' + room.tv + ' shows when it rests.';
     for (const b of $$('[data-source]')) b.setAttribute('aria-pressed', String(b.dataset.source === source));
-    const showing = currentWall();
+    const showing = photoWall();
     const list = photos ? pool(source).slice(0, 24) : saverTiles(source);
-    const key = [room.key, source, list.map(w => w.id + (w.img || '')).join()].join('|');
+    const key = [room.key, source, list.map(w => w.id + (w.img || '') + (w.fav ? '*' : '')).join()].join('|');
     if (key !== wallsKey) {
       wallsKey = key;
       $('#walls').classList.toggle('wide', !photos);
+      // A tile shows the theme's poster, sharper than the small still,
+      // and the small still until a poster is made.
+      const pic = t => {
+        const img = el('img', {src: tileSrc(t.id), alt: '', loading: 'lazy', decoding: 'async'});
+        img.onerror = () => { img.onerror = null; if (t.img) img.src = t.img; else img.replaceWith(el('i', {class: 'drawn ' + t.id})); };
+        return img;
+      };
       refill($('#walls'), !photos ? list.map(t => el('button', {type: 'button', class: 'wall-pick',
-        'data-saver': t.id, 'aria-label': t.name, onclick: () => pickSaver(t)},
-      t.img ? el('img', {src: t.img, alt: '', loading: 'lazy', decoding: 'async'}) : el('i', {class: 'drawn ' + t.id}),
+        'data-saver': t.id, 'aria-label': t.name + (t.fav ? ', a favorite' : ''), onclick: () => pickSaver(t)},
+      pic(t), t.fav ? el('i', {class: 'fav'}, icon('star', 's12')) : null,
       el('span', {}, t.name)))
         : (list.length ? list.map(w => el('button', {type: 'button', class: 'wall-pick',
           'data-id': w.id, 'aria-label': w.title || w.credit || 'Wallpaper', onclick: () => pickWall(w)},
@@ -4069,6 +4128,195 @@
     shownWall = null;
     paintWall(); paintSettings();
   }
+  // ========================================================== Themes page
+  // Every screensaver, big (Chris, 2026-10-09: "a page ... where I can
+  // favorite and delete themes I don't like", and a picker "more expanded
+  // and more easily viewable on mobile"). Full screen on a phone, where a
+  // theme opens over the grid; on a laptop the open theme stands beside the
+  // grid. A favourite comes first here, in Settings, and in both TVs' Left
+  // and Right. A deleted theme leaves all three and waits under Deleted.
+  // The Mini keeps both lists (/wallpapers/themes), one for both rooms.
+  // #themes in the address opens the page.
+  const gallery = $('#gallery');
+  let gFilter = 'all', gOpen = null, gKey = '';
+  const gBig = () => store.get('galleryBig', true);
+  const BUILT = [...SMISKI.map(([id, name]) => ({id, name: id === 'smiski' ? 'Smiski' : 'Smiski ' + name.toLowerCase(), group: 'Smiski', built: true,
+    pitch: id === 'smiski' ? 'Smiski figurines by a stream: the day clip from 6 AM to 6 PM, the night clips after.' : ''})),
+  ...DRAWN.map(([id, name]) => ({id, name, group: 'Scenes', built: true, pitch: {flow: 'Particles of light circling a slow ring.',
+    aurora: 'Ribbons of green and blue over a starry sky.', sky: 'The night sky, a big moon and shooting stars.'}[id]}))];
+  const gItems = () => [...themes.map(t => ({...t})), ...BUILT];
+  function posterOf(id) { return posterId(id) || id; }
+  function tileSrc(id) { return '/tvos/themes/posters/' + posterOf(id) + '-tile.jpg'; }
+  // A poster not made yet: the small tile from Settings, or the drawn one.
+  function tileFallback(img, id) {
+    img.onerror = null;
+    const p = posterOf(id);
+    if (/^\d\d-/.test(p)) img.src = '/tvos/themes/thumbs/' + p + '.jpg';
+    else if (p.startsWith('smiski')) img.src = '/tvos/video/' + p + '.jpg';
+    else img.replaceWith(el('i', {class: 'drawn ' + p}));
+  }
+  // Which TVs rest on a theme now.
+  const usedBy = id => Object.values(ROOMS).filter(r => !LOCK && (choices[r.lights]?.saver || 'smiski') === id).map(r => r.name);
+  function gList() {
+    const all = gItems();
+    if (gFilter === 'deleted') return all.filter(t => isGone(t.id));
+    const live = all.filter(t => !isGone(t.id));
+    if (gFilter === 'fav') return prefs.favorites.map(id => live.find(t => t.id === id)).filter(Boolean);
+    if (gFilter.startsWith('group:')) return live.filter(t => t.group === gFilter.slice(6));
+    // All: the favourites first, in the order they were starred, then the
+    // rest newest first, with Smiski and the drawn scenes last.
+    return [...prefs.favorites.map(id => live.find(t => t.id === id)).filter(Boolean), ...live.filter(t => !isFav(t.id))];
+  }
+  function paintFilters() {
+    const all = gItems(), live = all.filter(t => !isGone(t.id));
+    const groups = [...new Set(live.map(t => t.group).filter(Boolean))];
+    const count = g => live.filter(t => t.group === g).length;
+    const chips = [['all', 'All', live.length], ['fav', 'Favorites', prefs.favorites.filter(id => live.some(t => t.id === id)).length],
+      ...groups.map(g => ['group:' + g, g, count(g)]), ['deleted', 'Deleted', prefs.deleted.length]]
+      .filter(([k, , n]) => k === 'all' || k === gFilter || n > 0);
+    if (!chips.some(([k]) => k === gFilter)) gFilter = 'all';
+    refill($('#gallery-filters'), chips.map(([k, label, n]) => el('button', {type: 'button', 'aria-pressed': String(k === gFilter),
+      onclick: () => { gFilter = k; paintGallery(); $('#gallery-grid').scrollTop = 0; }}, label, el('span', {class: 'n'}, String(n)))));
+  }
+  function gTile(t) {
+    const fav = isFav(t.id), gone = isGone(t.id), used = usedBy(t.id);
+    const img = el('img', {src: tileSrc(t.id), alt: '', loading: 'lazy', decoding: 'async'});
+    img.onerror = () => tileFallback(img, t.id);
+    return el('div', {class: 'g-tile' + (gOpen === t.id ? ' open' : ''), role: 'listitem', 'data-id': t.id},
+      el('button', {type: 'button', class: 'g-open', 'aria-label': t.name + (used.length ? ', on the ' + used.join(' and ') + ' TV' : ''),
+        'aria-current': gOpen === t.id ? 'true' : null, onclick: () => openGalleryTheme(t.id)},
+        el('span', {class: 'g-pic'}, img, used.length ? el('span', {class: 'g-used'}, used.join(' · ')) : null),
+        el('span', {class: 'g-name'}, t.name),
+        el('span', {class: 'g-meta'}, t.group || '')),
+      t.built || LOCK ? null : el('span', {class: 'g-marks'},
+        gone ? null : el('button', {type: 'button', class: 'g-mark g-star', 'aria-pressed': String(fav), 'aria-label': (fav ? 'Unfavorite ' : 'Favorite ') + t.name,
+          onclick: () => setPref(t, {favorite: !fav})}, icon('star', 's18')),
+        el('button', {type: 'button', class: 'g-mark g-trash', 'aria-label': (gone ? 'Restore ' : 'Delete ') + t.name,
+          onclick: () => setPref(t, {deleted: !gone})}, icon(gone ? 'undo' : 'trash', 's18'))));
+  }
+  function paintGallery() {
+    if (!gallery.open) return;
+    gallery.classList.toggle('small', !gBig());
+    for (const b of $$('.g-size [data-size]')) b.setAttribute('aria-pressed', String((b.dataset.size === 'big') === gBig()));
+    paintFilters();
+    const list = gList();
+    const key = JSON.stringify([gFilter, gBig(), gOpen, prefs, list.map(t => t.id), Object.values(ROOMS).map(r => choices[r.lights]?.saver)]);
+    if (key !== gKey) {
+      gKey = key;
+      refill($('#gallery-grid'), list.length ? list.map(gTile)
+        : [el('p', {class: 'note g-empty'}, gFilter === 'fav' ? 'Tap the star on a theme to keep it here.' : 'Nothing here.')]);
+    }
+    paintDetail();
+  }
+  // The open theme: a live preview (the theme itself, running, with its
+  // sample clock and cards), what it is, and what to do with it.
+  let gShown = '';
+  function paintDetail() {
+    const box = $('#gallery-detail'), t = gItems().find(x => x.id === gOpen);
+    gallery.classList.toggle('detail', Boolean(t));
+    box.hidden = !t;
+    if (!t) { if (gShown) { $('#gd-preview').replaceChildren(); gShown = ''; } return; }
+    if (gShown !== t.id) {
+      gShown = t.id;
+      const p = posterOf(t.id);
+      const still = el('img', {src: '/tvos/themes/posters/' + p + '.jpg', alt: ''});
+      still.onerror = () => tileFallback(still, t.id);
+      $('#gd-preview').replaceChildren(t.built
+        ? (p.startsWith('smiski') ? el('video', {src: '/tvos/video/' + p + '.mp4', muted: true, autoplay: true, loop: true, playsinline: true, poster: '/tvos/video/' + p + '.jpg'}) : still)
+        : el('iframe', {src: '/tvos/themes/' + t.id + '.html?quiet', title: t.name + ' preview', tabindex: '-1', loading: 'lazy', scrolling: 'no'}));
+      const v = $('#gd-preview video');
+      if (v) { v.muted = true; v.play()?.catch(() => {}); }
+    }
+    const used = usedBy(t.id), fav = isFav(t.id), gone = isGone(t.id);
+    $('#gd-name').textContent = t.name;
+    $('#gd-group').textContent = [t.group, used.length ? 'On the ' + used.join(' and ') + ' TV' : ''].filter(Boolean).join(' · ');
+    $('#gd-pitch').textContent = t.pitch || '';
+    $('#gd-rooms').hidden = Boolean(LOCK);
+    for (const b of $$('#gd-rooms [data-g-room]')) b.setAttribute('aria-pressed', String(b.dataset.gRoom === room.key));
+    const here = usedBy(t.id).includes(room.name);
+    $('#gd-use').textContent = here ? 'On the ' + room.tv + ' now' : 'Use on the ' + room.tv;
+    $('#gd-use').disabled = here || gone;
+    $('#gd-fav').hidden = $('#gd-del').hidden = Boolean(t.built || LOCK);
+    $('#gd-fav').setAttribute('aria-pressed', String(fav));
+    $('#gd-fav').disabled = gone;
+    $('#gd-fav span').textContent = fav ? 'Favorite' : 'Favorite';
+    $('#gd-del span').textContent = gone ? 'Restore' : 'Delete';
+    $('#gd-del use').setAttribute('href', gone ? '#i-undo' : '#i-trash');
+  }
+  function openGalleryTheme(id) {
+    gOpen = gOpen === id && wide ? null : id;
+    paintGallery();
+    if (gOpen && !wide) $('#gallery-detail').scrollTop = 0;
+  }
+  async function setPref(t, change) {
+    const was = {favorites: [...prefs.favorites], deleted: [...prefs.deleted]};
+    // Shown at once; put back if the Mini says no.
+    if ('favorite' in change) {
+      prefs.favorites = change.favorite ? [...prefs.favorites.filter(x => x !== t.id), t.id] : prefs.favorites.filter(x => x !== t.id);
+      if (change.favorite) prefs.deleted = prefs.deleted.filter(x => x !== t.id);
+    }
+    if ('deleted' in change) {
+      prefs.deleted = change.deleted ? [...prefs.deleted.filter(x => x !== t.id), t.id] : prefs.deleted.filter(x => x !== t.id);
+      if (change.deleted) prefs.favorites = prefs.favorites.filter(x => x !== t.id);
+    }
+    if (change.deleted && gOpen === t.id && gFilter !== 'deleted' && !wide) gOpen = null;
+    haptic();
+    paintGallery(); paintSettings();
+    try {
+      const out = await call('/wallpapers/themes', {theme: t.id, ...change});
+      if (out.ok === false) throw new Error(failed(out, 'That was not saved.'));
+      if (out.prefs) prefs = out.prefs;
+      const used = usedBy(t.id);
+      say('deleted' in change ? (change.deleted ? 'Deleted ' + t.name + (used.length ? '. The ' + used.join(' and ') + ' TV keeps it until you pick another' : '') : t.name + ' is back')
+        : (change.favorite ? t.name + ' is a favorite' : t.name + ' is not a favorite'));
+    } catch (e) {
+      prefs = was;
+      say(e.message, true);
+    }
+    paintGallery(); paintSettings();
+  }
+  function openGallery(id = null) {
+    if (LOCK) return;
+    gOpen = id; gKey = '';
+    openSheet(gallery);
+    gallery.focus({preventScroll: true});
+    paintGallery();
+    if (!themes.length) loadWalls();
+  }
+  function closeGallery() {
+    closeSheet(gallery);
+    setTimeout(() => { if (!gallery.open) { $('#gd-preview').replaceChildren(); gShown = ''; } }, 200);
+    if (location.hash === '#themes') try { history.replaceState(null, '', location.pathname + location.search); } catch { /* file preview */ }
+  }
+  for (const b of $$('[data-gallery]')) {
+    b.hidden = Boolean(LOCK);
+    b.addEventListener('click', () => openGallery(b.id === 'saver-themes' && /^\d\d-/.test(saverShown()) ? saverShown() : null));
+  }
+  $('#gallery-done').addEventListener('click', closeGallery);
+  $('#gd-back').addEventListener('click', () => { gOpen = null; paintGallery(); });
+  for (const b of $$('.g-size [data-size]')) b.addEventListener('click', () => { store.set('galleryBig', b.dataset.size === 'big'); gKey = ''; paintGallery(); });
+  for (const b of $$('#gd-rooms [data-g-room]')) b.addEventListener('click', () => { if (b.dataset.gRoom !== room.key) setRoom(b.dataset.gRoom); paintGallery(); });
+  $('#gd-use').addEventListener('click', async () => {
+    const t = gItems().find(x => x.id === gOpen);
+    if (!t) return;
+    $('#gd-use').disabled = true;
+    await pickSaver(t);
+    shownWall = null; paintWall(); gKey = ''; paintGallery();
+  });
+  $('#gd-fav').addEventListener('click', () => { const t = gItems().find(x => x.id === gOpen); if (t) setPref(t, {favorite: !isFav(t.id)}); });
+  $('#gd-del').addEventListener('click', () => { const t = gItems().find(x => x.id === gOpen); if (t) setPref(t, {deleted: !isGone(t.id)}); });
+  // A click on the shade around the page (on a laptop) closes it.
+  gallery.addEventListener('click', e => {
+    if (e.target !== gallery) return;
+    const r = gallery.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeGallery();
+  });
+  gallery.addEventListener('cancel', e => {
+    e.preventDefault();
+    if (gOpen && !wide) { gOpen = null; paintGallery(); } else closeGallery();
+  });
+  if (location.hash === '#themes' && !LOCK) setTimeout(() => openGallery(), 0);
+
   $('#rotate').addEventListener('change', async e => {
     const on = e.target.checked;
     try {
@@ -4077,7 +4325,7 @@
         await wallToTv('Start the changing pictures');
       } else {
         // Keep the picture on screen now, here and on the TV.
-        const w = currentWall();
+        const w = photoWall();
         await saveChoice(w ? {id: w.id} : {rotate: false, source: photoSource()});
         say('The picture stays put');
       }

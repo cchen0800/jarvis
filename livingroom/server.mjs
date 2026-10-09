@@ -621,7 +621,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         const file=path==='/tv'?'tv.html':path==='/'||path==='/remote'?'remote.html':path.slice(1);
         const type=file.endsWith('.css')?'text/css':file.endsWith('.js')?'text/javascript':'text/html';
         return respond(200,readFileSync(shared(file),'utf8'),{'Content-Type':type+'; charset=utf-8',
-          'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://www.bing.com https://w.wallhaven.cc https://th.wallhaven.cc https://i.scdn.co; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
+          'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://www.bing.com https://w.wallhaven.cc https://th.wallhaven.cc https://i.scdn.co; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
       }
       // The games: one page for the list and for each game, and its scripts.
       const gameHere=req.method==='GET' && gameAt('http://127.0.0.1:'+server.address().port+path,server.address().port);

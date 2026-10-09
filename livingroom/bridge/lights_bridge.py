@@ -138,7 +138,8 @@ def ambient(call):
     """Fixed read requests only. No caller-supplied paths, files or music actions."""
     from urllib.parse import urlparse
     import time
-    out = {"ok": True, "weather": None, "wallpapers": [], "music": None, "headlines": [], "layouts": {}}
+    out = {"ok": True, "weather": None, "wallpapers": [], "music": None, "headlines": [], "layouts": {},
+           "themePrefs": {"favorites": [], "deleted": []}}
     try:
         w = call("/weather", None)
         now, day = w.get("now") or {}, (w.get("days") or [{}])[0]
@@ -172,6 +173,14 @@ def ambient(call):
         kept = json.loads((Path.home() / "apps/homectl/var/theme_layouts.json").read_text())
         out["layouts"] = {k: v for k, v in list(kept.items())[:99]
                           if isinstance(k, str) and re.match(r"^\d\d-[a-z0-9-]{1,56}$", k) and isinstance(v, str) and ok.match(v)}
+    except Exception:
+        pass
+    # The favourite and deleted themes (homectl/wallpapers.py keeps the file).
+    try:
+        import re
+        kept = json.loads((Path.home() / "apps/homectl/var/theme_prefs.json").read_text())
+        out["themePrefs"] = {k: [i for i in kept.get(k, []) if isinstance(i, str) and re.match(r"^\d\d-[a-z0-9-]{1,56}$", i)][:99]
+                             for k in ("favorites", "deleted")}
     except Exception:
         pass
     try:
