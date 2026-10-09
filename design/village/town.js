@@ -39,7 +39,7 @@
 // shadows) are one picture seen from above. So the whole island is a few draws.
 import * as THREE from 'three';
 import {paint, paintMap, fuse, FALL, SUN, GLOW} from './ink.js';
-import {shore, sand, coast, soil, high, howFarOut, tierAt, rim, rimAt, tierOf, waterAt, LAND, COAST, WATER, SEA, QUAY, STEPS, PIER, BOATS, HULL, BRIDGE,
+import {MIDDLE, shore, sand, coast, soil, high, howFarOut, tierAt, rim, rimAt, tierOf, waterAt, LAND, COAST, WATER, SEA, QUAY, STEPS, PIER, BOATS, HULL, BRIDGE,
   TIERS, STAIRS, RIVER, POOLS, KNOLLS, ISLETS, TOWER, LIGHT, PEAK, MILL, FENCES, FIELDS, SANDS,
   MAIN, CROSS, UPPER, PROM, SQUARE, POND, SKATE, RAMP, RAIL, STALLS, PLAY, HOUSES, HOUSE, DOOR, DOORS,
   LAMPS, BENCHES, NODES, EDGES, STREETS, PLACES, STARTS, ROCKS, BOLLARDS, SEAT,
@@ -2122,20 +2122,27 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
   if (clouds) {
     const white = paint(pal.cloud, {shade: pal.cloudShade, rim: 0.7});
     for (let i = 0; i < 30; i++) {
-      const a = (i / 30 + rnd() * 0.02) * TAU, far = 118 + rnd() * 44, cloud = new THREE.Group();
+      const a = (i / 30 + rnd() * 0.02) * TAU, far = 96 + rnd() * 30, cloud = new THREE.Group();
       for (const [dx, dy, dz, r] of [[0, 0, 0, 1], [1.05, -0.14, 0.1, 0.72], [-1.0, -0.16, 0.05, 0.66], [0.45, 0.08, -0.5, 0.7], [-0.45, -0.06, 0.5, 0.6], [1.75, -0.24, 0.2, 0.42], [-1.65, -0.26, 0.15, 0.4]]) {
         const puff = solid(new THREE.SphereGeometry(r, 20, 12), white, dx, dy, dz);
         puff.scale.y = 0.6;
         puff.layers.set(1);
         cloud.add(puff);
       }
-      cloud.position.set(Math.cos(a) * far, -12 - rnd() * 24 - (far - 118) * 0.35, Math.sin(a) * far);
+      // Just over the sea, never under it: past the haze the sea is faded, so a
+      // cloud there sits in the sky from every height of the camera. Under the
+      // sea a low camera (the game camera, a hand that tilts it up) saw none.
+      cloud.position.set(Math.cos(a) * far, SEA + 2 + rnd() * 4, Math.sin(a) * far);
       cloud.rotation.y = -a + Math.PI / 2;   // its long side faces the island
       cloud.scale.setScalar(4.6 + rnd() * 4.2);
       sky.add(cloud);
+      fuse(cloud);
     }
-    fuse(sky);
   }
+  // The ring turns round the middle of all the islands, not the town's
+  // island: round the town, the city's side of it lay inside the sea that
+  // is not yet faded, under the water, and that side had no clouds.
+  sky.position.set(MIDDLE[0], 0, MIDDLE[1]);
   town.add(sky);
 
   // ---- the lights of the night (D002b) ----
@@ -2224,6 +2231,17 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
   town.userData.trees = trees;   // [x, z, size] of each tree, for close.js `plant` (FD003)
   town.userData.haze = (from, to) => { sea.material.uniforms.uFade.value.set(from, to); };
   town.userData.sky = row => { heaven.material.uniforms.uRow.value = row; };
+  // Only the clouds on the far side of the islands from the camera: the ring
+  // stands over the sea, so a low camera would see the near side of it in
+  // front of the islands, at the bottom of the picture.
+  const cloudAt = new THREE.Vector3();
+  town.userData.clouds = (x, z) => {
+    const ax = MIDDLE[0] - x, az = MIDDLE[1] - z;
+    for (const cloud of sky.children) {
+      cloud.getWorldPosition(cloudAt);
+      cloud.visible = (cloudAt.x - MIDDLE[0]) * ax + (cloudAt.z - MIDDLE[1]) * az > 0;
+    }
+  };
   town.userData.tick = t => {
     sea.material.uniforms.uTime.value = t;
     sky.rotation.y = t * 0.003;

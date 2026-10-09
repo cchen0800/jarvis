@@ -80,13 +80,21 @@ export function makeSky(canvas) {
   const stars = document.createElement('div');
   // 70 stars at fixed places (the same on every TV), one dot each, over the
   // top of a stage `w` wide and `h` high (a phone held tall has more sky).
+  // With `round` (the web page) they slide as the camera turns, as the sun
+  // and the moon do. They are sown again one stage to the right, so the
+  // picture shows two halves of one pattern that repeats round the sky
+  // every stage's width: a sky 10 stages wide would be a 19,000 dot layer.
   let sown = '';
-  const sow = (w, h) => {
-    if (sown === `${w}x${h}`) return;
-    sown = `${w}x${h}`;
+  const sow = (w, h, round = 0) => {
+    if (sown === `${w}x${h}x${round}`) return;
+    sown = `${w}x${h}x${round}`;
     let seed = 9;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, dots = [], tall = 520 * h / 1080;
-    for (let i = 0; i < 70; i++) dots.push(`${Math.round(rnd() * w)}px ${Math.round(rnd() * tall)}px 0 ${rnd() < 0.2 ? 2 : 1}px #fff`);
+    for (let i = 0; i < 70; i++) {
+      const x = Math.round(rnd() * w), y = Math.round(rnd() * tall), big = rnd() < 0.2 ? 2 : 1;
+      dots.push(`${x}px ${y}px 0 ${big}px #fff`);
+      if (round) dots.push(`${x + w}px ${y}px 0 ${big}px #fff`);
+    }
     stars.style.boxShadow = dots.join(',');
   };
   stars.style.cssText = 'position:absolute;left:0;top:0;width:2px;height:2px;border-radius:50%;opacity:0';
@@ -106,10 +114,14 @@ export function makeSky(canvas) {
     // `inPicture` is true when the 3D picture draws the tint itself (ink.js
     // `plain`, D002b): then this layer stays off, or the town is dark twice.
     // `w` and `h` are the stage's size (1920 by 1080 on a TV). `discs: false`
-    // leaves the sun and moon to the 3D picture (makeBodies).
-    show(p, row, inPicture = false, {w = 1920, h = 1080, discs = true} = {}) {
+    // leaves the sun and moon to the 3D picture (makeBodies). `turn` and
+    // `across` (the camera's turn, and how many degrees the picture spans
+    // from side to side) turn the stars with the camera.
+    show(p, row, inPicture = false, {w = 1920, h = 1080, discs = true, turn = null, across = 0} = {}) {
       row = Math.max(0, Math.round(row));
-      sow(w, h);
+      const round = turn !== null && across > 0;
+      sow(w, h, round);
+      if (round) set(stars, 'stars:transform', `translateX(${Math.round(((turn / across * w) % w + w) % w) - w}px)`);
       const [r, g, b] = tint(p);
       set(shade, 'shade:background', `rgb(${r},${g},${b})`);
       set(shade, 'shade:display', (p.dark || p.warm) && !inPicture ? '' : 'none');
@@ -133,6 +145,10 @@ export function makeSky(canvas) {
 // on the GLOW layer (ink.js `plain`), so the night's tint does not darken
 // it. Low in the sky the sun is warmer. `THREE` comes from the page, so this
 // file still loads in Node (town_sim.mjs reads `phase`).
+// How far round the sky the web page's sun and moon go from rising to
+// setting, in degrees of the camera's turn.
+export const BODY_SPAN = 120;
+
 export function makeBodies(THREE, layer) {
   const QUAD = `uniform vec2 uAt, uHalf; varying vec2 vUv; varying float vY;
     void main() { vUv = position.xy; vec2 p = uAt + position.xy * uHalf; vY = p.y; gl_Position = vec4(p, 0.99999, 1.0); }`;
@@ -160,16 +176,31 @@ export function makeBodies(THREE, layer) {
     gl_FragColor = vec4(c, max(1.0 - smoothstep(0.97, 1.0, r), 0.35 * (1.0 - smoothstep(0.78, 1.51, r))));`);
   const group = new THREE.Group();
   group.add(sun, moon);
+  const far = new THREE.Vector3(), ahead = new THREE.Vector3();
   return {
     group,
     // `p` is the sky now (`phase`), or null to draw neither; the rest as
-    // makeSky's `show`.
-    show(p, row, w, h) {
+    // makeSky's `show`. With `camera`, each one keeps its own place in the
+    // world, so it moves across the picture as the camera turns (Chris,
+    // 2026-10-09: "make the sun move when i turn the camera"). Its way over
+    // the sky spans BODY_SPAN degrees round, and at its top it stands where
+    // the camera looks at turn 0. Off to the side or behind, it is not drawn.
+    show(p, row, w, h, camera = null) {
       row = Math.max(0, Math.round(row));
+      if (camera) camera.getWorldDirection(ahead);
       for (const [m, k, half, disc] of [[sun, p && p.sun, 75, 75], [moon, p && p.moon, 110, 55]]) {
         m.visible = row > 0 && typeof k === 'number';
         if (!m.visible) continue;
-        const [x, y] = arc(k, row, w, h, disc + 52), u = m.material.uniforms;
+        let [x, y] = arc(k, row, w, h, disc + 52);
+        const u = m.material.uniforms;
+        if (camera) {
+          const a = (180 - (k - 0.5) * BODY_SPAN) * Math.PI / 180;
+          far.set(Math.sin(a), 0, Math.cos(a));
+          if (far.dot(ahead) <= 0) { m.visible = false; continue; }
+          far.multiplyScalar(1000).add(camera.position).project(camera);
+          x = (far.x + 1) / 2 * w;
+          if (Math.abs(far.x) > 1 + half / w * 2) { m.visible = false; continue; }
+        }
         u.uAt.value.set(x / w * 2 - 1, 1 - y / h * 2);
         u.uHalf.value.set(half / w * 2, half / h * 2);
         u.uCut.value = 1 - row / h * 2;

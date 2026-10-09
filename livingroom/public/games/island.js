@@ -2809,7 +2809,7 @@ const town = (() => {
 // the colours of the ground (grass, sand, stone, water, streets, paths, soft
 // shadows) are one picture seen from above. So the whole island is a few draws.
 const {paint, paintMap, fuse, FALL, SUN, GLOW} = ink;
-const {shore, sand, coast, soil, high, howFarOut, tierAt, rim, rimAt, tierOf, waterAt, LAND, COAST, WATER, SEA, QUAY, STEPS, PIER, BOATS, HULL, BRIDGE,
+const {MIDDLE, shore, sand, coast, soil, high, howFarOut, tierAt, rim, rimAt, tierOf, waterAt, LAND, COAST, WATER, SEA, QUAY, STEPS, PIER, BOATS, HULL, BRIDGE,
   TIERS, STAIRS, RIVER, POOLS, KNOLLS, ISLETS, TOWER, LIGHT, PEAK, MILL, FENCES, FIELDS, SANDS,
   MAIN, CROSS, UPPER, PROM, SQUARE, POND, SKATE, RAMP, RAIL, STALLS, PLAY, HOUSES, HOUSE, DOOR, DOORS,
   LAMPS, BENCHES, NODES, EDGES, STREETS, PLACES, STARTS, ROCKS, BOLLARDS, SEAT,
@@ -4892,20 +4892,27 @@ function buildTown(pal, {clouds = true, map = 3400} = {}) {
   if (clouds) {
     const white = paint(pal.cloud, {shade: pal.cloudShade, rim: 0.7});
     for (let i = 0; i < 30; i++) {
-      const a = (i / 30 + rnd() * 0.02) * TAU, far = 118 + rnd() * 44, cloud = new THREE.Group();
+      const a = (i / 30 + rnd() * 0.02) * TAU, far = 96 + rnd() * 30, cloud = new THREE.Group();
       for (const [dx, dy, dz, r] of [[0, 0, 0, 1], [1.05, -0.14, 0.1, 0.72], [-1.0, -0.16, 0.05, 0.66], [0.45, 0.08, -0.5, 0.7], [-0.45, -0.06, 0.5, 0.6], [1.75, -0.24, 0.2, 0.42], [-1.65, -0.26, 0.15, 0.4]]) {
         const puff = solid(new THREE.SphereGeometry(r, 20, 12), white, dx, dy, dz);
         puff.scale.y = 0.6;
         puff.layers.set(1);
         cloud.add(puff);
       }
-      cloud.position.set(Math.cos(a) * far, -12 - rnd() * 24 - (far - 118) * 0.35, Math.sin(a) * far);
+      // Just over the sea, never under it: past the haze the sea is faded, so a
+      // cloud there sits in the sky from every height of the camera. Under the
+      // sea a low camera (the game camera, a hand that tilts it up) saw none.
+      cloud.position.set(Math.cos(a) * far, SEA + 2 + rnd() * 4, Math.sin(a) * far);
       cloud.rotation.y = -a + Math.PI / 2;   // its long side faces the island
       cloud.scale.setScalar(4.6 + rnd() * 4.2);
       sky.add(cloud);
+      fuse(cloud);
     }
-    fuse(sky);
   }
+  // The ring turns round the middle of all the islands, not the town's
+  // island: round the town, the city's side of it lay inside the sea that
+  // is not yet faded, under the water, and that side had no clouds.
+  sky.position.set(MIDDLE[0], 0, MIDDLE[1]);
   town.add(sky);
 
   // ---- the lights of the night (D002b) ----
@@ -4994,6 +5001,17 @@ function buildTown(pal, {clouds = true, map = 3400} = {}) {
   town.userData.trees = trees;   // [x, z, size] of each tree, for close.js `plant` (FD003)
   town.userData.haze = (from, to) => { sea.material.uniforms.uFade.value.set(from, to); };
   town.userData.sky = row => { heaven.material.uniforms.uRow.value = row; };
+  // Only the clouds on the far side of the islands from the camera: the ring
+  // stands over the sea, so a low camera would see the near side of it in
+  // front of the islands, at the bottom of the picture.
+  const cloudAt = new THREE.Vector3();
+  town.userData.clouds = (x, z) => {
+    const ax = MIDDLE[0] - x, az = MIDDLE[1] - z;
+    for (const cloud of sky.children) {
+      cloud.getWorldPosition(cloudAt);
+      cloud.visible = (cloudAt.x - MIDDLE[0]) * ax + (cloudAt.z - MIDDLE[1]) * az > 0;
+    }
+  };
   town.userData.tick = t => {
     sea.material.uniforms.uTime.value = t;
     sky.rotation.y = t * 0.003;
@@ -7269,13 +7287,21 @@ function makeSky(canvas) {
   const stars = document.createElement('div');
   // 70 stars at fixed places (the same on every TV), one dot each, over the
   // top of a stage `w` wide and `h` high (a phone held tall has more sky).
+  // With `round` (the web page) they slide as the camera turns, as the sun
+  // and the moon do. They are sown again one stage to the right, so the
+  // picture shows two halves of one pattern that repeats round the sky
+  // every stage's width: a sky 10 stages wide would be a 19,000 dot layer.
   let sown = '';
-  const sow = (w, h) => {
-    if (sown === `${w}x${h}`) return;
-    sown = `${w}x${h}`;
+  const sow = (w, h, round = 0) => {
+    if (sown === `${w}x${h}x${round}`) return;
+    sown = `${w}x${h}x${round}`;
     let seed = 9;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, dots = [], tall = 520 * h / 1080;
-    for (let i = 0; i < 70; i++) dots.push(`${Math.round(rnd() * w)}px ${Math.round(rnd() * tall)}px 0 ${rnd() < 0.2 ? 2 : 1}px #fff`);
+    for (let i = 0; i < 70; i++) {
+      const x = Math.round(rnd() * w), y = Math.round(rnd() * tall), big = rnd() < 0.2 ? 2 : 1;
+      dots.push(`${x}px ${y}px 0 ${big}px #fff`);
+      if (round) dots.push(`${x + w}px ${y}px 0 ${big}px #fff`);
+    }
     stars.style.boxShadow = dots.join(',');
   };
   stars.style.cssText = 'position:absolute;left:0;top:0;width:2px;height:2px;border-radius:50%;opacity:0';
@@ -7295,10 +7321,14 @@ function makeSky(canvas) {
     // `inPicture` is true when the 3D picture draws the tint itself (ink.js
     // `plain`, D002b): then this layer stays off, or the town is dark twice.
     // `w` and `h` are the stage's size (1920 by 1080 on a TV). `discs: false`
-    // leaves the sun and moon to the 3D picture (makeBodies).
-    show(p, row, inPicture = false, {w = 1920, h = 1080, discs = true} = {}) {
+    // leaves the sun and moon to the 3D picture (makeBodies). `turn` and
+    // `across` (the camera's turn, and how many degrees the picture spans
+    // from side to side) turn the stars with the camera.
+    show(p, row, inPicture = false, {w = 1920, h = 1080, discs = true, turn = null, across = 0} = {}) {
       row = Math.max(0, Math.round(row));
-      sow(w, h);
+      const round = turn !== null && across > 0;
+      sow(w, h, round);
+      if (round) set(stars, 'stars:transform', `translateX(${Math.round(((turn / across * w) % w + w) % w) - w}px)`);
       const [r, g, b] = tint(p);
       set(shade, 'shade:background', `rgb(${r},${g},${b})`);
       set(shade, 'shade:display', (p.dark || p.warm) && !inPicture ? '' : 'none');
@@ -7322,6 +7352,10 @@ function makeSky(canvas) {
 // on the GLOW layer (ink.js `plain`), so the night's tint does not darken
 // it. Low in the sky the sun is warmer. `THREE` comes from the page, so this
 // file still loads in Node (town_sim.mjs reads `phase`).
+// How far round the sky the web page's sun and moon go from rising to
+// setting, in degrees of the camera's turn.
+const BODY_SPAN = 120;
+
 function makeBodies(THREE, layer) {
   const QUAD = `uniform vec2 uAt, uHalf; varying vec2 vUv; varying float vY;
     void main() { vUv = position.xy; vec2 p = uAt + position.xy * uHalf; vY = p.y; gl_Position = vec4(p, 0.99999, 1.0); }`;
@@ -7349,16 +7383,31 @@ function makeBodies(THREE, layer) {
     gl_FragColor = vec4(c, max(1.0 - smoothstep(0.97, 1.0, r), 0.35 * (1.0 - smoothstep(0.78, 1.51, r))));`);
   const group = new THREE.Group();
   group.add(sun, moon);
+  const far = new THREE.Vector3(), ahead = new THREE.Vector3();
   return {
     group,
     // `p` is the sky now (`phase`), or null to draw neither; the rest as
-    // makeSky's `show`.
-    show(p, row, w, h) {
+    // makeSky's `show`. With `camera`, each one keeps its own place in the
+    // world, so it moves across the picture as the camera turns (Chris,
+    // 2026-10-09: "make the sun move when i turn the camera"). Its way over
+    // the sky spans BODY_SPAN degrees round, and at its top it stands where
+    // the camera looks at turn 0. Off to the side or behind, it is not drawn.
+    show(p, row, w, h, camera = null) {
       row = Math.max(0, Math.round(row));
+      if (camera) camera.getWorldDirection(ahead);
       for (const [m, k, half, disc] of [[sun, p && p.sun, 75, 75], [moon, p && p.moon, 110, 55]]) {
         m.visible = row > 0 && typeof k === 'number';
         if (!m.visible) continue;
-        const [x, y] = arc(k, row, w, h, disc + 52), u = m.material.uniforms;
+        let [x, y] = arc(k, row, w, h, disc + 52);
+        const u = m.material.uniforms;
+        if (camera) {
+          const a = (180 - (k - 0.5) * BODY_SPAN) * Math.PI / 180;
+          far.set(Math.sin(a), 0, Math.cos(a));
+          if (far.dot(ahead) <= 0) { m.visible = false; continue; }
+          far.multiplyScalar(1000).add(camera.position).project(camera);
+          x = (far.x + 1) / 2 * w;
+          if (Math.abs(far.x) > 1 + half / w * 2) { m.visible = false; continue; }
+        }
         u.uAt.value.set(x / w * 2 - 1, 1 - y / h * 2);
         u.uHalf.value.set(half / w * 2, half / h * 2);
         u.uCut.value = 1 - row / h * 2;
@@ -7368,7 +7417,7 @@ function makeBodies(THREE, layer) {
   };
 }
 
-return {PARTS, CYCLE, phase, tint, arc, makeSky, makeBodies};
+return {PARTS, CYCLE, phase, tint, arc, makeSky, BODY_SPAN, makeBodies};
 })();
 const mirror = (() => {
 // One town for every screen (Chris, 2026-10-08: "make the whole town the same
@@ -7661,6 +7710,7 @@ const view = orbit.makeOrbit(W / H, {turn: num('turn'), tilt: num('tilt'), zoom:
 function sky() {
   land.userData.haze(...view.haze());
   land.userData.sky(view.horizon());
+  land.userData.clouds(view.camera.position.x, view.camera.position.z);
 }
 sky();
 // The stage dot of a point of the town, or null off the picture.
@@ -7722,8 +7772,9 @@ const skyNow = () => {
   const p = cycle.phase(heldAt === undefined ? Date.now() : heldAt * 60000);
   nightTint = moving && (p.dark || p.warm) ? cycle.tint(p) : null;
   const row = view.horizon() * H;
-  turns.show(p, row, !!nightTint, {w: W, h: H, discs: !(bodies && moving)});
-  if (bodies) bodies.show(moving ? p : null, row, W, H);
+  const c = view.camera, across = Frame.web ? 2 * Math.atan(Math.tan(c.fov * Math.PI / 360) * c.aspect) * 180 / Math.PI : 0;
+  turns.show(p, row, !!nightTint, {w: W, h: H, discs: !(bodies && moving), turn: Frame.web ? view.at.turn : null, across});
+  if (bodies) bodies.show(moving ? p : null, row, W, H, view.camera);
   world.night(p.dark);
   land.userData.lights(moving ? p.dark : 0, clock);
 };

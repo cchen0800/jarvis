@@ -256,6 +256,7 @@ const view = orbit.makeOrbit(W / H, {turn: num('turn'), tilt: num('tilt'), zoom:
 function sky() {
   land.userData.haze(...view.haze());
   land.userData.sky(view.horizon());
+  land.userData.clouds(view.camera.position.x, view.camera.position.z);
 }
 sky();
 // The stage dot of a point of the town, or null off the picture.
@@ -317,8 +318,9 @@ const skyNow = () => {
   const p = cycle.phase(heldAt === undefined ? Date.now() : heldAt * 60000);
   nightTint = moving && (p.dark || p.warm) ? cycle.tint(p) : null;
   const row = view.horizon() * H;
-  turns.show(p, row, !!nightTint, {w: W, h: H, discs: !(bodies && moving)});
-  if (bodies) bodies.show(moving ? p : null, row, W, H);
+  const c = view.camera, across = Frame.web ? 2 * Math.atan(Math.tan(c.fov * Math.PI / 360) * c.aspect) * 180 / Math.PI : 0;
+  turns.show(p, row, !!nightTint, {w: W, h: H, discs: !(bodies && moving), turn: Frame.web ? view.at.turn : null, across});
+  if (bodies) bodies.show(moving ? p : null, row, W, H, view.camera);
   world.night(p.dark);
   land.userData.lights(moving ? p.dark : 0, clock);
 };
