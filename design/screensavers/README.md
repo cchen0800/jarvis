@@ -12,6 +12,39 @@ so the cards stop showing the sample data. The bedroom serves this folder at
 `/tvos/themes/`; the living room at `/themes/`, and the P3 needs a copy of it
 in `public/themes/` (without `shots/`).
 
+## One theme on every screen (2026-10-09)
+
+Chris: "themes match when the screen is unlocked and match on remote app so
+that the screensaver matches", and the home clock's font must be the lock
+screen's. Four parts make it so:
+
+- **The picture stays.** After a wake, whatever the screensaver showed stays
+  under the TV's home screen: a theme (as since 2026-10-04) and now Smiski,
+  the drawn scenes and the photos too (`tvos/standby.js`, `lie` and `rest`).
+- **The type carries over.** A theme marks its clock `data-clock` and its date
+  `data-date` (frame.js finds `.fr-clock`, a theme's own `*-hm` and `*-date`
+  by itself). frame.js tells the TV page their font, and while the theme runs
+  under the home screen, the home clock and date are set in it. A clock drawn
+  on a canvas names its face with `Frame.face({family, weight, style})`
+  (city.js does). The face loads in the page from Google Fonts, or from the
+  TVs' own `tvos/fonts/` when it is one of those.
+- **The words fade over.** Under the home screen a theme's words go by its own
+  rules (`.fr-home X {display:none}`); frame.js reads those rules and fades
+  each X out first, so the theme's clock hands over to the home clock.
+- **The phone wears it.** The phone's background is a poster of what the TV
+  shows asleep or rests on awake, else the room's pick. `posters/` holds three
+  stills of every choice (the full 1920x1080, `-tall` for a phone held
+  upright, `-tile` for the Themes page): `node tools/theme_posters.mjs [ids]`
+  makes them, about 4 minutes for all. A new theme needs its posters (a test
+  checks), or the phone falls back to the small tile.
+
+**Favourites and deletes.** The phone's Themes page (Settings, Screensaver,
+All themes; or `/#themes` on a laptop) stars and deletes themes. The Mini keeps
+one list for both rooms (`var/theme_prefs.json`, `POST /wallpapers/themes`).
+A favourite comes first on the phone and in both TVs' Left and Right; a
+deleted theme leaves both, waits under Deleted, and can come back. Its files
+stay in this folder: a room resting on it keeps it until another is picked.
+
 ## Living themes (51 onward)
 
 From 2026-10-05 the themes after 50 are alive: the scene itself carries the
@@ -177,6 +210,29 @@ sources. It is the one theme that loads pictures from other sites.
   page rule as a header and open the page with `tools/panel_probe`. A page
   opened from a hidden browser pane loads nothing: the theme waits until it
   is shown.
+
+## Ten from Chris's Pinterest (89 to 98, 2026-10-09)
+
+Chris asked for "ten more themes that are very thoughtful and artistic" from
+his Pinterest. Each comes from one pin (`pictures/<slug>-source.png`), painted
+wide to 3840x2160 with `tools/picture_theme.py scene`. Group "Pinterest".
+
+- **89 Cloud strips:** one cloud on cobalt, cut into strips that drift out of line.
+- **90 Flower plain:** white towers on a plain of orange grass, the flowers in the wind.
+- **91 Summer stairs:** a boy on concrete stairs under a summer cloud that grows.
+- **92 Glass basin:** a running tap into a glass basin; OK turns the tap off.
+- **93 Capsule room:** a glass bedroom over a night city; rain runs down the glass.
+- **94 Poolside:** a pool over a city at dusk, set as a 1980s album cover.
+- **95 Japan fish:** koi in a palette card's colours, drawn in code.
+- **96 Sanctuary:** a cottage whose chimney smoke becomes one huge cloud.
+- **97 Ink harbour:** a harbour in blue ink, a ferry on a timetable, a harbour log.
+- **98 Summer window:** an empty classroom, curtains in the breeze, the time in chalk.
+
+**A shader that copies a picture waits for `img.decode()`.** WebKit (the
+bedroom TV) can call a large picture loaded before it can be drawn. The copy
+then comes out empty and the shader draws black. 90, 91, 92, 96 and 98 wait,
+and 92 and 96 try the copy again once a second while it is empty. WebKit also
+keeps a theme page in its cache: add `?v=<random>` when you test again.
 
 ## Themes from a picture (73 onward)
 

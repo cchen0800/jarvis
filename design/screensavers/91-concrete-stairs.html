@@ -1,0 +1,301 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Summer stairs</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&family=Shippori+Mincho+B1:wght@600;800&display=block" rel="stylesheet">
+<style>
+/*
+  Summer stairs. From a pin on Chris's board: a boy in a white school shirt
+  at the top of concrete stairs, a fence of wire beside him, and a giant
+  summer cloud in a deep blue sky.
+
+  The picture is pictures/concrete-stairs.jpg, painted wide for a TV. The
+  graphics chip draws it in two layers. pictures/concrete-stairs-plate.jpg
+  is the sky and the cloud alone, with the walls, the fence and the boy
+  filled in from around them, and pictures/concrete-stairs-mask.png says
+  which pixels are the still things (red), which are metal (green) and where
+  the cloud may move (blue). So only the cloud moves: it boils, its billows
+  rise, and over five minutes it grows taller and sinks back. The boy and
+  the walls never move.
+
+  Now and then a jet crosses the blue right of the cloud, high and small,
+  and leaves a contrail that spreads and fades. The sun catches the barbed
+  wire in small glints. Heat shimmers over the top step. The whole picture
+  breathes in and out a little, so the white shirt never sits on the same
+  pixels for hours.
+
+  The words are a Japanese summer film poster: the time is the title, bold
+  and white on the blue (Zen Kaku Gothic New), the date runs down the right
+  edge in Japanese, the weekday in hiragana as 75 has it (Shippori Mincho),
+  and the weather is one short line. The story is the poster's tagline at
+  the foot, over the dark stairs, and the song is its theme song (主題歌).
+
+  To look at it: ?jet=2 sends a jet at 2 seconds.
+*/
+:root{--ink:#fff}
+.fr-top,.fr-cards,.fr-shade{display:none}
+.fr-stage{background:#173f9a}
+.cs-pic,.cs-gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cs-pic{object-fit:cover}
+.cs-gl{opacity:0;transition:opacity .8s}
+.cs-gl.on{opacity:1}
+
+.cs-words{position:absolute;inset:0;color:var(--ink);font-family:"Zen Kaku Gothic New","Hiragino Sans",sans-serif}
+.cs-time{position:absolute;right:136px;top:30px;text-align:right;white-space:nowrap}
+.cs-hm{font-size:150px;font-weight:900;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.cs-ap{font-size:30px;font-weight:700;letter-spacing:.06em;margin-left:12px}
+.cs-wx{margin-top:4px;font-size:27px;font-weight:700;letter-spacing:.02em;line-height:1.2}
+.cs-wx span{font-weight:500;opacity:.86}
+.cs-wx em{font-style:normal;font-family:"Shippori Mincho B1",serif;font-weight:800;margin-right:14px}
+/* The date runs down the right edge, the way a poster's vertical line does. */
+.cs-date{position:absolute;right:66px;top:40px;writing-mode:vertical-rl;text-orientation:upright;
+  font-family:"Shippori Mincho B1",serif;font-weight:800;font-size:28px;letter-spacing:.12em;line-height:1;white-space:nowrap}
+.cs-date span{font-weight:600;font-size:22px;margin-top:14px;letter-spacing:.08em}
+/* The tagline at the foot, over the dark stairs, and the theme song under it. */
+.cs-tag{position:absolute;left:560px;right:560px;bottom:76px;text-align:center;transition:opacity .9s}
+.cs-tag.out{opacity:0}
+.cs-tag[hidden],.cs-song[hidden]{display:none}
+.cs-src{font-size:14px;font-weight:700;letter-spacing:.24em;text-transform:uppercase;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cs-story{margin-top:10px;font-size:31px;font-weight:700;line-height:1.3;letter-spacing:.005em;
+  text-wrap:balance;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 1px 14px rgb(0 0 0 / .35)}
+.cs-song{position:absolute;left:520px;right:520px;bottom:34px;text-align:center;font-size:17px;font-weight:500;letter-spacing:.04em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.86}
+.cs-song em{font-style:normal;font-family:"Shippori Mincho B1",serif;font-weight:800;margin-right:12px}
+.fr-home .cs-words{display:none}
+</style></head><body>
+<script src="frame.js" data-id="91-concrete-stairs" data-name="Summer stairs"></script>
+<script>
+(() => {
+  const el = Frame.el, q = new URLSearchParams(location.search);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, u) => a + (b - a) * u;
+  const rnd = (a, b) => a + (b - a) * Math.random();
+  Frame.fps = 30;
+  // Where a tall cut of this picture is centred (tools/theme_posters.mjs reads
+  // it): the boy and the cloud above him.
+  const POSTER = {focus: [.62, .5]};
+
+  // ---------------------------------------------------------- the picture
+  const pic = el('img', 'cs-pic'), cv = el('canvas', 'cs-gl');
+  pic.alt = ''; pic.src = 'pictures/concrete-stairs.jpg';
+  Frame.scene.append(pic, cv);
+
+  // Where the sun may catch the wire, in the page's 1920 x 1080 pixels
+  // (read from the mask: the barbed wire over the sky and the cloud, and the
+  // pale tops of the pipes).
+  const SPARKS = [[891,576],[857,400],[616,94],[1104,599],[785,192],[804,310],[1150,845],[1013,596],[473,321],[943,598],[813,341],[748,400],[595,226],[595,103],[921,589],[879,510],[507,126],[732,396],[1066,618],[783,321],[645,49],[1146,838],[789,218],[492,207],[1155,843],[557,380],[615,91],[520,409],[770,321],[1169,659],[467,312],[608,167],[1136,646],[538,40],[483,284],[469,339],[779,311],[995,587],[590,210],[590,246],[783,365],[747,377],[754,347],[892,494],[753,347],[878,514],[1012,625],[1116,606],[471,328],[611,109],[1168,669],[1030,602],[653,8],[603,186],[1151,838],[1157,685],[453,344],[861,538],[509,34],[533,3],[768,339],[768,294],[782,217],[770,486],[709,786],[753,707],[599,197],[608,141],[760,707],[792,277],[619,95],[751,315],[752,337],[752,334],[702,733],[726,474],[790,268],[784,763],[790,258],[750,312],[784,223],[766,282],[719,610],[793,247],[751,324],[624,86],[721,795],[557,360],[748,807],[788,239],[750,330]];
+
+  const SHADER = `
+uniform sampler2D u_img, u_plate, u_mask;
+uniform float u_zoom, u_grow;
+uniform vec4 u_jet;          // the jet's head x, y and its heading
+uniform vec4 u_jet2;         // how far it has flown, its speed, whether its head shows, where its trail ends
+uniform vec4 u_spark[3];     // glints: x, y, strength, length of the rays
+float hash(vec2 p){ p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float noise(vec2 p){
+  vec2 i = floor(p), f = fract(p), u = f * f * f * (f * (f * 6. - 15.) + 10.);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+}
+vec2 nv(vec2 p){ return vec2(noise(p), noise(p + vec2(31.7, 17.3))) * 2. - 1.; }
+const vec2 R = vec2(1920., 1080.);
+void main(){
+  vec2 P = vec2(gl_FragCoord.x, u_res.y - gl_FragCoord.y) / u_res * R;
+  vec2 F = vec2(1040., 600.);
+  P = F + (P - F) / u_zoom;                          // the picture breathes in and out
+  float t = u_time;
+  // heat over the top step: a fine waver, never on the boy
+  float boy = (1. - smoothstep(-6., 0., abs(P.x - 1304.) - 74.)) * (1. - smoothstep(-6., 0., abs(P.y - 705.) - 172.));
+  float hz = smoothstep(772., 836., P.y) * (1. - smoothstep(856., 874., P.y)) * smoothstep(560., 650., P.x) * (1. - smoothstep(1420., 1480., P.x)) * (1. - boy);
+  vec2 haze = hz * vec2(.55 * sin(P.y * .55 + t * 4.7 + 2.4 * noise(vec2(P.x * .025, P.y * .06 - t * 1.4))), .32 * sin(P.x * .08 - t * 3.4));
+  vec4 m = texture2D(u_mask, P / R);
+  vec3 fg = texture2D(u_img, (P + haze) / R).rgb;
+  vec3 col = fg;
+  if (m.r < .996) {
+    float free = m.b;
+    // the cloud grows from its foot, mostly upward
+    vec2 A = vec2(1180., 880.);
+    vec2 g = vec2(1. + .012 * u_grow, 1. + .045 * u_grow);
+    vec2 grow = (A + (P - A) / g) - P;
+    // it boils: billows that rise, and smaller ones that turn
+    float up = 1. - .55 * smoothstep(320., 820., P.y);
+    vec2 boil = 5.5 * nv(P / 150. + vec2(0., t * .055)) + 2.2 * nv(P / 52. + vec2(t * .03, t * .11) + 9.);
+    vec2 Q = P + haze + (grow + boil * up) * free;
+    vec3 bg = texture2D(u_plate, clamp(Q / R, vec2(.0005), vec2(.9995))).rgb;
+    float sky = smoothstep(.1, .3, bg.b - bg.r);
+    // the jet and its contrail, in the open blue only
+    if (u_jet2.y > 0.) {
+      vec2 dir = u_jet.zw, nrm = vec2(-dir.y, dir.x), v = P - u_jet.xy;
+      float along = -dot(v, dir), across = dot(v, nrm);
+      if (along > u_jet2.w && along < u_jet2.x) {
+        float age = along / u_jet2.y;
+        across += (noise(vec2(along * .012, 3.)) - .5) * age * .07 + sin(along * .021 + 1.3) * age * .012;
+        float w = .75 + age * .05;
+        float a = smoothstep(6., 34., along) * exp(-age / 150.) * 1.1 / (1. + age * .02);
+        a *= .75 + .25 * noise(vec2(along * .05, age * .1));
+        bg = mix(bg, vec3(.97, .98, 1.), clamp(a * exp(-across * across / (w * w)), 0., 1.) * sky);
+      }
+      if (u_jet2.z > 0.) {
+        float body = exp(-pow(dot(v, dir) / 2.1, 2.) - pow(across / .8, 2.));
+        bg = mix(bg, vec3(1., .99, .95), clamp(body * 1.2, 0., 1.) * sky * u_jet2.z);
+      }
+    }
+    col = mix(bg, fg, m.r);
+  }
+  // the sun moving on the pipes, and glints on the wire
+  col += m.g * .07 * pow(max(0., sin((P.x * .55 + P.y * .84) * .012 - t * .45)), 10.) * vec3(1., .96, .88);
+  for (int i = 0; i < 3; i++) {
+    vec4 s = u_spark[i];
+    if (s.z <= 0.) continue;
+    vec2 v = P - s.xy;
+    float core = exp(-dot(v, v) / 1.6);
+    float rays = exp(-abs(v.y) * 1.7) * exp(-abs(v.x) / s.w) + exp(-abs(v.x) * 1.7) * exp(-abs(v.y) / s.w);
+    col += s.z * (core * .9 + rays * .5) * vec3(1., .97, .9);
+  }
+  gl_FragColor = vec4(col, 1.);
+}`;
+  let shader = null, gl = null, ready = 0;
+  const loc = {};
+  function texture(unit, src, format) {
+    const img = new Image();
+    img.src = src;
+    return img.decode().then(() => {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, format, format, gl.UNSIGNED_BYTE, img);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+        gl.texParameteri(gl.TEXTURE_2D, k, v);
+    });
+  }
+  try {
+    shader = Frame.gl(cv, SHADER);
+    gl = shader.gl;
+    for (const n of ['u_img', 'u_plate', 'u_mask', 'u_zoom', 'u_grow', 'u_jet', 'u_jet2', 'u_spark']) loc[n] = gl.getUniformLocation(shader.prog, n);
+    gl.uniform1i(loc.u_img, 0); gl.uniform1i(loc.u_plate, 1); gl.uniform1i(loc.u_mask, 2);
+    Promise.all([texture(0, 'pictures/concrete-stairs.jpg', gl.RGB), texture(1, 'pictures/concrete-stairs-plate.jpg', gl.RGB), texture(2, 'pictures/concrete-stairs-mask.png', gl.RGB)])
+      .then(() => { ready = 1; }, () => { shader = null; });     // a page opened from a file may not hand its pictures to the chip
+  } catch (e) { shader = null; }
+
+  let k = 0, lower = 1;
+  function size() {
+    const want = clamp(Math.min(innerWidth / 1920, innerHeight / 1080) * (devicePixelRatio || 1), 1, 2) * lower;
+    if (Math.abs(want - k) < .01) return;
+    k = want;
+    cv.width = Math.round(1920 * k); cv.height = Math.round(1080 * k);
+  }
+
+  // ---------------------------------------------------------- the jet
+  // It comes out from behind the right wall, climbs slowly to the left across
+  // the blue, and goes behind the cloud. Its trail stays and spreads.
+  const jet = {t0: q.has('jet') ? Number(q.get('jet')) : -26, x0: 0, y0: 0, dx: 0, dy: 0, v: 0, end: 0};
+  function launch(t0) {
+    const climb = rnd(.09, .19), y0 = rnd(374, 428);
+    const d = Math.hypot(1, climb);
+    Object.assign(jet, {t0, x0: 1985, y0, dx: -1 / d, dy: -climb / d, v: rnd(14, 19)});
+    jet.end = (1985 - 1150) / -jet.dx;               // it is behind the cloud by then
+  }
+  launch(jet.t0);
+  // The trail is drawn behind a head that flies on unseen behind the cloud,
+  // so each part of it keeps its own age; it ends where the jet went in.
+  function flight(t) {
+    const flown = (t - jet.t0) * jet.v;
+    if (flown < 0) return null;
+    if (flown > jet.end + 210 * jet.v) { launch(t + rnd(150, 380)); return null; }
+    return [jet.x0 + jet.dx * flown, jet.y0 + jet.dy * flown, jet.dx, jet.dy, flown, jet.v, flown < jet.end ? 1 : 0, Math.max(0, flown - jet.end)];
+  }
+
+  // ---------------------------------------------------------- the glints
+  const sparks = [{}, {}, {}].map(() => ({t0: -9, dur: 1, x: 0, y: 0, len: 6}));
+  let nextSpark = 1.5;
+  function glints(t) {
+    if (t > nextSpark) {
+      const s = sparks.find(s => t > s.t0 + s.dur);
+      if (s) {
+        const [x, y] = SPARKS[Math.floor(Math.random() * SPARKS.length)];
+        Object.assign(s, {t0: t, dur: rnd(.9, 1.8), x, y, len: rnd(4, 8), peak: rnd(.45, .9)});
+      }
+      nextSpark = t + rnd(.7, 2.6);
+    }
+    return sparks.map(s => {
+      const u = (t - s.t0) / s.dur;
+      return u < 0 || u > 1 ? [0, 0, 0, 1] : [s.x, s.y, s.peak * Math.pow(Math.sin(Math.PI * u), 2), s.len];
+    });
+  }
+
+  // ---------------------------------------------------------- the words
+  const KAN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  const kanji = n => n < 10 ? KAN[n] : (n >= 20 ? KAN[Math.floor(n / 10)] : '') + '十' + KAN[n % 10];
+  const WEEKDAY = ['にちようび', 'げつようび', 'かようび', 'すいようび', 'もくようび', 'きんようび', 'どようび'];
+  const SKY_JP = {clear: '晴れ', cloud: 'くもり', rain: '雨', snow: '雪', fog: '霧', storm: '雷雨'};
+  const SKY_EN = {clear: 'Clear', cloud: 'Cloudy', rain: 'Rain', snow: 'Snow', fog: 'Fog', storm: 'Storms'};
+  const hm = el('span', 'cs-hm'), ap = el('span', 'cs-ap'), wx = el('div', 'cs-wx');
+  const time = el('div', 'cs-time', el('div', '', hm, ap), wx);
+  hm.dataset.clock = '';
+  const md = el('b'), wd = el('span'), date = el('div', 'cs-date', md, wd);
+  date.dataset.date = '';
+  const src = el('div', 'cs-src'), story = el('div', 'cs-story'), tag = el('div', 'cs-tag', src, story);
+  const song = el('div', 'cs-song');
+  tag.hidden = song.hidden = true;
+  Frame.scene.append(el('div', 'cs-words', time, date, tag, song));
+
+  Frame.onMinute(d => {
+    const h = d.getHours();
+    hm.textContent = (h % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0');
+    ap.textContent = h < 12 ? 'AM' : 'PM';
+    md.textContent = kanji(d.getMonth() + 1) + '月' + kanji(d.getDate()) + '日';
+    wd.textContent = WEEKDAY[d.getDay()];
+  });
+  const num = v => v !== null && v !== '' && Number.isFinite(Number(v)) ? Math.round(Number(v)) : null;
+  let shown = null, swap = 0;
+  Frame.onData((data, changed) => {
+    if (changed.has('weather')) {
+      const w = data.weather || {}, temp = num(w.temp), low = num(w.low), sky = String(w.sky || '').trim();
+      const kind = Frame.sky(w).kind, jp = SKY_JP[kind];
+      // one short line: a long sky ("Thunderstorms and heavy rain") says its kind in a word
+      const word = sky.length <= 15 ? sky : SKY_EN[kind];
+      wx.replaceChildren(...[jp ? el('em', '', jp) : '', [word, temp === null ? '' : temp + '°'].filter(Boolean).join(', '),
+        low === null ? '' : el('span', '', '  /  low ' + low + '°')].filter(Boolean));
+    }
+    if (changed.has('music')) {
+      const m = data.music, on = !!(m && m.track);
+      song.hidden = !on;
+      song.replaceChildren(...(on ? [el('em', '', '主題歌'), '“' + m.track + '”' + (m.artist ? '  ' + m.artist : '')] : []));
+    }
+    if (changed.has('headline')) {
+      const h = data.headline && data.headline.title ? data.headline : null, key = h ? h.title : '';
+      if (key === shown) return;
+      const put = () => {
+        tag.hidden = !h;
+        src.textContent = h ? [h.source, h.ago].filter(Boolean).join('  ·  ') : '';
+        story.textContent = h ? h.title : '';
+        tag.classList.remove('out');
+      };
+      clearTimeout(swap);
+      if (shown === null || Frame.home) put();
+      else { tag.classList.add('out'); swap = setTimeout(put, 900); }
+      shown = key;
+    }
+  });
+
+  // ---------------------------------------------------------- the loop
+  let slowFor = 0;
+  addEventListener('resize', size);
+  size();
+  const flat = [];
+  Frame.loop((t, dt) => {
+    if (!shader || !ready) return;
+    cv.classList.add('on');
+    gl.uniform1f(loc.u_zoom, 1.012 + .014 * (.5 - .5 * Math.cos(t * 6.2832 / 140)));
+    // the cloud grows for five minutes and sinks back for five
+    gl.uniform1f(loc.u_grow, .5 - .5 * Math.cos(t * 6.2832 / 600));
+    const j = flight(t) || [0, 0, 1, 0, 0, 0, 0, 0];
+    gl.uniform4f(loc.u_jet, j[0], j[1], j[2], j[3]);
+    gl.uniform4f(loc.u_jet2, j[4], j[5], j[6], j[7]);
+    flat.length = 0;
+    for (const s of glints(t)) flat.push(...s);
+    gl.uniform4fv(loc.u_spark, flat);
+    shader.draw(t);
+    if (dt > 1 / 22) { if ((slowFor += dt) > 6 && lower > .5) { lower -= .25; slowFor = 0; size(); } } else slowFor = Math.max(0, slowFor - dt * .5);
+  });
+})();
+</script>
+</body></html>

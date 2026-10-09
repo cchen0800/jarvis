@@ -1,0 +1,339 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Cloud strips</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Display:ital,wght@0,100..500;1,100..500&display=block" rel="stylesheet">
+<style>
+/*
+  Cloud strips. From a poster Chris pinned: one tall cumulus on cobalt, cut
+  into vertical strips that sit a little out of line, with small thin words
+  set on their side inside the strips.
+
+  The cloud is pictures/cloud-strips.jpg (painted whole, with no strips).
+  This page cuts it into strips of uneven widths. Each strip drifts up and
+  down on its own slow beat, so the cloud never quite lines up and seems to
+  breathe. A new story moves every strip to a new place, one after another
+  from left to right. The foot of each strip fades into the blue.
+
+  The time is large in a thin serif on the open blue. The date, the
+  weather and the story are small, on their side, inside the strips. The
+  place, the lights and the song are small labels at the corners.
+
+  When it rains or snows, fine rain or snow falls over the picture.
+
+  The remote: Up takes hold. Then Left lines the strips up into one whole
+  cloud, Right pulls them far apart, OK cuts the cloud a new way, and Down
+  or Back lets go. The next story puts them back as they were.
+*/
+:root{--blue:#386dd7;--ink:#fff;--soft:rgb(255 255 255 / .74);
+  --serif:"Noto Serif Display","Bodoni Moda",Didot,"Times New Roman",serif;--sans:"Geist",ui-sans-serif,system-ui,sans-serif}
+.fr-top,.fr-cards,.fr-shade{display:none}
+.fr-stage{background:var(--blue)}
+
+/* A strip: a window on the picture. It moves as one piece, so the cloud in
+   it stays put inside it. Its foot fades to nothing over the blue. */
+.cs-strip{position:absolute;top:0;overflow:hidden;will-change:transform;background-repeat:no-repeat;
+  -webkit-mask-image:linear-gradient(180deg,#000 0,#000 var(--fade0),transparent var(--fade1));
+  mask-image:linear-gradient(180deg,#000 0,#000 var(--fade0),transparent var(--fade1))}
+/* The glass of the strip: clear at the head, a pale blue haze lower down,
+   so the white words read over the shaded foot of the cloud. */
+.cs-strip::after{content:"";position:absolute;inset:0;
+  background:linear-gradient(180deg,rgb(255 255 255 / .05) 0,rgb(255 255 255 / .03) var(--haze0),rgb(98 142 226 / .5) var(--haze1),rgb(98 142 226 / .62) 100%)}
+.cs-strip::before{content:"";position:absolute;left:0;top:0;bottom:0;width:1px;background:rgb(255 255 255 / .16);z-index:1}
+.cs-strip.glass{background:rgb(255 255 255 / .07)}
+.cs-strip.glass::after{background:linear-gradient(180deg,rgb(255 255 255 / .05),rgb(255 255 255 / 0))}
+
+.cs-words{position:absolute;inset:0;color:var(--ink)}
+.cs-words>*{position:absolute}
+.cs-time{left:84px;top:44px;font-family:var(--serif);font-weight:200;font-size:236px;line-height:1;letter-spacing:-.025em;white-space:nowrap}
+.cs-ap{position:absolute;left:100%;top:46px;margin-left:16px;font:500 15px/1 var(--sans);letter-spacing:.22em}
+/* Words on their side, inside a strip: they read from the top down. */
+.cs-col{writing-mode:vertical-rl;white-space:nowrap;font-family:var(--serif);font-weight:300;font-size:25px;line-height:32px;letter-spacing:.01em}
+.cs-col span{display:block}
+.cs-col i{font-style:normal;font:500 13px/32px var(--sans);letter-spacing:.24em;text-transform:uppercase;opacity:.8}
+.cs-col[hidden],.cs-label[hidden]{display:none}
+.cs-label{font:500 15px/1.3 var(--sans);letter-spacing:.22em;text-transform:uppercase;white-space:nowrap;color:var(--soft)}
+.cs-tl{left:96px;bottom:64px}
+.cs-tr{right:96px;top:62px;text-align:right}
+.cs-br{right:96px;bottom:60px;display:flex;align-items:center;gap:14px;max-width:560px}
+.cs-br b{flex:none;font-weight:500;border:1.5px solid currentColor;border-radius:99px;padding:5px 12px 4px 14px;font-size:12px}
+.cs-br span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.cs-br em{flex:none;max-width:240px;overflow:hidden;text-overflow:ellipsis;font-style:normal;opacity:.7}
+.cs-story{inset:0;transition:opacity .6s}
+.cs-story>*{position:absolute}
+.cs-story.out{opacity:0}
+.fr-home .cs-words{display:none}
+/* Under the home screen the bare glass goes with the words it carried. */
+.fr-home .cs-strip.glass{display:none}
+/* Rain and snow, drawn at half size and laid over the cloud. */
+.fr-scene canvas.cs-fall{pointer-events:none}
+/* The remote: outlined pills, like the song's. */
+.cs-hud,.cs-hint{position:absolute;bottom:52px;display:flex;gap:12px;opacity:0;transition:opacity .5s;
+  font:500 14px/1 var(--sans);letter-spacing:.2em;text-transform:uppercase;color:#fff}
+.cs-hud{left:0;right:0;justify-content:center}
+.cs-hint{left:50%;transform:translateX(-50%)}
+.cs-hud.on,.cs-hint.on{opacity:1}
+.cs-hud span,.cs-hint span{border:1.5px solid rgb(255 255 255 / .85);border-radius:99px;padding:10px 18px 9px;white-space:nowrap}
+.fr-home .cs-hud,.fr-home .cs-hint,.fr-bare .cs-hint{display:none}
+</style>
+</head><body>
+<script src="frame.js" data-id="89-cloud-strips" data-name="Cloud strips"></script>
+<script>
+(() => {
+  const el = Frame.el;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, u) => a + (b - a) * u;
+  const ease = u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+
+  // ------------------------------------------------------------ the cloud
+  // Where the picture lies on the stage: stage = O + source pixel * S.
+  const S = .47, OX = 110, OY = 18, IMG = 'pictures/cloud-strips.jpg';
+  // The cloud's top edge in the picture, every 16 source pixels from x=960
+  // (measured from the picture once, so the page reads no pixels).
+  const TOP = [1810,1777,1749,1744,1743,1835,1270,917,824,804,793,790,779,772,763,769,771,769,804,610,604,609,475,456,399,367,323,307,300,298,298,289,273,258,225,212,205,205,200,202,202,205,207,199,199,209,223,239,238,237,229,212,205,207,206,211,214,237,253,259,265,295,332,336,423,423,429,438,358,348,344,334,324,317,317,317,323,326,327,356,357,355,353,357,367,379,388,390,394,402,401,414,427,443,499,510,510,522,530,562,707,711,732,748,1054,1069,1071,1056,1054,1058,1056,1058,1067,1073,1800,1794,1789,1792,1788,2160];
+  const topAt = (x0, x1) => {                      // the highest cloud between two stage x, in stage y
+    let best = 2160;
+    for (let i = 0; i < TOP.length; i++) {
+      const sx = OX + (960 + i * 16) * S, ex = sx + 16 * S;
+      if (ex > x0 && sx < x1) best = Math.min(best, TOP[i]);
+    }
+    return OY + best * S;
+  };
+  // The picture's base is cut flat at its right side (source x 2862), so the
+  // last strip ends exactly there and the cut is the strip's own edge.
+  const SEAM = OX + 2862 * S, FOOT = OY + 2160 * S;
+  const WIDE = [62, 38, 70, 54, 44, 78, 36, 58, 66, 40, 52, 84, 42, 60, 34, 31];
+  // Past the cloud, four strips of bare glass carry the story, one line each.
+  const GLASS = [[48, 486], [44, 462], [50, 474], [42, 448]];
+  let x = SEAM - WIDE.reduce((a, b) => a + b, 0);
+  let seed = 89;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  function strip(w, i, top, glass) {
+    const s = {x, w, i, top, glass, beat: 22 + rand() * 26, ph: rand() * 6.28, sway: 6 + rand() * 7, from: 0, to: 0, at: -99, dur: 2.4, y: 0};
+    s.fade0 = Math.round(lerp(700, 820, rand())); s.fade1 = Math.round(Math.min(glass ? 960 : FOOT - 6, s.fade0 + 150 + rand() * 120));
+    const n = el('div', 'cs-strip' + (glass ? ' glass' : ''));
+    Object.assign(n.style, {left: x + 'px', width: w + 'px', top: top + 'px', height: (FOOT - top) + 'px'});
+    if (!glass) Object.assign(n.style, {backgroundImage: `url(${IMG})`, backgroundSize: `${3840 * S}px ${2160 * S}px`, backgroundPosition: `${OX - x}px ${OY - top}px`});
+    n.style.setProperty('--fade0', (s.fade0 - top) + 'px');
+    n.style.setProperty('--fade1', (s.fade1 - top) + 'px');
+    n.style.setProperty('--haze0', Math.max(0, 470 - top) + 'px');
+    n.style.setProperty('--haze1', Math.max(40, 700 - top) + 'px');
+    s.n = n;
+    x += w;
+    return s;
+  }
+  // The last strip holds only the flat foot of the cloud; it starts higher,
+  // as bare glass, so its foot is not a small white block on its own.
+  const strips = WIDE.map((w, i) => strip(w, i, Math.round(i === WIDE.length - 1 ? 600 : topAt(x, x + w) + 6 + rand() * 34), false));
+  const glass = GLASS.map(([w, top], i) => strip(w, WIDE.length + i, top, true));
+  strips.push(...glass);
+  Frame.scene.append(...strips.map(s => s.n));
+
+  // How far out of line each strip sits: a slow wave across the strips with
+  // a little of its own, and now and then one strip far off. `spread` is 1,
+  // or 0 (in line) and 1.5 (far apart) from the remote.
+  let spread = 1, now = 0;
+  function arrange(first) {
+    const k = rand() * 6.28, f = .5 + rand() * .7;
+    const way = rand() < .5 ? 1 : -1;
+    strips.forEach((s, i) => {
+      let off = (Math.sin(i * f + k) * 52 + (rand() - .5) * 56) * spread;
+      if (rand() < .14) off += (rand() < .5 ? -1 : 1) * 96 * spread;
+      if (s.words) off = clamp(off, -26, 26);          // a strip with words in it stays near its place
+      off = Math.max(off, 34 - s.top);                 // and no strip leaves the top of the screen
+      s.from = s.y; s.to = off;
+      s.at = first ? -99 : now + (way > 0 ? i : strips.length - 1 - i) * .075;
+    });
+  }
+
+  // ------------------------------------------------------------ the words
+  const hm = el('span', 'cs-hm'), ap = el('span', 'cs-ap');
+  const time = el('div', 'cs-time', hm, ap);
+  hm.dataset.clock = '';
+  const date = el('div', 'cs-col cs-date'), wx = el('div', 'cs-col cs-wx');
+  date.dataset.date = '';
+  const story = el('div', 'cs-story');
+  const where = el('div', 'cs-label cs-tl'), lights = el('div', 'cs-label cs-tr'), song = el('div', 'cs-label cs-br');
+  Frame.scene.append(el('div', 'cs-words', time, date, wx, story, where, lights, song));
+
+  // A column of words sits on the centre of its strip.
+  const WORDS_TOP = 540;
+  const put = (node, s, top) => { node.style.left = (s.x + s.w / 2 - 16) + 'px'; node.style.top = top + 'px'; };
+  const DATE = strips[2], WX = strips[5];
+  for (const s of [DATE, WX, ...glass]) s.words = true;
+  // The haze comes in higher in a strip that carries words, so they read.
+  for (const s of [DATE, WX]) {
+    s.n.style.setProperty('--haze0', Math.max(0, 400 - s.top) + 'px');
+    s.n.style.setProperty('--haze1', Math.max(40, 600 - s.top) + 'px');
+  }
+  arrange(true);
+
+  // The story, on its side in the strips of bare glass past the cloud: the
+  // source in the strip nearest the cloud, then a line in each strip after
+  // it. Read with the head tipped right, the nearest strip is the first line.
+  // The words are measured on a canvas in their own type, so a line is as
+  // long as the strip has room for, and a story too long for three lines
+  // ends with "...".
+  const meter = document.createElement('canvas').getContext('2d');
+  const ROOM = 390;
+  // Words broken into lines no longer than ROOM, at most `most` of them; a
+  // text too long ends with "...".
+  function wrap(text, most) {
+    meter.font = '300 25px "Noto Serif Display"';
+    const words = String(text).trim().split(/\s+/).filter(Boolean), lines = [];
+    let line = '';
+    for (const w of words) {
+      const next = line ? line + ' ' + w : w;
+      if (line && meter.measureText(next).width > ROOM) { lines.push(line); line = w; } else line = next;
+    }
+    if (line) lines.push(line);
+    if (lines.length > most) {
+      let last = lines[most - 1];
+      while (last.includes(' ') && meter.measureText(last + ' \u2026').width > ROOM) last = last.replace(/\s+\S+$/, '');
+      lines.length = most;
+      lines[most - 1] = last.replace(/[\s,;:.\u2013\u2014-]+$/, '') + '\u2026';
+    }
+    return lines;
+  }
+  // A short text in its strip: one line, or two side by side in a wide strip.
+  function setCol(node, s, text) {
+    const lines = text ? wrap(text, 2) : [];
+    node.replaceChildren(...lines.map(t => el('span', '', t)));
+    node.hidden = !lines.length;
+    node.style.left = (s.x + s.w / 2 - lines.length * 16) + 'px';
+    node.style.top = WORDS_TOP + 'px';
+  }
+  function setStory(h) {
+    story.replaceChildren();
+    if (!h || !h.title) return;
+    const lines = wrap(h.title, 3);
+    const from = [h.source, h.ago].filter(Boolean).join(' \u00b7 ');
+    const cols = [from ? el('i', '', from) : null, ...lines.map(t => el('span', '', t))].filter(Boolean);
+    // vertical-rl reads from the right, so the first line takes the strip on the right
+    cols.reverse().forEach((n, i) => {
+      const c = el('div', 'cs-col', n);
+      put(c, glass[glass.length - cols.length + i], WORDS_TOP);
+      story.append(c);
+    });
+  }
+
+  Frame.onMinute(d => {
+    const h = d.getHours();
+    hm.textContent = (h % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0');
+    ap.textContent = h < 12 ? 'AM' : 'PM';
+    setCol(date, DATE, d.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'}));
+  });
+  let shown = null, swap = 0, skyKind = 'clear', skyWind = 0;
+  Frame.onData((d, changed) => {
+    if (changed.has('weather')) {
+      const w = d.weather, t = w && Number(w.temp), lo = w && Number(w.low);
+      const parts = [];
+      if (Number.isFinite(t)) parts.push(Math.round(t) + '°');
+      if (w && w.sky) parts.push(String(w.sky).toLowerCase());
+      if (Number.isFinite(lo)) parts.push('low ' + Math.round(lo) + '°');
+      setCol(wx, WX, parts.join(', '));
+      where.textContent = (w && w.where) || 'West LA';
+      ({kind: skyKind, wind: skyWind} = Frame.sky(w));
+    }
+    if (changed.has('lights')) {
+      const on = (d.lights || []).filter(l => l && l.on && l.name).map(l => l.name + (l.value && /\d/.test(l.value) ? ' ' + l.value : ''));
+      lights.textContent = on.length ? on.slice(0, 3).join('  ·  ') : (d.lights && d.lights.length ? 'Lights off' : '');
+      lights.hidden = !lights.textContent;
+    }
+    if (changed.has('music')) {
+      const m = d.music;
+      song.hidden = !(m && m.track);
+      // a long title is cut and the artist stays
+      song.replaceChildren(...(song.hidden ? [] : [el('b', '', 'Now'), el('span', '', m.track), m.artist ? el('em', '', m.artist) : '']));
+    }
+    if (changed.has('headline')) {
+      const h = d.headline && d.headline.title ? d.headline : null, key = h ? h.title : '';
+      if (shown === null || changed.has('weather')) { setStory(h); shown = key; return; }
+      if (key === shown) return;
+      shown = key;
+      story.classList.add('out');
+      spread = 1;
+      arrange(false);
+      clearTimeout(swap);
+      swap = setTimeout(() => { setStory(h); story.classList.remove('out'); }, 1700);
+    }
+  });
+  // The thin type is wider than the one that stands in before it loads.
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => {
+    if (!story.classList.contains('out')) setStory(Frame.data.headline);
+    for (const n of [date, wx]) setCol(n, n === date ? DATE : WX, [...n.children].map(c => c.textContent).join(' '));
+  }, () => {});
+
+  // ------------------------------------------------------------ the remote
+  const hud = el('div', 'cs-hud'), hint = el('div', 'cs-hint', el('span', '', '\u25b2  Line up the cloud'));
+  Frame.overlay.append(hud, hint);
+  let held = false, heldAt = 0, hinted = false;
+  function legend() {
+    hud.replaceChildren(...['\u25c0  In line', 'OK  New cut', '\u25b6  Apart', '\u25bc  Back'].map(t => el('span', '', t)));
+    hud.classList.toggle('on', held);
+    Frame.take(held ? 'all' : 'up');
+  }
+  Frame.remote(name => {
+    heldAt = now;
+    hint.classList.remove('on');
+    hinted = true;
+    if (!held) { if (name === 'up') held = true; }
+    else if (name === 'left') { spread = 0; arrange(false); }
+    else if (name === 'right') { spread = 1.5; arrange(false); }
+    else if (name === 'enter') { if (spread < .5) spread = 1; arrange(false); }
+    else if (name === 'down' || name === 'back' || name === 'escape') held = false;
+    legend();
+  });
+  legend();
+
+  // ------------------------------------------------------------ rain and snow
+  // Drawn at half size, and only while it rains or snows.
+  const fallCv = el('canvas', 'cs-fall');
+  fallCv.width = 960; fallCv.height = 540;
+  Frame.scene.insertBefore(fallCv, Frame.scene.querySelector('.cs-words'));
+  const fc = fallCv.getContext('2d');
+  const fall = {drawn: false,
+    bits: Array.from({length: 260}, () => ({x: Math.random() * 1920, y: Math.random() * 1080, v: .7 + Math.random() * .6, len: .6 + Math.random() * .8, a: Math.random(), ph: Math.random() * 6.28}))};
+  function weather(t, dt) {
+    const rain = skyKind === 'rain' || skyKind === 'storm', snow = skyKind === 'snow';
+    if (!rain && !snow) { if (fall.drawn) { fc.clearRect(0, 0, 960, 540); fall.drawn = false; } return; }
+    fall.drawn = true;
+    fc.setTransform(.5, 0, 0, .5, 0, 0);
+    fc.clearRect(0, 0, 1920, 1080);
+    const n = skyKind === 'storm' ? 260 : rain ? 150 : 140, lean = clamp(skyWind / 30, 0, .6);
+    fc.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      const b = fall.bits[i];
+      if (rain) {
+        b.y += dt * 1150 * b.v; b.x += dt * 1150 * b.v * lean * .3;
+        const len = 34 + 40 * b.len;
+        if (b.y > 1100) { b.y = -len - Math.random() * 200; b.x = Math.random() * 2100 - 180; }
+        fc.strokeStyle = `rgba(255,255,255,${.1 + .2 * b.a})`; fc.lineWidth = 1.6;
+        fc.beginPath(); fc.moveTo(b.x, b.y); fc.lineTo(b.x - len * lean * .3, b.y - len); fc.stroke();
+      } else {
+        b.y += dt * 46 * b.v; b.x += Math.sin(t * .6 + b.ph) * dt * 14 + dt * 20 * lean;
+        if (b.y > 1090) { b.y = -10; b.x = Math.random() * 1920; }
+        fc.fillStyle = `rgba(255,255,255,${.45 + .4 * b.a})`;
+        fc.beginPath(); fc.arc(b.x, b.y, 1.4 + 2 * b.len, 0, 6.29); fc.fill();
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ the motion
+  let calm = 1;
+  Frame.loop((t, dt) => {
+    now = t;
+    if (!hinted && t > 6 && !held && !Frame.home && Frame.still === null) { hinted = true; hint.classList.add('on'); setTimeout(() => hint.classList.remove('on'), 9000); }
+    if (held && t - heldAt > 40) { held = false; legend(); }
+    calm += ((spread ? 1 : .3) - calm) * Math.min(1, dt * .8);     // in line, the strips breathe less
+    for (const s of strips) {
+      const u = s.at < 0 ? 1 : clamp((t - s.at) / s.dur, 0, 1);
+      const base = lerp(s.from, s.to, ease(u));
+      s.y = base;
+      const y = base + Math.sin(t * 6.283 / s.beat + s.ph) * s.sway * calm;
+      s.n.style.transform = `translate3d(0,${y.toFixed(2)}px,0)`;
+    }
+    weather(t, dt);
+  });
+})();
+</script>
+</body></html>

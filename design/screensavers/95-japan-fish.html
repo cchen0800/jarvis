@@ -1,0 +1,539 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Japan fish</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..600;1,6..96,400..600&family=Allison&family=Josefin+Sans:wght@400;600&display=block" rel="stylesheet">
+<style>
+/*
+  Japan fish. From a palette card Chris pinned: "JAPAN FISH" in a tall
+  high-contrast serif, a line of script, and five colours as pills and
+  discs: vermilion, warm yellow, sage, slate blue and a near-black navy.
+
+  Here the card is a koi pond seen from above, drawn in code with no
+  picture. The water is the navy. The koi are flat shapes in the other four
+  colours, built from the card's pills: a bent pill for the body, small
+  pills for the fins and the tail, pills of colour on the back. They swim
+  slowly in loose groups, rise to the surface now and then and leave rings,
+  and pass under sage lily pads that drift. Rain falls as rings on the water.
+
+  The words are the card: the time as the title, the date in script, the
+  place in small capitals, and the weather, the song and the lights as the
+  row of colour discs at the foot.
+
+  The remote: Up takes hold. Then OK drops food in the middle, Left and
+  Right drop it at that side, Down or Back lets go.
+*/
+:root{--navy:#0a1230;--red:#c23b22;--yellow:#edb54b;--sage:#8ec3a3;--slate:#94afc0;--paper:#f3efe6;
+  --title:"Bodoni Moda",Didot,"Times New Roman",serif;--script:"Allison","Snell Roundhand",cursive;--caps:"Josefin Sans","Geist",sans-serif}
+.fr-top,.fr-cards,.fr-shade{display:none}
+.fr-stage{background:radial-gradient(ellipse 70% 80% at 50% 48%,#0d1739 0,#0a1230 60%,#080e27 100%)}
+.jf-words{position:absolute;inset:0;color:var(--paper);pointer-events:none}
+.jf-words>*{position:absolute}
+/* The card's head: the title, the script under its left side, the small
+   capitals under its right side. */
+.jf-head{left:0;right:0;top:46px;display:flex;justify-content:center}
+.jf-card{position:relative;display:flex;flex-direction:column;align-items:stretch}
+.jf-time{font-family:var(--title);font-weight:400;font-size:212px;line-height:.92;letter-spacing:-.01em;white-space:nowrap;text-align:center;
+  font-variation-settings:'opsz' 28;   /* a smaller optical size: the hairlines stay visible across a room */
+  text-shadow:0 0 40px rgb(10 18 48 / .7)}
+.jf-sub{display:flex;justify-content:space-between;align-items:baseline;margin-top:-6px;padding:0 6px 0 2px}
+.jf-date{font-family:var(--script);font-size:64px;line-height:1;white-space:nowrap;text-shadow:0 0 24px rgb(10 18 48 / .9)}
+.jf-place{font:400 19px/1 var(--caps);letter-spacing:.26em;text-transform:uppercase;white-space:nowrap;margin-left:40px}
+/* The story under the card's head, small and quiet. */
+.jf-story{left:50%;top:388px;width:1040px;transform:translateX(-50%);text-align:center;transition:opacity .8s}
+.jf-story.out{opacity:0}
+.jf-from{font:600 13px/1 var(--caps);letter-spacing:.3em;text-transform:uppercase;opacity:.62}
+.jf-title{margin-top:12px;font-family:var(--title);font-style:italic;font-size:31px;line-height:1.22;opacity:.92;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 0 18px rgb(10 18 48 / .9)}
+/* The row of colour discs, each with its two lines under it, like the hex
+   codes on the card. */
+.jf-chips{left:0;right:0;bottom:58px;display:flex;justify-content:center;gap:28px}
+.jf-chip{width:206px;display:flex;flex-direction:column;align-items:center;text-align:center}
+.jf-chip i{width:72px;height:72px;border-radius:50%;margin-bottom:18px;box-shadow:inset 0 0 0 1.5px rgb(243 239 230 / .14)}
+.jf-chip b{font:600 12px/1 var(--caps);letter-spacing:.3em;text-transform:uppercase;opacity:.58;margin-bottom:9px;white-space:nowrap}
+.jf-chip span{display:block;max-width:206px;font:400 19px/1.3 var(--caps);letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jf-chip .quiet{opacity:.45}
+.fr-home .jf-words{display:none}
+/* The remote. */
+.jf-hud,.jf-hint{position:absolute;top:50%;display:flex;gap:12px;opacity:0;transition:opacity .5s;
+  font:600 14px/1 var(--caps);letter-spacing:.24em;text-transform:uppercase;color:var(--paper)}
+.jf-hud{left:0;right:0;justify-content:center;top:auto;bottom:250px}
+.jf-hint{right:64px;top:auto;bottom:250px}
+.jf-hud.on,.jf-hint.on{opacity:1}
+.jf-hud span,.jf-hint span{border:1.5px solid rgb(243 239 230 / .7);border-radius:99px;padding:11px 18px 9px;background:rgb(10 18 48 / .6);white-space:nowrap}
+.fr-home .jf-hud,.fr-home .jf-hint,.fr-bare .jf-hint{display:none}
+</style>
+</head><body>
+<script src="frame.js" data-id="95-japan-fish" data-name="Japan fish"></script>
+<script>
+(() => {
+  const el = Frame.el, q = new URLSearchParams(location.search);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, u) => a + (b - a) * u;
+  const rnd = (a, b) => a + (b - a) * Math.random(), TAU = Math.PI * 2;
+  const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+  const mix = (a, b, u) => { const p = hex(a), r = hex(b); return `rgb(${p.map((v, i) => Math.round(lerp(v, r[i], u))).join(',')})`; };
+  const C = {navy: '#0a1230', red: '#c23b22', yellow: '#edb54b', sage: '#8ec3a3', slate: '#94afc0', paper: '#f3efe6'};
+
+  let now = 0;
+  const cv = el('canvas');
+  Frame.scene.append(cv);
+  const c = cv.getContext('2d');
+  let k = 0, lower = 1;
+  function size() {
+    const want = clamp(Math.min(innerWidth / 1920, innerHeight / 1080) * (devicePixelRatio || 1), 1, 2) * lower;
+    if (Math.abs(want - k) < .01) return;
+    k = want; cv.width = Math.round(1920 * k); cv.height = Math.round(1080 * k);
+  }
+  addEventListener('resize', size);
+  size();
+
+  // ------------------------------------------------------------ the koi
+  // Each koi is a colour, the colour of its patches and fins, and how the
+  // patches lie: [from, to, side, width] along the body, 0 at the nose.
+  const KINDS = [
+    {body: C.paper, mark: C.red, fin: C.paper, marks: [[.08, .26, 0, .17], [.38, .62, .3, .15], [.5, .7, -.45, .1]]},     // kohaku
+    {body: C.red, mark: C.yellow, fin: C.red, fade: C.yellow, marks: [[.55, .8, 0, .1]]},                                // red into yellow
+    {body: C.slate, mark: C.red, fin: C.red, marks: [[.12, .2, .55, .1], [.12, .2, -.55, .1], [.6, .76, 0, .07]]},          // asagi
+    {body: C.yellow, mark: C.paper, fin: C.yellow, marks: [[.06, .18, 0, .13], [.44, .58, -.2, .12]]},                   // yamabuki
+    {body: C.sage, mark: C.yellow, fin: C.sage, marks: [[.3, .5, .35, .11], [.62, .74, -.3, .08]]},
+    {body: C.paper, mark: C.slate, fin: C.paper, marks: [[.2, .36, -.3, .14], [.5, .68, .25, .12]]},
+    {body: C.red, mark: C.paper, fin: C.paper, marks: [[.04, .14, 0, .16], [.42, .55, .4, .1]]},
+    {body: C.navy, mark: C.red, fin: C.red, fade: C.red, marks: [[.62, .82, 0, .08]], dark: true},                       // navy into vermilion
+    {body: C.yellow, mark: C.red, fin: C.yellow, fade: C.sage, marks: [[.2, .4, .3, .13]]},
+    {body: C.paper, mark: C.red, fin: C.paper, marks: [[.02, .12, 0, .14], [.3, .58, 0, .18]]},
+    {body: C.slate, mark: C.paper, fin: C.slate, fade: C.navy, marks: [[.16, .3, 0, .12]]},
+  ];
+  // The body's half width along the spine, as parts of its widest; W is the widest as a part of its length.
+  const N = 14, W = .14, HALF = [.56, .8, .94, 1, .99, .94, .85, .73, .6, .47, .35, .25, .18, .14];
+  // Three loose schools and one koi on its own. Each school follows a place
+  // of its own that wanders slowly round the whole pond.
+  const GROUPS = [0, 0, 0, 1, 1, 1, 2, 2, 0, 1, 3];
+  const HOMES = [[.11, .07, 0], [.08, .13, 2.1], [.13, .05, 4.2], [.06, .09, 1]].map(([fx, fy, ph]) => ({fx, fy, ph, x: 960, y: 600}));
+  function homes(t) {
+    for (const h of HOMES) { h.x = 960 + Math.sin(t * h.fx * .1 + h.ph) * 760; h.y = 600 + Math.sin(t * h.fy * .1 + h.ph * 1.7) * 330; }
+  }
+  homes(0);
+  const fish = KINDS.map((kind, i) => {
+    const home = HOMES[GROUPS[i]], L = rnd(150, 210), x = home.x + rnd(-160, 160), y = home.y + rnd(-120, 120), a = rnd(0, TAU);
+    const f = {kind, L, x, y, a, v: rnd(30, 46), base: rnd(30, 46), group: GROUPS[i], depth: rnd(.1, .9), want: rnd(.1, .9),
+      ph: rnd(0, TAU), beat: rnd(1.7, 2.4), wander: rnd(0, TAU), wseed: rnd(0, 100), pts: [], rise: 0, food: null};
+    for (let j = 0; j < N; j++) f.pts.push([x - Math.cos(a) * j * L / (N - 1), y - Math.sin(a) * j * L / (N - 1)]);
+    return f;
+  });
+
+  // Where the words are: koi near the surface and the lily pads keep out.
+  const ZONES = [[560, 40, 1360, 470], [420, 840, 1500, 1060]];
+  function push(x, y, pad) {
+    let px = 0, py = 0;
+    if (Frame.home) return [0, 0];
+    for (const [x0, y0, x1, y1] of ZONES) {
+      if (x < x0 - pad || x > x1 + pad || y < y0 - pad || y > y1 + pad) continue;
+      // out through the nearest side
+      const dl = x - (x0 - pad), dr = x1 + pad - x, dt = y - (y0 - pad), db = y1 + pad - y, m = Math.min(dl, dr, dt, db);
+      if (m === dl) px -= 1; else if (m === dr) px += 1; else if (m === dt) py -= 1; else py += 1;
+    }
+    return [px, py];
+  }
+
+  let food = [];
+  function steer(f, t, dt) {
+    const hx = Math.cos(f.a), hy = Math.sin(f.a);
+    let dx = hx, dy = hy;
+    // wander: a heading that turns slowly on its own
+    f.wander += (Math.sin(t * .11 + f.wseed) * .5 + Math.sin(t * .053 + f.wseed * 2.3) * .5) * dt * .9;
+    dx += Math.cos(f.wander) * .6; dy += Math.sin(f.wander) * .6;
+    // the group: towards the others, the same way they go
+    let gx = 0, gy = 0, ax = 0, ay = 0, n = 0;
+    for (const o of fish) {
+      if (o === f) continue;
+      const ox = o.x - f.x, oy = o.y - f.y, d = Math.hypot(ox, oy) || 1;
+      if (o.group === f.group) { gx += o.x; gy += o.y; ax += Math.cos(o.a); ay += Math.sin(o.a); n++; }
+      const near = (f.L + o.L) * .55;
+      if (d < near && Math.abs(o.depth - f.depth) < .45) { const w = (near - d) / near * 2.2; dx -= ox / d * w; dy -= oy / d * w; }
+    }
+    if (n) {
+      const cx = gx / n - f.x, cy = gy / n - f.y, d = Math.hypot(cx, cy) || 1;
+      if (d > f.L * 1.4) { dx += cx / d * .7; dy += cy / d * .7; }
+      const al = Math.hypot(ax, ay) || 1;
+      dx += ax / al * .45; dy += ay / al * .45;
+    }
+    // the edge of the pond: a little past the screen
+    const M = 140;
+    if (f.x < -M + 200) dx += (1 - (f.x + M) / 200) * 2.5;
+    if (f.x > 1920 + M - 200) dx -= (1 - (1920 + M - f.x) / 200) * 2.5;
+    if (f.y < -M + 200) dy += (1 - (f.y + M) / 200) * 2.5;
+    if (f.y > 1080 + M - 200) dy -= (1 - (1080 + M - f.y) / 200) * 2.5;
+    // the words: a koi near the surface swims round them
+    // its school's place
+    const home = HOMES[f.group], hx2 = home.x - f.x, hy2 = home.y - f.y, hd = Math.hypot(hx2, hy2) || 1;
+    if (hd > 140) { dx += hx2 / hd; dy += hy2 / hd; }
+    // the words: a koi swims round them, and one that goes under them
+    // dives, so the words stay clear over a darker shape
+    const [px, py] = push(f.x, f.y, 70);
+    if (px || py) { dx += px * 1.6; dy += py * 1.6; if (!f.food) { f.want = Math.max(f.want, .9); f.rise = 0; } f.under = 1; }
+    else if (f.under) { f.under = 0; f.want = rnd(.15, .6); }
+    // food on the water
+    if (f.food) {
+      const ox = f.food.x - f.x, oy = f.food.y - f.y, d = Math.hypot(ox, oy) || 1;
+      dx = dx * .3 + ox / d * 3; dy = dy * .3 + oy / d * 3;
+      if (d < f.L * .12 + 6) { eat(f.food); f.food = null; }
+    }
+    const want = Math.atan2(dy, dx);
+    let turn = ((want - f.a + Math.PI * 3) % TAU) - Math.PI;
+    f.a += clamp(turn, -1, 1) * Math.min(1, dt * (f.food ? 1.6 : .7));
+    f.v += ((f.food ? f.base * 1.9 : f.base) - f.v) * Math.min(1, dt * .6);
+    f.x += Math.cos(f.a) * f.v * dt; f.y += Math.sin(f.a) * f.v * dt;
+    // the body follows the head
+    const seg = f.L / (N - 1);
+    f.pts[0][0] = f.x; f.pts[0][1] = f.y;
+    for (let j = 1; j < N; j++) {
+      const p = f.pts[j], h = f.pts[j - 1], ex = h[0] - p[0], ey = h[1] - p[1], d = Math.hypot(ex, ey) || 1;
+      p[0] = h[0] - ex / d * seg; p[1] = h[1] - ey / d * seg;
+    }
+    f.ph += dt * f.beat * (f.v / f.base);
+    // depth: slow, and now and then a koi comes up to the top
+    f.depth += (f.want - f.depth) * Math.min(1, dt * (f.under ? .9 : .12));
+    if (f.rise && f.depth < .06) { ring(f.x + Math.cos(f.a) * f.L * .02, f.y + Math.sin(f.a) * f.L * .02, 3, f.L * .7); f.rise = 0; f.want = rnd(.15, .85); }
+  }
+
+  // The body: a pill bent along the spine, with the tail end narrow and a
+  // wave that grows towards the tail.
+  const side = [], L_ = [], R_ = [];
+  function shape(f, t, s) {
+    for (let j = 0; j < N; j++) {
+      const p = f.pts[j], h = f.pts[Math.max(0, j - 1)], n2 = f.pts[Math.min(N - 1, j + 1)];
+      let ax = h[0] - n2[0], ay = h[1] - n2[1];
+      const d = Math.hypot(ax, ay) || 1; ax /= d; ay /= d;
+      const u = j / (N - 1), wave = Math.sin(f.ph * TAU * .5 - u * 3.4) * f.L * .045 * Math.pow(u, 1.6) * s;
+      const cx = p[0] - ay * wave, cy = p[1] + ax * wave, w = HALF[j] * f.L * W * s;
+      side[j] = [cx, cy, ax, ay];
+      L_[j] = [cx - ay * w, cy + ax * w]; R_[j] = [cx + ay * w, cy - ax * w];
+    }
+  }
+  function bodyPath(f, s) {
+    const [hx, hy, ax, ay] = side[0], w0 = HALF[0] * f.L * W * s;
+    c.beginPath();
+    c.moveTo(L_[0][0], L_[0][1]);
+    const ang = Math.atan2(ay, ax);
+    c.arc(hx, hy, w0, ang + Math.PI / 2, ang - Math.PI / 2, true);    // the round nose
+    for (let j = 1; j < N; j++) { const m = R_[j - 1], p = R_[j]; c.quadraticCurveTo(m[0], m[1], (m[0] + p[0]) / 2, (m[1] + p[1]) / 2); }
+    c.lineTo(R_[N - 1][0], R_[N - 1][1]);
+    c.lineTo(L_[N - 1][0], L_[N - 1][1]);
+    for (let j = N - 2; j >= 0; j--) { const m = L_[j + 1], p = L_[j]; c.quadraticCurveTo(m[0], m[1], (m[0] + p[0]) / 2, (m[1] + p[1]) / 2); }
+    c.closePath();
+  }
+  // A pill: a stroke with round ends.
+  function pill(x0, y0, x1, y1, w, colour) {
+    c.strokeStyle = colour; c.lineWidth = w; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+  }
+  // A point along the spine, u from 0 (nose) to 1, with an offset to the side in body half-widths.
+  function along(f, u, off, s) {
+    const x = u * (N - 1), j = Math.min(N - 2, Math.floor(x)), r = x - j, a = side[j], b = side[j + 1];
+    const cx = lerp(a[0], b[0], r), cy = lerp(a[1], b[1], r), ax = lerp(a[2], b[2], r), ay = lerp(a[3], b[3], r);
+    const w = lerp(HALF[j], HALF[j + 1], r) * f.L * W * s;
+    return [cx - ay * w * off, cy + ax * w * off, ax, ay];
+  }
+  function drawFish(f, t) {
+    const s = 1 - f.depth * .24, dim = f.depth * .7, kind = f.kind;
+    const tone = col => mix(col, C.navy, dim);
+    shape(f, t, s);
+    const L = f.L * s, flap = Math.sin(f.ph * TAU * .5);
+    // Fins under the body: oval paddles swept back, the pectorals broad,
+    // the pelvics small. They row slowly as the koi swims.
+    c.fillStyle = tone(kind.fin);
+    c.globalAlpha = .84;
+    for (const [u, len, out, sp] of [[.21, .16, .95, .2], [.53, .085, .75, .14]]) {
+      for (const sd of [-1, 1]) {
+        const [x, y, ax, ay] = along(f, u, sd * .62, s);
+        const a = Math.atan2(ay, ax) + Math.PI - sd * (out + flap * sp * sd), l = L * len;
+        c.beginPath(); c.ellipse(x + Math.cos(a) * l * .45, y + Math.sin(a) * l * .45, l * .56, l * .3, a, 0, TAU); c.fill();
+      }
+    }
+    // The tail: a fan of two round lobes, swinging with the stroke.
+    const [tx, ty, tax, tay] = along(f, .92, 0, s), back = Math.atan2(-tay, -tax) + Math.sin(f.ph * TAU * .5 - 3.6) * .3;
+    const bw = HALF[N - 1] * f.L * W * s * 1.1, sp = .12 + .015 * Math.sin(f.ph * TAU * .5);
+    c.save(); c.translate(tx, ty); c.rotate(back);
+    c.fillStyle = tone(kind.fade || kind.fin); c.globalAlpha = .88;
+    c.beginPath();
+    c.moveTo(0, -bw);
+    c.quadraticCurveTo(L * .07, -L * sp, L * .2, -L * sp);
+    c.quadraticCurveTo(L * .245, -L * sp * .45, L * .125, 0);
+    c.quadraticCurveTo(L * .245, L * sp * .45, L * .2, L * sp);
+    c.quadraticCurveTo(L * .07, L * sp, 0, bw);
+    c.closePath(); c.fill();
+    c.restore();
+    c.globalAlpha = 1;
+    // The body, and its patches: pills of colour that bend with it.
+    bodyPath(f, s);
+    if (kind.fade) {
+      const [x0, y0] = along(f, .2, 0, s), [x1, y1] = along(f, 1, 0, s), g = c.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, tone(kind.body)); g.addColorStop(1, tone(kind.fade));
+      c.fillStyle = g;
+    } else c.fillStyle = tone(kind.body);
+    c.fill();
+    c.save(); c.clip();
+    for (const [u0, u1, off, w] of kind.marks) {
+      c.strokeStyle = tone(kind.mark); c.lineWidth = L * w; c.lineCap = 'round';
+      c.beginPath();
+      for (let k2 = 0; k2 <= 6; k2++) { const [x, y] = along(f, lerp(u0, u1, k2 / 6), off, s); k2 ? c.lineTo(x, y) : c.moveTo(x, y); }
+      c.stroke();
+    }
+    c.restore();
+    // The ridge of the back, faint, and two small eyes.
+    c.globalAlpha = .16;
+    c.strokeStyle = C.navy; c.lineWidth = L * .016; c.lineCap = 'round';
+    c.beginPath();
+    for (let k2 = 0; k2 <= 6; k2++) { const [x, y] = along(f, lerp(.28, .6, k2 / 6), 0, s); k2 ? c.lineTo(x, y) : c.moveTo(x, y); }
+    c.stroke();
+    if (!kind.dark) {
+      c.fillStyle = C.navy; c.globalAlpha = .7 * (1 - dim);
+      for (const sd of [-1, 1]) { const [x, y] = along(f, .07, sd * .6, s); c.beginPath(); c.arc(x, y, L * .015, 0, TAU); c.fill(); }
+    }
+    c.globalAlpha = 1;
+  }
+
+  // ------------------------------------------------------------ the water
+  const rings = [];
+  function ring(x, y, n, r) { for (let i = 0; i < n; i++) rings.push({x, y, r, at: now + i * .45, dur: 3.4 + i * .3}); }
+  function drawRings() {
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const g = rings[i], u = (now - g.at) / g.dur;
+      if (u > 1) { rings.splice(i, 1); continue; }
+      if (u < 0) continue;
+      const e = 1 - Math.pow(1 - u, 2.2);
+      c.strokeStyle = C.paper; c.globalAlpha = .34 * Math.pow(1 - u, 1.4); c.lineWidth = lerp(2.4, .8, u);
+      c.beginPath(); c.arc(g.x, g.y, 4 + g.r * e, 0, TAU); c.stroke();
+    }
+    c.globalAlpha = 1;
+  }
+
+  // Lily pads: sage discs with a notch, that drift and turn. One holds a flower.
+  const PADS = [[290, 650, 64], [356, 716, 36], [1640, 560, 76], [1560, 648, 42], [150, 250, 50], [1110, 770, 32], [1780, 900, 46]];
+  const SAGE = ['#8ec3a3', '#79ad8f', '#8ec3a3', '#6a9a80', '#83b899'];
+  const pads = PADS.map(([x, y, r], i) => ({x, y, r, rot: rnd(0, TAU), vr: rnd(-.02, .02), vx: 0, vy: 0, notch: rnd(.16, .26), tone: SAGE[i % SAGE.length], flower: i === 2, bob: 0}));
+  function drift(p, t, dt) {
+    // a slow current that turns, so the pads wander and come back
+    const cx = Math.sin(t * .013 + p.y * .002) * 5 + 2, cy = Math.cos(t * .011 + p.x * .002) * 3;
+    const [px, py] = push(p.x, p.y, p.r + 30);
+    p.vx += ((cx + px * 14) - p.vx) * Math.min(1, dt * .3);
+    p.vy += ((cy + py * 14) - p.vy) * Math.min(1, dt * .3);
+    p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
+    const m = p.r + 20;
+    if (p.x > 1920 + m) p.x = -m; if (p.x < -m) p.x = 1920 + m;
+    if (p.y > 1080 + m) p.y = -m; if (p.y < -m) p.y = 1080 + m;
+    for (const o of pads) {                                  // pads touch, they do not overlap much
+      if (o === p) continue;
+      const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy) || 1, near = (p.r + o.r) * .92;
+      if (d < near) { p.x += dx / d * (near - d) * .02; p.y += dy / d * (near - d) * .02; }
+    }
+  }
+  function drawPad(p, t) {
+    const r = p.r * (1 + Math.sin(t * .7 + p.x * .01) * .006 + p.bob * .03);
+    c.save(); c.translate(p.x, p.y); c.rotate(p.rot);
+    // the pad's darker edge, seen a little below it, then the pad itself
+    const leaf = (dx, dy, col) => { c.fillStyle = col; c.beginPath(); c.moveTo(dx, dy); c.arc(dx, dy, r, p.notch / 2, TAU - p.notch / 2); c.closePath(); c.fill(); };
+    c.rotate(-p.rot);
+    const ox = 2.5 + r * .03, oy = 3.5 + r * .045;
+    c.rotate(p.rot);
+    leaf(Math.cos(-p.rot) * ox - Math.sin(-p.rot) * oy, Math.sin(-p.rot) * ox + Math.cos(-p.rot) * oy, mix(p.tone, C.navy, .45));
+    leaf(0, 0, p.tone);
+    // where the stem meets it
+    c.fillStyle = mix(p.tone, C.navy, .25); c.beginPath(); c.arc(0, 0, Math.max(1.6, r * .035), 0, TAU); c.fill();
+    if (p.flower) {
+      // a lotus seen from above: two rings of pill petals and a yellow heart
+      for (const [n, len, wid, off, col] of [[8, .5, .2, 0, C.paper], [6, .32, .17, .4, '#f6d9cf']]) {
+        for (let i = 0; i < n; i++) {
+          const a = off + i * TAU / n + Math.sin(t * .4) * .03;
+          c.strokeStyle = col; c.lineWidth = r * wid; c.lineCap = 'round';
+          c.beginPath(); c.moveTo(Math.cos(a) * r * .1, Math.sin(a) * r * .1); c.lineTo(Math.cos(a) * r * len, Math.sin(a) * r * len); c.stroke();
+        }
+      }
+      c.fillStyle = C.yellow; c.beginPath(); c.arc(0, 0, r * .12, 0, TAU); c.fill();
+      c.fillStyle = C.red; c.globalAlpha = .55;
+      for (let i = 0; i < 8; i++) { const a = i * TAU / 8; c.beginPath(); c.arc(Math.cos(a) * r * .46, Math.sin(a) * r * .46, r * .028, 0, TAU); c.fill(); }
+      c.globalAlpha = 1;
+    }
+    c.restore();
+  }
+
+  // At night the moon lies on the water, broken a little by the ripples.
+  function moon(t) {
+    const hour = new Date().getHours();
+    if (q.has('day') || !(hour < 6 || hour >= 18) && !q.has('night')) return;      // ?night and ?day force one
+    // a pale disc with a faint halo, crossed by two slow ripples of dark water
+    const x = 1530, y = 236, r = 48;
+    const g = c.createRadialGradient(x, y, r * .9, x, y, r * 2.6);
+    g.addColorStop(0, 'rgba(243,239,230,.07)'); g.addColorStop(1, 'rgba(243,239,230,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(x, y, r * 2.6, 0, TAU); c.fill();
+    c.save();
+    c.beginPath(); c.arc(x, y, r, 0, TAU); c.clip();
+    c.fillStyle = C.paper; c.globalAlpha = .2; c.fillRect(x - r, y - r, r * 2, r * 2);
+    c.globalAlpha = .7; c.strokeStyle = C.navy; c.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const v = ((t * .05 + i / 3) % 1), yy = y - r + v * r * 2;
+      c.lineWidth = 1 + Math.sin(v * Math.PI) * 1.6;
+      c.beginPath();
+      for (let k2 = 0; k2 <= 12; k2++) { const xx = x - r + k2 * r / 6, w = Math.sin(k2 * .9 + t * 1.1 + i * 2) * 2.4; k2 ? c.lineTo(xx, yy + w) : c.moveTo(xx, yy + w); }
+      c.stroke();
+    }
+    c.restore();
+    c.globalAlpha = 1;
+  }
+  // Snow lands on the water and melts.
+  const flakes = [];
+  function snow(t, on) {
+    if (on && Math.random() < .5) flakes.push({x: rnd(0, 1920), y: rnd(0, 1080), at: t, r: rnd(1.6, 3.4)});
+    c.fillStyle = C.paper;
+    for (let i = flakes.length - 1; i >= 0; i--) {
+      const f = flakes[i], u = (t - f.at) / 2.6;
+      if (u > 1) { flakes.splice(i, 1); continue; }
+      c.globalAlpha = .7 * Math.sin(u * Math.PI);
+      c.beginPath(); c.arc(f.x, f.y, f.r * (1 - u * .5), 0, TAU); c.fill();
+    }
+    c.globalAlpha = 1;
+  }
+
+  // Food from the remote: small yellow pellets that float, and the koi come.
+  function feed(x, y) {
+    for (let i = 0; i < 9; i++) {
+      const p = {x: x + rnd(-70, 70), y: y + rnd(-50, 50), at: now + i * .05};
+      food.push(p); ring(p.x, p.y, 1, 40);
+    }
+    const near = [...fish].sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y)).slice(0, 7);
+    near.forEach((f, i) => { f.food = food[i % food.length]; f.want = 0; });
+  }
+  function eat(p) {
+    const i = food.indexOf(p);
+    if (i < 0) return;
+    food.splice(i, 1); ring(p.x, p.y, 2, 70);
+    for (const f of fish) if (f.food === p) f.food = food.length ? food[Math.floor(Math.random() * food.length)] : null;
+    if (!food.length) for (const f of fish) if (f.want === 0) f.want = rnd(.15, .7);
+  }
+  function drawFood() {
+    for (const p of food) {
+      if (p.at > now) continue;
+      p.x += Math.sin(now * .8 + p.y) * .04; p.y += Math.cos(now * .7 + p.x) * .04;
+      c.fillStyle = C.yellow; c.beginPath(); c.arc(p.x, p.y, 4.2, 0, TAU); c.fill();
+    }
+  }
+
+  // ------------------------------------------------------------ the words
+  const time = el('div', 'jf-time'), date = el('div', 'jf-date'), place = el('div', 'jf-place');
+  time.dataset.clock = '';
+  place.dataset.date = '';          // the home screen's line of text wears the small capitals, not the script
+  const head = el('div', 'jf-head', el('div', 'jf-card', time, el('div', 'jf-sub', date, place)));
+  const from = el('div', 'jf-from'), title = el('div', 'jf-title'), story = el('div', 'jf-story', from, title);
+  const chip = (fill, label) => { const v = el('div', 'jf-vals'), n = el('div', 'jf-chip', el('i'), el('b', '', label), v); n.firstChild.style.background = fill; n.vals = v; return n; };
+  const chips = [
+    chip(`linear-gradient(180deg,${C.red},${C.yellow})`, 'Now'),
+    chip(`linear-gradient(180deg,${C.yellow},${C.sage})`, 'Sky'),
+    chip(`linear-gradient(180deg,${C.sage},${C.slate})`, 'Tonight'),
+    chip(`linear-gradient(180deg,${C.slate},${C.navy})`, 'Playing'),
+    chip(`linear-gradient(180deg,${C.navy},${C.red})`, 'Lights'),
+  ];
+  // A long text in two lines of about the same length, each one cut with "..." if it is still too long.
+  const halves = text => {
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    if (text.length <= 16 || words.length < 2) return [[text]];
+    let best = 1, gap = 1e9;
+    for (let i = 1; i < words.length; i++) { const d = Math.abs(words.slice(0, i).join(' ').length - words.slice(i).join(' ').length); if (d < gap) { gap = d; best = i; } }
+    return [[words.slice(0, best).join(' ')], [words.slice(best).join(' ')]];
+  };
+  const vals = (n, ...lines) => n.vals.replaceChildren(...lines.filter(l => l && l[0]).map(([t, cls]) => el('span', cls || '', t)));
+  Frame.scene.append(el('div', 'jf-words', head, story, el('div', 'jf-chips', ...chips)));
+
+  let where = 'West LA', shown = null, swap = 0, skyKind = 'clear';
+  Frame.onMinute(d => {
+    const h = d.getHours();
+    time.textContent = (h % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0');
+    date.textContent = d.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'});
+    place.textContent = (h < 12 ? 'AM' : 'PM') + ' · ' + where;
+  });
+  Frame.onData((d, changed) => {
+    if (changed.has('weather')) {
+      const w = d.weather, t = w && Number(w.temp), lo = w && Number(w.low), wind = w && Number(w.wind);
+      vals(chips[0], [Number.isFinite(t) ? Math.round(t) + '°' : '']);
+      vals(chips[1], ...halves(w && w.sky ? String(w.sky) : ''));
+      vals(chips[2], [Number.isFinite(lo) ? 'Low ' + Math.round(lo) + '°' : ''], [Number.isFinite(wind) && wind > 0 ? 'Wind ' + Math.round(wind) + ' mph' : '']);
+      where = (w && w.where) || 'West LA';
+      const now2 = new Date(), h = now2.getHours();
+      place.textContent = (h < 12 ? 'AM' : 'PM') + ' · ' + where;
+      skyKind = Frame.sky(w).kind;
+    }
+    if (changed.has('music')) {
+      const m = d.music;
+      if (m && m.track) vals(chips[3], [m.track], [m.artist || '']);
+      else vals(chips[3], ['Nothing on', 'quiet']);
+    }
+    if (changed.has('lights')) {
+      const all = (d.lights || []).filter(l => l && l.name), on = all.filter(l => l.on);
+      const line = l => l.name + (l.value && /\d/.test(l.value) ? ' ' + l.value : '');
+      if (on.length) vals(chips[4], [line(on[0])], on[1] ? [on.length > 2 ? line(on[1]) + ' +' + (on.length - 2) : line(on[1])] : null);
+      else vals(chips[4], [all.length ? 'All off' : 'No lights', 'quiet']);
+    }
+    if (changed.has('headline')) {
+      const h = d.headline && d.headline.title ? d.headline : null, key = h ? h.title : '';
+      const put = () => { from.textContent = h ? [h.source, h.ago].filter(Boolean).join(' · ') : ''; title.textContent = h ? h.title : ''; story.classList.remove('out'); };
+      if (shown === null) { put(); shown = key; return; }
+      if (key === shown) return;
+      shown = key;
+      clearTimeout(swap);
+      story.classList.add('out');
+      swap = setTimeout(put, 900);
+      // a story arrives as a koi coming up under it
+      const free = fish.filter(f => !f.under), f = free[Math.floor(Math.random() * free.length)];
+      if (f) { f.want = 0; f.rise = 1; }
+    }
+  });
+
+  // ------------------------------------------------------------ the remote
+  const hud = el('div', 'jf-hud'), hint = el('div', 'jf-hint', el('span', '', '▲  Feed the koi'));
+  Frame.overlay.append(hud, hint);
+  let held = false, heldAt = 0, hinted = false;
+  function legend() {
+    hud.replaceChildren(...['◀ ▶  Feed at the side', 'OK  Feed', '▼  Back'].map(t => el('span', '', t)));
+    hud.classList.toggle('on', held);
+    Frame.take(held ? 'all' : 'up');
+  }
+  Frame.remote(name => {
+    heldAt = now; hinted = true;
+    hint.classList.remove('on');
+    if (!held) { if (name === 'up') held = true; }
+    else if (name === 'enter') feed(960, 650);
+    else if (name === 'left') feed(330, 560);
+    else if (name === 'right') feed(1590, 560);
+    else if (name === 'down' || name === 'back' || name === 'escape') held = false;
+    legend();
+  });
+  legend();
+
+  // ------------------------------------------------------------ the loop
+  let riseAt = 5, rainAt = 0, slowFor = 0;
+  Frame.loop((t, dt) => {
+    now = t;
+    if (!hinted && t > 6 && !held && !Frame.home && Frame.still === null) { hinted = true; hint.classList.add('on'); setTimeout(() => hint.classList.remove('on'), 9000); }
+    if (held && t - heldAt > 40) { held = false; legend(); }
+    // now and then a koi comes up to the top and leaves rings
+    if (t > riseAt) { const free = fish.filter(f => !f.under), f = free[Math.floor(Math.random() * free.length)]; if (f) { f.want = 0; f.rise = 1; } riseAt = t + rnd(7, 16); }
+    // rain falls as small rings
+    if (skyKind === 'rain' || skyKind === 'storm') {
+      const every = skyKind === 'storm' ? .05 : .12;
+      while (rainAt < t) { rainAt += every * rnd(.5, 1.5); rings.push({x: rnd(0, 1920), y: rnd(0, 1080), r: rnd(14, 34), at: t, dur: rnd(1, 1.6)}); }
+    } else rainAt = t;
+    homes(t);
+    for (const f of fish) steer(f, t, dt);
+    for (const p of pads) drift(p, t, dt);
+    c.setTransform(k, 0, 0, k, 0, 0);
+    c.clearRect(0, 0, 1920, 1080);
+    for (const f of [...fish].sort((a, b) => b.depth - a.depth)) drawFish(f, t);
+    moon(t);
+    drawFood();
+    drawRings();
+    snow(t, skyKind === 'snow');
+    for (const p of pads) drawPad(p, t);
+    if (dt > 1 / 24) { if ((slowFor += dt) > 6 && lower > .5) { lower -= .25; slowFor = 0; size(); } } else slowFor = Math.max(0, slowFor - dt * .5);
+  });
+})();
+</script>
+</body></html>

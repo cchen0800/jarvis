@@ -1,0 +1,389 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Poolside</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="picture.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@1,125,600&family=Jost:wght@400;500;600&family=Yellowtail&display=block" rel="stylesheet">
+<style>
+/*
+  Poolside. From a pin Chris saved: a city-pop dusk in the style of Hiroshi
+  Nagai, a table for two at the edge of a pool above a whole city of
+  lights, and one palm.
+
+  What moves: the pool (the reflections of the palm and the table quiver,
+  and thin lines of light drift across the water), the city's lights
+  twinkle, cars run along the long avenues to the horizon, the palm sways a
+  little, the lamp on the table flickers, an aircraft's lights cross the
+  sky now and then, and after dark the stars come out. The picture's colour
+  never changes with the hour.
+
+  The words are a 1980s album cover. The time is the big title, in a wide
+  italic grotesque. The song is the album's name in a pink script, with the
+  artist above it; with no song, the album is the evening itself ("Friday
+  Night") and the place. The date, the weather and the story are the track
+  list, side A and side B.
+*/
+:root{--pink:#ffb9d6;--white:#fff}
+.fr-scene canvas.ps-palm,.fr-scene canvas.ps-pool{inset:auto}
+.ps-cover{position:absolute;left:374px;top:84px;color:var(--white);text-shadow:0 2px 24px rgb(10 20 80 / .25)}
+.ps-artist{font:600 17px/1 Jost,"Futura",sans-serif;letter-spacing:.42em;text-transform:uppercase;margin:0 0 18px 10px;white-space:nowrap;
+  max-width:720px;overflow:hidden;text-overflow:ellipsis}
+.ps-cover .fr-clock{font-family:Archivo,"Helvetica Neue",sans-serif;font-style:italic;font-weight:600;font-stretch:125%;font-size:172px;line-height:.92;
+  letter-spacing:-.045em;color:var(--white);gap:0;white-space:nowrap;font-variant-numeric:normal}
+.ps-cover .fr-ampm{font:600 24px/1 Jost,sans-serif;letter-spacing:.26em;color:var(--white);margin-left:22px;font-style:normal}
+.ps-album{font:400 98px/1.1 Yellowtail,cursive;color:var(--pink);margin:2px 0 0 30px;white-space:nowrap;transform:rotate(-5deg);transform-origin:0 60%;
+  max-width:980px;overflow:hidden;text-overflow:ellipsis;padding:0 20px 14px 0}
+.ps-tracks{position:absolute;left:1436px;top:100px;width:420px;color:var(--white);font:500 17px/1.95 Jost,"Futura",sans-serif;letter-spacing:.2em;text-transform:uppercase}
+.ps-side{color:var(--pink);font-weight:600}
+.ps-tracks ol{list-style:none;margin:0;padding:0}
+.ps-tracks li{display:grid;grid-template-columns:34px 1fr;align-items:baseline}
+.ps-tracks li b{color:var(--pink);font-weight:500}
+.ps-b{margin-top:22px}
+.ps-b[hidden]{display:none}
+.ps-story{font:400 23px/1.32 Jost,sans-serif;letter-spacing:.005em;text-transform:none;padding-top:5px;
+  display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.ps-credit{grid-column:2;font:500 14px/1.5 Jost,sans-serif;letter-spacing:.18em;margin-top:9px;color:rgb(255 255 255 / .72);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ps-b,.ps-album,.ps-artist{transition:opacity .7s}
+.fr-bare .ps-b{opacity:0}
+.fr-home .ps-cover,.fr-home .ps-tracks{display:none}
+</style>
+</head><body>
+<script src="frame.js" data-id="94-poolside" data-name="Poolside"></script>
+<script src="picture.js"></script>
+<script>
+Picture({
+  image: 'pictures/poolside.jpg',
+  soft: 'pictures/poolside-soft.jpg',
+  cards: false,
+  focus: [0.645, 0.62],
+});
+
+(() => {
+  'use strict';
+  const el = Frame.el, W = 1920, H = 1080, HW = 960, HH = 540, TAU = Math.PI * 2;
+  const params = new URLSearchParams(location.search);
+  const R = Math.random, rnd = (a, b) => a + (b - a) * R();
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, u) => a + (b - a) * u;
+  const world = document.querySelector('.pic-world'), img = world.querySelector('.pic-img');
+  let now = 0, wind = 0, kind = 'clear', first = true;
+  function sheet(w, h, cls) {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
+    if (cls) c.className = cls;
+    return c;
+  }
+  // A soft round spot of one colour, made once and reused.
+  const spots = new Map();
+  function blot(g, rgb, x, y, r, a, flat = 1) {
+    if (a <= .004) return;
+    let c = spots.get(rgb);
+    if (!c) {
+      c = sheet(64, 64);
+      const x2 = c.getContext('2d'), gr = x2.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, `rgba(${rgb},1)`); gr.addColorStop(.25, `rgba(${rgb},.5)`); gr.addColorStop(.6, `rgba(${rgb},.12)`); gr.addColorStop(1, `rgba(${rgb},0)`);
+      x2.fillStyle = gr; x2.fillRect(0, 0, 64, 64);
+      spots.set(rgb, c);
+    }
+    g.globalAlpha = Math.min(1, a);
+    g.drawImage(c, x - r, y - r * flat, r * 2, r * 2 * flat);
+  }
+  // How sharp the layers are drawn: the TV is 4K, so twice the page's pixels.
+  const K = clamp(Math.min(innerWidth / W, innerHeight / H) * (devicePixelRatio || 1), 1, 2);
+
+  // ------------------------------------------------------------ the layers
+  // air: the sky and the city at half size (stars, the aircraft, the lights,
+  // the cars, the lamp). palm: the palm's crown over the sky behind it.
+  // pool: the water, redrawn from the picture with its quiver and its light.
+  const air = sheet(HW, HH, 'ps-air'), ax = air.getContext('2d');
+  const PALM = {x: 0, y: 200, w: 300, h: 456};
+  const palm = sheet(PALM.w * K, PALM.h * K, 'ps-palm'), px = palm.getContext('2d');
+  Object.assign(palm.style, {left: PALM.x + 'px', top: PALM.y + 'px', width: PALM.w + 'px', height: PALM.h + 'px'});
+  const POOL = {y: 886, h: H - 886};
+  const pool = sheet(W * K, POOL.h * K, 'ps-pool'), qx = pool.getContext('2d');
+  Object.assign(pool.style, {left: 0, top: POOL.y + 'px', width: W + 'px', height: POOL.h + 'px'});
+  img.after(air, palm, pool);
+
+  // ------------------------------------------------------------ the city
+  // Its brightest small lights, found once (x, y, how bright, warm or cool,
+  // the colour of the night around it). Some shimmer, some twinkle, and a
+  // few windows go dark for a while and light again.
+  const LIGHTS = '1113,736,135,1,1f3066;1629,773,111,1,15255b;221,728,140,1,1e2d61;1183,667,120,0,52579b;642,687,158,0,314180;1715,761,133,1,152458;398,736,135,1,1d2e61;581,666,123,0,3b4889;964,787,108,1,0f1c4f;740,703,160,0,283a78;205,672,139,0,3f488b;666,685,160,0,354382;1275,728,127,1,1f3065;579,672,155,0,3c4a8c;234,749,149,1,182a62;652,732,140,1,1c2f63;717,758,143,1,112156;443,702,123,1,2e3d79;818,702,118,1,30427c;686,809,129,1,0d1545;1323,670,127,0,464f94;401,691,151,0,2b3b77;1242,690,127,1,33417b;1181,711,160,1,22376f;381,671,130,0,444d92;827,739,146,1,18275a;696,784,119,1,0d1c4f;1775,759,160,1,12245b;845,714,160,0,253b7a;962,751,127,1,152356;71,679,155,0,35468a;946,679,146,0,48569d;279,781,144,1,122055;1859,695,137,1,2f3c74;1694,671,145,0,485196;908,804,115,0,061649;1306,726,142,1,1b2f68;555,703,157,1,293b72;1653,708,136,0,283c78;1103,761,154,1,11235a;640,711,153,1,273a74;899,703,151,0,344580;319,783,160,1,0b1131;771,702,159,0,293a77;1172,733,127,1,1d2d5f;392,691,147,1,2a3b77;172,771,152,1,101c47;694,703,146,1,2b3e7c;685,682,137,1,3a4684;1670,751,131,1,17275c;654,709,135,1,26366e;1494,739,160,1,172a61;1024,773,160,1,0d1e52;1230,719,149,1,1f3166;237,729,114,1,1e2c5c;775,665,122,1,585d9e;1585,692,160,0,354587;212,775,137,1,0e1b4d;1287,673,122,0,444d90;679,756,116,1,17295d;1185,746,151,1,15285d;80,714,160,1,233874;269,756,121,1,152355;162,706,130,1,293c75;285,670,127,0,424b8b;1605,773,160,1,122054;1690,733,131,1,1b2f66;1655,724,153,1,203672;1676,669,127,0,474e92;810,705,120,1,2b3e7b;566,766,148,1,0e2053;400,773,147,1,131f52;594,681,128,1,3a4788;1539,671,120,0,494f94;1346,692,160,0,334384;1599,716,130,1,23346c;1643,751,129,1,122456;1078,770,151,1,12225b;232,730,88,1,1d2b5c;1504,677,144,0,424f92;1075,752,142,1,162555;86,670,143,0,424a8e;962,718,138,1,25376f;697,693,160,0,334687;1104,800,151,1,0c1746;1544,737,130,1,1e2f63;947,761,142,1,132153;1637,731,160,0,1a3068;543,734,130,1,1c2a5b;1827,777,137,1,121f54;1667,773,107,1,142355;874,695,160,1,32478b;717,742,129,1,16265a;1305,669,122,0,505593;852,737,135,1,1a2b61;830,773,134,1,122256;1467,690,156,0,334385;333,738,151,1,1c2c63;959,775,147,1,111f51;1846,742,125,1,1a2a60;939,761,134,1,162353;1360,710,122,1,2a3a6e;1088,779,130,1,0e1949;710,807,141,1,081347;1657,792,129,1,0e1d54;361,730,137,1,1b2d64;802,716,149,1,21346f;1478,725,126,1,21346a;1236,679,141,0,3e4b8e;209,777,140,1,0e1947;1750,725,160,0,213671;578,798,92,1,131a49;995,692,160,0,384b8e;1631,668,134,0,4f569b;316,718,123,1,213167;1665,773,95,1,142356;1066,746,122,1,162657;308,668,131,0,474e94;205,759,138,1,162558;926,679,138,0,435092;1046,727,142,1,20336c;1891,663,115,1,495095;922,752,120,1,15265b;281,739,131,1,19295f;163,770,154,1,0d1126;1182,783,132,1,0a1950;469,723,139,1,21346c;1189,737,111,1,1c2a5d;710,742,125,1,18285a;759,663,74,0,515998;1607,692,148,0,2e3e7d;1118,705,125,1,2d3d74;1528,680,136,0,354589;1509,786,106,1,111b4c;304,770,143,1,111d4d;1136,769,144,1,102054;1516,730,117,1,1e3168;1158,669,124,0,555ca4;450,672,146,0,424b8b;279,713,146,1,233673;315,785,160,1,010104;1219,666,119,0,555aa0;1053,680,134,0,455095;242,711,160,0,203775;585,672,158,0,3b498c;1692,773,132,1,101f54;1899,704,144,1,263875;327,721,124,1,1f2f66;1090,727,146,1,1c2f65;933,775,150,1,0f2057;240,728,136,1,1e2c5d;258,798,160,1,0d194b;1365,704,125,0,2c3a73;1106,671,138,0,5358a0;1609,747,155,1,152659;764,703,142,0,283a75;1561,715,160,0,1e336d;778,683,130,1,3c4c8e;1658,692,153,0,344484;1824,760,149,1,142355;812,801,151,1,0a1445;1678,756,127,1,19285d;369,669,138,0,444e91;1535,759,152,1,112254;1446,703,160,1,2b3d80;550,737,127,1,1a295c;377,772,149,1,132258;1496,785,141,1,101c4e;1758,749,148,1,13255a;406,683,146,0,344484;1915,748,148,1,13255b;219,804,160,1,101a4d;561,676,140,0,3f4a87;1126,676,134,0,4c589c;1267,668,113,0,535897;1202,704,160,0,263873;302,749,139,1,162557;720,663,124,0,454c8c;1911,704,131,0,253570;633,670,127,0,424e90;1096,671,108,0,4f559b;253,683,140,0,32407e;300,718,124,1,22346d;869,757,122,1,122255;352,666,156,0,434f96;1286,700,123,1,2d3b75;1617,682,131,0,3d4785;1737,711,141,1,273972;1021,686,147,0,3e4c8c;1052,692,147,0,344588;1357,704,127,0,2d3a75;578,758,82,0,132660;1615,672,117,0,4a549b;1621,703,152,1,293d7b;544,705,153,0,283b76;1662,754,118,1,132457;1361,680,143,0,3d4c8e;589,790,133,1,0c1849;700,748,102,1,162454;153,709,160,1,243a75;1603,681,131,0,424d8b;1157,736,158,0,192b61;869,749,117,1,16285c;519,703,119,1,2a3e7d;1388,715,122,1,20336a;1147,787,135,0,0c1c56;1556,726,129,1,1d306b;1320,704,124,1,2a3c78;313,758,139,1,132153;611,782,116,1,101d50;1698,690,128,1,324280;346,715,131,1,22326b;1661,686,143,0,3c4986;1627,773,98,1,16265c;1722,760,116,1,13255b;1135,773,150,1,0e1f53;679,704,142,1,273a73;978,761,136,1,0f2157;534,702,93,0,2b3c77;656,748,160,1,172a62;1915,673,147,0,3f498b;889,684,150,0,3c4a8b;394,766,157,1,122053;1907,670,160,0,404b90;1810,738,153,1,18295f;1019,664,116,0,6064a6;1649,774,147,1,14245b;962,757,122,1,132151;1485,780,105,1,101c4a;726,695,147,1,2c3e7d;1416,694,140,0,2e3f7d;453,676,114,0,384584;1689,759,114,1,15275a;992,749,160,1,162b64;1083,765,87,1,15265c;1773,732,147,1,1f336a;513,798,155,1,0c184b;1736,689,146,0,31407f;282,699,144,1,293972;395,726,151,1,1f346c;953,736,156,1,1a2c62;892,685,152,0,3a498d;1919,766,160,0,040510;362,664,119,0,4d549a;1331,680,148,0,414d8e;322,731,146,1,1c2e67;737,761,145,1,102051;464,773,133,0,0f1d50;287,704,128,1,25356e;1806,716,155,1,233772;961,740,132,1,182b60;1025,804,122,1,0e1b50;1276,673,104,0,434c8e;1773,691,151,0,314180;1628,702,160,0,2c407f;1150,791,131,0,0c1c57;1430,720,117,1,253874;441,739,129,1,1c2d63;669,672,136,0,3e4b8e;224,763,130,1,122153;1898,746,145,1,172961;1106,749,160,1,162b66;1572,680,145,1,3c4b8f;1474,676,132,0,3d488a;873,670,141,0,4e549a;1804,716,157,1,233773;834,734,119,1,1e2c62;1187,792,144,0,09184f;529,672,114,0,454c86;1263,667,118,0,545998;472,732,149,1,182a61;1579,789,126,1,0f1c52;235,671,144,0,414a8f;534,736,149,1,1c2d63;1440,673,125,1,4d5493;1627,748,153,1,13265b;1484,747,142,1,152558;705,809,148,1,071549;355,687,84,0,2f3e7e;1660,736,154,1,1a2d65;100,741,160,1,000000;329,681,151,0,354689;1340,680,135,0,434e91;1862,680,149,1,354688;1606,786,109,1,0f1d52;1582,670,131,0,4b5197;350,743,112,1,18295d;1162,748,160,1,12255a;1690,754,110,1,172c65;1372,703,148,0,2b3b76;228,672,156,0,424a90;221,685,137,0,394685;1784,691,142,0,303e7b;1868,679,160,0,364587;959,665,124,0,585da3;531,701,119,1,2c3d78;499,682,160,1,344585;1500,782,133,1,111d4d;550,749,154,1,152860;1172,682,119,1,434d8b;1820,679,155,0,334283;492,722,147,1,23366f;1494,682,138,0,3d4a8b;1065,667,119,0,565da4;1745,675,137,0,3e4789;846,775,87,1,121f4f;1338,671,129,0,464f93;476,715,160,1,233874;1883,691,157,0,2d3b7a;1524,736,126,1,1c2c5f;656,796,132,1,0c1c52;755,703,160,1,283977;577,767,154,1,102152;1260,673,119,0,474f8f;871,681,132,1,434e91;460,780,150,0,0c1a4b;866,671,139,0,4e5599;1062,780,160,1,0e1f57;515,718,152,1,1d3169;210,690,135,1,344583;1557,682,122,0,384689;328,671,119,1,3f488a;1027,669,119,0,5c62a2;484,748,145,1,142558;1092,777,112,1,111948;1827,732,145,1,1d2e65;617,703,146,1,2d3d77;414,708,128,1,26366a;1118,786,121,1,0d1b50;1769,664,129,0,464d91;549,778,147,1,0e1e51;282,781,143,1,122155;1576,804,130,1,0d194d;519,669,131,0,4b518f;569,732,120,1,1b2c61;789,688,156,0,36488b;361,733,129,1,1a2b5f;1730,738,148,1,192b61;1410,723,129,1,23346d;327,779,154,1,0e194a';
+  const lights = LIGHTS.split(';').map(s => {
+    const [x, y, k, warm, bg] = s.split(','), r = R();
+    return {x: x / 2, y: y / 2, s: Math.min(1, k / 120), rgb: warm === '1' ? '255,226,180' : '220,235,255', bg: '#' + bg,
+      ph: rnd(0, TAU), w: rnd(.5, 2.4), kind: r < .04 ? 3 : r < .2 ? 2 : r < .5 ? 1 : 0};
+  });
+  // The long avenues that run to the horizon, from far to near.
+  const AVENUES = [[[962, 668], [966, 812]], [[945, 668], [800, 812]], [[950, 668], [527, 812]], [[985, 668], [1120, 812]],
+    [[995, 668], [1200, 760]], [[930, 668], [150, 790]]];
+  const cars = [];
+  AVENUES.forEach((line, i) => {
+    for (let n = 0; n < 7; n++) cars.push({line, u: R(), v: rnd(.012, .03), away: R() < .5});
+  });
+  // The aircraft: a steady landing light, a red beacon, a white strobe.
+  const plane = {t0: Number(params.get('plane') || 4), dur: 90, a: [0, 0], b: [0, 0]};
+  function route(t) {
+    const left = R() < .5, y0 = rnd(70, 190), y1 = y0 + rnd(-30, 40);
+    Object.assign(plane, {t0: t, dur: rnd(80, 120), a: [left ? -20 : HW + 20, y0], b: [left ? HW + 20 : -20, y1]});
+  }
+  route(plane.t0);
+  // Rain falling past, and the mist that sits on the city in fog.
+  const drizzle = Array.from({length: 150}, () => ({x: rnd(0, HW), y: rnd(0, 415), z: R()}));
+  const mist = Array.from({length: 12}, (_, i) => ({x: rnd(-200, HW + 200), y: i % 2 ? rnd(334, 344) : rnd(348, 372), r: rnd(140, 240), v: rnd(2, 5)}));
+  let flashAt = -99, flashNext = 5, flashX = 500;
+  // The stars, which come out after dark. Few, and small.
+  const stars = Array.from({length: 90}, () => {
+    let x, y;
+    do { x = rnd(0, HW); y = rnd(6, 230); } while (x < 160 && y > 90);
+    return {x, y, r: rnd(.5, 1.25) * (R() < .1 ? 1.6 : 1), ph: rnd(0, TAU), w: rnd(.3, 1.4)};
+  });
+  // How dark it is: 0 by day, 1 from about 8 at night to 4:30 in the morning.
+  const forcedHour = params.has('hour') ? Number(params.get('hour')) : null;
+  function darkness() {
+    const d = new Date(), h = forcedHour !== null ? forcedHour : d.getHours() + d.getMinutes() / 60;
+    if (h >= 20 || h < 4.5) return 1;
+    if (h >= 17.5) return (h - 17.5) / 2.5;
+    if (h < 6) return 1 - (h - 4.5) / 1.5;
+    return 0;
+  }
+  let dark = darkness();
+  const LAMP = [1337, 739];
+
+  function drawAir(t, dt) {
+    ax.clearRect(0, 0, HW, HH);
+    ax.globalCompositeOperation = 'source-over';
+    // Windows that go dark for a while.
+    for (const L of lights) {
+      if (L.kind !== 3 || Math.sin(t * L.w * .06 + L.ph) > -.6) continue;
+      ax.globalAlpha = .95; ax.fillStyle = L.bg; ax.fillRect(L.x - 2.4, L.y - 2.4, 4.8, 4.8);
+    }
+    ax.globalCompositeOperation = 'lighter';
+    // Stars only where the sky is clear: half of them behind thin cloud, none in rain or fog.
+    const seen = dark * (kind === 'clear' ? 1 : kind === 'cloud' ? .5 : 0);
+    if (seen > 0) stars.forEach((s, i) => {
+      if (kind === 'cloud' && i % 2) return;
+      const tw = .55 + .45 * Math.sin(t * s.w + s.ph);
+      blot(ax, '255,250,240', s.x, s.y, s.r * 2.4, seen * tw * .9);
+    });
+    for (const L of lights) {
+      if (!L.kind || L.kind === 3) continue;
+      // A painted light is a small flat square, so its twinkle is too: the
+      // square grows brighter, with a little halo only at its peak.
+      const s = Math.sin(t * L.w + L.ph), q = L.kind === 2 ? Math.max(0, s) ** 4 : .5 + .5 * s * Math.sin(t * L.w * 1.7 + L.ph * 2.1);
+      const a = q * L.s * (L.kind === 2 ? .9 : .4), r = L.y > 380 ? 1.6 : 1.1;
+      if (a < .02) continue;
+      ax.globalAlpha = a; ax.fillStyle = `rgb(${L.rgb})`; ax.fillRect(L.x - r, L.y - r, r * 2, r * 2);
+      if (L.kind === 2) blot(ax, L.rgb, L.x, L.y, 5, a * a * .5);
+    }
+    // Cars on the avenues: white lights coming, red lights going.
+    for (const c of cars) {
+      c.u += (c.away ? -1 : 1) * c.v * dt;
+      if (c.u > 1) c.u -= 1; if (c.u < 0) c.u += 1;
+      const s = c.u ** 1.7, [[x0, y0], [x1, y1]] = c.line, x = lerp(x0, x1, s) / 2, y = lerp(y0, y1, s) / 2, size = .7 + 1.1 * s;
+      const fade = Math.min(1, c.u * 8, (1 - c.u) * 8);
+      blot(ax, c.away ? '255,70,80' : '255,246,220', x, y, size * 2.2, fade * (c.away ? .75 : .9));
+    }
+    // Rain: fine lines, and in a storm a flash far off over the city.
+    if (kind === 'rain' || kind === 'storm') {
+      const slant = clamp(wind / 50, .05, .45), n = kind === 'storm' ? 150 : 90;
+      ax.globalAlpha = 1; ax.strokeStyle = 'rgba(226,230,255,.3)'; ax.lineWidth = .75; ax.beginPath();
+      for (let i = 0; i < n; i++) {
+        const r = drizzle[i], v = 300 + 300 * r.z, len = 7 + 12 * r.z;
+        r.y += v * dt; r.x += v * slant * dt;
+        if (r.y > 415) { r.y = rnd(-20, 0); r.x = rnd(-80, HW); }
+        ax.moveTo(r.x, r.y); ax.lineTo(r.x + len * slant, r.y + len);
+      }
+      ax.stroke();
+      if (kind === 'storm' && t > flashNext) { flashAt = t; flashNext = t + rnd(8, 24); flashX = rnd(150, 850); }
+      const u = t - flashAt, fl = u < 0 ? 0 : Math.exp(-u * 9) + (u > .18 ? Math.exp(-(u - .18) * 6) * .7 : 0);
+      if (fl > .01) { blot(ax, '255,225,250', flashX, 318, 230, fl * .35); blot(ax, '255,240,255', flashX, 325, 80, fl * .3); }
+    }
+    // Fog lies on the far city as a soft lilac band that drifts.
+    if (kind === 'fog') for (const m of mist) { m.x += m.v * dt; if (m.x > HW + 260) m.x = -260; blot(ax, '196,176,226', m.x, m.y, m.r, .34, .22); }
+    // Snow: slow flakes that sway, and melt on the water.
+    if (kind === 'snow') {
+      ax.fillStyle = '#fff';
+      for (const f of drizzle) {
+        f.y += (10 + 16 * f.z) * dt; f.x += Math.sin(t * .7 + f.z * 9) * 6 * dt;
+        if (f.y > 443) { f.y = rnd(-10, 0); f.x = rnd(0, HW); }
+        ax.globalAlpha = .55 + .4 * f.z; ax.beginPath(); ax.arc(f.x, f.y, .6 + f.z * .9, 0, TAU); ax.fill();
+      }
+    }
+    // The lamp on the table, and the light it throws.
+    const fl = .88 + .07 * Math.sin(t * 7.3) * Math.sin(t * 3.1 + 1) + .05 * Math.sin(t * 17);
+    blot(ax, '255,170,100', LAMP[0] / 2, LAMP[1] / 2, 30, .22 * fl);
+    blot(ax, '255,214,150', LAMP[0] / 2, LAMP[1] / 2, 6, .5 * fl);
+    // The aircraft.
+    if (t > plane.t0 + plane.dur) route(t + rnd(40, 150));
+    const pu = (t - plane.t0) / plane.dur;
+    if (pu >= 0 && pu <= 1) {
+      const x = lerp(plane.a[0], plane.b[0], pu), y = lerp(plane.a[1], plane.b[1], pu), dir = Math.sign(plane.b[0] - plane.a[0]);
+      const st = (t * .75) % 1, strobe = st < .035 || (st > .11 && st < .145) ? 1 : 0, bea = (t % 1.2) < .14 ? 1 : 0;
+      blot(ax, '255,246,226', x, y, 3.4, .75);
+      blot(ax, '255,255,255', x - dir * 3, y, 9, strobe * .7); blot(ax, '255,255,255', x - dir * 3, y, 2.2, strobe);
+      blot(ax, '255,60,60', x + dir * 1, y + 1.4, 5, bea * .9);
+    }
+    ax.globalAlpha = 1;
+    ax.globalCompositeOperation = 'source-over';
+  }
+
+  // ------------------------------------------------------------ the palm
+  // The crown, cut from the picture over the sky painted again behind it
+  // (pictures/poolside-palm.png and -palm-sky.jpg). It bends from the
+  // trunk: rows high in the crown move most, and nothing moves at the
+  // horizon, where the crown meets the still picture.
+  const crown = new Image(), behind = new Image();
+  crown.src = 'pictures/poolside-palm.png'; behind.src = 'pictures/poolside-palm-sky.jpg';
+  const ready = i => i.complete && i.naturalWidth > 0;
+  palm.style.visibility = 'hidden';
+  function drawPalm(t) {
+    if (!ready(crown) || !ready(behind)) return;
+    palm.style.visibility = '';
+    px.setTransform(K, 0, 0, K, 0, 0);
+    px.drawImage(behind, 0, 0, PALM.w, PALM.h);
+    const sw = crown.naturalWidth, sh = crown.naturalHeight, band = 3;
+    const strength = 1 + clamp(wind / 12, 0, 1.6);
+    // A slow sway, a second slower one, and a quick small flutter.
+    const sway = (Math.sin(t * .55) * .7 + Math.sin(t * .23 + 1.3) * .5 + Math.sin(t * 1.9) * .12) * strength;
+    for (let y = 0; y < PALM.h; y += band) {
+      const up = (PALM.h - y) / PALM.h, bend = up * up;
+      const dx = sway * 5.2 * bend + Math.sin(t * 2.6 + y * .045) * .5 * bend * strength;
+      const sy = y / PALM.h * sh, sb = band / PALM.h * sh;
+      px.drawImage(crown, 0, sy, sw, sb, dx, y, PALM.w, band);
+      if (dx > 0) px.drawImage(crown, 0, sy, 1, sb, 0, y, dx + .5, band);      // the crown runs on past the edge of the picture
+    }
+  }
+
+  // ------------------------------------------------------------ the pool
+  // The water is the picture's own, redrawn row by row with a small side
+  // shift, so the palm's and the table's reflections quiver. Over it,
+  // short wavy strokes of light come and go, as a painted pool has them:
+  // small and close together far off, long and slow near.
+  const GLINTS = Array.from({length: 74}, () => {
+    const u = R(), near = u * u;
+    return {x: rnd(-100, W + 100), y: 8 + near * (POOL.h - 18), near, len: lerp(26, 150, near) * rnd(.6, 1.4), wav: rnd(2, 4) | 0,
+      amp: lerp(.8, 3.2, near), lw: lerp(.9, 2.6, near) * rnd(.8, 1.2), v: rnd(4, 12) * (R() < .5 ? -1 : 1), ph: rnd(0, TAU), per: rnd(5, 11), a: rnd(.35, .6)};
+  });
+  const rings = [];
+  let ringDue = 0;
+  function drawPool(t) {
+    if (!ready(img)) return;
+    qx.setTransform(K, 0, 0, K, 0, 0);
+    const sx = img.naturalWidth / W, band = 2;
+    for (let y = 0; y < POOL.h; y += band) {
+      const near = y / POOL.h, amp = .5 + 3.4 * near ** 1.5;
+      const dx = amp * (Math.sin(y * .33 - t * 1.6) * .6 + Math.sin(y * .09 + t * .8) * .4);
+      qx.drawImage(img, 0, (POOL.y + y) * sx, img.naturalWidth, band * sx, dx - 6, y, W + 12, band);
+    }
+    // The lamp's light, broken on the water under the table.
+    qx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 5; i++) {
+      const y = 24 + i * 9, w = 18 - i * 2.5 + Math.sin(t * 2.2 + i * 1.7) * 4, x = LAMP[0] + Math.sin(t * 1.5 + i * 2.1) * 3;
+      qx.globalAlpha = (.28 - i * .045) * (.8 + .2 * Math.sin(t * 5 + i));
+      qx.fillStyle = '#ffb27a'; qx.fillRect(x - w / 2, y, w, 2);
+    }
+    qx.globalCompositeOperation = 'source-over';
+    // Rain rings, flattened by the angle the water is seen at.
+    if (kind === 'rain' || kind === 'storm') {
+      ringDue += (kind === 'storm' ? 22 : 12) * .033;
+      while (ringDue > 1) { ringDue--; const y = rnd(4, POOL.h - 4); rings.push({x: rnd(0, W), y, at: t, big: lerp(5, 22, (y / POOL.h) ** 1.5)}); }
+      qx.strokeStyle = '#e6f7ff';
+      for (let i = rings.length - 1; i >= 0; i--) {
+        const r = rings[i], u = (t - r.at) / 1.4;
+        if (u > 1) { rings.splice(i, 1); continue; }
+        qx.globalAlpha = (1 - u) * .55; qx.lineWidth = lerp(.6, 1.4, r.big / 22);
+        qx.beginPath(); qx.ellipse(r.x, r.y, r.big * (.2 + u), r.big * (.2 + u) * .22, 0, 0, TAU); qx.stroke();
+      }
+    } else rings.length = 0;
+    qx.lineCap = 'round'; qx.lineJoin = 'round'; qx.strokeStyle = '#e6f7ff';
+    for (const g of GLINTS) {
+      // Each stroke breathes in and out, and comes back somewhere else.
+      const u = ((t + g.ph * g.per / TAU) / g.per) % 1, life = Math.sin(u * Math.PI) ** 2;
+      if (u < (g.last || 0)) { g.x = rnd(-100, W + 100); }
+      g.last = u;
+      g.x += g.v * .016;
+      if (life < .03) continue;
+      qx.globalAlpha = life * g.a * lerp(.55, 1, g.near);
+      qx.lineWidth = g.lw;
+      qx.beginPath();
+      const steps = g.wav * 4;
+      for (let i = 0; i <= steps; i++) {
+        const f = i / steps, x = g.x + f * g.len, y = g.y + Math.sin(f * g.wav * Math.PI + t * 1.3 + g.ph) * g.amp * Math.sin(f * Math.PI);
+        if (i) qx.lineTo(x, y); else qx.moveTo(x, y);
+      }
+      qx.stroke();
+    }
+    qx.globalAlpha = 1;
+  }
+
+  // ------------------------------------------------------------ the words
+  const clock = Frame.overlay.querySelector('.fr-clock');
+  clock.setAttribute('data-clock', '');
+  const artist = el('div', 'ps-artist'), album = el('div', 'ps-album');
+  const side = (label, list) => el('div', '', el('div', 'ps-side', label), list);
+  const listA = el('ol'), listB = el('ol'), sideB = side('Side B', listB);
+  sideB.className = 'ps-b';
+  const dateLi = el('li');
+  dateLi.setAttribute('data-date', '');
+  Frame.scene.append(el('div', 'pic-ui', el('div', 'ps-cover', artist, clock, album), el('div', 'ps-tracks', side('Side A', listA), sideB)));
+  const track = (n, ...kids) => el('li', '', el('b', '', String(n)), ...kids);
+  const plain = s => String(s || '').replace(/\s+/g, ' ').trim();
+  let wx = null, music = null, day = new Date();
+  // The evening as an album: "Friday Night", "Saturday Morning".
+  function part(d) {
+    const h = d.getHours(), name = d.toLocaleDateString('en-US', {weekday: 'long'});
+    return name + (h < 5 ? ' Night' : h < 12 ? ' Morning' : h < 17 ? ' Afternoon' : h < 20 ? ' Evening' : ' Night');
+  }
+  // A song's name without its long tail: "(2026 Remaster)", "feat. ...".
+  const short = s => plain(String(s || '').replace(/\s*[([].*?[)\]]/g, '').replace(/\s+(feat\.|ft\.|featuring)\s.*$/i, '').replace(/\s+-\s+.*$/, '')) || plain(s);
+  function cover() {
+    const title = music ? short(music.track) : part(day);
+    if (album.textContent !== title) {
+      album.textContent = title;
+      album.style.fontSize = (title.length > 26 ? 66 : title.length > 18 ? 82 : 98) + 'px';
+      if (!first && album.animate && !Frame.home) album.animate([{opacity: 0}, {opacity: 1}], {duration: 900, easing: 'ease-out'});
+    }
+    artist.textContent = music ? plain(music.artist) || 'Now playing' : (wx && wx.where) || 'West LA';
+  }
+  function tracksA() {
+    const items = [day.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'})];
+    if (wx) {
+      // A track title stays one line: "Thunderstorms and heavy rain" is sung as "thunderstorms".
+      let sky = plain(wx.sky).toLowerCase();
+      if (sky.length > 20) sky = sky.split(/,| and | with /)[0].trim();
+      items.push(Math.round(wx.temp) + '°' + (sky ? (sky.includes(' ') ? ', ' : ' and ') + sky : ''));
+      if (Number.isFinite(wx.low)) items.push('Low of ' + Math.round(wx.low) + '°');
+      if (Number(wx.wind) >= 15) items.push('Wind ' + Math.round(wx.wind) + ' mph');
+    }
+    listA.replaceChildren(...items.map((text, i) => {
+      const li = i ? el('li') : dateLi;
+      li.replaceChildren(el('b', '', String(i + 1)), el('span', '', text));
+      return li;
+    }));
+  }
+  Frame.onMinute(d => { day = d; dark = darkness(); tracksA(); cover(); });
+  Frame.onData((d, changed) => {
+    if (changed.has('weather')) { wx = d.weather; const k = Frame.sky(wx); wind = k.wind; kind = k.kind; tracksA(); cover(); }
+    if (changed.has('music')) { music = d.music && d.music.track ? d.music : null; cover(); }
+    if (changed.has('headline')) {
+      const h = d.headline && d.headline.title ? d.headline : null;
+      sideB.hidden = !h;
+      if (h) {
+        listB.replaceChildren(track(1, el('div', 'ps-story', plain(h.title))), el('li', '', el('span'), el('div', 'ps-credit', [h.source, h.ago].filter(Boolean).join(' · '))));
+        if (!first && sideB.animate && !Frame.home) sideB.animate([{opacity: 0}, {opacity: 1}], {duration: 900, easing: 'ease-out'});
+      }
+    }
+    first = false;
+  });
+
+  // ------------------------------------------------------------ the loop
+  Frame.loop((t, dt) => {
+    now = t;
+    drawAir(t, dt);
+    drawPalm(t);
+    drawPool(t);
+  });
+})();
+</script>
+</body></html>

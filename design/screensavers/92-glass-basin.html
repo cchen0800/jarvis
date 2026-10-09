@@ -1,0 +1,516 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Glass basin</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="picture.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500&display=block" rel="stylesheet">
+<style>
+/*
+  Glass basin. From a pin on Chris's Pinterest board: a glass basin of
+  turquoise water under a running tap, and a towering summer cloud in the
+  open window behind it.
+
+  The water is alive: rings run out from where the stream lands, and the
+  painted bubbles and light rock on them. The stream flows and glitters.
+  The cloud billows and leans a little in the wind, and gulls cross the
+  window now and then. Nothing is a film, so it never repeats.
+
+  The words are light and clean, in one face (Jost). The time, the date and
+  the weather are white on the blue sky, as if on the window glass. The
+  story is in dark ink on the white tiles at the left.
+
+  The remote: Up takes hold. Then OK turns the tap off, and it drips; OK
+  again turns it on. Left and Right send a gull that way. Down or Back lets go.
+
+  To look at it: ?tap=off opens it with the tap turned off.
+*/
+:root{--slate:#132f4a}
+.fr-top{display:none}
+.gb{font-family:"Jost",ui-sans-serif,system-ui,sans-serif}
+.gb-sky{position:absolute;left:486px;top:40px;width:340px;color:#fff;text-shadow:0 1px 22px rgb(0 28 92 / .28)}
+.gb .fr-clock{font-family:"Jost",sans-serif;font-weight:300;font-size:120px;letter-spacing:-.035em;line-height:1;color:#fff;gap:0;white-space:nowrap;margin-left:-6px}
+.gb .fr-ampm{font-family:"Jost",sans-serif;font-weight:400;font-size:20px;letter-spacing:.14em;color:#fff;opacity:.82;margin-left:11px}
+.gb-date{font-size:24px;font-weight:400;margin-top:8px;white-space:nowrap}
+.gb-wx{font-size:24px;font-weight:400;margin-top:3px;opacity:.86;line-height:1.28}
+.gb-tile{position:absolute;left:48px;bottom:44px;width:416px;color:var(--slate);
+  text-shadow:0 0 3px rgb(250 252 252 / .95),0 0 12px rgb(250 252 252 / .8)}  /* the tile's own white, so its lines stop at the letters */
+.gb-tile[hidden],.gb-song[hidden],.gb-story[hidden]{display:none}
+.gb-src{font-size:14px;font-weight:500;letter-spacing:.18em;text-transform:uppercase;opacity:.62;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gb-title{font-size:27px;font-weight:400;line-height:1.22;letter-spacing:-.005em;margin-top:9px;
+  display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.gb-song{display:flex;gap:10px;align-items:baseline;font-size:19px;margin-top:18px;white-space:nowrap;min-width:0}
+.gb-song b{font-weight:500;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.gb-song span{opacity:.66;overflow:hidden;text-overflow:ellipsis;flex:none;max-width:170px}
+.gb-story+.gb-song{margin-top:16px}
+.fr-home .gb-sky,.fr-home .gb-tile{display:none}
+/* The remote's strip, while it holds the keys: dark pills at the foot. */
+.gb-hud{position:absolute;left:0;right:0;bottom:40px;display:flex;justify-content:center;gap:10px;opacity:0;transition:opacity .4s;
+  font:500 20px/1 "Jost",sans-serif;color:#fff}
+.gb-hud.on{opacity:1}
+.gb-hud span{background:rgb(10 22 38 / .82);border-radius:99px;padding:12px 20px}
+.gb-hint{position:absolute;right:56px;bottom:46px;font:500 19px/1 "Jost",sans-serif;color:#fff;background:rgb(10 22 38 / .78);
+  border-radius:99px;padding:11px 18px;opacity:0;transition:opacity .8s}
+.gb-hint.on{opacity:1}
+.fr-home .gb-hud,.fr-home .gb-hint,.fr-bare .gb-hint{display:none}
+</style>
+</head><body>
+<script src="frame.js" data-id="92-glass-basin" data-name="Glass basin"></script>
+<script src="picture.js"></script>
+<script>
+Picture({
+  image: 'pictures/glass-basin.jpg',
+  map: '988c82749d948d433838383838383844838f3f3c38383837376c5456646669738b87887697a090493838383939395bcbefef913b3b3a3a3a386e545665686971878b9c7993aa934f3d3e3e3f3f5396b1c9edda77453f3f3e3e71575865696a7188a8af8291b3925945464647474f8191c2d9e8e79247454547705a5d636c6d738cc7b88891bd906e4e4e4f4f4f55a7d4dce4ebe6534f4d4d566e60665e6f707492e1be898bc38f7059595a5a5a68b6cba0cfe5d3715857575c746a705c707273a6e9c08889c2907965666767686886b8d4d9dff0d37064636a7b75795e6e6e70c4f5cc898a92918171727374aadcaebabcc3d4eeefa16f6f7382817d606d7172e0f4d48c8e8593a4897b8681b5dd98919eb6d2d6dfd37e7f84899897626e7174eae9d490919393c6c35790a488a5a49b9dafe0e6ebbdc3b85dbcd3ab656f7273e0f0e69597ca909eac647a8c968e96b4a7a3c1ecf5e9bc7f5980a39366717471e8efe79d95bc864a6081a07b7b7b7b7d8a6c7c85898a8b808077766b68707375ebf6e8c1a8acac7f6c76aac9b9ada9988e688b878e828072716e6d6d6e6e7374e8f0eec8aac5d58e94a0bbb7bccad3c9b286a8918a7f836b6177807e79777273eeeef0ede8d4c1a6a9c4aab4b2a48d6c876976838a81756e6f6f6f7171727271f1f4f4e2d2d9f1efd2a8b4b4bbaa8997a9a2a988876e717d70706c6e6c6c6a6af8ebd7d9e1f0ecedd7c9c7b0c0babfa29aabb89da39b83887b7e7a7a79767778e0dcd7ecefe8eee8a9abc3c9abbbbfbfb7b2aeabac77758f818a8d84807b7e7b13210e19c2beb98d0202020202020298ffff7a2c010102020374020348512e051323151ec1d7ce96030305050506f0ab4043ff050506060607630407444e2a0b13408c27c2e6ca9507090809099ab6427f37e6ff600909070f60060b454a281d0793ad3190ecc9940a0a0b0b0a4c3946685e4541ff0a080a2a5d051e4c3e230415a0b83858e6c2900c0b0c0a0b70ffab674a2c8f480b0b0b4c510b31492c23052575b9352ad0b3760e0d0f0f0d707684795c37e0dd0b0c0c42460d30352d19078e60ba2e25c0ad6a0f100f0f1f297b9c6f645732da9a180f45330e262f31171cb008a5301e7aa7530d0d0b2ff0a7c4735470664143ed0d0c35272136383403068c049a331c43a6b890685a488562b6213c5b4e5154be525a76218eca482e040550588d28318f9f93e3ffecce623d575855763e324aa88bf1db9873e84d281814672e4d1355c997cae7e3d6c27955533f6fd5b5502d37ffcad9686eb83e220e204308484f6aacb481974bbd2d332f304d894f738b9090b462267e793d3b200605460f6ecaa47edad1acb3fadcc3b2a77eb3496f5d8753564b373123242c200406675a58c9bbab718d48768b697f8d86b194669e5d43522f717455373733353a3a5551534d4c3663e7a5a45f6c83687440ac446f747a35463b171b271f1e2025244b3f39354269563f89ab788e69746a8f997c809e8e7767b42a322c2a28202a21213a413c7a523c3c7a8658884c356ac0af707b9d8fa79058211f201814231e152020636255561e5c88a982595453697c68653d51809c7628181d1b28121f071c',
+  ink: '#0c344a',
+  soft: 'pictures/glass-basin-soft.jpg',
+  focus: [.5, .62],
+  outside: [[.242, 0, .776, .485]],
+  cards: false,
+});
+
+(() => {
+  const el = Frame.el, q = new URLSearchParams(location.search);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rnd = (a, b) => a + (b - a) * Math.random();
+  const ease = u => u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
+
+  // ---------------------------------------------------------- the words
+  const clock = Frame.overlay.querySelector('.fr-clock');
+  clock.dataset.clock = '';
+  const date = el('div', 'gb-date'), wx = el('div', 'gb-wx');
+  date.dataset.date = '';
+  const src = el('div', 'gb-src'), title = el('div', 'gb-title'), story = el('div', 'gb-story', src, title);
+  const song = el('div', 'gb-song'), tile = el('div', 'gb-tile', story, song);
+  const hud = el('div', 'gb-hud'), hint = el('div', 'gb-hint', '▲  Turn the tap');
+  Frame.scene.append(el('div', 'pic-ui gb', el('div', 'gb-sky', clock, date, wx), tile, hud, hint));
+
+  Frame.onMinute(d => { date.textContent = d.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'}); });
+  Frame.onData((d, changed) => {
+    if (changed.has('weather')) {
+      const w = d.weather, temp = w && Number.isFinite(Number(w.temp)) ? Math.round(w.temp) + '°' : '';
+      const low = w && Number.isFinite(Number(w.low)) ? 'low ' + Math.round(w.low) + '°' : '';
+      const sky = w && w.sky ? String(w.sky) : '';
+      wx.textContent = [[sky, temp].filter(Boolean).join(', '), low].filter(Boolean).join(' · ');
+    }
+    if (changed.has('music')) {
+      const m = d.music;
+      song.hidden = !(m && m.track);
+      song.replaceChildren(...(song.hidden ? [] : [el('b', '', '♪  ' + m.track), m.artist ? el('span', '', m.artist) : '']));
+    }
+    if (changed.has('headline')) {
+      const h = d.headline;
+      story.hidden = !(h && h.title);
+      if (!story.hidden) {
+        src.textContent = [h.source, h.ago].filter(Boolean).join(' · ');
+        title.textContent = h.title;
+        if (story.animate && !changed.has('weather')) story.animate([{opacity: 0}, {opacity: 1}], {duration: 700, easing: 'ease-out'});
+      }
+    }
+    tile.hidden = story.hidden && song.hidden;
+  });
+
+  // ---------------------------------------------------------- the places
+  // Measured on the picture, in stage pixels (1920 by 1080).
+  const SKY = [455, 0, 1500, 560];                  // the open window, down to the sill
+  const BASIN = [470, 740, 1440, 1080];             // the spout, the stream and the water
+  const TOP = [983, 771], IMP = [970, 977];         // the stream leaves the spout here and lands here
+  // The gulls painted in the sky are taken out; live ones fly in their place.
+  const PAINTED_BIRDS = [[774, 118, 836, 149], [754, 355, 807, 380], [1135, 13, 1180, 35], [1213, 170, 1261, 190], [1328, 366, 1369, 391], [804, 387, 838, 402]];
+
+  // ---------------------------------------------------------- the shaders
+  const NOISE = `
+    float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+      return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), f.x), f.y); }
+    uniform sampler2D u_tex;
+    uniform vec4 u_box;
+    vec4 tex(vec2 p) { return texture2D(u_tex, (p - u_box.xy) / u_box.zw); }
+    vec2 here() { return u_box.xy + vec2(gl_FragCoord.x, u_res.y - gl_FragCoord.y) / u_res * u_box.zw; }
+  `;
+  // The sky: the cloud billows and leans, its foot stays on the horizon.
+  const SKY_FRAG = NOISE + `
+    uniform float u_drift, u_grow;
+    uniform vec4 u_birds[6];
+    vec4 sky(vec2 p) {
+      for (int i = 0; i < 6; i++) {
+        vec4 b = u_birds[i];
+        if (p.x > b.x && p.x < b.z && p.y > b.y && p.y < b.w)
+          return mix(tex(vec2(p.x, b.y - 2.)), tex(vec2(p.x, b.w + 2.)), (p.y - b.y) / (b.w - b.y));
+      }
+      return tex(p);
+    }
+    void main() {
+      vec2 p = here();
+      float w = smoothstep(468., 520., p.x) * (1. - smoothstep(1440., 1490., p.x)) * (1. - smoothstep(420., 518., p.y));
+      float up = clamp((520. - p.y) / 480., 0., 1.);
+      float tt = u_time * .04;
+      vec2 a = p / 150.;
+      vec2 warp = vec2(noise(a + vec2(tt, -tt * 1.3)), noise(a + vec2(4.7, 2.1) - vec2(tt * .8, tt * 1.6))) - .5;
+      warp += .5 * (vec2(noise(a * 2.3 + vec2(-tt * 1.7, tt)), noise(a * 2.3 + vec2(1.3, 8.2) + tt * 1.2)) - .5);
+      vec2 d = vec2(u_drift * (.25 + .75 * up), -u_grow * up * up) + warp * 8. * (.35 + .65 * up);
+      gl_FragColor = vec4(sky(p - d * w).rgb, 1.);
+    }`;
+  // The water, the stream and the drops.
+  const BASIN_FRAG = NOISE + `
+    uniform float u_flow, u_open, u_calm;
+    uniform vec2 u_span;
+    uniform vec4 u_drop, u_jet, u_rings, u_amps;
+    const vec2 C = vec2(953., 940.), R = vec2(420., 108.);     // the water's surface, an ellipse
+    const vec2 TOP = vec2(${TOP}), IMP = vec2(${IMP});
+    // The painted stream: its middle and half its width, measured row by row.
+    float sx(float y) { return 983. - 13. * smoothstep(800., 950., y); }
+    float sw(float y) { return mix(13.5, 8.5, smoothstep(775., 870., y)); }
+    // The picture with the painted stream taken out (made once, in
+    // unpaint() below). Where the stream lands, the painted splash stays
+    // while the tap runs.
+    uniform sampler2D u_bare;
+    vec4 bare(vec2 p) {
+      vec4 b = texture2D(u_bare, (p - u_box.xy) / u_box.zw);
+      if (p.y < IMP.y - 16. || p.y > IMP.y + 1. || u_calm >= 1.) return b;
+      return mix(b, tex(p), smoothstep(IMP.y - 16., IMP.y, p.y) * (1. - u_calm));
+    }
+    // With the tap off, the churn where the stream landed goes too: the
+    // water a little further back takes its place.
+    vec4 still(vec2 p) {
+      float k = u_calm * smoothstep(1., .5, length((p - IMP - vec2(0., 3.)) / vec2(84., 27.)));
+      return k > 0. ? mix(bare(p), tex(p + vec2(-150., -34.)), k) : bare(p);
+    }
+    // The height of the water. q is the surface made round: 1 is the rim.
+    // Its slope is how far, in pixels, the picture under it is pushed.
+    float height(vec2 q, float t) {
+      vec2 qi = (IMP - C) / R;
+      float r = length(q - qi), h = 0.;
+      h += u_flow * (sin(r * 64. - t * 8.5) * exp(-r * 2.6) * smoothstep(0., .05, r) * .085
+                   + sin(r * 30. - t * 4.9 + 1.3) * exp(-r * 1.7) * .1
+                   + (noise(q * vec2(24., 28.) + t * 2.4) - .5) * exp(-r * 8.) * .32);
+      // the whole surface trembles while the stream runs, and settles when it stops
+      h += (.3 + .7 * u_flow) * (.07 * sin(dot(q, vec2(30., 12.)) + t * 1.9) + .06 * sin(dot(q, vec2(-22., 26.)) + t * 2.3) + .045 * sin(dot(q, vec2(41., -9.)) - t * 2.9));
+      vec2 qd = (vec2(TOP.x, IMP.y) - C) / R;
+      float rd = length(q - qd);
+      for (int i = 0; i < 4; i++) {
+        float age = t - u_rings[i];
+        if (age > 0. && age < 7.) {
+          float d = rd - age * .3, s = .025 + age * .05;
+          h += u_amps[i] * .14 * exp(-d * d / (s * s)) * cos(d * 62.) * exp(-age * .5);
+        }
+      }
+      return h;
+    }
+    vec4 stream(vec2 p, float t) {
+      float c = sx(p.y), w = sw(p.y), along = p.y - TOP.y;
+      float u = clamp((p.x - c) / (w * u_open), -1., 1.);
+      float k = smoothstep(4., 40., along) * (1. - smoothstep(IMP.y - TOP.y - 34., IMP.y - TOP.y - 4., along));
+      float f0 = fract(t * 1.7), f1 = fract(t * 1.7 + .5), L = 52.;
+      float y0 = p.y - f0 * L * k, y1 = p.y - f1 * L * k;
+      vec4 col = mix(tex(vec2(sx(y0) + u * sw(y0), y0)), tex(vec2(sx(y1) + u * sw(y1), y1)), abs(1. - 2. * f0));
+      // glints that ride down it
+      float g = 0.;
+      for (int j = 0; j < 2; j++) {
+        float sp = j == 0 ? 330. : 215., cell = j == 0 ? 13. : 19.;
+        float a = (along - t * sp) / cell, id = floor(a);
+        float hx = hash(vec2(id, float(j) * 7.1)) * 1.5 - .75, on = step(.45, hash(vec2(id, 3.3 + float(j))));
+        float dd = length(vec2((u - hx) * w * .9, (fract(a) - .5) * cell));
+        g += on * smoothstep(2.4, .2, dd) * (.55 + .45 * sin(t * 23. + id * 3.1));
+      }
+      col.rgb += g * vec3(.9, .98, 1.) * smoothstep(1., .55, abs(u));
+      return col;
+    }
+    // A drop of water: it shows the room upside down, with a bright point.
+    vec4 drop(vec2 p, vec4 col, vec4 d) {
+      if (d.z <= 0.) return col;
+      vec2 v = (p - d.xy) / vec2(d.z, d.z * d.w);
+      float r = length(v);
+      if (r > 1.25) return col;
+      vec4 inside = bare(d.xy - v * d.z * 1.6) * .82 + vec4(.08, .16, .2, 0.);
+      inside.rgb *= 1. - .3 * smoothstep(.5, .95, r);
+      inside.rgb += smoothstep(.36, .06, length(v - vec2(-.32, -.36))) * .95;
+      inside.rgb += smoothstep(.3, .1, length(v - vec2(.3, .5))) * .25;
+      inside.rgb = mix(inside.rgb, vec3(.1, .3, .42), smoothstep(.8, .98, r) * .7);     // the drawn outline, as the picture has
+      return mix(col, inside, smoothstep(1.08, .96, r));
+    }
+    void main() {
+      vec2 p = here();
+      float t = u_time;
+      vec4 col;
+      float c = sx(p.y), w = sw(p.y) * u_open, ds = abs(p.x - c);
+      float inStream = (p.y >= u_span.x && p.y <= u_span.y) ? smoothstep(w + .8, w - .8, ds) * (1. - smoothstep(IMP.y - 16., IMP.y, p.y)) : 0.;
+      vec2 q = (p - C) / R;
+      float m = 1. - smoothstep(.86, .985, length(q));
+      vec4 back;
+      if (m > 0.) {
+        vec2 e = vec2(.004, 0.);
+        float h0 = height(q, t), gx = (height(q + e.xy, t) - h0) / e.x, gy = (height(q + e.yx, t) - h0) / e.x;
+        vec2 disp = -vec2(gx, gy * .27) * m;
+        back = still(p + disp);
+        float lit = clamp(-gy * .16 + gx * .03 - .15, 0., 1.);
+        back.rgb += lit * lit * .7 * m * vec3(.85, .97, 1.);
+      } else back = bare(p);
+      col = inStream > 0. ? mix(back, stream(p, t), inStream) : back;
+      col = drop(p, col, u_drop);
+      col = drop(p, col, u_jet);
+      gl_FragColor = vec4(col.rgb, 1.);
+    }`;
+
+  // The painted stream, row by row, as the shader has it.
+  const smooth = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
+  const streamX = y => 983 - 13 * smooth(800, 950, y), streamW = y => 13.5 - 5 * smooth(775, 870, y);
+  // The picture without the stream, for the tap turned off. Over the rim and
+  // the counter each row is a blend of its two sides. Over the water, each
+  // few rows take the water from beside the stream that best matches both
+  // of its edges, so the water runs on through with no seam.
+  function unpaint(copy, x0, y0, k) {
+    const W = copy.width, H = copy.height, ctx = copy.getContext('2d'), im = ctx.getImageData(0, 0, W, H), d = im.data, src = new Uint8ClampedArray(d);
+    const at = (i, j) => (j * W + clamp(i, 0, W - 1)) * 4;
+    const E = Math.max(2, Math.round(3 * k)), F = Math.max(1, Math.round(2 * k)), B = Math.max(4, Math.round(7 * k));
+    let prev = 0, blockDx = 0, blockAt = -1;
+    for (let j = 0; j < H; j++) {
+      const y = y0 + (j + .5) / k;
+      if (y < TOP[1] - 2 || y > IMP[1] + 1) continue;
+      const c = streamX(y), w = streamW(y) + 4, a = Math.floor((c - w - x0) * k), b = Math.ceil((c + w - x0) * k);
+      if (y < 832) {
+        for (let i = a; i <= b; i++) { const u = (i - a + 1) / (b - a + 2), o = at(i, j), l = at(a - 1, j), r = at(b + 1, j); for (let ch = 0; ch < 3; ch++) d[o + ch] = src[l + ch] * (1 - u) + src[r + ch] * u; }
+        continue;
+      }
+      if (blockAt < 0 || j - blockAt >= B) {
+        // choose the offset for the next few rows
+        const span = b - a, near = span + 2 * F, far = span + Math.round(80 * k);
+        let best = Infinity, pick = near;
+        for (let dx = -far; dx <= far; dx++) {
+          if (Math.abs(dx) < near || a + dx - E < 0 || b + dx + E >= W) continue;
+          let cost = 0;
+          for (let jj = j; jj < Math.min(H, j + B); jj += 2) for (let e = 1; e <= E; e++) {
+            const l1 = at(a - e, jj), l2 = at(a - e + dx, jj), r1 = at(b + e, jj), r2 = at(b + e + dx, jj);
+            for (let ch = 0; ch < 3; ch++) { const p1 = src[l1 + ch] - src[l2 + ch], p2 = src[r1 + ch] - src[r2 + ch]; cost += p1 * p1 + p2 * p2; }
+          }
+          if (blockAt >= 0) cost *= 1 + Math.min(1, Math.abs(dx - blockDx) / (40 * k)) * .25;     // keep to the last choice when it is as good
+          if (cost < best) { best = cost; pick = dx; }
+        }
+        prev = blockAt < 0 ? pick : blockDx;
+        blockDx = pick; blockAt = j;
+      }
+      const v = clamp((j - blockAt) / F, 0, 1);
+      for (let i = a; i <= b; i++) {
+        const edge = Math.min(1, (i - a) / F, (b - i) / F), o = at(i, j), s1 = at(i + blockDx, j), s0 = at(i + prev, j);
+        for (let ch = 0; ch < 3; ch++) d[o + ch] = src[o + ch] * (1 - edge) + (src[s0 + ch] * (1 - v) + src[s1 + ch] * v) * edge;
+      }
+    }
+    const out = document.createElement('canvas');
+    out.width = W; out.height = H;
+    out.getContext('2d', {willReadFrequently: true}).putImageData(im, 0, 0);
+    return out;
+  }
+
+  // Each shader draws one place of the picture, from a copy of that place
+  // made at the canvas's own size. A page opened from a file cannot read its
+  // picture's pixels; it stays a still picture then.
+  const world = document.querySelector('.pic-world'), fx = world.querySelector('.pic-fx');
+  const img = new Image();
+  let scale = 0, layers = [];
+  // The shaders draw at the screen's own pixels, at most two for each stage pixel (a 4K TV). ?sharp=2 forces it.
+  function sharp() { return clamp(Number(q.get('sharp')) || Math.min(innerWidth / 1920, innerHeight / 1080) * (devicePixelRatio || 1), .5, 2); }
+  function texture(gl, unit, source) {
+    const t = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    for (const [k2, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_2D, k2, v);
+    // From the pixels themselves: WebKit can hand a texture an unfinished
+    // canvas, and the shader then draws black.
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source.getContext('2d').getImageData(0, 0, source.width, source.height));
+  }
+  function layer(box, frag, also) {
+    const cv = el('canvas', 'gb-gl'), [x0, y0, x1, y1] = box;
+    Object.assign(cv.style, {left: x0 + 'px', top: y0 + 'px', width: x1 - x0 + 'px', height: y1 - y0 + 'px'});
+    cv.width = Math.round((x1 - x0) * scale); cv.height = Math.round((y1 - y0) * scale);
+    const copy = document.createElement('canvas');
+    copy.width = cv.width; copy.height = cv.height;
+    const k = img.naturalWidth / 1920;
+    copy.getContext('2d', {willReadFrequently: true}).drawImage(img, x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k, 0, 0, copy.width, copy.height);
+    if (!copy.getContext('2d').getImageData(copy.width >> 1, copy.height >> 1, 1, 1).data[3]) throw new Error('empty copy');
+    const g = Frame.gl(cv, frag), gl = g.gl;
+    // If the graphics chip drops the canvas, the still picture shows until it is back.
+    cv.addEventListener('webglcontextlost', e => { e.preventDefault(); cv.style.visibility = 'hidden'; sky = basin = null; });
+    cv.addEventListener('webglcontextrestored', () => { scale = 0; build(); });
+    texture(gl, 0, copy);
+    const at = name => gl.getUniformLocation(g.prog, name);
+    if (also) { texture(gl, 1, also(copy, x0, y0, scale)); gl.uniform1i(at('u_bare'), 1); }
+    gl.uniform4f(at('u_box'), x0, y0, x1 - x0, y1 - y0);
+    world.insertBefore(cv, birdCv);                 // under the gulls, over the picture
+    return {cv, g, gl, at};
+  }
+  let sky = null, basin = null;
+  let tries = 0;
+  function build() {
+    const want = sharp();
+    if (Math.abs(want - scale) < .01 && layers.length) return;
+    scale = want;
+    for (const l of layers) l.cv.remove();
+    layers = [];
+    try {
+      sky = layer(SKY, SKY_FRAG);
+      basin = layer(BASIN, BASIN_FRAG, unpaint);
+      layers = [sky, basin];
+      sky.gl.uniform4fv(sky.at('u_birds'), PAINTED_BIRDS.flat());
+    } catch (e) {
+      // No graphics chip, or a picture opened from a file: the still picture stays.
+      for (const l of [sky, basin]) l && l.cv.remove();
+      sky = basin = null;
+      scale = 0;
+      if (String(e && e.message) === 'empty copy' && tries++ < 20) setTimeout(build, 1000);
+      else console.warn('Glass basin draws a still picture:', e && e.message);
+    }
+  }
+  // WebKit (the bedroom TV) can call a large picture loaded before it can be
+  // drawn, and the copy comes out empty and the shaders draw black. decode()
+  // waits until it can be drawn; a copy that still comes out empty tries again.
+  img.src = 'pictures/glass-basin.jpg';
+  (img.decode ? img.decode() : new Promise(r => { img.onload = r; })).then(build, () => { img.onload = build; });
+  addEventListener('resize', () => { if (img.complete) build(); });
+
+  // ---------------------------------------------------------- the tap
+  // On, the stream runs and rings run out from where it lands. Off, the
+  // stream narrows and lets go, and then the tap drips, slower and slower,
+  // each drop a clean ring and a small bounce. It turns on again by itself.
+  const G = 3200;
+  const DRIPS = [1.3, 1.5, 1.8, 2.2, 2.7, 3.3, 4.1, 5.1, 6.4, 8];
+  const tap = {on: q.get('tap') !== 'off', at: q.get('tap') === 'off' ? -60 : -99, rings: [-99, -99, -99, -99], amps: [0, 0, 0, 0], jet: -99, dripped: -1};
+  function ring(t, amp) { tap.rings.shift(); tap.rings.push(t); tap.amps.shift(); tap.amps.push(amp); }
+  function turn(t) { tap.on = !tap.on; tap.at = t; tap.dripped = -1; }
+  function tapState(t) {
+    const s = {open: 1, span: [TOP[1], IMP[1]], flow: 1, calm: 0, drop: [0, 0, 0, 1], jet: [0, 0, 0]};
+    const u = t - tap.at;
+    if (tap.on) {
+      // the water arrives: its front falls to the basin, then the rings grow
+      const front = TOP[1] + 380 * u + .5 * 3000 * u * u;
+      s.span = [TOP[1], Math.min(IMP[1], front)];
+      if (front < TOP[1] + 2) s.span = [9999, 0];
+      if (front >= IMP[1] && tap.dripped !== -2) { tap.dripped = -2; if (u < 3) ring(t, 1.1); }
+      s.open = .5 + .5 * ease(u / .5);
+      s.flow = ease((u - .2) / 1.4);
+      s.calm = 1 - ease(u / 1.6);
+      if (tap.at === -99) { s.open = 1; s.flow = 1; s.calm = 0; s.span = [TOP[1], IMP[1]]; }
+    } else {
+      s.open = 1 - .7 * ease(u / .45);
+      const loose = Math.max(0, u - .45), top = TOP[1] + .5 * 3000 * loose * loose;
+      s.span = top < IMP[1] ? [top, IMP[1]] : [9999, 0];
+      s.flow = Math.exp(-Math.max(0, u - .6) / 1.3);
+      s.calm = ease((u - .5) / 2.5);
+      // the drops: each one swells at the lip, stretches, and falls
+      let start = 1;
+      for (let i = 0; i < DRIPS.length; i++) {
+        const end = start + DRIPS[i];
+        if (u >= start && u < end) {
+          const k = (u - start) / DRIPS[i], r = 2.2 + 5 * Math.sqrt(k);
+          s.drop = [TOP[0], TOP[1] + r * (.8 + .25 * ease((k - .82) / .18)), r, 1 + .32 * ease((k - .82) / .18)];
+        }
+        const fall = u - end, y = TOP[1] + 8 + .5 * G * fall * fall;
+        if (fall >= 0 && y < IMP[1] - 1) s.drop = [TOP[0], y, 6.6, 1.3];
+        if (fall >= 0 && y >= IMP[1] - 1 && tap.dripped < i) { tap.dripped = i; ring(t, .95); tap.jet = t; }
+        start = end;
+      }
+      const j = t - tap.jet;
+      if (j >= 0 && j < .38) s.jet = [TOP[0], IMP[1] - 4 - 28 * Math.sin(Math.PI * j / .38), 3];
+      if (j >= .38 && tap.dripped >= 0 && tap.amps[3] > .5) ring(t, .35);
+      if (u > 95) turn(t);                                   // the tap comes back on by itself
+    }
+    return s;
+  }
+
+  // ---------------------------------------------------------- the gulls
+  const birdCv = el('canvas', 'gb-birds'), bc = birdCv.getContext('2d');
+  const [bx0, by0, bx1, by1] = SKY;
+  Object.assign(birdCv.style, {left: bx0 + 'px', top: by0 + 'px', width: bx1 - bx0 + 'px', height: by1 - by0 + 'px'});
+  world.insertBefore(birdCv, fx);
+  const birds = [];
+  let birdsDue = 7, birdsShown = false;
+  function flock(dir, t) {
+    // clear of the words in the sky while they show
+    const n = Math.random() < .5 ? 1 : Math.random() < .7 ? 2 : 3, far = Math.random(), y = Frame.home ? rnd(60, 420) : rnd(300, 420), v = rnd(42, 70) * (1.25 - far * .45);
+    for (let i = 0; i < n; i++)
+      birds.push({x: dir > 0 ? 440 - i * rnd(30, 70) : 1515 + i * rnd(30, 70), y: y + rnd(-26, 26), vx: dir * v * rnd(.92, 1.08), s: rnd(7, 10) + (1 - far) * 9,
+        ph: rnd(0, 6), beat: rnd(5.5, 7.5), glide: rnd(0, 3), born: t, bob: rnd(0, 6)});
+  }
+  function fly(t, dt) {
+    if (t > birdsDue) { flock(Math.random() < .5 ? 1 : -1, t); birdsDue = t + rnd(18, 48); }
+    const k = scale || 1;
+    if (birdCv.width !== Math.round((bx1 - bx0) * k)) { birdCv.width = Math.round((bx1 - bx0) * k); birdCv.height = Math.round((by1 - by0) * k); }
+    if (!birds.length) { if (birdsShown) { bc.clearRect(0, 0, birdCv.width, birdCv.height); birdsShown = false; } return; }
+    bc.setTransform(k, 0, 0, k, -bx0 * k, -by0 * k);
+    bc.clearRect(bx0, by0, bx1 - bx0, by1 - by0);
+    bc.save();
+    bc.beginPath(); bc.rect(468, 0, 1494 - 468, 524); bc.clip();
+    bc.lineCap = bc.lineJoin = 'round';
+    for (let i = birds.length - 1; i >= 0; i--) {
+      const b = birds[i];
+      b.x += b.vx * dt;
+      b.glide -= dt;
+      if (b.glide < -2.4) b.glide = rnd(1, 3.5);
+      const flapping = b.glide < 0;
+      b.ph += dt * (flapping ? b.beat : 0);
+      const a = flapping ? Math.sin(b.ph) : .18 + .05 * Math.sin(t * 1.3 + b.bob);
+      const y = b.y + Math.sin(t * .6 + b.bob) * 5 - (flapping ? Math.cos(b.ph) * b.s * .05 : 0);
+      if (b.x < 380 || b.x > 1600) { birds.splice(i, 1); continue; }
+      // a gull: two tapered wings bent at the elbow, and a small body
+      const s = b.s, d = Math.sign(b.vx), tipY = y + s * (.12 - .6 * a), elbY = y - s * (.16 + .3 * a);
+      bc.beginPath();
+      for (const side of [-1, 1]) {
+        bc.moveTo(b.x + side * s * .06, y - s * .05);
+        bc.quadraticCurveTo(b.x + side * s * .3, elbY - s * .06, b.x + side * s * .5, elbY);
+        bc.quadraticCurveTo(b.x + side * s * .78, elbY + s * .02, b.x + side * s, tipY);
+        bc.quadraticCurveTo(b.x + side * s * .72, elbY + s * .16, b.x + side * s * .48, elbY + s * .13);
+        bc.quadraticCurveTo(b.x + side * s * .26, elbY + s * .12, b.x + side * s * .06, y + s * .07);
+        bc.closePath();
+      }
+      bc.moveTo(b.x + d * s * .06 + s * .22, y + s * .02);
+      bc.ellipse(b.x + d * s * .06, y + s * .02, s * .22, s * .075, 0, 0, 6.3);
+      bc.strokeStyle = 'rgba(24,58,112,.6)'; bc.lineWidth = 1.6; bc.stroke();
+      bc.fillStyle = '#fbfdff'; bc.fill();
+    }
+    bc.restore();
+    birdsShown = true;
+  }
+
+  // ---------------------------------------------------------- the remote
+  let held = false, heldAt = 0, hinted = false, now = 0;
+  function legend() {
+    hud.replaceChildren(el('span', '', 'OK  ' + (tap.on ? 'Turn the tap off' : 'Turn the tap on')), el('span', '', '◀ ▶  A gull'), el('span', '', '▼  Back'));
+    hud.classList.toggle('on', held);
+    Frame.take(held ? 'all' : 'up');
+  }
+  Frame.remote(name => {
+    heldAt = now;
+    hint.classList.remove('on');
+    if (!held) { if (name === 'up') held = true; }
+    else if (name === 'enter') turn(now);
+    else if (name === 'left' || name === 'right') flock(name === 'left' ? -1 : 1, now);
+    else if (name === 'down' || name === 'back' || name === 'escape') held = false;
+    legend();
+  });
+  legend();
+
+  // ---------------------------------------------------------- the loop
+  Frame.loop((t, dt) => {
+    now = t;
+    if (!hinted && t > 6 && !Frame.home && Frame.still === null) { hinted = true; hint.classList.add('on'); setTimeout(() => hint.classList.remove('on'), 9000); }
+    if (held && t - heldAt > 40) { held = false; legend(); }
+    const wasOn = tap.on, s = tapState(t);
+    if (wasOn !== tap.on) legend();
+    if (sky) {
+      const gl = sky.gl;
+      gl.uniform1f(sky.at('u_drift'), 9 * Math.sin(t * 6.283 / 190));
+      gl.uniform1f(sky.at('u_grow'), 7 + 6 * Math.sin(t * 6.283 / 140 - 1.2));
+      sky.g.draw(t);
+    }
+    if (basin) {
+      const gl = basin.gl, at = basin.at;
+      gl.uniform1f(at('u_flow'), s.flow); gl.uniform1f(at('u_open'), s.open); gl.uniform1f(at('u_calm'), s.calm);
+      gl.uniform2f(at('u_span'), s.span[0], s.span[1]);
+      gl.uniform4f(at('u_drop'), ...s.drop);
+      gl.uniform4f(at('u_jet'), s.jet[0], s.jet[1], s.jet[2], 1);
+      gl.uniform4f(at('u_rings'), ...tap.rings);
+      gl.uniform4f(at('u_amps'), ...tap.amps);
+      basin.g.draw(t);
+    }
+    fly(t, dt);
+  });
+})();
+</script>
+</body></html>

@@ -1,0 +1,396 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Summer window</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="picture.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shantell+Sans:wght,BNCE,INFM@300..800,-100..100,0..100&display=block" rel="stylesheet">
+<style>
+/*
+  Summer window. An empty classroom on a summer afternoon: three open
+  windows, a towering cloud over the sea, and the sun lying on the floor.
+  It was painted in the style of the glass basin pin (92) on Chris's board.
+
+  The breeze is alive: the curtains lift and fall, each on its own, and
+  their soft shadows move at the edges of the sunlight on the floor. Dust
+  turns in the light, the sea glints, and the cloud slowly grows. Nothing
+  is a film, so it never repeats.
+
+  The words are chalk, in a playful hand (Shantell Sans), written on the
+  wall under the windows the way a student would: the time and the day
+  under the middle window, the song on the pillar, the story under the
+  last window.
+
+  The remote: Up takes hold. Then OK sends a breeze through the room.
+  Down or Back lets go.
+*/
+.fr-top{display:none}
+.sw{font-family:"Shantell Sans",ui-rounded,"Comic Sans MS",sans-serif;font-variation-settings:"INFM" 70,"BNCE" 25;color:rgb(250 248 241 / .94)}
+/* Chalk: the letters have the wall's grain in them (a mask made below), and a little dust round them. */
+.sw-chalk{text-shadow:0 0 1.5px rgb(255 255 255 / .45),0 0 10px rgb(255 252 240 / .1);
+  -webkit-mask-image:var(--chalk);mask-image:var(--chalk);-webkit-mask-size:220px 220px;mask-size:220px 220px}
+.sw-day{position:absolute;left:884px;top:604px;transform:rotate(-1.4deg);transform-origin:0 0}
+.sw .fr-clock{font-family:inherit;font-weight:500;font-size:100px;line-height:1;letter-spacing:-.01em;color:inherit;gap:0;white-space:nowrap;font-variant-numeric:normal}
+.sw .fr-ampm{font-family:inherit;font-weight:500;font-size:30px;letter-spacing:.02em;color:inherit;text-transform:lowercase;margin-left:10px}
+.sw-date{font-size:27px;font-weight:500;line-height:1.2;margin-top:-2px;white-space:nowrap}
+/* A long sky wraps under itself, so the line stays under its window and clear of the pillar. */
+.sw-wx{display:flex;align-items:center;gap:12px;font-size:24px;font-weight:450;line-height:1.12;margin-top:3px;max-width:368px}
+.sw-wx span{text-wrap:balance}
+.sw-wx svg{width:40px;height:40px;flex:none;overflow:visible;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.sw-story{position:absolute;left:1530px;top:654px;width:350px;transform:rotate(-.9deg);transform-origin:0 0}
+.sw-story[hidden],.sw-song[hidden]{display:none}
+.sw-src{font-size:16px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;opacity:.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw-title{font-size:24px;font-weight:450;line-height:1.17;margin-top:4px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.sw-song{position:absolute;left:1302px;top:706px;width:192px;transform:rotate(-1.6deg);transform-origin:0 0;font-size:21px;font-weight:500;line-height:1.18}
+.sw-song div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw-song div+div{font-weight:400;opacity:.85}
+.fr-home .sw-day,.fr-home .sw-story,.fr-home .sw-song{display:none}
+/* The remote's strip, while it holds the keys: dark pills at the foot. */
+.sw-hud{position:absolute;left:0;right:0;bottom:40px;display:flex;justify-content:center;gap:10px;opacity:0;transition:opacity .4s;
+  font:500 20px/1 "Shantell Sans",sans-serif;color:#fff}
+.sw-hud.on{opacity:1}
+.sw-hud span{background:rgb(22 18 16 / .8);border-radius:99px;padding:12px 20px}
+.sw-hint{position:absolute;right:56px;bottom:46px;font:500 19px/1 "Shantell Sans",sans-serif;color:#fff;background:rgb(22 18 16 / .74);
+  border-radius:99px;padding:11px 18px;opacity:0;transition:opacity .8s}
+.sw-hint.on{opacity:1}
+.fr-home .sw-hud,.fr-home .sw-hint,.fr-bare .sw-hint{display:none}
+</style>
+</head><body>
+<script src="frame.js" data-id="98-summer-window" data-name="Summer window"></script>
+<script src="picture.js"></script>
+<script>
+Picture({
+  image: 'pictures/summer-window.jpg',
+  soft: 'pictures/summer-window-soft.jpg',
+  focus: [.5, .45],
+  // the open air in the three windows, clear of the frames and the curtains
+  outside: [[0, .051, .04, .553], [.087, .051, .129, .553], [.353, .051, .467, .553], [.481, .051, .605, .553], [.853, .051, .906, .553], [.954, .19, 1, .553]],
+  // the sea under the cloud
+  water: [[.003, .52, .039, .552], [.087, .52, .129, .552], [.353, .518, .466, .552], [.482, .518, .604, .552], [.856, .52, .905, .552], [.955, .52, .997, .552]],
+  cards: false,
+});
+
+(() => {
+  const el = Frame.el, q = new URLSearchParams(location.search);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rnd = (a, b) => a + (b - a) * Math.random();
+  const smooth = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
+
+  // ---------------------------------------------------------- the chalk
+  // A grain for the letters: most of each stroke is there, some of it is not.
+  (() => {
+    const n = 220, c = document.createElement('canvas');
+    c.width = c.height = n;
+    const g = c.getContext('2d'), im = g.createImageData(n, n);
+    let seed = 7;
+    const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < n * n; i++) {
+      const v = r(), a = v < .035 ? 90 + r() * 60 : v < .16 ? 175 + r() * 45 : 228 + r() * 27;
+      im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = 255; im.data[i * 4 + 3] = a;
+    }
+    g.putImageData(im, 0, 0);
+    // a few dry strokes where the chalk skipped
+    g.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 70; i++) {
+      g.strokeStyle = 'rgba(0,0,0,' + (.12 + r() * .3) + ')'; g.lineWidth = .5 + r() * 1.1;
+      const x = r() * n, y = r() * n, a = -.4 + r() * .25, len = 6 + r() * 30;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len); g.stroke();
+    }
+    document.documentElement.style.setProperty('--chalk', 'url(' + c.toDataURL() + ')');
+  })();
+
+  // ---------------------------------------------------------- the words
+  const clock = Frame.overlay.querySelector('.fr-clock');
+  clock.dataset.clock = '';
+  const date = el('div', 'sw-date'), wx = el('div', 'sw-wx');
+  date.dataset.date = '';
+  const src = el('div', 'sw-src'), title = el('div', 'sw-title');
+  const story = el('div', 'sw-story sw-chalk', src, title), song = el('div', 'sw-song sw-chalk');
+  const hud = el('div', 'sw-hud'), hint = el('div', 'sw-hint', '▲  A breeze');
+  // The chalk is on the wall, so it rides with the picture as the picture breathes.
+  document.querySelector('.pic-world').append(el('div', 'pic-ui sw', el('div', 'sw-day sw-chalk', clock, date, wx), song, story));
+  Frame.scene.append(el('div', 'pic-ui sw', hud, hint));
+
+  // Little chalk drawings for the weather, the way a student would draw them.
+  const DOODLE = {
+    sun: '<circle cx="20" cy="20" r="7.5"/><path d="M20 4.5v4M20 31.5v4M4.5 20h4M31.5 20h4M9 9l2.8 2.8M28.2 28.2l2.8 2.8M9 31l2.8-2.8M28.2 11.8l2.8-2.8"/>',
+    moon: '<path d="M27 26.5A11 11 0 0 1 15.5 9.5a11 11 0 1 0 11.5 17z"/><path d="M31 9.5l1 2.2 2.2 1-2.2 1-1 2.2-1-2.2-2.2-1 2.2-1z"/>',
+    cloud: '<path d="M11 29h18a6.5 6.5 0 0 0 .6-13A9 9 0 0 0 12.3 18 5.6 5.6 0 0 0 11 29z"/>',
+    rain: '<path d="M11 24h18a6.5 6.5 0 0 0 .6-13A9 9 0 0 0 12.3 13 5.6 5.6 0 0 0 11 24z"/><path d="M14 29l-2 5M21 29l-2 5M28 29l-2 5"/>',
+    storm: '<path d="M11 23h18a6.5 6.5 0 0 0 .6-13A9 9 0 0 0 12.3 12 5.6 5.6 0 0 0 11 23z"/><path d="M21 25l-4 6h5l-3 6"/>',
+    snow: '<path d="M20 6v28M8 13l24 14M8 27l24-14M16 8l4 3 4-3M16 32l4-3 4 3"/>',
+    fog: '<path d="M6 14c4-3 8 3 12 0s8 3 12 0M8 21c4-3 8 3 12 0s8 3 12 0M6 28c4-3 8 3 12 0s8 3 12 0"/>',
+  };
+  function doodle(w) {
+    const s = Frame.sky(w), k = s.kind === 'clear' ? (s.night ? 'moon' : 'sun') : s.kind;
+    return '<svg viewBox="0 0 40 40">' + (DOODLE[k] || DOODLE.sun) + '</svg>';
+  }
+  Frame.onMinute(d => { date.textContent = d.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'}); });
+  Frame.onData((d, changed) => {
+    if (changed.has('weather')) {
+      const w = d.weather, temp = w && Number.isFinite(Number(w.temp)) ? Math.round(w.temp) + '°' : '';
+      const low = w && Number.isFinite(Number(w.low)) ? 'low ' + Math.round(w.low) + '°' : '';
+      const sky = w && w.sky ? String(w.sky).toLowerCase() : '';
+      wx.innerHTML = w ? doodle(w) : '';
+      wx.append(el('span', '', [[sky, temp].filter(Boolean).join(', '), low].filter(Boolean).join(' · ')));
+    }
+    if (changed.has('music')) {
+      const m = d.music;
+      song.hidden = !(m && m.track);
+      song.replaceChildren(...(song.hidden ? [] : [el('div', '', '♪ ' + m.track), m.artist ? el('div', '', m.artist) : '']));
+    }
+    if (changed.has('headline')) {
+      const h = d.headline;
+      story.hidden = !(h && h.title);
+      if (!story.hidden) {
+        src.textContent = [h.source, h.ago].filter(Boolean).join(' · ');
+        title.textContent = h.title;
+        // a new story is written up: it wipes in from the left, as a hand writes
+        if (story.animate && !changed.has('weather'))
+          story.animate([{clipPath: 'inset(-20px 100% -20px -20px)'}, {clipPath: 'inset(-20px -20px -20px -20px)'}], {duration: 1400, easing: 'cubic-bezier(.4,0,.2,1)'});
+      }
+    }
+  });
+
+  // ---------------------------------------------------------- the places
+  // Measured on the picture, in stage pixels (1920 by 1080).
+  const ROOM = [236, 36, 1700, 664];                // the curtains and the middle window
+  const FLOOR = [700, 846, 1920, 1016];             // the sunlight on the floor
+  // Each curtain: the rod's height, the hem's height, the edge that hangs
+  // by the wall, which way it blows (-1 left, +1 right), its free edge at
+  // the rod and at the hem, how far its hem travels, its own phase, and
+  // whether its free edge lies against a window frame above the sill.
+  const CURTAINS = [
+    {rod: 40, hem: 634, anchor: 381, dir: -1, top: 305, foot: 247, amp: 24, ph: 0, frame: 0},
+    {rod: 40, hem: 646, anchor: 542, dir: 1, top: 612, foot: 612, amp: 6, ph: 2.1, frame: 1},
+    {rod: 40, hem: 650, anchor: 1281, dir: -1, top: 1208, foot: 1203, amp: 6, ph: 4.4, frame: 1},
+    {rod: 40, hem: 634, anchor: 1505, dir: 1, top: 1572, foot: 1641, amp: 26, ph: 1.2, frame: 0},
+  ];
+
+  // ---------------------------------------------------------- the shaders
+  const COMMON = `
+    float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+      return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), f.x), f.y); }
+    uniform sampler2D u_tex;
+    uniform vec4 u_box;
+    vec4 tex(vec2 p) { return texture2D(u_tex, (p - u_box.xy) / u_box.zw); }
+    vec2 here() { return u_box.xy + vec2(gl_FragCoord.x, u_res.y - gl_FragCoord.y) / u_res * u_box.zw; }
+  `;
+  // The curtains lift and fall; the cloud in the middle window grows.
+  const ROOM_FRAG = COMMON + `
+    uniform vec4 u_a[4], u_b[4];       // a: rod, hem, anchor, way; b: free edge at rod, at hem, travel now, frame
+    uniform float u_wind, u_grow;
+    // A curtain is stretched from the edge that hangs by the wall, so its
+    // free edge goes out and comes back and nothing of the wall is pulled in.
+    // Past the free edge, the sky gives way and returns over a margin.
+    vec2 curtain(vec2 p, vec4 a, vec4 b, float i) {
+      float v = clamp((p.y - a.x) / (a.y - a.x), 0., 1.);
+      float W = max(8., abs(mix(b.x, b.y, v) - a.z));
+      float u = (p.x - a.z) * a.w;                       // pixels from the hanging edge, toward the free one
+      float below = smoothstep(596., 618., p.y);         // under the sill no window frame stands beside it
+      float M = b.w > .5 ? mix(5., 60., below) : 76.;
+      if (u < 0. || u > W + M || p.y < a.x || p.y > a.y + 40.) return vec2(0.);
+      float fade = 1. - smoothstep(a.y, a.y + 40., p.y);
+      float pin = b.w > .5 ? 1. - below : 0.;
+      float L = clamp(pow(v, 1.7) * b.z * (1. - pin) * fade, -W * .5, M - 12.);
+      float W2 = W + L;
+      float us = u <= W2 ? u * W / W2 : W + (u - W2) * M / (M - L);
+      // folds that run down the cloth, still at both its edges
+      float s = u / W;
+      // (a curtain held in by its window frame only ripples, softly)
+      float soft = b.w > .5 ? .4 + .6 * below : 1.;
+      us -= soft * (1.6 + 1.8 * u_wind) * v * sin(p.y * (b.w > .5 ? .028 : .043) - u_time * (1.9 + .4 * i) + i * 1.7) * smoothstep(0., .3, s) * (1. - smoothstep(.75, 1.02, s)) * fade;
+      // and the hem lifts as it blows out
+      float dy = -abs(L) * .22 * v * v * smoothstep(0., .5, s) * (1. - smoothstep(W, W + M, u));
+      return vec2((u - us) * a.w, dy);
+    }
+    void main() {
+      vec2 p = here(), d = vec2(0.);
+      for (int i = 0; i < 4; i++) d += curtain(p, u_a[i], u_b[i], float(i));
+      vec2 s = p - d;
+      // the cloud, in the middle window, between its frames: it rises from its foot on the sea
+      if (p.x > 676. && p.x < 1165. && p.y > 56. && p.y < 556. && (p.x < 899. || p.x > 923.)) {
+        float base = 548., up = clamp((base - p.y) / 470., 0., 1.);
+        float w = smoothstep(676., 700., p.x) * (1. - smoothstep(1140., 1164., p.x)) * smoothstep(556., 470., p.y);
+        float tt = u_time * .035;
+        vec2 a = p / 130.;
+        vec2 warp = vec2(noise(a + vec2(tt, -tt * 1.4)), noise(a + vec2(5.1, 1.7) - vec2(tt * .7, tt * 1.5))) - .5;
+        s = vec2(p.x, base - (base - p.y) / (1. + .045 * u_grow)) - warp * 7. * up * w;
+        s.x = p.x < 899. ? min(s.x, 897.) : max(s.x, 925.);
+        s = clamp(s, vec2(677., 57.), vec2(1164., 556.));
+      }
+      gl_FragColor = vec4(tex(s).rgb, 1.);
+    }`;
+  // The sun on the floor: the curtains' soft shadows come and go at its edges.
+  const FLOOR_FRAG = COMMON + `
+    uniform vec4 u_sh;                // where three curtain shadows stand now (pixels from their rest)
+    float band(vec2 p, float x0, float slope, float w) {
+      float x = p.x - (x0 + slope * (p.y - 858.));
+      float b = smoothstep(-w, -w * .35, x) * (1. - smoothstep(w * .35, w, x));
+      return b * (.72 + .28 * sin(x * .34 + p.y * .02));
+    }
+    void main() {
+      vec2 p = here();
+      vec4 c = tex(p);
+      float lum = dot(c.rgb, vec3(.3, .59, .11)), warm = c.r - c.b;
+      float lit = smoothstep(.56, .78, lum) * smoothstep(.16, .32, warm);
+      float sh = band(p, 1296. + u_sh.x, .24, 46.) * .46 + band(p, 780. + u_sh.y, .24, 40.) * .4 + band(p, 1596. + u_sh.z, .3, 64.) * .42;
+      // and the light itself breathes as the cloth moves in front of the sun
+      sh += .09 * (noise(vec2(p.x * .005 - u_time * .22, p.y * .012 + u_time * .05)) - .45) * u_sh.w;
+      c.rgb = mix(c.rgb, c.rgb * vec3(.62, .54, .5), clamp(sh, 0., 1.) * lit);
+      gl_FragColor = vec4(c.rgb, 1.);
+    }`;
+
+  const world = document.querySelector('.pic-world'), fx = world.querySelector('.pic-fx');
+  const dustCv = el('canvas', 'sw-dust');
+  const DUST = [560, 300, 1920, 1012];
+  Object.assign(dustCv.style, {left: DUST[0] + 'px', top: DUST[1] + 'px', width: DUST[2] - DUST[0] + 'px', height: DUST[3] - DUST[1] + 'px'});
+  dustCv.width = DUST[2] - DUST[0]; dustCv.height = DUST[3] - DUST[1];
+  world.insertBefore(dustCv, fx);
+  const img = new Image();
+  let scale = 0, room = null, floor = null;
+  function sharp() { return clamp(Number(q.get('sharp')) || Math.min(innerWidth / 1920, innerHeight / 1080) * (devicePixelRatio || 1), .5, 2); }
+  function layer(box, frag) {
+    const cv = el('canvas', 'sw-gl'), [x0, y0, x1, y1] = box;
+    Object.assign(cv.style, {left: x0 + 'px', top: y0 + 'px', width: x1 - x0 + 'px', height: y1 - y0 + 'px'});
+    cv.width = Math.round((x1 - x0) * scale); cv.height = Math.round((y1 - y0) * scale);
+    const copy = document.createElement('canvas');
+    copy.width = cv.width; copy.height = cv.height;
+    const k = img.naturalWidth / 1920;
+    copy.getContext('2d', {willReadFrequently: true}).drawImage(img, x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k, 0, 0, copy.width, copy.height);
+    if (!copy.getContext('2d').getImageData(copy.width >> 1, copy.height >> 1, 1, 1).data[3]) throw new Error('empty copy');
+    const g = Frame.gl(cv, frag), gl = g.gl;
+    cv.addEventListener('webglcontextlost', e => { e.preventDefault(); cv.style.visibility = 'hidden'; room = floor = null; });
+    cv.addEventListener('webglcontextrestored', () => { scale = 0; build(); });
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    for (const [k2, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_2D, k2, v);
+    // From the pixels themselves: WebKit can hand a texture an unfinished
+    // canvas, and the shader then draws black.
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, copy.getContext('2d').getImageData(0, 0, copy.width, copy.height));
+    const at = name => gl.getUniformLocation(g.prog, name);
+    gl.uniform4f(at('u_box'), x0, y0, x1 - x0, y1 - y0);
+    world.insertBefore(cv, dustCv);
+    return {cv, g, gl, at};
+  }
+  let tries = 0;
+  function build() {
+    const want = sharp();
+    if (Math.abs(want - scale) < .01 && room) return;
+    scale = want;
+    for (const l of [room, floor]) l && l.cv.remove();
+    room = floor = null;
+    try {
+      room = layer(ROOM, ROOM_FRAG);
+      floor = layer(FLOOR, FLOOR_FRAG);
+      room.gl.uniform4fv(room.at('u_a'), CURTAINS.flatMap(c => [c.rod, c.hem, c.anchor, c.dir]));
+    } catch (e) {
+      // No graphics chip, or a picture opened from a file: the still picture stays.
+      for (const l of [room, floor]) l && l.cv.remove();
+      room = floor = null;
+      scale = 0;
+      if (String(e && e.message) === 'empty copy' && tries++ < 20) setTimeout(build, 1000);
+      else console.warn('Summer window draws a still picture:', e && e.message);
+    }
+  }
+  // WebKit (the bedroom TV) can call a large picture loaded before it can be
+  // drawn, and the copy comes out empty and the shaders draw black. decode()
+  // waits until it can be drawn; a copy that still comes out empty tries again.
+  img.src = 'pictures/summer-window.jpg';
+  (img.decode ? img.decode() : new Promise(r => { img.onload = r; })).then(build, () => { img.onload = build; });
+  addEventListener('resize', () => { if (img.complete) build(); });
+
+  // ---------------------------------------------------------- the breeze
+  // The wind comes in slow swells, a little stronger with the real wind
+  // outside. A breeze from the remote lifts every curtain high for a while.
+  let wind = 0, gustAt = -99;
+  function breeze(t) {
+    const swell = .5 + .3 * Math.sin(t * .13) + .2 * Math.sin(t * .31 + 1.3);
+    const gust = t >= gustAt ? Math.exp(-(t - gustAt) / 4) * smooth(0, .8, t - gustAt) : 0;
+    return {swell: clamp(swell * (.8 + wind * .4), 0, 1.6), gust};
+  }
+  function travel(c, t, b) {
+    // a curtain blown out of the window: mostly out, sometimes falling back
+    const w = Math.sin(t * .55 + c.ph) * .55 + Math.sin(t * 1.17 + c.ph * 1.9) * .3 + Math.sin(t * 2.3 + c.ph * .7) * .15;
+    const out = c.frame ? w * .8 : .25 + w * .75;
+    return c.amp * (out * (.55 + .45 * b.swell) + b.gust * (c.frame ? 1.2 : 1.45) * (.8 + .2 * Math.sin(t * 3.1 + c.ph)));
+  }
+
+  // ---------------------------------------------------------- the dust
+  // Motes turn in the sunlight between the middle window and the floor, and
+  // under the last window. They show only where the light is.
+  const dc = dustCv.getContext('2d');
+  const beams = [
+    {y0: 400, y1: 900, l0: 640, l1: 740, r0: 1200, r1: 1330, n: 64},
+    {y0: 450, y1: 900, l0: 1640, l1: 1580, r0: 1920, r1: 1920, n: 28},
+  ];
+  const motes = [];
+  for (const b of beams) for (let i = 0; i < b.n; i++)
+    motes.push({b, u: Math.random(), v: Math.random(), vx: rnd(-1, 1), vy: rnd(-1, 1), ph: rnd(0, 6.3), r: Math.random() < .12 ? rnd(2.6, 4.2) : rnd(.8, 2), tw: rnd(.6, 1.6)});
+  function dust(t, dt, b) {
+    dc.clearRect(0, 0, dustCv.width, dustCv.height);
+    dc.globalCompositeOperation = 'lighter';
+    for (const m of motes) {
+      const turn = 1 + b.gust * 5;
+      m.vx += (Math.random() - .5) * dt * 2.4; m.vy += (Math.random() - .5) * dt * 2.4;
+      m.vx *= .985; m.vy *= .985;
+      m.u += (m.vx * 4 + Math.sin(t * .2 + m.ph) * 2 + b.gust * 22) * dt * turn / 600;
+      m.v += (m.vy * 4 - 1.2 - b.gust * 8) * dt * turn / 600;
+      if (m.u < 0) m.u += 1; if (m.u > 1) m.u -= 1; if (m.v < 0) m.v += 1; if (m.v > 1) m.v -= 1;
+      const B = m.b, y = B.y0 + m.v * (B.y1 - B.y0), k = (y - B.y0) / (B.y1 - B.y0);
+      const x = B.l0 + (B.l1 - B.l0) * k + m.u * ((B.r0 + (B.r1 - B.r0) * k) - (B.l0 + (B.l1 - B.l0) * k));
+      // brightest in the middle of the light, and as each one turns to catch it
+      const inside = Math.sin(Math.PI * m.u) * Math.sin(Math.PI * Math.min(1, k * 1.4 + .05));
+      const glint = .45 + .55 * Math.max(0, Math.sin(t * m.tw + m.ph)) ** 3;
+      const a = clamp(inside * glint * (m.r > 2.5 ? .3 : 1), 0, 1);     // a few near the eye, large and faint
+      if (a < .03) continue;
+      const g = dc.createRadialGradient(x - DUST[0], y - DUST[1], 0, x - DUST[0], y - DUST[1], m.r * 2.6);
+      g.addColorStop(0, `rgba(255,244,214,${a.toFixed(3)})`); g.addColorStop(.4, `rgba(255,232,190,${(a * .45).toFixed(3)})`); g.addColorStop(1, 'rgba(255,230,180,0)');
+      dc.fillStyle = g;
+      dc.fillRect(x - DUST[0] - m.r * 3, y - DUST[1] - m.r * 3, m.r * 6, m.r * 6);
+    }
+    dc.globalCompositeOperation = 'source-over';
+  }
+
+  // ---------------------------------------------------------- the remote
+  let held = false, heldAt = 0, hinted = false, now = 0;
+  function legend() {
+    hud.replaceChildren(el('span', '', 'OK  A breeze'), el('span', '', '▼  Back'));
+    hud.classList.toggle('on', held);
+    Frame.take(held ? 'all' : 'up');
+  }
+  Frame.remote(name => {
+    heldAt = now;
+    hint.classList.remove('on');
+    if (!held) { if (name === 'up') held = true; }
+    else if (name === 'enter') gustAt = now;
+    else if (name === 'down' || name === 'back' || name === 'escape') held = false;
+    legend();
+  });
+  legend();
+  Frame.onData((d, changed) => { if (changed.has('weather')) wind = clamp((Frame.sky(d.weather).wind || 0) / 15, 0, 1.5); });
+  if (q.has('gust')) gustAt = Number(q.get('gust')) || 3;   // ?gust=3: a breeze at 3 seconds
+
+  // ---------------------------------------------------------- the loop
+  Frame.loop((t, dt) => {
+    now = t;
+    if (!hinted && t > 6 && !Frame.home && Frame.still === null) { hinted = true; hint.classList.add('on'); setTimeout(() => hint.classList.remove('on'), 9000); }
+    if (held && t - heldAt > 40) { held = false; legend(); }
+    const b = breeze(t);
+    const moves = CURTAINS.map(c => travel(c, t, b));
+    if (room) {
+      const gl = room.gl;
+      gl.uniform4fv(room.at('u_b'), CURTAINS.flatMap((c, i) => [c.top, c.foot, moves[i], c.frame]));
+      gl.uniform1f(room.at('u_wind'), b.swell + b.gust);
+      gl.uniform1f(room.at('u_grow'), .5 - .5 * Math.cos(t * 6.283 / 150));
+      room.g.draw(t);
+    }
+    if (floor) {
+      // each shadow follows its curtain's hem, pushed along the sun's line
+      floor.gl.uniform4f(floor.at('u_sh'), -moves[2] * 3, moves[1] * 3, moves[3] * 2.2, .4 + .5 * b.swell + b.gust * 1.5);
+      floor.g.draw(t);
+    }
+    dust(t, dt, b);
+  });
+})();
+</script>
+</body></html>

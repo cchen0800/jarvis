@@ -1,0 +1,383 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Sanctuary</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Display:wdth,wght@62.5,200;62.5,300&family=DM+Mono:wght@300;400&display=block" rel="stylesheet">
+<style>
+/*
+  Sanctuary. From a pin Chris saved: the first screen of a web page for a
+  hideaway. A thatched cottage on a green hill, its chimney smoke rising
+  into one huge white cloud, a giant thin serif word, a letter-spaced line
+  under it, a thin line of links at the top and one frosted panel of facts.
+
+  Here the giant word is the time, the letter-spaced line is the weather,
+  the top line is the date and the room, and the panel is the room's facts.
+
+  What moves (one shader draws the picture, pictures/sanctuary-*.png say
+  where): the smoke climbs out of the chimney, the cloud and the thin high
+  cloud boil slowly, gusts cross the grass and turn its pale side to the
+  light, and mist drifts across the foot of the hills. In the evening the
+  cottage's windows are lit. The picture's colour never changes.
+*/
+:root{--ink:#fbf8f1;--soft:rgb(251 248 241 / .74);--line:rgb(251 248 241 / .34);
+  --serif:"Noto Serif Display","Instrument Serif",Georgia,serif;--mono:"DM Mono",ui-monospace,Menlo,Consolas,monospace}
+.fr-top,.fr-cards,.fr-shade{display:none}
+.fr-stage{background:#6a9cb8}
+.sa-pic,.sa-gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+.sa-pic{object-fit:cover}
+.sa-pic[hidden]{display:none}
+.sa-gl{opacity:0;transition:opacity .6s}
+.sa-gl.on{opacity:1}
+/* Under the TV's home screen, two soft shades keep its pale clock and labels readable. */
+.pic-homeshade{position:absolute;inset:0;pointer-events:none;display:none;
+  background:linear-gradient(180deg,rgb(8 22 40 / .46) 0,rgb(8 22 40 / .16) 16%,transparent 30%),
+    linear-gradient(0deg,rgb(8 18 20 / .6) 0,rgb(8 18 20 / .28) 26%,transparent 48%)}
+.fr-home .pic-homeshade{display:block}
+
+.sa-ui{position:absolute;inset:0;color:var(--ink);font-family:var(--mono);text-transform:uppercase}
+.sa-ui>*{position:absolute}
+.fr-home .sa-ui{display:none}
+.sa-small{text-shadow:0 0 14px rgb(24 54 82 / .35)}
+
+/* The thin line of links at the top: the date and the room. */
+.sa-nav{left:76px;right:76px;top:30px;height:40px;display:flex;justify-content:space-between;align-items:flex-start;
+  font-weight:400;font-size:15px;line-height:1;letter-spacing:.24em;border-bottom:1px solid var(--line)}
+
+/* The title: the time, giant and thin. */
+.sa-time{left:70px;top:218px;display:flex;align-items:flex-start;white-space:nowrap}
+.sa-hm{font-family:var(--serif);font-stretch:62.5%;font-weight:200;font-size:356px;line-height:.8;letter-spacing:.05em;
+  font-variant-numeric:lining-nums;text-transform:none;text-shadow:0 4px 60px rgb(30 70 110 / .16)}
+.sa-ap{font-weight:400;font-size:17px;letter-spacing:.3em;margin:14px 0 0 0;text-shadow:0 0 3px rgb(30 52 74 / .35),0 0 16px rgb(30 52 74 / .45)}
+.sa-say{left:80px;top:532px;max-width:1080px;font-weight:300;font-size:21px;line-height:1.55;letter-spacing:.28em}
+
+/* The story, set like the page's paragraph, and its source as the link. */
+.sa-news{left:80px;top:614px;width:500px;transition:opacity .7s,transform .7s}
+.sa-news.out{opacity:0;transform:translateY(8px)}
+.sa-title{font-family:var(--serif);font-stretch:62.5%;font-weight:300;font-size:38px;line-height:1.13;letter-spacing:.01em;text-transform:none;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 0 22px rgb(24 54 82 / .3)}
+.sa-from{display:flex;align-items:center;gap:22px;margin-top:22px;font-weight:400;font-size:14px;letter-spacing:.24em;white-space:nowrap}
+.sa-from span{padding-bottom:9px;border-bottom:1px solid var(--soft);overflow:hidden;text-overflow:ellipsis;max-width:520px}
+.sa-from svg{flex:none;width:34px;height:12px;margin-top:-8px}
+
+/* Where we are, at the foot on the dark hill. */
+.sa-here{left:76px;bottom:62px;display:grid;grid-template-columns:24px auto;column-gap:12px;row-gap:8px;align-items:center}
+.sa-here svg{width:20px;height:24px}
+.sa-here b{font-weight:400;font-size:16px;letter-spacing:.24em}
+.sa-here small{grid-column:2;font-weight:300;font-size:13px;letter-spacing:.18em;color:var(--soft)}
+
+/* The frosted panel: a blurred copy of the picture behind it, so no live blur. */
+.sa-panel{right:100px;bottom:80px;width:470px;padding:20px 30px;border-radius:18px;overflow:hidden;
+  border:1px solid rgb(255 255 255 / .42);box-shadow:0 30px 80px rgb(20 34 44 / .22),inset 0 1px 0 rgb(255 255 255 / .3)}
+.sa-glass,.sa-tint{position:absolute;inset:0}
+.sa-glass{background:url(pictures/sanctuary-glass.jpg) no-repeat;background-size:1920px 1080px}
+.sa-tint{background:linear-gradient(170deg,rgb(255 255 255 / .2),rgb(255 255 255 / .04) 60%,rgb(40 56 70 / .12))}
+.sa-row{position:relative;display:grid;grid-template-columns:22px 142px minmax(0,1fr);column-gap:18px;align-items:center;min-height:52px;padding:6px 0}
+.sa-row+.sa-row{border-top:1px solid rgb(255 255 255 / .2)}
+.sa-row svg{width:20px;height:20px;fill:none;stroke:var(--ink);stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
+.sa-row span{font-weight:300;font-size:14px;letter-spacing:.2em;color:rgb(251 248 241 / .86)}
+.sa-row b{font-weight:400;font-size:15px;letter-spacing:.09em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sa-row b i{display:block;font-style:normal;font-weight:300;font-size:13px;letter-spacing:.14em;color:var(--soft);margin-top:5px;overflow:hidden;text-overflow:ellipsis}
+.sa-row b.none{color:var(--soft)}
+.sa-dots{display:inline-flex;gap:6px;margin-left:12px;vertical-align:1px}
+.sa-dots em{width:7px;height:7px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1px rgb(255 255 255 / .55)}
+.sa-dots em.off{background:transparent}
+</style></head><body>
+<script src="frame.js" data-id="96-sanctuary" data-name="Sanctuary"></script>
+<script>
+(() => {
+  const el = Frame.el, q = new URLSearchParams(location.search);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  Frame.fps = 30;
+  // ?at=12:58 runs the clock from that time, to look at a wide time or the evening.
+  const fixed = /^(\d{1,2}):(\d\d)$/.exec(q.get('at') || '');
+  let shift = 0;
+  if (fixed) { const d = new Date(); d.setHours(Number(fixed[1]), Number(fixed[2]), 0, 0); shift = d.getTime() - Date.now(); }
+  const nowMs = () => Date.now() + shift;
+
+  // ---------------------------------------------------------- the picture
+  // The still picture shows until the shader is ready, and stays if this
+  // machine has no WebGL.
+  const pic = el('img', 'sa-pic'), cv = el('canvas', 'sa-gl');
+  pic.src = 'pictures/sanctuary.jpg'; pic.alt = '';
+  Frame.scene.append(pic, cv, el('div', 'pic-homeshade'));
+
+  const VERT = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+  const FRAG = `precision highp float;
+uniform sampler2D u_img, u_flow, u_wind, u_noise;
+uniform vec2 u_res;
+uniform float u_time, u_zoom, u_night;
+const vec2 STAGE = vec2(1920.0, 1080.0);
+const vec2 FOCUS = vec2(0.5, 0.7);
+vec3 img(vec2 px) { return texture2D(u_img, px / STAGE).rgb; }
+float nz(vec2 p) { return texture2D(u_noise, p).r; }
+void main() {
+  vec2 uv = vec2(gl_FragCoord.x / u_res.x, 1.0 - gl_FragCoord.y / u_res.y);
+  uv = FOCUS + (uv - FOCUS) / u_zoom;
+  vec2 px = uv * STAGE;
+  float t = u_time;
+  vec4 fl = texture2D(u_flow, uv), wd = texture2D(u_wind, uv);
+  vec2 vel = (fl.rg * 255.0 - 128.0) / 8.0;
+  // The sky and the cloud boil: a slow warp that never settles.
+  // (The noise has four waves to a tile, so px / S has waves S / 4 pixels long.)
+  vec2 w1 = texture2D(u_noise, px / 2400.0 + vec2(t * .0042, -t * .0060)).rg - .5;
+  vec2 w2 = texture2D(u_noise, px / 880.0 + vec2(-t * .0080, -t * .0105)).gb - .5;
+  vec2 warp = (w1 * 16.0 + w2 * 6.0) * fl.b;
+  // The smoke carries its own picture upward: two copies take turns, each
+  // fading out before it jumps back, at a time that differs along the column.
+  float T = 3.2;
+  float p0 = fract(t / T + texture2D(u_noise, px / 1600.0).b * 1.4), p1 = fract(p0 + .5);
+  float k0 = 1.0 - abs(2.0 * p0 - 1.0);
+  vec2 d0 = vel * T * (p0 - .5), d1 = vel * T * (p1 - .5);
+  float sm = clamp(length(vel) / 4.0, 0.0, 1.0);
+  vec2 curl = (texture2D(u_noise, px / 300.0 + vec2(0.0, t * .02)).rg - .5) * 5.0 * sm;
+  // Gusts cross the grass from the left: the blades lean and show their pale side.
+  float g = wd.r;
+  float gust = smoothstep(.35, .8, texture2D(u_noise, vec2(px.x / 2800.0 - t * .03, px.y / 1000.0 + t * .002)).r);
+  float wave = sin(px.x * .021 - t * 1.9 + px.y * .013 + gust * 3.0);
+  vec2 sway = vec2((gust - .3) * 3.2 + wave * .7 * (.4 + gust), 0.0) * g;
+  vec2 at = px + warp + curl + sway;
+  vec3 c = mix(img(at - d1), img(at - d0), k0);
+  c *= 1.0 + g * (gust * .09 + wave * .018 * gust - .03);
+  // Mist drifts across the foot of the hills, thicker and thinner.
+  float mf = texture2D(u_noise, px / vec2(2000.0, 800.0) - vec2(t * .006, t * .0008)).r * .65
+           + texture2D(u_noise, px / vec2(880.0, 360.0) - vec2(t * .011, -t * .001)).g * .35;
+  c = mix(c, vec3(.92, .91, .88), clamp(wd.g * (mf - .5) * .9, -.25, .4));
+  // The windows, lit in the evening: only the dark panes take the light.
+  float lit = wd.b * u_night;
+  float dark = 1.0 - dot(c, vec3(.299, .587, .114));
+  vec3 lamp = vec3(1.0, .64, .26) * (1.0 + .05 * sin(t * 7.0) * sin(t * 3.1));
+  c = mix(c, lamp, lit * smoothstep(.42, .78, dark));
+  gl_FragColor = vec4(c, 1.0);
+}`;
+
+  const gl = cv.getContext('webgl', {alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: Frame.still !== null});
+  let k = 0, lower = 1, draw = null;
+  function size() {
+    const want = clamp(Math.min(innerWidth / 1920, innerHeight / 1080) * (devicePixelRatio || 1), .5, 2) * lower;
+    if (Math.abs(want - k) < .01) return;
+    k = want;
+    cv.width = Math.round(1920 * k); cv.height = Math.round(1080 * k);
+  }
+  addEventListener('resize', size);
+  size();
+
+  // WebKit (the bedroom TV) can call a large picture loaded before it can be
+  // drawn, and then the shader draws black. decode() waits until it can be drawn.
+  const load = src => new Promise((done, fail) => {
+    const i = new Image();
+    i.onload = () => (i.decode ? i.decode().catch(() => {}) : Promise.resolve()).then(() => done(i));
+    i.onerror = () => fail(new Error('no ' + src)); i.src = src;
+  });
+  if (gl) Promise.all(['pictures/sanctuary.jpg', 'pictures/sanctuary-flow.png', 'pictures/sanctuary-wind.png', 'pictures/sanctuary-noise.png'].map(load))
+    .then(async ([photo, flow, wind, noise]) => {
+      const shader = (type, src) => {
+        const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('Shader: ' + gl.getShaderInfoLog(s));
+        return s;
+      };
+      const prog = gl.createProgram();
+      gl.attachShader(prog, shader(gl.VERTEX_SHADER, VERT)); gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FRAG));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('Link: ' + gl.getProgramInfoLog(prog));
+      gl.useProgram(prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      const at = gl.getAttribLocation(prog, 'p');
+      gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+      // The picture is made the size it is drawn at, so the grass does not
+      // shimmer; the maps are data, so no colour management touches them.
+      const texture = (unit, name, source, repeat, data) => {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, data ? gl.NONE : gl.BROWSER_DEFAULT_WEBGL);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, source);
+        const wrap = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.uniform1i(gl.getUniformLocation(prog, name), unit);
+      };
+      let src = photo;
+      if (cv.width < 3600) {
+        src = document.createElement('canvas');
+        src.width = cv.width; src.height = cv.height;
+        const c = src.getContext('2d');
+        c.imageSmoothingQuality = 'high';
+        c.drawImage(photo, 0, 0, src.width, src.height);
+        // A copy that still comes out empty tries again, once a second.
+        for (let k = 0; k < 20 && !c.getImageData(src.width >> 1, src.height >> 1, 1, 1).data[3]; k++) {
+          await new Promise(r => setTimeout(r, 1000));
+          c.drawImage(photo, 0, 0, src.width, src.height);
+        }
+      }
+      texture(0, 'u_img', src, false, false);
+      texture(1, 'u_flow', flow, false, true);
+      texture(2, 'u_wind', wind, false, true);
+      texture(3, 'u_noise', noise, true, true);
+      const u = Object.fromEntries(['u_res', 'u_time', 'u_zoom', 'u_night'].map(n => [n, gl.getUniformLocation(prog, n)]));
+      draw = (t, night) => {
+        gl.viewport(0, 0, cv.width, cv.height);
+        gl.uniform2f(u.u_res, cv.width, cv.height);
+        gl.uniform1f(u.u_time, t);
+        gl.uniform1f(u.u_zoom, 1 + .018 * (.5 - .5 * Math.cos(t * 6.2832 / 100)));   // in and out over 100 seconds
+        gl.uniform1f(u.u_night, night);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      };
+      draw(0, 0);
+      cv.classList.add('on');
+      setTimeout(() => { if (draw) pic.hidden = true; }, 900);      // one copy of the picture in memory, not two
+    }).catch(e => { draw = null; cv.remove(); pic.hidden = false; console.warn(e); });
+  // A lost graphics context (the GPU was reset) shows the still picture again.
+  cv.addEventListener('webglcontextlost', () => { draw = null; pic.hidden = false; cv.classList.remove('on'); });
+
+  // The cottage is lived in: its windows are lit from dusk until a little
+  // before midnight, and again early in the morning.
+  const litHours = d => { const h = d.getHours() + d.getMinutes() / 60; return h >= 17.75 && h < 23.75 || h >= 5.5 && h < 6.75; };
+  let night = q.has('night') ? 1 : 0, nightWant = night;
+  Frame.onMinute(() => { if (!q.has('night')) nightWant = litHours(new Date(nowMs())) ? 1 : 0; });
+
+  let slowFor = 0;
+  Frame.loop((t, dt) => {
+    night += (nightWant - night) * Math.min(1, dt / 3);
+    if (draw) draw(t, night);
+    if (dt > 1 / 22) { if ((slowFor += dt) > 6 && lower > .5) { lower -= .25; slowFor = 0; size(); } } else slowFor = Math.max(0, slowFor - dt * .5);
+  });
+
+  // ---------------------------------------------------------- the words
+  const NS = 'http://www.w3.org/2000/svg';
+  const icon = (d, box = '0 0 24 24') => { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', box); s.innerHTML = d; return s; };
+  const ICON = {
+    temp: '<path d="M10 14.5V5a2 2 0 0 1 4 0v9.5a4 4 0 1 1-4 0z"/><path d="M12 9v7"/>',
+    low: '<path d="M8 14.5V5a2 2 0 0 1 4 0v9.5a4 4 0 1 1-4 0z"/><path d="M10 12v4"/><path d="M18 6v9M15.5 12.5L18 15l2.5-2.5"/>',
+    moon: '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5 7.5 7.5 0 1 0 19 14.5z"/>',
+    clear: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+    cloud: '<path d="M7 18h10.5a3.5 3.5 0 0 0 .4-7 5.5 5.5 0 0 0-10.6 1A3 3 0 0 0 7 18z"/>',
+    rain: '<path d="M7 14.5h10.5a3.5 3.5 0 0 0 .4-7 5.5 5.5 0 0 0-10.6 1A3 3 0 0 0 7 14.5z"/><path d="M9 17.5l-1 3M13 17.5l-1 3M17 17.5l-1 3"/>',
+    snow: '<path d="M7 14.5h10.5a3.5 3.5 0 0 0 .4-7 5.5 5.5 0 0 0-10.6 1A3 3 0 0 0 7 14.5z"/><path d="M9 18.5h.01M13 20.5h.01M17 18.5h.01"/>',
+    fog: '<path d="M4 9h16M6 13h14M4 17h12"/>',
+    storm: '<path d="M7 14.5h10.5a3.5 3.5 0 0 0 .4-7 5.5 5.5 0 0 0-10.6 1A3 3 0 0 0 7 14.5z"/><path d="M12.5 15.5l-2 3.5h3l-2 3.5"/>',
+    wind: '<path d="M3 9h11a3 3 0 1 0-3-3"/><path d="M3 13h15a3 3 0 1 1-3 3"/><path d="M3 17h7"/>',
+    song: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
+    lights: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+  };
+  const row = (key, label) => {
+    const value = el('b'), mark = icon(ICON[key]);
+    return {node: el('div', 'sa-row', mark, el('span', '', label), value), value, mark};
+  };
+  const R = {temp: row('temp', 'Air temp'), low: row('low', 'Low'), sky: row('clear', 'Sky'), wind: row('wind', 'Wind'),
+    song: row('song', 'Now playing'), lights: row('lights', 'Lights')};
+  const panel = el('div', 'sa-panel', el('i', 'sa-glass'), el('i', 'sa-tint'), ...Object.values(R).map(r => r.node));
+
+  const dayName = el('span', ''), dayDate = el('span', ''), week = el('span', ''), season = el('span', ''), room = el('span', '');
+  dayName.dataset.date = '';
+  const nav = el('div', 'sa-nav sa-small', dayName, dayDate, week, season, room);
+  const hm = el('span', 'sa-hm'), ap = el('span', 'sa-ap sa-small');
+  hm.dataset.clock = '';
+  const say = el('div', 'sa-say sa-small');
+  const title = el('div', 'sa-title'), from = el('span', ''), arrow = icon('<path d="M0 6h32M27 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.2"/>', '0 0 34 12');
+  const news = el('div', 'sa-news', title, el('div', 'sa-from sa-small', from, arrow));
+  const pin = icon('<path d="M10 23s-7.5-7.6-7.5-13a7.5 7.5 0 0 1 15 0c0 5.4-7.5 13-7.5 13z" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.2"/>', '0 0 20 24');
+  const where = el('b', '', 'West LA');
+  const here = el('div', 'sa-here sa-small', pin, where, el('small', '', '34.05° N, 118.45° W'));
+  Frame.scene.append(el('div', 'sa-ui', nav, el('div', 'sa-time', hm, ap), say, news, here, panel));
+
+  // The glass shows the piece of the soft picture that lies behind it.
+  const fitGlass = () => {
+    const s = Frame.stage.getBoundingClientRect(), r = panel.getBoundingClientRect(), z = s.width / 1920;
+    if (!z || !r.width) return;
+    panel.firstChild.style.backgroundPosition = (-(r.left - s.left) / z).toFixed(0) + 'px ' + (-(r.top - s.top) / z).toFixed(0) + 'px';
+  };
+
+  // The room's name comes with the TV's post, beside the data.
+  let roomName = 'Home';
+  if (window.parent !== window) addEventListener('message', e => {
+    const r = e.source === window.parent && e.data && e.data.room;
+    if (r && typeof r.room === 'string' && r.room.trim()) { roomName = r.room.trim().slice(0, 24); room.textContent = roomName; }
+  });
+  room.textContent = roomName;
+
+  const SEASON = m => ['Winter', 'Winter', 'Spring', 'Spring', 'Spring', 'Summer', 'Summer', 'Summer', 'Autumn', 'Autumn', 'Autumn', 'Winter'][m];
+  function isoWeek(d) {
+    const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+    return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7);
+  }
+  Frame.onMinute(() => {
+    const d = new Date(nowMs());
+    const h = d.getHours();
+    hm.textContent = (h % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0');
+    ap.textContent = h < 12 ? 'AM' : 'PM';
+    dayName.textContent = d.toLocaleDateString('en-US', {weekday: 'long'});
+    dayDate.textContent = d.toLocaleDateString('en-US', {month: 'long', day: 'numeric'});
+    week.textContent = 'Week ' + isoWeek(d);
+    season.textContent = SEASON(d.getMonth());
+  });
+
+  const num = v => v != null && v !== '' && Number.isFinite(Number(v));
+  const put = (r, text, extra) => { r.value.classList.toggle('none', !text); r.value.replaceChildren(text || '—', ...(extra ? [extra] : [])); };
+  const SKYWORD = {clear: 'Clear', cloud: 'Cloudy', rain: 'Rain', snow: 'Snow', fog: 'Fog', storm: 'Storm'};
+  // The weather said as the page's line: the sky, the wind, the heat.
+  const isNight = () => { const h = new Date(nowMs()).getHours(); return h < 6 || h >= 18; };
+  function line(w) {
+    if (!w) return '';
+    const s = Frame.sky(w), night = isNight();
+    const sky = {clear: night ? 'A clear night' : 'Clear skies', cloud: 'Soft cloud', rain: 'Rain on the hills', snow: 'Snow on the hills',
+      fog: 'Fog in the valley', storm: 'A storm overhead'}[s.kind];
+    const mph = num(w.wind) ? Number(w.wind) : null;
+    const air = mph === null ? '' : mph < 3 ? 'still air' : mph < 13 ? 'a light breeze' : mph < 25 ? 'a strong wind' : 'a gale';
+    return sky + (air ? ' and ' + air : '') + (num(w.temp) ? ', ' + Math.round(w.temp) + '°.' : '.');
+  }
+  let story = null, swap = 0;
+  // The words that turn with the hour (a clear night, the moon) are said again each minute.
+  let saidNight = null;
+  Frame.onMinute(() => {
+    if (saidNight === null || saidNight === isNight()) return;
+    saidNight = isNight(); fillWeather(Frame.data.weather || null);
+  });
+  function fillWeather(w) {
+    const s = Frame.sky(w);
+    saidNight = isNight();
+    say.textContent = line(w);
+    put(R.temp, w && num(w.temp) ? Math.round(w.temp) + '°F' : '');
+    put(R.low, w && num(w.low) ? Math.round(w.low) + '°F' : '');
+    const text = w && w.sky ? String(w.sky).trim() : '';
+    put(R.sky, text ? (text.length <= 16 ? text : SKYWORD[s.kind]) : '');
+    R.sky.mark.innerHTML = ICON[s.kind === 'clear' && isNight() ? 'moon' : s.kind] || ICON.cloud;
+    put(R.wind, w && num(w.wind) ? Math.round(w.wind) + ' mph' : '');
+  }
+  Frame.onData((d, changed) => {
+    if (changed.has('weather')) fillWeather(d.weather || null);
+    if (changed.has('music')) {
+      const m = d.music;
+      put(R.song, m && m.track ? String(m.track) : '', m && m.track && m.artist ? el('i', '', String(m.artist)) : null);
+    }
+    if (changed.has('lights')) {
+      const list = Array.isArray(d.lights) ? d.lights.filter(l => l && l.name) : [];
+      const on = list.filter(l => l.on).length;
+      const dots = el('span', 'sa-dots', ...list.slice(0, 5).map(l => {
+        const dot = el('em', l.on ? '' : 'off');
+        if (l.on) dot.style.setProperty('--c', /^#[0-9a-f]{3,8}$/i.test(l.color || '') ? l.color : '#ffd9a0');
+        return dot;
+      }));
+      put(R.lights, list.length ? (on ? on + ' of ' + list.length + ' on' : 'All off') : '', list.length ? dots : null);
+    }
+    if (changed.has('headline')) {
+      const h = d.headline && d.headline.title ? d.headline : null, key = h ? String(h.title) : '';
+      if (key === story) return;
+      const fill = () => {
+        news.hidden = !h;
+        title.textContent = h ? String(h.title) : '';
+        from.textContent = h ? [h.source, h.ago].filter(Boolean).join(' · ') || 'The news' : '';
+        news.classList.remove('out');
+      };
+      clearTimeout(swap);
+      if (story === null || Frame.home) fill(); else { news.classList.add('out'); swap = setTimeout(fill, 720); }
+      story = key;
+    }
+    fitGlass();
+  });
+  addEventListener('resize', fitGlass);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitGlass);
+  fitGlass();
+})();
+</script>
+</body></html>

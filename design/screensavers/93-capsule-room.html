@@ -1,0 +1,737 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Capsule room</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="picture.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=VT323&display=block" rel="stylesheet">
+<style>
+/*
+  Capsule room. From a pin Chris saved: a round glass bedroom high over a
+  night city in the rain, a bed, a desk that runs round the glass, and small
+  old screens on it. A late-night theme, dim on purpose.
+
+  What moves: rain on the curved glass (drops land, join, and run down with
+  a wet trail; with no rain a few beads stay from the night air), rain and
+  haze outside, the city's lights twinkling far below, the red lights on the
+  towers blinking, an aircraft's lights crossing behind the frames, and
+  lightning in a storm. The screens on the desk are lit: the big monitor
+  types the story under the time, the green one shows the song or the
+  weather, the photo frame shows the story's photo, the red clock shows the
+  time, and the small TV by the lamp flickers.
+
+  The words: a quiet amber readout on the dark floor at the left, in the
+  monospace an old terminal would use. Under the TV's home screen the words
+  go, and the screens show no words.
+*/
+:root{--amber:#ffc06a;--amber-dim:rgb(255 192 106 / .62);--amber-faint:rgb(255 192 106 / .3)}
+.fr-scene canvas.cr-sheet{inset:auto}
+.cr-glow{mix-blend-mode:screen}
+.cr-words{position:absolute;left:122px;bottom:56px;width:294px;color:var(--amber);font:400 20px/1.38 "IBM Plex Mono",ui-monospace,Menlo,monospace;
+  text-shadow:0 0 18px rgb(255 140 30 / .28),0 1px 2px rgb(0 0 0 / .55)}
+.cr-words .fr-clock{font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:300;font-size:96px;line-height:.9;letter-spacing:-.05em;color:var(--amber);
+  white-space:nowrap;gap:0;margin-left:-6px}
+.cr-words .fr-ampm{font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:500;font-size:19px;letter-spacing:.14em;color:var(--amber-dim);margin-left:14px}
+.cr-row{display:grid;grid-template-columns:62px 1fr;font-weight:500;font-size:15px;line-height:1.5;letter-spacing:.14em;text-transform:uppercase}
+.cr-row b{font-weight:500;color:var(--amber-dim)}
+.cr-rule{height:1px;width:46px;background:var(--amber-faint);margin:22px 0 18px}
+.cr-date{margin-top:20px}
+.cr-src{font-weight:500;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--amber-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cr-title{margin-top:6px;font-size:20px;line-height:1.36;letter-spacing:-.015em;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+.cr-song{margin-top:16px;font-size:15px;font-weight:500;letter-spacing:.04em;color:var(--amber-dim)}
+.cr-song div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cr-song div+div{opacity:.75;padding-left:1.25em}
+.cr-story[hidden],.cr-song[hidden]{display:none}
+.cr-story,.cr-song{transition:opacity .8s}
+.fr-bare .cr-story,.fr-bare .cr-song{opacity:0}
+.fr-home .cr-words{display:none}
+/* The remote: a row of dark pills while it is held, and one hint, once. */
+.cr-hud{position:absolute;left:0;right:0;bottom:46px;display:flex;justify-content:center;gap:10px;opacity:0;transition:opacity .4s;
+  font:500 18px/1 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.03em;color:var(--amber)}
+.cr-hud.on{opacity:1}
+.cr-hud span,.cr-hint{background:rgb(9 13 15 / .84);border:1px solid rgb(255 192 106 / .2);border-radius:99px;padding:11px 18px}
+.cr-hint{position:absolute;right:60px;bottom:48px;font:500 17px/1 "IBM Plex Mono",ui-monospace,monospace;color:var(--amber);opacity:0;transition:opacity .8s}
+.cr-hint.on{opacity:1}
+.fr-home .cr-hud,.fr-home .cr-hint,.fr-bare .cr-hint{display:none}
+</style>
+</head><body>
+<script src="frame.js" data-id="93-capsule-room" data-name="Capsule room"></script>
+<script src="picture.js"></script>
+<script>
+Picture({
+  image: 'pictures/capsule-room.jpg',
+  map: '2324292e2f2e3632292b3030323747535f5f6165686a6644333a61646668635b27282c2f2f33343e45474e555344465a5d5c5f6366666b65453443656267655e3b5156585b5d52485b595b5c5e5e513d565b5d6061646565594431556365645c3b545a5a5a5b5b5556585959595a59523e5c5c5e5f5e60625d593739645961594b4b5b55555b595a4c57535150525052474a585a5a575a5b5b5b4530585b5957513e5c51564c514f524d4d4849424d4d4a3d4c4f4c56515763634e33435b54554d404e51594e4e4d5247403e49414745453e4d49494c4c564d4b4a383a5d595947474f535853535463483a3d3f3e42414142424243454d56485a5a41325b575b444a4b4f4f4440464c4f37423f30332f3d4f42424041424f4f47504a32524d513c34323533383c3e42413325223037363827343e3c48484e4c413f433066483f2b3833383f4554564b49443a3e49424e352a25293d58547355444d44314f4f472d373a4a524c4947362c48352e2b21222433352e2820436b5a4a424435604e46323a3c3f44423d3e413850431d1d1b1c1f243b382e3428425a564c4732494c382e34363a3b3c353f5043514020211a1d1e1f1f3f3634242e595957443a3e383c2d24292d30342d3f443a4e4b26181c1a1a1a1c4751313f2b29425431453e4548271f262e292e293e29304f3035271b18181a2447543741392f3f3f384d4751502120222926282a3d25314c292b3c3e3938312b555b432b36352c254c635a5b5020212226272534403e3136352e342e2728354d605e4c2f4027252943716b675503040e0b090b17261b21141512404842170a09080705275d245123060405090f242527262c362b413b4144394c55521f0905060b06080e2139225f0b060609113d27242211083836140504040d0a4d40280706140a051414133b21550908090d4123090e0909091f480d1d1a101b2141541d181312120e210d28214d19170e164f4b2f161d233a472e18170d1120161e444b1e21341a1e1a10124c1c50132a1d2739331f43231b121d2a3b1e1d12211f26331e16204817225171361660203733372e25342e3e191f2c2423164c173118282a6f1e34303a34414029186836372b2b2b3f453f271b356d3a1b231b15251a1734171a12172d452855332533262d383535576b794d406e8aae4e606046553f3374332416261e4f384e553f2c2c3c41151c182b2a2c4668544b41312a2d472b2c535b2f315c2e39483012222f903c2536382b312c251d563e77413542165a5e30343c4375c7599c4622522331285133362a2d2d251723314132536a5a56351c143e33425c283ab8461f16175397293315242d1913090e27364228561c1f191511165647504d34515e1d1d2349623f2b1d1a2924140f14371b3a24463f1718251c120f56493e3246b8392948441310121a152512170b0c384737332c5b1118171511126e1f32533a62422d3e2f363b69170a1a100b0e1d312e39335542541b13122e4a4f0d47594e33654e5438324b6b0f060a0c040833303b422f40504e413c39392d350e3a2638304427545731505509070509070a3c252d343e3d31332e2f34442a1b1c232d433b2e34504217451e',
+  ink: '#1a3a3c',
+  soft: 'pictures/capsule-room-soft.jpg',
+  cards: false,
+  focus: [0.62, 0.58],
+});
+
+(() => {
+  'use strict';
+  const el = Frame.el, W = 1920, H = 1080, HW = 960, HH = 540, TAU = Math.PI * 2;
+  const params = new URLSearchParams(location.search);
+  const R = Math.random, rnd = (a, b) => a + (b - a) * R();
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, u) => a + (b - a) * u;
+  const world = document.querySelector('.pic-world');
+  let now = 0, gk = 1, first = true;
+  function sheet(w, h) {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
+    return c;
+  }
+
+  // ------------------------------------------------------------ the glass
+  // Where the panes are, in the picture's own pixels (1920 by 1080): the
+  // outline of all the glass, the four arches of the frame that cross it,
+  // and the things on the desk that stand in front of it. Drops, rain,
+  // haze and the city's lights are drawn only there.
+  const GLASS = {"outer":[[0,140],[37,138],[400,119],[430,105],[680,62],[792,47],[961,0],[1920,0],[1920,1080],[1690,1080],[1600,870],[1570,805],[1530,762],[1480,722],[1420,682],[1350,642],[1250,592],[1150,552],[1062,527],[1036,520],[1036,494],[560,492],[560,512],[135,512],[95,548],[0,560]],"arches":[[[10,135],[35,250],[60,375],[85,500],[95,552],[137,552],[127,500],[102,375],[72,250],[40,135]],[[355,112],[398,140],[435,185],[468,240],[497,310],[512,370],[522,435],[528,515],[565,515],[559,435],[548,370],[534,310],[508,240],[481,185],[462,140],[432,103]],[[786,42],[840,70],[878,110],[916,150],[946,190],[972,230],[992,270],[1006,320],[1018,380],[1026,440],[1032,500],[1036,540],[1078,540],[1072,500],[1060,440],[1042,380],[1028,320],[1012,270],[995,230],[975,190],[955,150],[925,110],[905,70],[860,40]],[[1385,0],[1430,40],[1480,100],[1520,160],[1550,220],[1575,280],[1600,340],[1615,400],[1625,460],[1632,520],[1636,580],[1636,640],[1630,700],[1620,760],[1600,820],[1575,870],[1545,920],[1520,960],[1500,1000],[1480,1040],[1470,1080],[1680,1080],[1688,1020],[1698,960],[1712,900],[1730,830],[1742,760],[1745,680],[1740,600],[1732,520],[1722,440],[1712,360],[1702,280],[1690,200],[1677,120],[1662,60],[1650,0]]],"objects":[[[482,439],[510,439],[528,470],[522,477],[508,478],[508,503],[492,503],[493,478],[474,476],[471,469]],[[424,486],[472,484],[474,512],[424,512]],[[568,472],[604,470],[606,503],[568,504]],[[540,478],[553,478],[553,502],[540,502]],[[1045,500],[1088,506],[1092,550],[1080,556],[1043,550]],[[1242,559],[1330,596],[1332,612],[1327,664],[1305,672],[1231,632],[1233,590]]]};
+  function inPoly(p, x, y) {
+    let inside = false;
+    for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+      const [xi, yi] = p[i], [xj, yj] = p[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  const onGlass = (x, y) => inPoly(GLASS.outer, x, y) && !GLASS.arches.some(a => inPoly(a, x, y))
+    && !GLASS.objects.some(b => inPoly(b, x, y));
+  // The same outline as a picture at half size, to cut each layer to the glass.
+  const mask = sheet(HW, HH);
+  {
+    const m = mask.getContext('2d'), path = p => { m.beginPath(); p.forEach(([x, y], i) => i ? m.lineTo(x, y) : m.moveTo(x, y)); m.closePath(); };
+    m.scale(.5, .5);
+    m.fillStyle = '#fff'; path(GLASS.outer); m.fill();
+    m.globalCompositeOperation = 'destination-out';
+    for (const a of GLASS.arches) { path(a); m.fill(); }
+    for (const b of GLASS.objects) { path(b); m.fill(); }
+  }
+  // Points of glass, to drop rain on: a sample of the panes, more of them low down.
+  const spots = [];
+  while (spots.length < 900) { const x = rnd(0, W), y = rnd(0, 1000); if (onGlass(x, y)) spots.push([x, y]); }
+
+  // ------------------------------------------------------------ the layers
+  // far: the air outside (haze, rain, the city's lights, aircraft, lightning),
+  // at half size. glass: the drops, at full size. glow: the light the
+  // screens and the lamp throw into the room, at half size, added as light.
+  const far = sheet(HW, HH), glass = sheet(W, H), glow = sheet(HW, HH);
+  far.className = 'cr-far'; glass.className = 'cr-glass'; glow.className = 'cr-glow';
+  const fx = far.getContext('2d'), gx = glass.getContext('2d'), lx = glow.getContext('2d');
+
+  // A soft round spot of one colour, made once and reused.
+  const spotsOf = new Map();
+  function soft(rgb) {
+    let c = spotsOf.get(rgb);
+    if (!c) {
+      c = sheet(64, 64);
+      const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, `rgba(${rgb},1)`); g.addColorStop(.22, `rgba(${rgb},.55)`); g.addColorStop(.55, `rgba(${rgb},.14)`); g.addColorStop(1, `rgba(${rgb},0)`);
+      x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+      spotsOf.set(rgb, c);
+    }
+    return c;
+  }
+  function blot(g, rgb, x, y, r, a) {
+    if (a <= .004) return;
+    g.globalAlpha = Math.min(1, a);
+    g.drawImage(soft(rgb), x - r, y - r, r * 2, r * 2);
+  }
+
+  // ------------------------------------------------------------ the weather
+  // The room's real weather, unless a person has made rain with the remote
+  // (made: 0 dry, 1 drizzle, 2 rain, 3 storm, for three minutes).
+  let kind = 'clear', real = 'clear', wind = 0, wet = 0, wetGoal = 0, made = -1, madeUntil = 0;
+  const RAINY = {drizzle: .3, rain: 1, storm: 1.7}, LEVELS = ['clear', 'drizzle', 'rain', 'storm'];
+  function weather(w) {
+    const s = Frame.sky(w);
+    real = s.kind; wind = s.wind;
+    apply();
+  }
+  function apply() {
+    const before = kind;
+    kind = made >= 0 ? LEVELS[made] : real;
+    wetGoal = {storm: 1, rain: .8, drizzle: .4, fog: .45, snow: .3}[kind] || 0;
+    if (before !== kind && drops.length) seedDrops(false);
+  }
+
+  // ------------------------------------------------------------ drops on the glass
+  // A drop is a small lens: dark at its rim, a crescent of the city's light
+  // in its lower half, one bright point where the room's light catches it.
+  const DROP = (() => {
+    const c = sheet(64, 76), x = c.getContext('2d');
+    x.translate(32, 40);
+    let g = x.createRadialGradient(0, 7, 2, 0, 0, 30);
+    g.addColorStop(0, 'rgba(210,238,232,.22)'); g.addColorStop(.55, 'rgba(170,214,214,.2)');
+    g.addColorStop(.8, 'rgba(6,18,22,.5)'); g.addColorStop(.96, 'rgba(6,18,22,.28)'); g.addColorStop(1, 'rgba(6,18,22,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(0, 0, 30, 0, TAU); x.fill();
+    x.strokeStyle = 'rgba(220,250,242,.62)'; x.lineWidth = 4.5; x.lineCap = 'round';
+    x.beginPath(); x.arc(0, -2, 22, .2 * Math.PI, .8 * Math.PI); x.stroke();
+    g = x.createRadialGradient(-9, -13, 0, -9, -13, 8);
+    g.addColorStop(0, 'rgba(255,255,250,.95)'); g.addColorStop(.4, 'rgba(255,255,250,.35)'); g.addColorStop(1, 'rgba(255,255,250,0)');
+    x.fillStyle = g; x.fillRect(-20, -24, 22, 22);
+    return c;
+  })();
+  let drops = [], trails = [], landAt = 0;
+  const bead = (x, y, r) => ({x, y, r, vy: 0, run: false, born: 0, until: 0, fade: 1, step: 0, trail: null});
+  // fresh: the page has just opened. Otherwise the weather changed: the
+  // drops on the glass stay and dry slowly, and the new beads come one by one.
+  function seedDrops(fresh) {
+    if (fresh) { drops = []; trails = []; }
+    else {
+      if (!RAINY[kind]) for (const d of drops) if (!d.run) d.dry = now + rnd(2, 45);
+      if (RAINY[kind]) return;
+    }
+    const n = kind === 'storm' ? 520 : kind === 'rain' ? 420 : kind === 'fog' ? 90 : kind === 'snow' ? 50 : 30;
+    for (let i = 0; i < n; i++) {
+      // With no rain, the beads the night air left gather low on the panes.
+      let [x, y] = spots[Math.floor(R() * spots.length)];
+      if (!RAINY[kind] && kind !== 'fog') for (let k = 0; k < 6 && y < 300; k++) [x, y] = spots[Math.floor(R() * spots.length)];
+      const r = RAINY[kind] ? size() : kind === 'fog' ? rnd(.6, 1.7) : R() < .6 ? rnd(1.6, 3) : rnd(3, 4.2), b = bead(x, y, r);
+      if (!fresh) b.from = now + rnd(0, 40);
+      drops.push(b);
+    }
+    // In rain the glass is already streaming: run the drops for a few seconds.
+    if (fresh && RAINY[kind]) for (let i = 0; i < 150; i++) stepDrops(i / 30, 1 / 30);
+  }
+  // Most drops on wet glass are small; a few are big enough to run soon.
+  const size = () => { const u = R(); return u < .45 ? rnd(.7, 1.5) : u < .85 ? rnd(1.5, 3.2) : rnd(3.2, 4.3); };
+  function stepDrops(t, dt) {
+    const rate = RAINY[kind] ? 30 * RAINY[kind] : 0;
+    // New drops land, and join the drops they touch.
+    if (rate) {
+      landAt += dt * rate;
+      while (landAt >= 1) {
+        landAt--;
+        const [x, y] = spots[Math.floor(R() * spots.length)];
+        const d = bead(x + rnd(-10, 10), y + rnd(-10, 10), size());
+        if (!onGlass(d.x, d.y)) continue;
+        for (let i = drops.length - 1; i >= 0; i--) {
+          const o = drops[i];
+          if (!o.run && Math.abs(o.x - d.x) < o.r + d.r && Math.abs(o.y - d.y) < o.r + d.r) {
+            d.x = (d.x * d.r * d.r + o.x * o.r * o.r) / (d.r * d.r + o.r * o.r);
+            d.y = (d.y * d.r * d.r + o.y * o.r * o.r) / (d.r * d.r + o.r * o.r);
+            d.r = Math.hypot(d.r, o.r); drops.splice(i, 1);
+          }
+        }
+        drops.push(d);
+      }
+      // Too many: the oldest small ones dry away.
+      const cap = 440 * Math.sqrt(RAINY[kind]);
+      if (drops.length > cap) for (const d of drops) if (!d.run && d.r < 1.6 && d.fade === 1 && R() < .05) d.fade = .99;
+    } else if (t > (stepDrops.next || 0)) {
+      // No rain: now and then one bead grows heavy and runs.
+      stepDrops.next = t + rnd(30, 70);
+      const still = drops.filter(d => !d.run && d.r > 1.6);
+      if (still.length) { const d = still[Math.floor(R() * still.length)]; d.grow = 4.6; }
+    }
+    for (let i = drops.length - 1; i >= 0; i--) {
+      const d = drops[i];
+      if (d.dry && t > d.dry && d.fade === 1) d.fade = .99;
+      if (d.fade < 1) { d.fade -= dt * .5; if (d.fade <= 0) { drops.splice(i, 1); continue; } }
+      if (d.grow) { d.r += dt * .5; if (d.r >= d.grow) { d.grow = 0; d.run = true; } }
+      if (!d.run) {
+        if (d.r > 4.4 || (d.r > 3.3 && R() < dt * .3)) d.run = true;
+        else continue;
+      }
+      // A running drop sticks and slips: its speed changes all the time.
+      if (t > d.until) { d.until = t + rnd(.08, .5); d.want = (40 + 55 * (d.r - 3)) * (R() < .25 ? .08 : rnd(.5, 1.5)); }
+      d.vy += ((d.want || 60) - d.vy) * Math.min(1, dt * 6);
+      const dy = d.vy * dt;
+      d.y += dy; d.x += Math.sin(d.y * .05 + d.r) * dy * .12;
+      if (!d.trail) { d.trail = {pts: [[d.x, d.y]], w: d.r * .9, born: t}; trails.push(d.trail); }
+      d.step += dy;
+      if (d.step > 6) {
+        d.step = 0;
+        d.trail.pts.push([d.x, d.y]); d.trail.born = t;
+        // It leaves small drops behind it and gets smaller.
+        if (R() < .22) { drops.push(bead(d.x + rnd(-1, 1), d.y - d.r * 1.4, rnd(.6, 1.2))); d.r -= .04; }
+      }
+      // It picks up the drops in its way.
+      for (let j = drops.length - 1; j >= 0; j--) {
+        const o = drops[j];
+        if (o === d || o.run) continue;
+        if (Math.abs(o.x - d.x) < d.r + o.r * .6 && o.y > d.y - d.r && o.y < d.y + d.r * 1.6) {
+          d.r = Math.min(7, Math.hypot(d.r, o.r)); drops.splice(j, 1); if (j < i) i--;
+        }
+      }
+      if (!onGlass(d.x, d.y + d.r) || d.r < 1.4) { d.trail.born = t; drops.splice(drops.indexOf(d), 1); }
+    }
+    for (let i = trails.length - 1; i >= 0; i--) if (t - trails[i].born > 14) trails.splice(i, 1);
+  }
+  function drawGlass(t) {
+    gx.setTransform(gk, 0, 0, gk, 0, 0);
+    gx.globalCompositeOperation = 'source-over';
+    gx.clearRect(0, 0, W, H);
+    // The wet paths the drops left: a faint clear line on the glass.
+    gx.lineCap = 'round'; gx.lineJoin = 'round';
+    for (const tr of trails) {
+      if (tr.pts.length < 2) continue;
+      const age = t - tr.born, a = clamp(1 - age / 14, 0, 1);
+      if (a <= 0) continue;
+      gx.globalAlpha = a;
+      gx.beginPath(); tr.pts.forEach(([x, y], i) => i ? gx.lineTo(x, y) : gx.moveTo(x, y));
+      gx.strokeStyle = 'rgba(6,18,22,.11)'; gx.lineWidth = tr.w * 1.1; gx.stroke();
+      gx.strokeStyle = 'rgba(196,232,230,.09)'; gx.lineWidth = tr.w * .5; gx.stroke();
+    }
+    for (const d of drops) {
+      const r = d.r, long = d.run ? 1.25 : 1, come = d.from ? clamp((t - d.from) / 4, 0, 1) : 1;
+      if (!come) continue;
+      gx.globalAlpha = d.fade * come * (r < 1.1 ? .75 : 1);
+      gx.drawImage(DROP, d.x - 32 * r / 30, d.y - 40 * r * long / 30, 64 * r / 30, 76 * r * long / 30);
+    }
+    gx.globalAlpha = 1;
+    gx.globalCompositeOperation = 'destination-in';
+    gx.drawImage(mask, 0, 0, W, H);
+    gx.globalCompositeOperation = 'source-over';
+  }
+
+  // ------------------------------------------------------------ the city
+  // The brightest lights of the painted city, found once (x, y, how bright,
+  // which colour, the colour around it). Most shimmer in the haze, some
+  // twinkle, a few windows go dark for a while and light again. The red
+  // lights on the towers blink.
+  const LIGHTS = '1584,708,140,1,2e4147;1512,614,140,1,263940;1507,633,140,1,2b3f46;1507,608,140,1,283c43;148,378,140,1,35464f;1514,585,140,1,283b42;1629,627,140,1,31454c;1505,660,140,1,30454b;309,384,140,1,31464b;1493,591,140,1,2a4044;1622,603,140,1,32454c;1610,604,140,1,2f444a;1494,619,140,1,2e4449;328,429,140,1,354a4c;1496,595,140,1,2a3d43;1599,604,140,1,2e4249;1598,647,140,1,2d4248;1782,870,140,1,26383d;31,421,140,1,3b5155;1472,593,140,1,2b3e43;317,384,140,1,33494c;1167,386,140,1,344955;196,409,140,1,354a51;1336,456,140,1,30474d;1620,627,140,1,2f444a;1587,647,140,1,2e4347;1775,886,140,1,293c42;1328,440,140,1,31484f;1484,609,140,1,2f434a;1610,623,140,1,30444b;1581,647,140,1,2f4348;818,454,140,1,293d45;1761,949,140,1,31444a;162,442,140,1,364a51;1469,504,140,1,344b50;1813,635,140,1,304549;1819,857,140,1,314549;1346,433,140,1,2e464d;1304,538,140,1,2b4146;1483,551,140,1,2a3d42;1509,580,140,1,293c41;1583,602,140,1,2a3e45;290,355,140,1,31464c;1331,432,140,1,2f484f;1290,442,140,1,304750;353,461,140,1,384f51;1606,604,140,1,2f444a;1571,623,140,1,2d4044;1278,387,140,1,384f5d;163,399,140,1,374a52;1882,895,140,1,2e4447;244,264,140,1,3f575d;1484,555,140,1,2a3e43;1591,602,140,1,2c4046;1484,613,140,1,324c4e;1818,862,140,1,314449;693,196,140,1,445a68;1547,368,140,1,39515c;1243,376,140,1,32454f;1347,441,140,1,2f464e;164,452,140,1,394e53;1479,630,140,1,31494d;1880,863,140,1,2d4245;1906,984,140,1,304a4e;1906,987,140,1,314b4f;609,199,140,1,435b67;48,333,140,1,3d545e;1604,376,140,1,384f59;1313,388,140,1,324a56;355,396,140,1,33464b;360,483,140,1,3a5051;1314,365,140,1,364e5a;1472,619,140,1,2e4549;1476,626,140,1,32494d;1468,633,140,1,2d4449;1863,847,140,1,2d3f44;1857,848,140,1,2d4146;631,390,140,1,283b44;55,413,140,1,3b5156;1761,414,140,1,3d585d;338,430,140,1,364b4d;1843,478,140,1,31494e;1465,629,140,1,2e464b;1873,892,140,1,30464a;1715,921,140,1,2d3f45;353,257,140,1,3d565c;1576,393,140,0,374a52;333,395,140,1,32464b;594,412,140,1,2d424a;1268,457,140,1,2c434a;355,483,140,1,3b5253;197,487,140,1,3c5354;1779,883,140,1,293b3f;201,308,140,1,3b4f56;327,395,140,1,33484d;1120,397,140,1,344a52;191,407,140,1,354a51;418,439,140,1,395051;344,472,140,1,3d5454;351,473,140,1,3c5253;1464,537,140,1,384d53;1448,570,140,1,2f4448;1563,622,140,1,2d4145;1490,641,140,1,334c50;1849,881,140,1,283b41;1800,926,140,1,394f52;1106,351,140,1,304553;205,398,140,1,374c51;1343,441,140,1,30474e;288,351,140,1,354f52;343,401,140,1,314548;166,421,140,1,30454c;27,422,140,1,3b5054;817,479,140,2,2c4045;366,484,140,1,395051;1494,646,140,1,334c50;1850,657,140,1,2d4146;110,310,140,1,41585e;1877,310,140,1,354b56;358,323,140,1,3a5359;1874,369,140,1,324d55;59,396,140,1,3f5458;33,405,140,1,3e5358;34,405,140,1,3d5257;170,476,140,1,354d51;1296,544,140,2,2b4348;1480,602,140,1,2d4046;1873,857,140,1,304648;1060,206,140,1,475e6a;303,259,140,1,415960;20,274,140,1,495d66;399,282,140,1,3f5761;1807,367,140,1,385258;328,402,140,1,33484c;377,484,140,1,37504f;775,300,140,1,384e59;714,334,140,1,37515b;1794,362,140,1,375158;1871,388,140,1,355056;872,431,140,1,2e4248;1338,432,140,1,2e474e;413,439,140,1,3a5253;1798,445,140,1,3a5157;1866,639,140,1,304349;1749,1000,140,1,445e5f;785,197,140,1,475e6b;1560,284,140,1,425b67;197,308,140,1,3c4f56;33,351,140,1,3b5159;1870,369,140,1,334d55;1312,378,140,1,344c58;1810,412,140,1,385156;319,416,140,1,384e51;872,419,140,1,2e414a;454,420,140,1,394e52;159,433,140,1,33484d;1401,455,140,1,374c53;1786,458,140,1,385457;56,504,140,1,3f585c;1858,637,140,1,2d4145;1853,919,140,1,314b4e;1866,986,140,1,365153;0,307,140,1,435861;1870,349,140,1,375056;352,381,140,2,354950;318,401,140,1,34484e;990,420,140,1,2e4149;1429,563,140,2,2c4548;1459,657,140,1,395155;1797,753,140,1,375154;226,245,140,1,40585e;600,344,140,1,344b55;1780,357,140,1,375358;795,374,140,1,2c434d;38,404,140,1,3d5257;1350,433,140,2,2e464e;1856,450,140,1,345153;1336,451,140,1,2f464d;1447,565,140,1,2d4449;1476,683,140,1,3e5b5e;1861,883,140,2,2b3d43;1900,949,140,1,304a4e;118,243,140,1,455960;1918,337,140,1,415a64;565,353,140,1,3d545a;1828,355,140,1,385058;202,369,140,1,3d5257;1400,387,140,1,38535a;433,423,140,1,3b5153;418,463,140,1,3b5453;1584,687,140,2,2b4045;1807,220,140,1,496471;418,242,140,1,435b61;1874,349,140,1,364e55;1882,350,140,1,364e55;1780,363,140,1,38545a;1379,379,140,1,3a545b;50,401,140,1,3c5156;338,401,140,1,324749;616,420,140,2,283d44;1858,444,140,1,355154;153,465,140,1,3e565b;214,468,140,1,3f5b57;1567,645,140,1,30464a;1861,713,140,2,2e4348;649,195,140,1,445b66;17,261,140,1,475c65;1549,299,140,1,3f5a66;770,301,140,1,39515b;1802,377,140,1,3b575b;162,462,140,1,3a5156;1402,470,140,1,344a50;1491,624,140,1,2f474b;1588,626,140,2,2c4045;1567,686,140,2,293d44;1882,992,140,1,354e52;1281,325,140,1,3c5461;1285,326,140,1,3f5863;595,345,140,1,354b55;1341,349,140,1,3a515c;1280,379,140,1,344d5a;44,402,140,1,3d5257;145,469,140,1,415a5e;1338,542,140,2,2b3e45;1803,631,140,2,2d4145;1810,730,140,2,385557;1903,942,140,1,2e464a;1915,1020,140,1,385658;1239,193,140,1,4a616f;476,273,140,1,415662;27,339,140,1,3d545f;1297,341,140,1,3a525e;1866,349,140,1,3a535a;1195,368,140,2,314651;622,394,140,2,293f47;1871,397,140,1,3b565b;412,432,140,1,3a5354;1450,462,140,1,344c52;1300,538,140,2,2c4348;1712,987,140,1,455d5e;1885,995,140,1,364f53;654,196,140,1,435a66;1066,216,140,1,455d69;1845,229,140,1,46606d;660,270,140,1,3b5260;348,274,140,1,405961;1834,318,140,1,375159;1408,351,140,1,3d545d;157,388,140,1,394a54;507,397,140,2,374b52;450,408,140,1,3a4e53;174,410,140,2,33474e;1796,429,140,2,395258;1485,617,140,1,32484e;187,229,140,1,445b61;185,282,140,1,3b525a;1873,330,140,1,3d575f;1856,392,140,1,415c62;981,417,140,1,30444c;1350,423,140,2,2f4950;146,438,140,1,384e52;172,485,140,1,394f53;1363,538,140,2,3a4b4e;1304,545,140,2,2a4044;8,307,140,1,415760;317,411,140,2,374b4f;335,412,140,1,344a4c;1851,444,140,1,375255;1751,985,140,1,3d5356;196,213,139,1,435a60;202,285,139,1,3c5058;1814,313,139,1,37525b;1865,408,139,1,38555a;1849,631,139,2,293d42;1765,651,139,1,455a5f;1842,654,139,2,2a3d42;1876,670,139,2,2f4649;1716,964,139,2,314448;787,245,138,1,405765;1770,258,138,1,405c69;1127,296,138,1,3e5663;144,311,138,1,526d6b;1818,378,138,1,385257;1353,415,138,2,2f4850;325,419,138,2,364c4f;1372,571,138,2,35494c;1487,660,138,1,3c5659;1791,961,138,2,3b5255;1833,1078,138,1,426465;932,198,137,1,475c68;1103,199,137,1,475d6a;1310,223,137,1,45606d;1257,274,137,1,445c69;190,288,137,1,3b5057;1890,331,137,1,39535a;1547,374,137,2,344c56;435,427,137,1,3a5052;1803,726,137,1,3a595b;192,209,136,1,445c61;1103,214,136,1,465c69;628,221,136,1,415966;1558,322,136,2,3b5561;1771,329,136,1,3d565f;270,341,136,1,3b5457;1586,344,136,1,3e5663;1852,407,136,1,3d585e;22,408,136,1,3f5358;1755,971,136,2,3e5456;1191,198,135,1,47616d;358,263,135,1,3d565d;721,343,135,2,314852;1340,359,135,2,3a515c;1276,438,135,2,2f4650;205,474,135,1,415d59;229,485,135,1,496863;149,486,135,1,435c60;1601,493,135,1,4d7475;65,499,135,2,3d5559;1466,523,135,2,334a4f;1907,874,135,1,2f4449';
+  const BEACONS = '1743,181,485c69;1789,183,49636f;688,225,425662;677,226,4a5763;672,227,425763;130,252,475a60;146,265,425661;300,273,41525c;1786,281,465461;207,285,3e5158;240,286,40515a;210,294,3e5058;1186,295,40525d;1427,295,415760;1849,298,374b56;1061,309,3d515d;940,333,364b55;1238,336,394955;884,361,56515b;879,364,4c4e59;856,387,30434d;1141,403,35454e;1293,484,2f3f47;1246,495,30434b;1479,505,2d3941;1250,521,32434b;1539,568,3d4247;1899,600,2c3c42;1903,603,2d3e45;1865,744,2d3d3e';
+  const PAL = ['255,214,170', '220,238,255', '190,255,225', '255,186,120', '255,160,200'];
+  const lights = LIGHTS.split(';').map(s => {
+    const [x, y, k, p, bg] = s.split(',');
+    const r = R();
+    // kind 0: no change; 1: shimmers in the haze; 2: twinkles; 3: a window that goes dark for a while
+    return {x: x / 2, y: y / 2, s: k / 100, rgb: PAL[p], bg: '#' + bg, ph: rnd(0, TAU), w: rnd(.4, 2.2), kind: r < .05 ? 3 : r < .13 ? 2 : r < .45 ? 1 : 0};
+  });
+  const beacons = BEACONS.split(';').map(s => {
+    const [x, y, bg] = s.split(','), cell = Math.floor(x / 90) * 7 + Math.floor(y / 90) * 13;
+    return {x: x / 2, y: y / 2, bg: '#' + bg, ph: (cell % 10) / 10, per: 2.2 + (cell % 3) * .3};
+  });
+  // Haze drifting over the city, slow and wide.
+  const mists = Array.from({length: 9}, () => ({x: rnd(-100, HW + 100), y: rnd(40, 330), r: rnd(110, 260), v: rnd(1.5, 5) * (R() < .5 ? -1 : 1), a: rnd(.05, .1)}));
+  // Rain falling past the glass, at three depths.
+  const streaks = Array.from({length: 170}, () => ({x: rnd(0, HW), y: rnd(0, HH), z: R()}));
+  // A soft copy of the picture: the city seen through wet glass.
+  const blurred = sheet(HW, HH);
+  {
+    const small = sheet(240, 135), img = world.querySelector('.pic-img');
+    const make = () => {
+      small.getContext('2d').drawImage(img, 0, 0, 240, 135);
+      const b = blurred.getContext('2d');
+      b.drawImage(small, 0, 0, HW, HH);
+      b.globalCompositeOperation = 'destination-in'; b.drawImage(mask, 0, 0);
+    };
+    if (img.complete && img.naturalWidth) make(); else img.addEventListener('load', make, {once: true});
+  }
+
+  // An aircraft far off: a white strobe, a red beacon, its wing lights.
+  const plane = {t0: Number(params.get('plane') || 3), dur: 60, a: [0, 0], b: [0, 0]};
+  function routePlane(t) {
+    plane.t0 = t; plane.dur = rnd(48, 80);
+    const left = R() < .5, y0 = rnd(30, 120), y1 = y0 + rnd(-20, 50);
+    plane.a = [left ? -20 : HW + 20, y0]; plane.b = [left ? HW + 20 : -20, y1];
+  }
+  routePlane(plane.t0);
+  let flashAt = -99, flashNext = 6;
+
+  function drawFar(t, dt) {
+    fx.globalCompositeOperation = 'source-over';
+    fx.globalAlpha = 1;
+    fx.clearRect(0, 0, HW, HH);
+    wet += (wetGoal - wet) * Math.min(1, dt * .3);
+    if (wet > .02) {
+      fx.globalAlpha = wet * .55; fx.drawImage(blurred, 0, 0);
+      // Where a drop ran, the glass is clear and the city sharp again.
+      fx.globalCompositeOperation = 'destination-out'; fx.lineCap = 'round'; fx.lineJoin = 'round';
+      for (const tr of trails) {
+        if (tr.pts.length < 2) continue;
+        fx.globalAlpha = clamp(1 - (t - tr.born) / 14, 0, 1) * .9;
+        fx.beginPath(); tr.pts.forEach(([x, y], i) => i ? fx.lineTo(x / 2, y / 2) : fx.moveTo(x / 2, y / 2));
+        fx.lineWidth = tr.w * .9; fx.stroke();
+      }
+      fx.globalCompositeOperation = 'source-over';
+    }
+    // The windows that go dark: the painted light is covered for a while.
+    for (const L of lights) {
+      if (L.kind !== 3) continue;
+      if (Math.sin(t * L.w * .07 + L.ph) < -.55) { fx.globalAlpha = .92; fx.fillStyle = L.bg; fx.fillRect(L.x - 1.6, L.y - 1.6, 3.2, 3.2); }
+    }
+    for (const b of beacons) {
+      const u = ((t / b.per + b.ph) % 1 + 1) % 1, on = u < .5 ? Math.sin(u / .5 * Math.PI) : 0;
+      if (on < .5) { fx.globalAlpha = (1 - on * 2) * .9; fx.fillStyle = b.bg; fx.beginPath(); fx.arc(b.x, b.y, 2.2, 0, TAU); fx.fill(); }
+    }
+    fx.globalCompositeOperation = 'lighter';
+    const haze = 1 - wet * .45;
+    for (const L of lights) {
+      if (!L.kind || L.kind === 3) continue;
+      const s = Math.sin(t * L.w + L.ph), q = L.kind === 2 ? Math.max(0, s) ** 4 : .5 + .5 * s * Math.sin(t * L.w * 1.63 + L.ph * 2.3);
+      blot(fx, L.rgb, L.x, L.y, 1.6 + L.s * 1.4, q * Math.min(1, L.s) * (L.kind === 2 ? .7 : .3) * haze);
+    }
+    for (const b of beacons) {
+      const u = ((t / b.per + b.ph) % 1 + 1) % 1, on = u < .5 ? Math.sin(u / .5 * Math.PI) : 0;
+      blot(fx, '255,70,60', b.x, b.y, 5, on * .5 * haze);
+      blot(fx, '255,120,100', b.x, b.y, 2, on * .8);
+    }
+    // The aircraft.
+    if (t > plane.t0 + plane.dur) routePlane(t + rnd(25, 90));
+    const pu = (t - plane.t0) / plane.dur;
+    if (pu >= 0 && pu <= 1) {
+      const x = lerp(plane.a[0], plane.b[0], pu), y = lerp(plane.a[1], plane.b[1], pu), dir = Math.sign(plane.b[0] - plane.a[0]);
+      const st = (t * .8) % 1, strobe = st < .04 || (st > .12 && st < .16) ? 1 : 0, bea = (t % 1.1) < .12 ? 1 : 0;
+      const seen = Math.min(1, pu * 20, (1 - pu) * 20) * (1 - wet * .5);
+      blot(fx, '255,244,220', x, y, 4, .5 * seen);                                    // its landing light, steady
+      blot(fx, '235,245,255', x, y, 11, strobe * .8 * seen); blot(fx, '255,255,255', x, y, 2.5, strobe * seen);
+      blot(fx, '255,60,50', x, y - 1, 6, bea * .9 * seen);
+      blot(fx, '255,90,80', x - dir * 2.6, y, 2, .6 * seen); blot(fx, '120,255,170', x + dir * 2.6, y, 2, .6 * seen);
+    }
+    fx.globalCompositeOperation = 'source-over';
+    // Haze over everything far.
+    const thick = 1 + wet * .8 + (kind === 'fog') * 1.2;
+    for (const m of mists) {
+      m.x += m.v * dt; if (m.x > HW + 300) m.x = -300; if (m.x < -300) m.x = HW + 300;
+      blot(fx, '128,158,166', m.x, m.y, m.r, m.a * thick);
+    }
+    // Rain outside: fine lines, slanting with the wind.
+    if (RAINY[kind] || kind === 'snow') {
+      const snow = kind === 'snow', slant = clamp(Math.max(wind, kind === 'storm' ? 18 : 0) / 45, .04, .5), n = snow ? 110 : kind === 'storm' ? 170 : kind === 'drizzle' ? 50 : 120;
+      fx.globalAlpha = 1; fx.lineWidth = .8;
+      fx.strokeStyle = 'rgba(200,226,230,.22)'; fx.fillStyle = 'rgba(235,245,250,.7)';
+      fx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const s = streaks[i], v = snow ? 14 + 20 * s.z : 380 + 420 * s.z, len = snow ? 0 : 6 + 12 * s.z;
+        s.y += v * dt; s.x += (snow ? Math.sin(t + s.z * 9) * 8 : v * slant) * dt;
+        if (s.y > HH) { s.y = -14; s.x = rnd(-60, HW); }
+        if (s.x > HW) s.x -= HW;
+        if (snow) fx.fillRect(s.x, s.y, 1 + s.z, 1 + s.z);
+        else { fx.moveTo(s.x, s.y); fx.lineTo(s.x + len * slant, s.y + len); }
+      }
+      if (!snow) fx.stroke();
+    }
+    // Lightning, far off in the cloud.
+    if (kind === 'storm' && t > flashNext) { flashAt = t; flashNext = t + rnd(7, 22); }
+    const fl = flashOf(t);
+    if (fl > .01) { fx.globalAlpha = fl * .45; fx.fillStyle = 'rgb(200,214,255)'; fx.fillRect(0, 0, HW, HH); }
+    fx.globalAlpha = 1;
+    fx.globalCompositeOperation = 'destination-in';
+    fx.drawImage(mask, 0, 0);
+    fx.globalCompositeOperation = 'source-over';
+  }
+  const flashOf = t => { const u = t - flashAt; return u < 0 ? 0 : Math.exp(-u * 10) * .8 + (u > .16 ? Math.exp(-(u - .16) * 7) * .6 : 0); };
+
+  // ------------------------------------------------------------ the screens
+  // Each screen on the desk is a sheet bent onto its four corners in the
+  // picture (top left first, clockwise), so a screen seen from the side
+  // stays true. The way city.js does it: the sheet is cut into cells and
+  // each cell drawn straight, which the bedroom TV's engine and the living
+  // room's both draw the same.
+  function square(q) {
+    const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
+    const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+    const den = dx1 * dy2 - dx2 * dy1, g = (dx3 * dy2 - dx2 * dy3) / den, h = (dx1 * dy3 - dx3 * dy1) / den;
+    return {a: x1 - x0 + g * x1, b: x3 - x0 + h * x3, c: x0, d: y1 - y0 + g * y1, e: y3 - y0 + h * y3, f: y0, g, h};
+  }
+  function warp(g, src, q, n) {
+    const m = square(q), sw = src.width, sh = src.height;
+    const at = (u, v) => { const w = m.g * u + m.h * v + 1; return [(m.a * u + m.b * v + m.c) / w, (m.d * u + m.e * v + m.f) / w, w]; };
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const u0 = i / n, u1 = (i + 1) / n, v0 = j / n, v1 = (j + 1) / n, uc = (u0 + u1) / 2, vc = (v0 + v1) / 2;
+      const [cx, cy, w] = at(uc, vc);
+      const ax = (m.a - cx * m.g) / w, ay = (m.d - cy * m.g) / w, bx = (m.b - cx * m.h) / w, by = (m.e - cy * m.h) / w;
+      g.save();
+      if (n > 1) {
+        g.beginPath();
+        [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].forEach(([u, v], k) => {
+          const [px, py] = at(u, v), d = Math.hypot(px - cx, py - cy) || 1, x = px + (px - cx) / d * .8, y = py + (py - cy) / d * .8;
+          if (k) g.lineTo(x, y); else g.moveTo(x, y);
+        });
+        g.closePath(); g.clip();
+      }
+      g.transform(ax / sw, ay / sw, bx / sh, by / sh, cx - ax * uc - bx * vc, cy - ay * uc - by * vc);
+      const sx = Math.max(0, Math.floor(u0 * sw) - 2), sy = Math.max(0, Math.floor(v0 * sh) - 2), ex = Math.min(sw, Math.ceil(u1 * sw) + 2), ey = Math.min(sh, Math.ceil(v1 * sh) + 2);
+      g.drawImage(src, sx, sy, ex - sx, ey - sy, sx, sy, ex - sx, ey - sy);
+      g.restore();
+    }
+  }
+  const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  function laid(q, S) {
+    const w = Math.round((dist(q[0], q[1]) + dist(q[3], q[2])) / 2), h = Math.round((dist(q[0], q[3]) + dist(q[1], q[2])) / 2);
+    const xs = q.map(p => p[0]), ys = q.map(p => p[1]);
+    const x0 = Math.floor(Math.min(...xs)) - 1, y0 = Math.floor(Math.min(...ys)) - 1, x1 = Math.ceil(Math.max(...xs)) + 1, y1 = Math.ceil(Math.max(...ys)) + 1;
+    const K = 3, el = sheet((x1 - x0) * K, (y1 - y0) * K), src = sheet(w * S, h * S), out = el.getContext('2d');
+    el.className = 'cr-sheet';
+    Object.assign(el.style, {left: x0 + 'px', top: y0 + 'px', width: x1 - x0 + 'px', height: y1 - y0 + 'px'});
+    const to = q.map(p => [(p[0] - x0) * K, (p[1] - y0) * K]);
+    const bend = Math.hypot(q[0][0] + q[2][0] - q[1][0] - q[3][0], q[0][1] + q[2][1] - q[1][1] - q[3][1]);
+    const n = clamp(Math.ceil(Math.sqrt(bend / 1.2)), 1, 6);
+    return {el, x: src.getContext('2d'), w, h, S, show() { out.clearRect(0, 0, el.width, el.height); warp(out, src, to, n); }};
+  }
+
+  // What the screens say.
+  let time = '', ampm = '', story = null, storyAt = -99, music = null, wx = null, photo = null;
+  const VT = '"VT323", "IBM Plex Mono", ui-monospace, monospace';
+  const plain = s => String(s || '').replace(/\s+/g, ' ').trim();
+  function cut(x, text, w) {
+    if (x.measureText(text).width <= w) return text;
+    while (text.length > 1 && x.measureText(text + '…').width > w) text = text.slice(0, -1);
+    return text + '…';
+  }
+  function wrap(x, text, w) {
+    const out = []; let line = '';
+    for (const word of plain(text).split(' ')) {
+      const next = line ? line + ' ' + word : word;
+      if (x.measureText(next).width > w && line) { out.push(line); line = word; } else line = next;
+    }
+    if (line) out.push(line);
+    return out;
+  }
+  // The faint lines of an old tube, and its curved glass catching the room.
+  function tube(x, w, h, rgb, t) {
+    x.globalAlpha = 1;
+    x.fillStyle = `rgba(0,0,0,.28)`;
+    for (let y = 0; y < h; y += 2) x.fillRect(0, y, w, .7);
+    const g = x.createRadialGradient(w * .5, h * .5, h * .2, w * .5, h * .5, h * .95);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.55)');
+    x.fillStyle = g; x.fillRect(0, 0, w, h);
+    x.globalAlpha = .07 + .03 * Math.sin(t * 23); x.fillStyle = `rgb(${rgb})`; x.fillRect(0, (t * 18 % 1) * h, w, h * .18);
+    x.globalAlpha = 1;
+  }
+  const home = () => Frame.home;
+
+  const SCREENS = [
+    // The big monitor on the right of the desk: the time, and the story typed under it.
+    {name: 'term', quad: [[1245, 569], [1319, 600], [1308, 663], [1235, 628]], S: 6, glow: '255,170,80', size: 70, every: .12, draw(x, w, h, t) {
+      x.fillStyle = '#1a0d03'; x.fillRect(0, 0, w, h);
+      const ink = '#ffb347', dim = 'rgba(255,179,71,.6)';
+      x.textBaseline = 'top'; x.shadowColor = ink; x.shadowBlur = 2;
+      if (home() || !time) {
+        // No words: a slow trace across a grid.
+        x.strokeStyle = 'rgba(255,179,71,.18)'; x.lineWidth = .4;
+        for (let i = 1; i < 8; i++) { x.beginPath(); x.moveTo(i * w / 8, 0); x.lineTo(i * w / 8, h); x.stroke(); }
+        for (let i = 1; i < 6; i++) { x.beginPath(); x.moveTo(0, i * h / 6); x.lineTo(w, i * h / 6); x.stroke(); }
+        x.strokeStyle = ink; x.lineWidth = 1.1; x.beginPath();
+        for (let i = 0; i <= 60; i++) { const u = i / 60, y = h * (.5 + .3 * Math.sin(u * 9 + t * 1.6) * Math.sin(u * 3.1 - t * .7)); i ? x.lineTo(u * w, y) : x.moveTo(0, y); }
+        x.stroke();
+      } else {
+        x.font = `${h * .1}px ${VT}`; x.fillStyle = dim;
+        x.fillText('NEWS', w * .06, h * .05);
+        x.fillText(cut(x, (wx ? Math.round(wx.temp) + '° ' : '') + (wx ? plain(wx.sky).toUpperCase() : ''), w * .5), w * .44, h * .05);
+        x.font = `${h * .36}px ${VT}`; x.fillStyle = ink;
+        x.fillText(time, w * .05, h * .12);
+        const tw = x.measureText(time).width;
+        x.font = `${h * .12}px ${VT}`; x.fillText(ampm, w * .07 + tw, h * .32);
+        x.fillStyle = dim; x.fillRect(w * .06, h * .47, w * .88, .5);
+        if (story) {
+          x.font = `${h * .1}px ${VT}`;
+          const lines = wrap(x, story.title, w * .88), typed = Math.floor((t - storyAt) * 28);
+          let seen = 0, last = [w * .06, h * .52];
+          const first = Math.max(0, Math.min(lines.length - 4, Math.floor(Math.max(0, t - storyAt - 6) / 3) % Math.max(1, lines.length - 3)));
+          for (let i = first; i < Math.min(lines.length, first + 4); i++) {
+            const part = lines[i].slice(0, Math.max(0, typed - seen));
+            const y = h * .52 + (i - first) * h * .105;
+            x.fillStyle = ink; x.fillText(part, w * .06, y);
+            if (part) last = [w * .06 + x.measureText(part).width, y];
+            seen += lines[i].length;
+          }
+          if (Math.floor(t * 2) % 2) { x.fillStyle = ink; x.fillRect(last[0] + 1, last[1] + h * .015, h * .045, h * .08); }
+        }
+      }
+      x.shadowBlur = 0;
+      tube(x, w, h, '255,180,90', t);
+    }},
+    // The green tube at the far right: the song when one plays, else the weather.
+    {name: 'tube', quad: [[1452, 773], [1480, 819], [1469, 850], [1438, 814]], S: 7, glow: '120,255,170', size: 56, every: .1, draw(x, w, h, t) {
+      x.fillStyle = '#04150a'; x.fillRect(0, 0, w, h);
+      const ink = '#8dffb0', dim = 'rgba(141,255,176,.55)';
+      x.textBaseline = 'top'; x.shadowColor = ink; x.shadowBlur = 2;
+      const bars = (top, tall) => {
+        for (let i = 0; i < 9; i++) {
+          const v = .25 + .75 * Math.abs(Math.sin(t * (2.1 + i * .37) + i * 1.7) * Math.sin(t * (1.3 + i * .21) + i));
+          x.fillStyle = i % 3 ? dim : ink; x.fillRect(w * (.08 + i * .095), top + tall * (1 - v), w * .065, tall * v);
+        }
+      };
+      if (home()) bars(h * .2, h * .6);
+      else if (music && music.track) {
+        x.font = `${h * .14}px ${VT}`; x.fillStyle = dim; x.fillText('NOW PLAYING', w * .08, h * .07);
+        x.font = `${h * .2}px ${VT}`; x.fillStyle = ink;
+        const text = plain(music.track) + (music.artist ? '  ·  ' + plain(music.artist) : '') + '      ', tw = x.measureText(text).width;
+        const off = tw > w * .84 ? (t * w * .18) % tw : 0;
+        x.save(); x.beginPath(); x.rect(w * .08, 0, w * .84, h); x.clip();
+        x.fillText(text, w * .08 - off, h * .25); if (off) x.fillText(text, w * .08 - off + tw, h * .25);
+        x.restore();
+        bars(h * .55, h * .36);
+      } else if (wx) {
+        x.font = `${h * .14}px ${VT}`; x.fillStyle = dim; x.fillText('WEST LA', w * .08, h * .07);
+        x.font = `${h * .5}px ${VT}`; x.fillStyle = ink; x.fillText(Math.round(wx.temp) + '°', w * .08, h * .18);
+        x.font = `${h * .14}px ${VT}`; x.fillStyle = dim;
+        x.fillText(cut(x, plain(wx.sky).toUpperCase(), w * .84), w * .08, h * .68);
+        if (Number.isFinite(wx.low)) x.fillText('LOW ' + Math.round(wx.low) + '°', w * .08, h * .82);
+      } else bars(h * .2, h * .6);
+      x.shadowBlur = 0;
+      tube(x, w, h, '120,255,170', t);
+    }},
+    // The photo frame by the arch: the story's photo, in the tube's amber.
+    {name: 'photo', quad: [[1053, 505], [1080, 511], [1076, 545], [1048, 541]], S: 8, glow: '255,190,120', size: 40, every: .5, idle: true, draw(x, w, h, t) {
+      if (!photo) return false;
+      x.fillStyle = '#140a03'; x.fillRect(0, 0, w, h);
+      const k = Math.max(w / photo.naturalWidth, h / photo.naturalHeight), pw = photo.naturalWidth * k, ph = photo.naturalHeight * k;
+      x.drawImage(photo, (w - pw) / 2, (h - ph) / 2, pw, ph);
+      x.globalCompositeOperation = 'color'; x.fillStyle = '#b8987a'; x.fillRect(0, 0, w, h);
+      x.globalCompositeOperation = 'multiply'; x.fillStyle = '#d8c4aa'; x.fillRect(0, 0, w, h);
+      x.globalCompositeOperation = 'source-over';
+      tube(x, w, h, '255,190,120', t);
+      return true;
+    }},
+    // The red clock on the desk.
+    {name: 'led', quad: [[1170, 637], [1193, 650], [1190, 657], [1167, 645]], S: 10, glow: '255,40,40', size: 26, every: .5, draw(x, w, h, t) {
+      x.fillStyle = '#1a0303'; x.fillRect(0, 0, w, h);
+      x.textBaseline = 'middle'; x.font = `${h * 1.1}px ${VT}`; x.fillStyle = '#ff3b30'; x.shadowColor = '#ff3b30'; x.shadowBlur = 3;
+      const colon = Math.floor(t) % 2 ? ':' : ' ', [hh, mm] = (time || '--:--').split(':');
+      x.textAlign = 'center';
+      x.fillText(home() ? ' ' + colon + ' ' : hh.padStart(2, ' ') + colon + mm, w / 2, h * .55);
+      x.textAlign = 'left'; x.shadowBlur = 0;
+    }},
+    // The small television by the lamp, left on: its light changes with the scenes.
+    {name: 'tv', quad: [[573, 477], [597, 476], [597, 494], [574, 496]], S: 6, glow: '150,190,255', size: 48, every: .05, draw(x, w, h, t) {
+      if (!this.pal || t > this.cut) { this.cut = t + rnd(.6, 3.5); this.pal = [rnd(120, 200), rnd(150, 220), rnd(200, 255), rnd(.55, 1)]; }
+      const [r, g, b, v] = this.pal, f = v * (.9 + .1 * Math.sin(t * 31));
+      x.fillStyle = `rgb(${r * f | 0},${g * f | 0},${b * f | 0})`; x.fillRect(0, 0, w, h);
+      x.fillStyle = `rgba(255,255,255,${.15 * f})`; x.fillRect(w * .1, h * (.2 + .1 * Math.sin(t * .7)), w * .5, h * .35);
+      tube(x, w, h, '200,220,255', t);
+      this.light = f;
+    }},
+  ];
+  for (const s of SCREENS) {
+    Object.assign(s, laid(s.quad, s.S), {drawn: -9, light: 1});
+    s.el.style.opacity = s.idle ? 0 : 1;
+  }
+
+  // ------------------------------------------------------------ the light in the room
+  const LAMP = [500, 458];
+  function drawGlow(t) {
+    lx.clearRect(0, 0, HW, HH);
+    lx.globalCompositeOperation = 'lighter';
+    for (const s of SCREENS) {
+      if (s.el.style.opacity === '0') continue;
+      const c = s.quad.reduce((a, p) => [a[0] + p[0] / 8, a[1] + p[1] / 8], [0, 0]);
+      const f = (s.light || 1) * (.92 + .08 * Math.sin(t * 13 + s.size));
+      blot(lx, s.glow, c[0], c[1], s.size * .5, .16 * f);
+      blot(lx, s.glow, c[0], c[1], s.size * .18, .1 * f);
+    }
+    blot(lx, '255,168,90', LAMP[0] / 2, LAMP[1] / 2, 44, .2 + .01 * Math.sin(t * .9));
+    blot(lx, '255,200,140', LAMP[0] / 2, LAMP[1] / 2 + 2, 14, .22);
+    const fl = flashOf(t);
+    if (fl > .01) { lx.globalAlpha = fl * .1; lx.fillStyle = 'rgb(170,190,235)'; lx.fillRect(0, 0, HW, HH); }
+    lx.globalAlpha = 1;
+    lx.globalCompositeOperation = 'source-over';
+  }
+
+  // ------------------------------------------------------------ the words
+  const clock = Frame.overlay.querySelector('.fr-clock');
+  clock.setAttribute('data-clock', '');
+  const date = el('div', 'cr-row cr-date'), air = el('div', 'cr-row'), low = el('div', 'cr-row');
+  const src = el('div', 'cr-src'), title = el('div', 'cr-title'), storyBox = el('div', 'cr-story', el('div', 'cr-rule'), src, title);
+  const song = el('div', 'cr-song');
+  date.setAttribute('data-date', '');
+  Frame.scene.append(el('div', 'pic-ui', el('div', 'cr-words', clock, date, air, low, storyBox, song)));
+  const row = (node, label, value) => node.replaceChildren(el('b', '', label), el('span', '', value));
+
+  Frame.onMinute(d => {
+    const hr = d.getHours();
+    time = (hr % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0');
+    ampm = hr < 12 ? 'AM' : 'PM';
+    row(date, 'Date', d.toLocaleDateString('en-US', {weekday: 'short'}) + ' ' + d.toLocaleDateString('en-US', {month: 'short'}) + ' ' + String(d.getDate()).padStart(2, '0'));
+    for (const s of SCREENS) s.drawn = -9;
+  });
+  const photos = new Map();
+  Frame.onData((d, changed) => {
+    if (changed.has('weather')) {
+      wx = d.weather; weather(wx);
+      if (wx) {
+        row(air, 'Air', Math.round(wx.temp) + '° ' + plain(wx.sky));
+        row(low, 'Low', (Number.isFinite(wx.low) ? Math.round(wx.low) + '°' : '--') + (Number.isFinite(wx.wind) ? '  Wind ' + Math.round(wx.wind) : ''));
+      }
+      air.hidden = low.hidden = !wx;
+      if (!drops.length) seedDrops(true);
+    }
+    if (changed.has('music')) {
+      music = d.music && d.music.track ? d.music : null;
+      song.hidden = !music;
+      song.replaceChildren(...(music ? [el('div', '', '♪ ' + plain(music.track)), ...(music.artist ? [el('div', '', plain(music.artist))] : [])] : []));
+    }
+    if (changed.has('headline')) {
+      const h = d.headline && d.headline.title ? d.headline : null;
+      const fresh = h && (!story || story.title !== h.title);
+      story = h; storyBox.hidden = !h;
+      if (h) {
+        src.textContent = [h.source, h.ago].filter(Boolean).join(' · ');
+        title.textContent = plain(h.title);
+        if (fresh) { storyAt = now; if (!first && title.animate) storyBox.animate([{opacity: 0}, {opacity: 1}], {duration: 900, easing: 'ease-out'}); }
+      }
+      photo = null;
+      if (h && h.photo) {
+        let p = photos.get(h.photo);
+        if (!p) {
+          p = new Image();
+          p.onload = () => { if (story === h) { photo = p; for (const s of SCREENS) s.drawn = -9; } };
+          p.src = h.photo; photos.set(h.photo, p);
+          if (photos.size > 12) photos.delete(photos.keys().next().value);
+        } else if (p.complete && p.naturalWidth > 8) photo = p;
+      }
+    }
+    if (changed.has('home')) for (const s of SCREENS) s.drawn = -9;
+    first = false;
+    for (const s of SCREENS) s.drawn = -9;
+  });
+  if (document.fonts && document.fonts.load) document.fonts.load('20px "VT323"').then(() => { for (const s of SCREENS) s.drawn = -9; });
+
+  // ------------------------------------------------------------ the remote
+  // Up takes hold. Then Left and Right turn the rain down or up (dry glass,
+  // drizzle, rain, storm), OK sends thunder, and Down or Back lets go. Rain
+  // made by hand lasts three minutes after the last press.
+  const NAMES = ['Dry glass', 'Drizzle', 'Rain', 'Storm'];
+  const hud = el('div', 'cr-hud'), hint = el('div', 'cr-hint', '▲  Rain on the glass');
+  Frame.overlay.append(hud, hint);
+  let held = false, heldAt = 0, hinted = false;
+  const level = () => made >= 0 ? made : RAINY[kind] ? LEVELS.indexOf(kind) : kind === 'fog' || kind === 'snow' ? 1 : 0;
+  function legend() {
+    hud.replaceChildren(el('span', '', '◀ ▶  ' + NAMES[level()]), el('span', '', 'OK  Thunder'), el('span', '', '▼  Back'));
+    hud.classList.toggle('on', held);
+    Frame.take(held ? 'all' : 'up');
+  }
+  Frame.remote(name => {
+    heldAt = now; hinted = true;
+    hint.classList.remove('on');
+    if (!held) { if (name === 'up') held = true; }
+    else if (name === 'left' || name === 'right') { made = clamp(level() + (name === 'left' ? -1 : 1), 0, 3); madeUntil = now + 180; apply(); }
+    else if (name === 'enter') { flashAt = now; flashNext = Math.max(flashNext, now + 8); }
+    else if (name === 'down' || name === 'back' || name === 'escape') held = false;
+    legend();
+  });
+  legend();
+
+  // ------------------------------------------------------------ the loop
+  // The layers go into the picture's own world, so they move with it.
+  const imgNode = world.querySelector('.pic-img');
+  imgNode.after(far);
+  far.after(...SCREENS.map(s => s.el), glow, glass);
+  let slowFor = 0, glowAt = 0;
+  Frame.loop((t, dt) => {
+    now = t;
+    if (!hinted && t > 6 && !Frame.home && Frame.still === null) { hinted = true; hint.classList.add('on'); setTimeout(() => hint.classList.remove('on'), 9000); }
+    if (held && t - heldAt > 40) { held = false; legend(); }
+    if (made >= 0 && t > madeUntil) { made = -1; apply(); legend(); }
+    stepDrops(t, dt);
+    drawFar(t, dt);
+    drawGlass(t);
+    for (const s of SCREENS) {
+      if (t - s.drawn < s.every) continue;
+      s.drawn = t;
+      s.x.setTransform(s.S, 0, 0, s.S, 0, 0);
+      const shown = s.draw(s.x, s.w, s.h, t) !== false;
+      if (s.idle) s.el.style.opacity = shown ? 1 : 0;
+      if (shown) s.show();
+    }
+    if (t > glowAt) { glowAt = t + .1; drawGlow(t); }
+    // A slow TV draws the drops at a lower size.
+    if (dt > 1 / 22) { if ((slowFor += dt) > 6 && gk > .6) { gk -= .2; glass.width = W * gk; glass.height = H * gk; slowFor = 0; } }
+    else slowFor = Math.max(0, slowFor - dt * .5);
+  });
+})();
+</script>
+</body></html>

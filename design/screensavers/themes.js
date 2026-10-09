@@ -468,5 +468,75 @@ window.THEMES = [
   "group": "Alive",
   "family": "live / satellite and road cameras",
   "pitch": "The weather satellite's picture of Southern California from a few minutes ago, with LA's working road cameras as dots on it. Every 20 seconds a card shows the live picture from the next camera."
+ },
+ {
+  "id": "89-cloud-strips",
+  "name": "Cloud strips",
+  "group": "Pinterest",
+  "family": "poster / cloud",
+  "pitch": "One tall white cloud on cobalt, cut into strips that drift out of line and back, with the time set like a poster."
+ },
+ {
+  "id": "90-flower-plain",
+  "name": "Flower plain",
+  "group": "Pinterest",
+  "family": "picture / still life",
+  "pitch": "White towers alone on a plain of orange grass and blue flowers, with the wind moving through the flowers."
+ },
+ {
+  "id": "91-concrete-stairs",
+  "name": "Summer stairs",
+  "group": "Pinterest",
+  "family": "picture / anime",
+  "pitch": "A boy at the top of concrete stairs under a giant summer cloud that slowly grows, with a jet crossing the blue now and then."
+ },
+ {
+  "id": "92-glass-basin",
+  "name": "Glass basin",
+  "group": "Pinterest",
+  "family": "picture / anime",
+  "pitch": "A glass basin of turquoise water under a running tap and a towering cloud in the window; press OK and the tap drips."
+ },
+ {
+  "id": "93-capsule-room",
+  "name": "Capsule room",
+  "group": "Pinterest",
+  "family": "picture / night",
+  "pitch": "A round glass bedroom high over a night city, with rain running down the glass and the time and the news on the old screens on the desk."
+ },
+ {
+  "id": "94-poolside",
+  "name": "Poolside",
+  "group": "Pinterest",
+  "family": "picture / city pop",
+  "pitch": "A table for two at a pool above a city of lights at dusk, set like a 1980s album cover, with the song as the album's title."
+ },
+ {
+  "id": "95-japan-fish",
+  "name": "Japan fish",
+  "group": "Pinterest",
+  "family": "generative / palette",
+  "pitch": "Koi in vermilion, yellow, sage and slate blue swimming in a dark pond, set like a palette card."
+ },
+ {
+  "id": "96-sanctuary",
+  "name": "Sanctuary",
+  "group": "Pinterest",
+  "family": "picture / dashboard",
+  "pitch": "A thatched cottage on a green hill, its chimney smoke rising into one huge cloud, with the time in a giant thin serif and a frosted panel of the weather, the song and the lights."
+ },
+ {
+  "id": "97-ink-harbour",
+  "name": "Ink harbour",
+  "group": "Pinterest",
+  "family": "picture / ink",
+  "pitch": "A harbour town in blue ink on cream paper, with boats crossing the bay, a ferry that keeps a timetable, a lighthouse that turns at night, and the day kept as a marked-up harbour log."
+ },
+ {
+  "id": "98-summer-window",
+  "name": "Summer window",
+  "group": "Pinterest",
+  "family": "picture / anime",
+  "pitch": "An empty classroom on a summer afternoon, curtains lifting in the breeze, with the time chalked on the wall under the window."
  }
 ];
