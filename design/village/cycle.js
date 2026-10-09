@@ -59,8 +59,13 @@ export function tint(p) {
 // Where a body (the sun or the moon) is on its arc, `k` 0 to 1 across: left
 // to right on a stage `w` wide and `h` high, up from the sea line `row` and
 // down again. [x, y] in the stage's dots.
-export function arc(k, row, w = 1920, h = 1080) {
-  return [Math.round((0.08 + 0.84 * k) * w), Math.round(row - Math.sin(Math.PI * k) * Math.min(row - 60, 420 * h / 1080) + 40)];
+// `clear` is the least it climbs at its top. The web page turns its camera,
+// so its band of sky may be thin: without it a midday sun sat half under
+// the sea line (Chris, 2026-10-09: "theres an issue with the sun"). With it
+// the top of the path stands a whole disc above the sea, off the top of the
+// picture if the sky is that thin.
+export function arc(k, row, w = 1920, h = 1080, clear = 0) {
+  return [Math.round((0.08 + 0.84 * k) * w), Math.round(row - Math.sin(Math.PI * k) * Math.max(clear, Math.min(row - 60, 420 * h / 1080)) + 40)];
 }
 
 // The sky's own parts, over the canvas: the tint, then the stars, the sun and
@@ -161,10 +166,10 @@ export function makeBodies(THREE, layer) {
     // makeSky's `show`.
     show(p, row, w, h) {
       row = Math.max(0, Math.round(row));
-      for (const [m, k, half] of [[sun, p && p.sun, 75], [moon, p && p.moon, 110]]) {
+      for (const [m, k, half, disc] of [[sun, p && p.sun, 75, 75], [moon, p && p.moon, 110, 55]]) {
         m.visible = row > 0 && typeof k === 'number';
         if (!m.visible) continue;
-        const [x, y] = arc(k, row, w, h), u = m.material.uniforms;
+        const [x, y] = arc(k, row, w, h, disc + 52), u = m.material.uniforms;
         u.uAt.value.set(x / w * 2 - 1, 1 - y / h * 2);
         u.uHalf.value.set(half / w * 2, half / h * 2);
         u.uCut.value = 1 - row / h * 2;
