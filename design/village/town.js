@@ -1646,13 +1646,9 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
     }
   }
 
-  // ---- the far village: six closed houses with stones to the lane ----
-  FAR_HOUSES.forEach((b, i) => {
-    building(b, HOUSES.length + i, true);
-    const k = HOUSE * b.size, way = Math.cos(b.turn), front = (b.kind === 'cap' ? 0.7 : b.d / 2) * k, dx = (b.kind === 'cap' ? 0 : -0.3) * k * way;
-    for (let z = b.z + way * (front + 0.45), n = 0; Math.abs(z - NODES.fv3[1]) > 0.75 && n < 12; z += way * 0.62, n++)
-      town.add(solid(new THREE.CylinderGeometry(0.22, 0.25, 0.06, 16), M(pal.stone, {rim: 0}), b.x + dx + (rnd2() - 0.5) * 0.1, 0.03, z));
-  });
+  // The far village's six houses are homes 23 to 28 of HOUSES since W001:
+  // built above with the town's, each with a door, windows and stones to
+  // its lane.
 
   // ---- on the two islands: a few trees (Chris: "not too much forest"), bushes, flowers, palms at the sand, a sunshade ----
   const inBanded = (x, z, m) => {

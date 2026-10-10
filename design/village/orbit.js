@@ -333,7 +333,7 @@ export function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin =
       // `now` puts the camera there at once, for a picture or a check.
       if (o.now) { Object.assign(at, goal); speed.turn = speed.tilt = speed.zoom = 0; focus ? turned() : place(); }
     },
-    find(spot, wait) { start(from => makeClose(spot, undefined, from, wait)); },
+    find(spot, wait, group = null) { start(from => makeClose(spot, undefined, from, wait, group)); },
     fly(to) { start(from => makeClose(() => to, PLACE, from)); },
     follow(spot, wait) {
       if (flight?.follow && !flight.out()) return;

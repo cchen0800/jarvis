@@ -118,8 +118,13 @@ def at(n: int, hour: int) -> dt.datetime:
     return dt.datetime(d.year, d.month, d.day, hour, tzinfo=LA)
 
 
-def play(seed: int, kind: str, picker: str) -> dict:
-    """One player's whole game. Answers what the bar needs, as plain data."""
+def play(seed: int, kind: str, picker: str, others: int = 0) -> dict:
+    """One player's whole game. Answers what the bar needs, as plain data.
+
+    `others` more players share the island (M001): each one comes every day
+    the first one comes, reads, gives the fitting pep talk, answers and
+    sleeps, so the players meet.
+    """
     r = random.Random(f"{seed}:player")
     own_tone = island.TONES[seed % len(island.TONES)]
     isl = island.new(seed)
@@ -133,6 +138,9 @@ def play(seed: int, kind: str, picker: str) -> dict:
 
     try:
         do({"action": "start", "name": "Pip", "house": 7}, at(0, 8))
+        friends = [f"friend{i}" for i in range(1, others + 1)]
+        for i, who in enumerate(friends):
+            island.act_in_place(isl, who, {"action": "start", "name": "Fig " + "ABCDEFGH"[i], "house": 8 + i}, at(0, 8))
         n, missed = 0, 0
         while peps < DAYS or isl["players"]["me"]["day"] <= DAYS:
             if n >= CALENDAR_MAX:
@@ -144,7 +152,8 @@ def play(seed: int, kind: str, picker: str) -> dict:
             p = isl["players"]["me"]
             row = {"n": n, "missed": missed, "state": p["state"], "away": p["away"], "step": p["step"],
                    "trust": p["trust"], "conf": p["confidence"], "story": p["day"],
-                   "needs": dict(p["needs"]), "news": (p.get("news") or {}).get("kind")}
+                   "needs": dict(p["needs"]), "news": (p.get("news") or {}).get("kind"),
+                   "met": bool(island.meet_line(isl, "me"))}
             missed = 0
             if peps >= DAYS:                 # the morning after the feast: only look
                 days.append(row)
@@ -164,6 +173,15 @@ def play(seed: int, kind: str, picker: str) -> dict:
                 do({"action": "pat"}, at(n, 9))
                 do({"action": "answer", "pick": r.choice(island.ANSWERS)}, at(n, 18))
                 do({"action": "sleep"}, at(n, 18))
+                for who in friends:
+                    f = isl["players"][who]
+                    if f["step"] == "coax":
+                        island.act_in_place(isl, who, {"action": "pat"}, at(n, 9))
+                        continue
+                    island.act_in_place(isl, who, {"action": "read"}, at(n, 9))
+                    island.act_in_place(isl, who, {"action": "pep", "tone": island.plan_day(f["day"])["fits"]}, at(n, 9))
+                    island.act_in_place(isl, who, {"action": "answer", "pick": island.ANSWERS[0]}, at(n, 18))
+                    island.act_in_place(isl, who, {"action": "sleep"}, at(n, 18))
                 # The Closet: it rolls while it has the shells, and puts on what is new.
                 while isl["players"]["me"]["shells"] >= island.ROLL_COST:
                     do({"action": "roll"}, at(n, 18))
@@ -182,7 +200,8 @@ def play(seed: int, kind: str, picker: str) -> dict:
         error = f"{type(e).__name__}: {e}"
     me = isl["players"].get("me") or {}
     return {"seed": seed, "kind": kind, "picker": picker, "peps": peps, "error": error, "days": days,
-            "rolls": me.get("rolls", 0), "found": len(me.get("closet", []))}
+            "rolls": me.get("rolls", 0), "found": len(me.get("closet", [])),
+            "met": sum(1 for d in days if d.get("met"))}
 
 
 def away_probe(most: int = AWAY_FERRY + 2) -> list[str]:

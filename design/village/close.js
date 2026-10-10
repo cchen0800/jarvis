@@ -23,7 +23,7 @@
 //                            stick walks (T031d): it stays while `wait()` is
 //                            true, and flies back FOLLOW.stay seconds after
 //                            the last push; `out()` is true once it flies back
-import {HOUSES, HOUSE, TOWER, LIGHT, MILL, TIERS, KNOLLS, PIER, BRIDGE, high, BANDED, FAR_HOUSES, CITY, cityAt} from './plan.js';
+import {HOUSES, HOUSE, TOWER, LIGHT, MILL, TIERS, KNOLLS, PIER, BRIDGE, high, BANDED, FAR_HOUSES, CITY, cityAt, ORBIT} from './plan.js';
 
 const DEG = Math.PI / 180;
 
@@ -186,15 +186,92 @@ export function inTheWay(pose, pad = 0) {
 // The close pose for a Smiski whose feet are at `spot`: the turn nearest to
 // `turn` from which the camera sees it clear, steeper when nothing is
 // clear, and from above at `turn` as the last way. `pad` as in `inside`.
-export function closeAt(spot, turn, pad = 0, o = CLOSE) {
+// `pts` is the group's feet (W002c): a turn from which no one of them stands
+// behind another comes first, and a turn that only sees the middle clear is
+// the fallback.
+export function closeAt(spot, turn, pad = 0, o = CLOSE, pts = null) {
   const aim = [spot[0], spot[1] + o.up, spot[2]];
-  const top = o.steep ?? 80;
-  for (const tilt of [o.tilt, o.tilt + 14, o.tilt + 28, 66, 80]) {
-    if (tilt > top) continue;
+  const top = o.steep ?? 80, far = pts ? fit(pts, o) : o.far;
+  for (const need of pts && pts.length > 1 ? [true, false] : [false]) {
+    for (const tilt of [o.tilt, o.tilt + 14, o.tilt + 28, 66, 80]) {
+      if (tilt > top) continue;
+      for (let d = 0; d <= 180; d += 15) {
+        for (const s of d ? [d, -d] : [0]) {
+          const pose = {turn: turn + s, tilt, far, aim};
+          if (clear(pose, pad) && (!need || apart(pose, pts, 1.1))) return pose;
+        }
+      }
+    }
+  }
+  return lastWay(aim, turn, top, pad, {...o, far});
+}
+
+// A group in the close camera (W002c): the camera aims at the middle of
+// the group's feet, stands off far enough that the whole group fits in
+// the picture, and takes a turn from which no one stands behind another.
+// The lens (ORBIT.lens in plan.js) sees its degrees top to bottom and 16:9
+// across; the group keeps to the middle `fill` of each.
+
+export function middle(pts) {
+  return pts[0].map((_, j) => pts.reduce((s, p) => s + p[j], 0) / pts.length);
+}
+
+// Where a point sits in the picture from `pose`: [across, down, depth],
+// across and down as a share of half the picture (1 is its edge), depth
+// in units from the eye.
+export function seen(pose, [x, y, z]) {
+  const e = eye(pose), f = pose.aim.map((v, j) => v - e[j]), fl = Math.hypot(...f);
+  const d = f.map(v => v / fl), r = [d[2], 0, -d[0]], rl = Math.hypot(r[0], r[2]);
+  r[0] /= rl; r[2] /= rl;
+  const u = [r[1] * d[2] - r[2] * d[1], r[2] * d[0] - r[0] * d[2], r[0] * d[1] - r[1] * d[0]];
+  const v = [x - e[0], y - e[1], z - e[2]], depth = v[0] * d[0] + v[1] * d[1] + v[2] * d[2];
+  const tanV = Math.tan(ORBIT.lens * Math.PI / 360), tanH = tanV * 16 / 9;
+  return [(v[0] * r[0] + v[1] * r[1] + v[2] * r[2]) / depth / tanH, -(v[0] * u[0] + v[1] * u[1] + v[2] * u[2]) / depth / tanV, depth];
+}
+
+// How far off the camera stands so that every point of the group is
+// within FILL of the picture's middle, never nearer than `o.far`.
+export function fit(pts, o = CLOSE) {
+  if (!pts || pts.length < 2) return o.far;
+  const aim = middle(pts).map((v, j) => j === 1 ? v + o.up : v);
+  let far = o.far;
+  for (let i = 0; i < 6; i++) {
+    const pose = {turn: 0, tilt: o.tilt, far, aim};
+    const most = Math.max(...pts.map(p => { const [a, d] = seen(pose, [p[0], p[1] + 0.4, p[2]]); return Math.max(Math.abs(a), Math.abs(d)); }));
+    if (most <= GROUP.fill) break;
+    far *= most / GROUP.fill;
+  }
+  return Math.min(far, 3 * o.far);
+}
+
+// Does no one of the group stand behind another from `pose`? Two bodies
+// hide each other when their middles are within GROUP.gap of each other
+// across the picture and GROUP.tall up it, in units at the aim's depth (a
+// body is about half a unit wide and a unit tall). `margin` over 1 asks
+// for more room: the camera picks its turn with 1.1 (three who sit 0.6 apart still
+// pass face on), so the turn it picks
+// still passes once the flight has eased in.
+export const GROUP = {fill: 0.6, gap: 0.5, tall: 0.9};
+export function apart(pose, pts, margin = 1) {
+  const spots = pts.map(p => { const [a, d] = seen(pose, [p[0], p[1] + 0.4, p[2]]); const k = Math.tan(ORBIT.lens * Math.PI / 360) * pose.far; return [a * k * 16 / 9, d * k]; });
+  for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) {
+    const dx = (spots[i][0] - spots[j][0]) / (GROUP.gap * margin), dy = (spots[i][1] - spots[j][1]) / (GROUP.tall * margin);
+    if (dx * dx + dy * dy < 1) return false;
+  }
+  return true;
+}
+
+// The last way, when no side is clear: from above at `top`, the turn
+// nearest to `turn` whose eye is outside every block (FD005: in the city,
+// straight above at 14 away can be inside the tall tower or the glass
+// building). If every turn at `far` is inside something, the camera goes
+// further off, up to twice as far, until its eye is out.
+function lastWay(aim, turn, top, pad, o) {
+  for (let far = o.far; far <= 2 * o.far + 0.01; far += 2) {
     for (let d = 0; d <= 180; d += 15) {
       for (const s of d ? [d, -d] : [0]) {
-        const pose = {turn: turn + s, tilt, far: o.far, aim};
-        if (clear(pose, pad)) return pose;
+        const pose = {turn: turn + s, tilt: top, far, aim};
+        if (!inside(eye(pose), pad)) return pose;
       }
     }
   }
@@ -252,7 +329,9 @@ export function makeBack(from, o = PLACE) {
   };
 }
 
-export function makeClose(spot, o = CLOSE, from = null, wait = null) {
+// `group`, when given, returns the feet of every Smiski in the group (yours
+// too); the camera then aims at their middle and holds them all (W002c).
+export function makeClose(spot, o = CLOSE, from = null, wait = null, group = null) {
   let t = 0, near = null, low = o.tilt, waited = 0;
   let held = null, go = [0, 0, 0], lift = 0;   // with `smooth`: the aim that glides, its speed, and the tilt's
   let swing = null;   // the turn the camera is turning round to, kept while it stays clear
@@ -272,14 +351,15 @@ export function makeClose(spot, o = CLOSE, from = null, wait = null) {
       // clear. It looks with each house a unit wider and taller than it is,
       // so it rises before the house is in the way. Going up never takes it
       // into a house, where turning round could.
-      const at = spot();
+      const pts = group ? group() : null, at = pts && pts.length > 1 ? middle(pts) : spot();
       let aim = [at[0], at[1] + o.up, at[2]];
       if (o.smooth) {
         if (!held) held = aim;
         else for (let j = 0; j < 3; j++) [held[j], go[j]] = glide(held[j], go[j], aim[j], o.smooth.aim, dt, o.smooth.rate);
         aim = held.slice();
       }
-      if (!near) { near = closeAt(at, (from || circle).turn, 1, o); low = near.tilt; }
+      if (!near) { near = closeAt(at, (from || circle).turn, 1, o, pts); low = near.tilt; }
+      else if (pts && pts.length > 1) near.far = fit(pts, o);
       let goal = near.tilt;
       const top = o.steep ?? 80, sees = tilt => clear({...near, tilt, aim}, 1);
       if (!sees(near.tilt)) { goal = top; for (let tilt = near.tilt + 4; tilt < top; tilt += 4) if (sees(tilt)) { goal = tilt; break; } }
@@ -298,7 +378,7 @@ export function makeClose(spot, o = CLOSE, from = null, wait = null) {
       // chose while that side stays clear; it does not swing to and fro.
       if (near.tilt >= Math.min(66, top) - 1 && !sees(near.tilt)) {
         if (swing === null || !clear({...near, turn: swing}, 0)) {
-          swing = closeAt(at, near.turn, 1, o).turn;
+          swing = closeAt(at, near.turn, 1, o, pts).turn;
           if (!clear({...near, turn: swing}, 0)) find: for (let d = 15; d <= 180; d += 15) for (const s of [d, -d]) if (clear({...near, turn: near.turn + s}, 0)) { swing = near.turn + s; break find; }
         }
         const d = ((swing - near.turn) % 360 + 540) % 360 - 180;

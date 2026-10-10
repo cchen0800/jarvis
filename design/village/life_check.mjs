@@ -2,10 +2,11 @@
 // that nobody walks into the sea, stands inside a house, or gets stuck.
 //   node design/village/life_check.mjs [seconds]
 import {readFileSync} from 'node:fs';
-import {NODES, HOUSES, HOUSE, HOMES, POND, DOORS, PLACES, CAST, TOWER, LIGHT, PEAK, MILL, SEA, high, isleAt} from './plan.js';
-import {makeLife, route, howFar, HIDE_WAYS, PIER_SPOTS, GAITS} from './life.js';
-import {makeGame, NAMES, LINE} from './game.js';
-import {makeClose, closeK, eye, inside, clear, CLOSE, ROOF} from './close.js';
+import {NODES, HOUSES, HOUSE, HOMES, POND, DOORS, PLACES, CAST, TOWER, LIGHT, PEAK, MILL, SEA, SKATE, high, isleAt} from './plan.js';
+import {makeLife, route, howFar, HIDE_WAYS, PIER_SPOTS, GAITS, FEAST} from './life.js';
+import {makeGame, NAMES, LINE, outfit} from './game.js';
+const wrapTurn = a => Math.atan2(Math.sin(a), Math.cos(a));
+import {makeClose, closeK, eye, inside, clear, seen as inShot, apart as noneBehind, CLOSE, ROOF, GROUP} from './close.js';
 import {ORBIT, MIDDLE, SQUARE, SEAT, SIZE, PACKS} from './plan.js';
 import {CAT} from './cat.js';
 import {phase} from './cycle.js';
@@ -159,8 +160,9 @@ HOMES.forEach((house, n) => {
   for (const [state, to] of n % 2 ? STATES : [...STATES].reverse()) {
     told.drive(i, {state, to, house, wear: {tee: true, beanie: true}});
     told.drive(i, {state, to, house});   // the same order again changes nothing
-    // One that wandered over a bridge to another island has a long way back.
-    run(isleAt(told.folk[i].x, told.folk[i].z) ? 240 : 90, i);
+    // One that wandered over a bridge to another island has a long way back,
+    // and one whose home is on the far village's island (W001) a long way there.
+    run(isleAt(told.folk[i].x, told.folk[i].z) || HOUSES[house].far ? 240 : 90, i);
     const w = told.folk[i], d = (a, b) => Math.hypot(w.x - a, w.z - b);
     const ok = state === 'walk' ? d(...NODES[to]) < 0.4
       : state === 'pier' ? !w.hidden && (PIER_SPOTS.includes(w.place) ? d(...PLACES[w.place].at) < 0.05 : d(0, 23.3) < 0.3)
@@ -186,6 +188,96 @@ HOMES.forEach((house, n) => {
   run(2, i);
   if (moving / 15 < 20) fail(`a steered walk: only ${(moving / 15).toFixed(1)} of 48 seconds walked`);
   console.log(`a steered Smiski: walked ${(moving / 15).toFixed(1)} of 48 seconds, ends at ${told.folk[i].x.toFixed(2)}, ${told.folk[i].z.toFixed(2)}`);
+}
+// Together (W002): two who chat at a point, three who sit by the fountain,
+// two who walk side by side. Each one ends near the point, out of every
+// wall and off the sea, and no two stand in one spot. Then `with` ends and
+// each one goes back to its own order.
+{
+  const bodies = [11, 23, 30], at = (b, k) => Math.hypot(told.folk[b].x - NODES[k][0], told.folk[b].z - NODES[k][1]);
+  const runAll = (secs, list) => { for (let s = 0; s < secs; s += 1 / 15) { told.step(1 / 15); toldWalks.see(toldT += 1 / 15); for (const b of list) where(told.folk[b], b); } };
+  const apart = (list, label) => {
+    for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) {
+      const d = Math.hypot(told.folk[list[a]].x - told.folk[list[b]].x, told.folk[list[a]].z - told.folk[list[b]].z);
+      if (d < 0.3) fail(`${label}: players ${list[a]} and ${list[b]} stand in one spot, ${d.toFixed(2)} apart`);
+    }
+  };
+  for (const [does, to, list, reach] of [['chat', 'k7', bodies.slice(0, 2), 1.0], ['sit', 'qs', bodies, 3.2], ['walk', 'l5', bodies.slice(0, 2), 1.0]]) {
+    for (const b of list) told.drive(b, {state: 'walk', to, house: 2 + list.indexOf(b), with: list.filter(o => o !== b), does});
+    runAll(120, list);
+    for (const b of list) if (at(b, to) > reach) fail(`${does} at ${to}: player ${b} is ${at(b, to).toFixed(2)} from the point (${told.doing()[b]})`);
+    apart(list, `${does} at ${to}`);
+    if (does === 'sit' && !list.every(b => told.folk[b].place !== null)) fail(`sit at qs: not all three took a seat (${list.map(b => told.folk[b].place).join(', ')})`);
+    if (does === 'walk' && Math.abs(told.folk[list[0]].z - told.folk[list[1]].z) > 0.1) fail('walk at l5: the two do not stand side by side');
+    if (does === 'chat' && list.some(b => Math.abs(((told.folk[b].turn - Math.atan2(NODES[to][0] - told.folk[b].x, NODES[to][1] - told.folk[b].z) + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI) > 0.5)) fail('chat at k7: one does not face the other');
+    console.log(`together, ${does} at ${to}: ${list.map(b => `${b} at ${told.folk[b].x.toFixed(2)}, ${told.folk[b].z.toFixed(2)}`).join('; ')}`);
+  }
+  // W002b: two skate a lap round the back beach (11 on a Closet board, 23 on
+  // foot), three picnic in the field, two fish by the pond. Each ends near
+  // the point, out of every wall and off the sea. The skaters keep moving;
+  // the others sit, side by side, 0.6 apart.
+  const seated = b => told.folk[b].step && told.folk[b].step.kind === 'hold' && told.folk[b].step.pose === 'sit';
+  for (const [does, to, list, reach, wear] of [['skate', 'bb1', bodies.slice(0, 2), 1.6, {11: outfit(['board-teal'])}], ['picnic', 'fa', bodies, 1.0], ['fish', 'pc', bodies.slice(0, 2), 1.0]]) {
+    for (const b of list) told.drive(b, {state: 'walk', to, house: 2 + list.indexOf(b), with: list.filter(o => o !== b), does, wear: wear && wear[b] || null});
+    runAll(110, list);
+    const was = list.map(b => [told.folk[b].x, told.folk[b].z]);
+    runAll(10, list);
+    for (const b of list) if (at(b, to) > reach) fail(`${does} at ${to}: player ${b} is ${at(b, to).toFixed(2)} from the point (${told.doing()[b]})`);
+    apart(list, `${does} at ${to}`);
+    if (does === 'skate') {
+      for (const b of list) if (Math.hypot(told.folk[b].x - was[list.indexOf(b)][0], told.folk[b].z - was[list.indexOf(b)][1]) < 0.3) fail(`skate at bb1: player ${b} stood still for the last 10 s (${told.doing()[b]})`);
+      if (told.folk[11].gait !== 'ride' || told.folk[23].gait !== 'run') fail(`skate at bb1: 11 should ride and 23 run, not ${told.folk[11].gait} and ${told.folk[23].gait}`);
+    } else {
+      for (const b of list) if (!seated(b)) fail(`${does} at ${to}: player ${b} does not sit (${told.doing()[b]})`);
+      const d = Math.hypot(told.folk[list[0]].x - told.folk[list[1]].x, told.folk[list[0]].z - told.folk[list[1]].z);
+      if (Math.abs(d - 0.6) > 0.15) fail(`${does} at ${to}: the first two sit ${d.toFixed(2)} apart, not side by side`);
+      if (list.some(b => Math.abs(wrapTurn(told.folk[b].turn - told.folk[list[0]].turn)) > 0.1)) fail(`${does} at ${to}: they do not look the same way`);
+    }
+    console.log(`together, ${does} at ${to}: ${list.map(b => `${b} at ${told.folk[b].x.toFixed(2)}, ${told.folk[b].z.toFixed(2)} (${told.folk[b].gait})`).join('; ')}`);
+  }
+  // A chat by the skate court (k7) stands off the court, with room to spare.
+  for (const b of bodies.slice(0, 2)) told.drive(b, {state: 'walk', to: 'k7', house: 2 + bodies.indexOf(b), with: bodies.slice(0, 2).filter(o => o !== b), does: 'chat', wear: outfit([])});
+  runAll(90, bodies.slice(0, 2));
+  for (const b of bodies.slice(0, 2)) {
+    const dx = Math.abs(told.folk[b].x - SKATE.x) - SKATE.w / 2, dz = Math.abs(told.folk[b].z - SKATE.z) - SKATE.d / 2;
+    if (Math.max(dx, dz) < 0.25) fail(`chat at k7: player ${b} stands on the skate court at ${told.folk[b].x.toFixed(2)}, ${told.folk[b].z.toFixed(2)}`);
+    if (at(b, 'k7') > 1.6) fail(`chat at k7: player ${b} is ${at(b, 'k7').toFixed(2)} from the point`);
+  }
+  // W002c: a Find on one of a group flies the close camera to the whole
+  // group. From 12 turns round the circle, while the camera is close every
+  // one of a pair who chat and a trio who picnic is in the picture, within
+  // the middle part of it, and nobody stands behind another.
+  const feet = b => { const w = told.folk[b]; return [w.x, high(w.x, w.z), w.z]; };
+  for (const [does, to, list] of [['chat', 'k7', bodies.slice(0, 2)], ['picnic', 'fa', bodies]]) {
+    for (const b of list) told.drive(b, {state: 'walk', to, house: 2 + list.indexOf(b), with: list.filter(o => o !== b), does, wear: outfit([])});
+    runAll(120, list);
+    let fars = [];
+    for (let turn = 0; turn < 360; turn += 30) {
+      const circle = {turn, tilt: ORBIT.tilt, far: 110, aim: [MIDDLE[0], 2, MIDDLE[1]]};
+      const fly = makeClose(() => feet(list[0]), undefined, null, null, () => list.map(feet));
+      for (let t = 0; t < CLOSE.fly * 2 + CLOSE.stay + 1; t += 1 / 15) {
+        told.step(1 / 15); toldWalks.see(toldT += 1 / 15); for (const b of list) where(told.folk[b], b);
+        const p = fly.step(1 / 15, circle);
+        if (!p) continue;
+        const why = inside(eye(p));
+        if (why) fail(`${does} at ${to}, found from ${turn} degrees: the camera is ${why} at ${t.toFixed(1)} s`);
+        if (closeK(t + 1 / 15) !== 1) continue;
+        fars.push(p.far);
+        for (const b of list) {
+          const [a, d, depth] = inShot(p, feet(b).map((v, j) => j === 1 ? v + 0.4 : v));
+          if (depth <= 0 || Math.abs(a) > GROUP.fill + 0.05 || Math.abs(d) > GROUP.fill + 0.05) { fail(`${does} at ${to}, found from ${turn} degrees: player ${b} is out of the close picture (${a.toFixed(2)}, ${d.toFixed(2)}) at ${t.toFixed(1)} s`); break; }
+        }
+        if (!noneBehind(p, list.map(feet))) { fail(`${does} at ${to}, found from ${turn} degrees: one stands behind another at ${t.toFixed(1)} s (turn ${p.turn.toFixed(0)}, tilt ${p.tilt.toFixed(0)}, ${p.far.toFixed(1)} away; ${list.map(b => feet(b).map(v => v.toFixed(2)).join(',')).join(' | ')})`); break; }
+      }
+    }
+    console.log(`group camera, ${does} at ${to}: ${list.length} in the picture from ${Math.min(...fars).toFixed(1)} to ${Math.max(...fars).toFixed(1)} away`);
+  }
+  // `with` ends: each goes back to its own day.
+  for (const b of bodies) told.drive(b, {state: 'walk', to: 'k7', house: 2 + bodies.indexOf(b)});
+  runAll(90, bodies);
+  for (const b of bodies) if (at(b, 'k7') > 0.4 || told.folk[b].place !== null) fail(`after with ends, player ${b} did not go back to its own order (${told.doing()[b]})`);
+  for (const b of bodies) told.drive(b, {state: 'home', house: 2 + bodies.indexOf(b)});
+  runAll(60, []);
 }
 const ways = HOMES.filter(h => HIDE_WAYS[h]).length;
 console.log(`a player's Smiski: ${reached} of ${tried} orders reached; a way behind ${ways} of ${HOMES.length} homes`);
@@ -269,7 +361,106 @@ console.log('the named ones, seconds of 600 near their place:', named.filter(([i
     if (off) fail(`far off from straight above no named one should have a name: "${off}"`);
   }
   if (NAMES.font * 2 * 0.5 < 28) fail(`a name's small letters are ${NAMES.font} stage dots, under 28 TV dots`);
+  // FD006: three players' Smiskis side by side 0.6 apart at the close
+  // camera's size: all three names show, and no two cover each other by
+  // more than a quarter of the smaller one.
+  {
+    const rowTown = makeLife({seed: 9}), row = makeGame(rowTown), k = NAMES.close + 10;
+    const three = [['pip', 'Pip', 3], ['burse', 'Burse', 4], ['mochi', 'Mochi Jr', 5]];
+    row.take({smiskis: three.map(([id, name, body]) => ({id, name, body, house: 2, state: 'walk', to: 'fa'}))});
+    // The three stand on one line, 0.6 apart, as the picnic sits them.
+    three.forEach(([, , b], i) => Object.assign(rowTown.folk[b].show, {x: i * 0.6, z: 0, y: -high(i * 0.6, 0), hidden: false}));
+    const flat = (x, y, z) => ({x: 960 + x * k, y: 540 + (z - y) * k});
+    const tags = row.labels(flat);
+    if (tags.length !== 3) fail(`FD006: ${tags.length} of 3 names side by side show`);
+    const boxes = tags.map(t => { const w = t.text.length * NAMES.font * 0.62 + 40, h = NAMES.font * 1.6; return [t.x - w / 2, t.y - h, t.x + w / 2, t.y, w * h, t.text]; });
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i], b = boxes[j], w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+      const over = w > 0 && h > 0 ? w * h / Math.min(a[4], b[4]) : 0;
+      if (over > 0.25) fail(`FD006: "${a[5]}" covers "${b[5]}" by ${(over * 100).toFixed(0)}% side by side at the close size`);
+    }
+    const tops = tags.map(t => t.y);
+    if (Math.max(...tops) - Math.min(...tops) > NAMES.font * 1.6 * NAMES.stack) fail('FD006: a stacked name is too high over its head');
+    console.log(`names side by side: ${tags.map(t => `${t.text}@${t.y.toFixed(0)}`).join(' ')}`);
+  }
   console.log(`names: far "${far}", close "${close}"`);
+}
+
+// The feast (W003): on a feast day the town walks to the feast's node and
+// stays round it, standing and sitting, and every awake player's Smiski is
+// among them near the middle. A player's Smiski at home stays home. At
+// night most go to bed. When the feast ends, the town goes back to its day.
+{
+  const town = makeLife({seed: 13}), play = makeGame(town), [fx, fz] = NODES.qs;
+  const at = b => Math.hypot(town.folk[b].x - fx, town.folk[b].z - fz);
+  const there = () => town.folk.filter(w => !w.hidden && Math.hypot(w.x - fx, w.z - fz) <= FEAST.reach).length;
+  town.skip(30);
+  play.take({feast: {at: 'qs', last: false}, smiskis: [
+    {id: 'pip', name: 'Pip', body: 3, house: 2, state: 'walk', to: 'fa'},
+    {id: 'burse', name: 'Burse', body: 4, house: 3, state: 'pier'},
+    {id: 'mochi', name: 'Mochi Jr', body: 5, house: 4, state: 'home'}]});
+  town.skip(180);   // the far islands are 80 units away, a walk of three minutes
+  const came = there();
+  if (came < 35) fail(`feast: ${came} of ${CAST.length} are within ${FEAST.reach} of the feast's node three minutes in, not 35`);
+  for (const [id, b] of [['pip', 3], ['burse', 4]]) if (town.folk[b].hidden || at(b) > FEAST.near) fail(`feast: ${id}'s Smiski is ${at(b).toFixed(1)} from the middle of the feast, not within ${FEAST.near}`);
+  if (!town.folk[5].hidden) fail('feast: a Smiski at home came to the feast');
+  const poses = town.doing();
+  const sat = town.folk.filter((w, b) => !w.hidden && at(b) <= FEAST.reach && poses[b] === 'sit').length;
+  if (!sat) fail('feast: nobody sits at the feast');
+  // Nobody at the feast stands in a wall or in the sea, and no two on one spot.
+  const here = town.folk.filter(w => !w.hidden && w.last === 'feast' && !w.step?.kind?.startsWith('walk') && Math.hypot(w.x - fx, w.z - fz) <= FEAST.reach);
+  for (const w of here) if (high(w.x, w.z) <= SEA + 0.3) fail(`feast: Smiski ${w.id} stands in the sea at ${w.x.toFixed(2)}, ${w.z.toFixed(2)}`);
+  for (let i = 0; i < here.length; i++) for (let j = i + 1; j < here.length; j++) if (Math.hypot(here[i].x - here[j].x, here[i].z - here[j].z) < 0.3) fail(`feast: Smiskis ${here[i].id} and ${here[j].id} stand on one spot`);
+  // Night: most go to bed, as on any day.
+  town.night(1);
+  town.skip(120);
+  const late = there();
+  if (late > 20) fail(`feast: ${late} are still at the feast at night, more than 20`);
+  town.night(0);
+  // The feast ends: the town goes back to its day.
+  play.take({feast: null});
+  town.skip(180);
+  const after = there();
+  if (after > 20) fail(`feast: ${after} are still round the node 3 minutes after the feast ended`);
+  console.log(`feast: ${came} came, ${sat} sat; ${late} at night, ${after} after it ended`);
+}
+
+// The weekend's event (W004): on the island's Sunday the town gathers at the
+// event's node the way it does for the feast. At a fishing contest on the
+// pier everyone stands and looks out the one way; at a picnic everyone
+// sits. A full message with no `weekend` ends it.
+{
+  const town = makeLife({seed: 17}), play = makeGame(town);
+  const near = (node, reach = FEAST.reach) => town.folk.filter(w => !w.hidden && Math.hypot(w.x - NODES[node][0], w.z - NODES[node][1]) <= reach).length;
+  const smiskis = [{id: 'pip', name: 'Pip', body: 3, house: 2, state: 'walk', to: 'fa'}, {id: 'burse', name: 'Burse', body: 4, house: 3, state: 'walk', to: 'qs'}];
+  town.skip(30);
+  play.take({weekend: {event: 'fishing', at: 'j3'}, smiskis});
+  town.skip(180);
+  const fishers = near('j3', 12);   // the row runs back along the pier to the quay
+  if (fishers < 30) fail(`weekend: ${fishers} of ${CAST.length} are within 12 of the pier's end three minutes into the fishing contest, not 30`);
+  let poses = town.doing();
+  const row = town.folk.filter((w, b) => !w.hidden && w.last === 'feast' && !w.step?.kind?.startsWith('walk') && Math.hypot(w.x - NODES.j3[0], w.z - NODES.j3[1]) <= 12);
+  if (row.some((w) => poses[w.id] === 'sit')) fail('weekend: somebody sits at the fishing contest');
+  for (const w of row) if (high(w.x, w.z) <= SEA + 0.3) fail(`weekend: Smiski ${w.id} stands in the sea at ${w.x.toFixed(2)}, ${w.z.toFixed(2)}`);
+  for (let i = 0; i < row.length; i++) for (let j = i + 1; j < row.length; j++) if (Math.hypot(row[i].x - row[j].x, row[i].z - row[j].z) < 0.3) fail(`weekend: Smiskis ${row[i].id} and ${row[j].id} stand on one spot`);
+  const looks = new Set(row.map(w => Math.round(Math.sin(w.turn) * 2) + ',' + Math.round(Math.cos(w.turn) * 2)));
+  if (row.length && looks.size > 2) fail(`weekend: the fishers look ${looks.size} ways, not the one way out to sea`);
+  for (const [id, b] of [['pip', 3], ['burse', 4]]) if (!row.includes(town.folk[b])) fail(`weekend: ${id}'s Smiski is not at the fishing contest`);
+  // The picnic by the windmill: everyone sits.
+  play.take({weekend: {event: 'picnic', at: 'wm2'}, smiskis});
+  town.skip(240);
+  const eaters = near('wm2');
+  if (eaters < 30) fail(`weekend: ${eaters} of ${CAST.length} are within ${FEAST.reach} of the windmill four minutes into the picnic, not 30`);
+  poses = town.doing();
+  const cloth = town.folk.filter((w, b) => !w.hidden && w.last === 'feast' && !w.step?.kind?.startsWith('walk') && Math.hypot(w.x - NODES.wm2[0], w.z - NODES.wm2[1]) <= FEAST.reach);
+  const standing = cloth.filter(w => poses[w.id] !== 'sit').length;
+  if (standing > 2) fail(`weekend: ${standing} stand at the picnic, where everyone sits`);
+  // Monday: a full message with no weekend ends it.
+  play.take({smiskis});
+  town.skip(180);
+  const after = near('wm2');
+  if (after > 20) fail(`weekend: ${after} are still by the windmill 3 minutes after the weekend ended`);
+  console.log(`weekend: ${fishers} fished, ${eaters} at the picnic (${standing} standing); ${after} after it ended`);
 }
 
 // The close camera and Find (close.js). Every Smiski is found, six times

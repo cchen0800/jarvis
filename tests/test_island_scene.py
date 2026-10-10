@@ -62,7 +62,8 @@ class Scenes(unittest.TestCase):
 
     def test_a_scene_flies_the_camera_in_once_with_its_line(self):
         out = self.play("great")
-        self.assertEqual(out["found"], {"body": 5, "line": "Pip said hi to Mochi!"})
+        # The close camera holds both (W002c): the group is the two bodies, yours first.
+        self.assertEqual(out["found"], {"body": 5, "line": "Pip said hi to Mochi!", "group": [5, 42]})
         self.assertIsNone(out["again"])
 
     def test_the_two_meet_face_to_face(self):

@@ -31,7 +31,7 @@ town.skip(60);
 const glass = makeMirror(screen);
 ok(!glass.take({t: 0, f: {0: packOne(one)}}, 0), 'changes were taken before any whole picture');
 const STEP = 1 / 40, shown = [];   // what the town showed, by its own time
-let t = 0, was = null, sinceWhole = KEY, worst = 0, wholes = 0, bytes = 0, lines = 0;
+let t = 0, was = null, sinceWhole = KEY, worst = 0, wholes = 0, bytes = 0, lines = 0, lastThen = null;
 for (let step = 0; step < 40 * 30; step++) {
   town.step(STEP); t += STEP;
   if (step % 2) continue;   // a picture every two steps
@@ -42,16 +42,19 @@ for (let step = 0; step < 40 * 30; step++) {
   const line = JSON.stringify(msg);
   bytes += line.length; lines++;
   ok(glass.take(JSON.parse(line), t), 'a picture was not taken');   // the page's clock is the town's here: no wait on the way
-  shown.push({t, f: town.folk.map(w => ({...w.show}))});
+  shown.push({t, f: town.folk.map(w => ({...w.show})), d: town.doors.map(d => d.open)});
   // The screen draws LATE behind: compare with what the town showed then.
   glass.show(t);
   const then = shown.find(s => Math.abs(s.t - (t - LATE)) < STEP / 2);
   if (!then) continue;
+  lastThen = then;
   screen.folk.forEach((w, i) => {
     const a = w.show, b = then.f[i];
     ok(a.hidden === b.hidden && a.pose === b.pose, `Smiski ${i} shows ${a.pose} for ${b.pose} at ${t.toFixed(2)}`);
     worst = Math.max(worst, Math.hypot(a.x - b.x, a.z - b.z));
   });
+  // A door swings 0.6 in LATE, so it is held to what the town showed then, as the Smiskis are.
+  ok(screen.doors.length === town.doors.length && screen.doors.every((d, i) => Math.abs(d.open - then.d[i]) < 0.3), `a door is not as the town had it at ${t.toFixed(2)}`);
   while (shown.length > 20) shown.shift();
 }
 ok(worst < 0.02, `a Smiski was drawn ${worst.toFixed(3)} units from where the town had it`);
@@ -67,7 +70,10 @@ for (let i = 0; i < 40; i++) calm.take({t: i / 20, ...whole}, i / 20);
 ok(calm.fresh(1.95), 'two seconds of steady news were not drawn from');
 const cat = screen.cat.show, real = town.cat.show;
 ok(Math.hypot(cat.x - real.x, cat.z - real.z) < 0.3 && cat.pose === real.pose, 'the cat is not where the town has it');
-ok(screen.doors.every((d, i) => Math.abs(d.open - town.doors[i].open) < 0.3), 'a door is not as the town has it');
+{
+  // The doors at the end: the screen was last drawn LATE behind the last picture, so against the town's doors then, and no door forgotten.
+  ok(lastThen && screen.doors.length === town.doors.length && screen.doors.every((d, i) => Math.abs(d.open - lastThen.d[i]) < 0.3), 'a door is not as the town has it');
+}
 {
   // The train: where the town had it LATE ago, give or take the way it went in one picture.
   const ring = town.trainRing, off = Math.abs(((screen.train.s - town.train.s) % ring + ring * 1.5) % ring - ring / 2);

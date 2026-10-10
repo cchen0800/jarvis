@@ -676,6 +676,18 @@ of one new type, in the closed list of `homectl/tvos.py`:
   `skip`. At house 7's door, steered round for 8 s: clear 37% of the close
   frames, and 100% with houses 5 and 6 left out; at c4 and c5 nothing is
   named. One call costs at most 0.1 ms in node.
+- **The last way is outside every block (built, FD005).** When no side
+  round a Smiski is clear, `closeAt` ends with `lastWay`: from above at
+  the steepest tilt (80, or `steep`), the turn nearest to the one asked
+  whose eye is outside every block and above the ground, and, if every
+  turn at 14 away is inside something, further off in steps of 2 up to 28.
+  Before this it took the turn asked at 14 away with no check, and in the
+  city that point can be inside the tall tower (a Smiski in the plaza) or
+  the 18 floor glass building (one on the city's beach), which the town,
+  with nothing that tall, never showed. `tests.test_island_last_way` rings
+  a spot at the tower's foot, one on the city's beach and one in the
+  square with 24 posts so no side is clear, and from 12 turns each sees
+  the camera outside every block, at tilt 66 or more and at most 28 away.
 - **A house in the way fades (built, F015b).** Each frame while the camera
   is close (Find or the stick), `fadeHouses` in theme.html asks
   `view.closePose()` (orbit.js) and gives `close.inTheWay(pose)` to
@@ -993,6 +1005,9 @@ evening:
       "fed": {"date": "2026-10-09", "n": 1},
       "wear": ["tee", "beanie"],
       "closet": ["tee", "beanie"],
+      "gave": {"date": "2026-10-09", "to": "mochi", "item": "beanie"},
+      "parcels": [{"from": "mochi", "item": "hood-sakura", "date": "2026-10-09"}],
+      "got": {"date": "2026-10-09", "items": [{"from": "Nori", "item": "tee", "new": true, "back": 0}]},
       "charms": [],
       "log": [
         {"day": 1, "pep": "brave", "turn": "ok", "answer": "comfort"},
@@ -1010,8 +1025,13 @@ What each field means:
 - **`night`:** the last 03:00 the night ran for. See "The night".
 - **`players`:** one entry per player, keyed by the player id that the door
   gives (see "The door"). Today there is one: `"owner"`.
-- **`house`:** an index into `HOUSES` in `design/village/plan.js`, 1 to 22.
+- **`house`:** an index into `HOUSES` in `design/village/plan.js`, 1 to 28.
   Index 0 is the hall, so it is never a home. Two players never share one.
+  Houses 1 to 22 stand in the town; 23 to 28 are the far village's six
+  (W001), each with a way to the village's lane. `island.HOUSES` is the
+  same list as `HOMES` in `plan.js`, and `tests/test_island_homes.py`
+  holds them equal. The town's own 50 keep to the town's houses
+  (`TOWN_HOUSES` in `plan.js`), so the far homes stay free for players.
 - **`body`:** which of the 50 Smiskis of the town (an index into `CAST` in
   `plan.js`, 0 to 49) this player's Smiski replaces on the TV. The rules
   pick one that no named one uses, so the count of 50 stays.
@@ -1229,6 +1249,350 @@ island.catch_up(isl, three_days_later_at_9)   # 3 nights: day + 1, then away 2
 isl["players"]["owner"]["news"]               # {"kind": "away", "days": 2, "state": "pier"}
 ```
 
+### Two players who both came meet (built, M001)
+
+The night pairs the players who came that day (a pep talk given). Three
+make one group of three; four make two pairs; a player alone meets nobody.
+`_meet` in `island.py` does it after the night's rows, with the island's
+seed (`rng(isl, "island", 0, "meet:<date>")`), so the same seed gives the
+same pairs. Each one of a group gets:
+
+```json
+"met": {"date": "2026-10-10", "with": ["friend1"], "line": 17}
+```
+
+`date` is the morning that tells of it, `with` the others' ids, `line` an
+index into `MEETINGS` in `island.py`: 32 lines, each `(step, place, does,
+line)`: the lowest step of confidence it fits (1 to 5), a place from
+`places.json` and a `does` word (`chat`, `sit`, `skate`, `picnic`, `fish`
+or `walk`). The night picks only lines at or under the lower step of the
+group (F028), so two who still hide in their boxes squeak through the box
+on the beach, and nobody skates before step 5 ("Has a friend"). The step
+1 lines all sit at `beach`, where the boxes washed up. A line holds
+`{who}`, filled with the names in id order so both read the same line
+("Pip and Burse sat on the pier until the lamps came on."). A line is at most `MEET_MAX` (50) letters with `{who}`, so three
+names of 12 fit the news limit of 90. A player alone that night loses its
+`met`, so the line shows for one day only.
+
+The island keeps a count for every pair in `meetings`, keyed by the two
+ids sorted and joined with `|` (`"friend1|owner": 4`). `hearts_between(isl,
+a, b)` is `min(HEARTS_MAX, count // MEET_EVERY)`: one heart for every
+third meeting. A save from before this item has no `met` and no
+`meetings`, and plays as before; the version did not change.
+
+A pair does not read the same line twice in a week (F029). The island
+keeps, for every pair, the morning each line was last read, in
+`met_lines` under the same pair key:
+
+```json
+"met_lines": {"friend1|owner": {"17": "2026-10-10", "3": "2026-10-08"}}
+```
+
+`_fresh` in `island.py` drops from the fitting lines any that a pair of
+the group read in the last `MEET_WINDOW` (7) days, and the seed picks
+from the rest. When every fitting line is that recent (a step 1 pair has
+six lines and seven mornings), it picks from the half read longest ago,
+so week two does not come in week one's order. A group of three skips
+what any two of them read. A save without `met_lines` plays as before.
+
+- **The phone:** on the `news` step, `card.meet` holds the filled line
+  beside `card.text`, the day's own news. The page draws it in
+  `#card-meet` under the news and nothing else changes. Since F032 the
+  line stands apart from the news: a 12px gap, 15px type and the quieter
+  ink (`--ink-2`), the parcels' type without the bar, so the news and
+  the meeting do not read as one story. The rule is `.card #card-meet`
+  in `web/island.css`, and `tests/test_island_meet.py` reads it.
+- **The TV:** while two or three who met are awake (`step` not `asleep`)
+  on the day their news tells of it, `tv()` gives each of them `with` (the
+  others' ids), `does`, and the same `to` (the node of the line's place).
+  A friend asleep leaves the other alone. `_together` in `island.py` does
+  it. The town draws it (W002, below).
+
+### Two or three together in the town (built, W002, W002b and W002c)
+
+`take` in `game.js` turns each `with` id into that player's body (through
+the same `smiskis` list; an id not in it, or one with no body, is dropped)
+and passes `with` (bodies) and `does` to `life.drive`. The order's key
+holds the sorted bodies and `does`, so a message that only repeats changes
+nothing, and a `with` that ends or changes is a new order. `togetherPlan`
+in `life.js` makes the plan when `with` is not empty and the state is not
+`home` or `ferry`. Each one knows the whole group and its own rank (the
+bodies in order), so all of them work out the same spots with nobody told
+twice (`TOGETHER` holds the sizes):
+
+- **`sit`:** the seats (`sit` and `perch` places) within 3 of the point,
+  nearest first, one per rank; a seat held by one of the group counts as
+  free. Too few seats, and that one stands as below.
+- **`walk`:** side by side, 0.6 apart on a line through the point, all
+  looking the same way.
+- **`skate` (W002b):** a lap of 8 points 1.1 round the point, each one
+  starting at its own point of the lap (rank / n of the way round), so
+  they never meet. One with a ride from the Closet (a thing whose slot is
+  `ride`, read from `who.wear` through `ITEM`; `rides`) glides with the
+  `ride` gait, the others `run`. If any point of the lap is in the sea or
+  across a wall, it stands in the ring below instead.
+- **`picnic` and `fish` (W002b):** they sit on the ground (`sit` pose)
+  side by side, 0.6 apart, all looking the same way: the way out of 8
+  where the ground 1.5 away is lowest and no wall is between (`openTurn`:
+  the sea, the field's edge). One who fishes within 2 of the pond's edge
+  looks at the pond. The hold is the `idle` look (the `about` look sways
+  the body) and one who fishes does not wave.
+- **`chat` and everything else:** a ring 0.55 round the point, facing the
+  middle. A ring whose middle is within 0.85 of the skate court's edge is
+  pushed off the court first (`offCourt`), so a chat at k7 stands on the
+  path. A spot in the sea or across a wall becomes the point itself.
+
+The stand is a short hold (6 to 14 s, `look: 'about'`), and half of them
+wave for 1.6 s, so when the plan comes round again (`orderPlan` runs when
+a told Smiski's plan is empty) they wave now and then. When `with` ends
+each one gets a plain order again and walks off to it. They keep what they
+wear. Their names show as on any day. `life.js` imports `items.js` for
+`ITEM`, so `build_theme.py` puts `items` before `life` in `PARTS`.
+
+**The close camera holds the whole group (W002c).** A Find on a Smiski
+that is `with` friends, or a day's moment with a `with`, flies the camera
+to the group, not to one of them. `game.js` puts the group's bodies in
+`found.group` (yours first), `theme.html` hands `view.find` a third
+argument that returns their feet, and `orbit.js` passes it to `makeClose`
+as `group`. With a group, `makeClose` aims at the middle of their feet
+(`middle`), stands off far enough that every one is within the middle
+60% of the picture across and down (`fit`, never nearer than `CLOSE.far`
+and never over three times it), and `closeAt` first looks for a turn
+from which nobody stands behind another (`apart`: two bodies hide each
+other when their middles are within half a unit across and 0.9 up, in
+units at the aim's depth; the camera asks for a tenth more room than
+that, so its pick still passes once the flight has eased in, and three
+who sit 0.6 apart still pass face on). When no
+turn is both clear and apart, the clear turn wins, as before. The lens is
+`ORBIT.lens` from plan.js; the picture's shares are in `GROUP`. A pair
+who chat 1.1 apart stays at 14 away; the camera moves off only for a
+group spread wider than that, like two who skate a lap.
+
+`life_check.mjs` finds a chat pair at k7 and a picnic trio at fa from 12
+turns round the circle; while the camera is close every one of them must
+be inside the middle part of the picture and nobody behind another, by
+`seen` and `apart` from close.js. The old `makeClose` fails it: it aims at
+one Smiski and a friend stands behind it from a turn in four.
+
+`life_check.mjs` drives 11 and 23 to chat at k7, 11, 23 and 30 to sit at
+the square, and 11 and 23 to walk at l5, 120 s each, through the same
+watch for the sea and the houses; it fails when one is over 1.0 from the
+point (3.2 for the seats round the fountain), when two stand within 0.3 of
+one another, when not all three took a seat, when the two who walk are
+not on one line, or when one who chats does not face the point. Then
+(W002b) 11 and 23 skate at bb1 (11 wears `board-teal`), the three picnic
+at fa and 11 and 23 fish at pc, 120 s each: it fails when a skater moved
+under 0.3 in the last 10 s, when 11 does not `ride` or 23 does not `run`,
+when a picnicker or fisher does not hold `sit`, when the first two are
+not 0.6 apart (within 0.15), or when their turns differ by over 0.1; and
+a chat at k7 fails when one stands on the skate court (less than 0.25
+off its edge). Then `with` ends and it fails when one does not go back
+to its own order.
+Pictures: `shots/w002-chat-2.jpg`, `shots/w002-sit-3.jpg`,
+`shots/w002-walk-2.jpg`, `shots/w002b-skate-2.jpg`,
+`shots/w002b-picnic-3.jpg`, `shots/w002b-fish-2.jpg`,
+`shots/w002b-close-2.jpg` (through Playwright on the built app with
+`?quiet&cycle=5&skip=150&spin=0&keep`, an `island` message with the
+group, 1200 ticks of 0.1 s, a `fly` to the point, then a `find`).
+- **The test player** plays with friends: `play(seed, kind, picker,
+  others=N)` starts N more players who come every day the first one comes.
+  Test: `tests/test_island_meet.py`.
+
+### The feast in the town (built, W003)
+
+On a feast day the whole town walks to the feast's node and stays round it
+while the lanterns hang. `take` in `game.js` hears `feast` ({at, last} or
+null, as T066 sends it) and, each time it changes, calls `life.feast(at)`
+(`setFeast` in `life.js`) before the page's own `on.feast` (the lanterns).
+
+- **A spot each.** `FEAST` in `life.js` holds the numbers. Spot `k` lies on
+  a sunflower spiral out from the node: `step` (0.62) times the square root
+  of k + 1 away, at k times `turn` (2.4 rad). A spot in a wall or the sea
+  is turned round the node up to three times (`feastSpot`), else it is the
+  node itself. The town takes spots `inner` (4) + its number, so the first
+  four are kept for players' Smiskis; an awake player's Smiski (its state
+  is not `home`, `ferry` or `hide`) takes its rank among the awake ones,
+  in the order of the bodies, so it stands near the middle with its name.
+  The feast wins over `with`: friends who met still meet at the feast.
+- **Standing and sitting.** `feastPlan` walks there, faces the middle, and
+  holds for 6 to 14 s (one spot in `sit`, 3, sits on the ground), with a
+  wave now and then; the plan comes round and the hold repeats. Night
+  still sends most to bed: `decide` reads `bed` first, so only the owls,
+  the guards, the skaters and the players' Smiskis stay at a night feast.
+- **The switch.** `setFeast` drops the plan of anyone who stands or sits
+  about (a hold with no talk) so they set off at once; a walk, a talk, a
+  game or a ride on the train ends first. The far islands are 80 units
+  away, so the last ones arrive about three minutes in. The end of the
+  feast (`null`) does the same, and each goes back to its day or its order.
+- **Checks.** `life_check.mjs` sends a feast at the square with three
+  players' Smiskis (one at home): at least 35 of 50 within `reach` (5)
+  three minutes in, each awake player's Smiski within `near` (2.2), the
+  one at home still home, somebody sits, nobody in the sea or on one spot;
+  at most 20 left at night and 20 three minutes after the feast ends.
+  Pictures: `shots/w003-feast-wide.jpg`, `shots/w003-feast-3.jpg`.
+
+### The weekend's event in the town (built, W004)
+
+On the island's Sunday the town gathers at the event's node the way it does
+for the feast. `take` in `game.js` hears `weekend` ({event, at}, as M004's
+`tv()` sends it on Sunday only): a message with `smiskis` (the whole state)
+and no `weekend` ends it, a message with neither keeps it. The feast wins
+when both are set (`gather`). `life.feast(at, kind)` takes the event's name
+as its second argument; `WEEKEND` in `life.js` says how each one looks:
+
+- **picnic** (the windmill): the feast's spiral of spots, everyone sits,
+  facing the middle.
+- **film** (the square): the spiral, everyone sits and looks up the open way
+  from the node (`openTurn`), where the sheet will stand.
+- **fishing** (the pier): a row back along the pier from its end toward the
+  quay, one each `gap` (0.42) on the two sides of the way in turn; everyone
+  stands still and looks out to sea, no wave. When the row runs out of
+  pier, a Smiski takes a spiral spot like the others.
+- **Not drawn yet (W004b):** the cloths and baskets, the sheet and its two
+  posts, the rods.
+- **Check:** `life_check.mjs` sends a fishing contest at `j3` with two
+  players: at least 30 of 50 within 12 of the pier's end three minutes in,
+  nobody sits, all look one way, nobody in the sea or on one spot, both
+  players in the row; then a picnic at `wm2`: at least 30 within 5 after
+  four minutes, at most 2 standing; then a full message with no `weekend`
+  sends them back (at most 20 left after 3 minutes).
+
+### Gifts (built, M002)
+
+A player gives a friend one thing from the closet a day. `_gift` in
+`island.py` takes the action at any hour, like `roll` and `wear`:
+
+```json
+{"action": "gift", "to": "friend1", "item": "hood-sakura"}
+```
+
+It refuses a `to` that is not a player ("Nobody by that name lives here."),
+yourself, a thing not in `closet`, and a second gift on one play date
+("One gift a day. Tomorrow it can give another."). The thing leaves
+`closet` and `wear` at once, and the giver keeps
+`"gave": {"date": "2026-10-09", "to": "friend1", "item": "hood-sakura"}`.
+The friend's `parcels` list holds it until their night:
+
+```json
+"parcels": [{"from": "owner", "item": "hood-sakura", "date": "2026-10-09"}]
+```
+
+`_open_parcels` runs at the end of `_night` for every parcel sent on or
+before the night's play date. A new thing goes into the friend's `closet`;
+a thing they have pays `BACK[rare]` shells, as a roll does. The opened
+parcels sit in `"got": {"date": "<the morning>", "items": [{"from": "Pip",
+"item": "hood-sakura", "new": true, "back": 0}]}` (`from` is the giver's
+Smiski's name), and `gift_lines(p)` turns them into the morning's lines
+while `got.date` is still `p["date"]`: "A parcel from Pip: Sakura Hoodie."
+or "A parcel from Pip: Sakura Hoodie. It had one, so 25 shells back."
+A gift adds one to the pair's `meetings` count, so it counts toward
+M001's hearts. A save with no `parcels`, `gave` or `got` plays as before.
+
+- **The phone:** on the `news` step, `card.gifts` holds the lines, drawn
+  in `#card-gifts` under the meeting line. The view also answers
+  `gave` (`{to, item}` for today, else `null`), so a Friends tab (M003)
+  shows that the day's gift is sent (its Gift button reads "Sent").
+- **The TV:** nothing. A parcel is a line on the phone.
+  Test: `tests/test_island_gift.py`.
+
+### The shared weekend (built, M004)
+
+The island's week follows `island_day(isl)`: the owner's story day, or with
+no owner the first player's (by id). Friday and Saturday are the days with
+`(day - 1) % 7` in `VOTE_DAYS` (4, 5); Sunday is 6. `_weekend_sunday` names
+the Sunday, or None past day 180 or when that Sunday is a feast.
+
+On Friday and Saturday `vote` takes `{"action": "vote", "event": "picnic"}`
+(`WEEKEND`: `picnic`, `film`, `fishing`) at any hour, like the closet. A new
+pick replaces the old. It refuses another day ("The island votes on Friday
+and Saturday.") and another event. The votes sit in the island, by the
+Sunday's day number: `"votes": {"7": {"owner": "picnic", "friend1": "film"}}`.
+
+On Sunday `weekend(isl)` answers `{"day": 7, "event": "picnic", "at": "wm2",
+"came": ["friend1", "owner"]}`: the event with the most votes; a tie goes to
+the seed's pick among the tied (`rng(isl, "island", sunday, "weekend")`),
+and with no vote the seed picks one of the three. `came` is everyone who
+voted, in id order. `WEEKEND_AT` names the place (the windmill, the square,
+the pier). A save with no `votes` plays.
+
+- **The phone:** the view answers `vote` on Friday and Saturday
+  (`{"day": 7, "picks": [...], "mine": "picnic" | null}`), drawn as three
+  buttons under Today ("Picnic", "Film", "Fishing"), the chosen one filled.
+  On Sunday the `news` card has `weekend`: "The island had a picnic by the
+  windmill. Pip and Burse came." (`WEEKEND_LINES`; no names when nobody voted).
+  `weekend_line(isl, player)` names at most `WEEKEND_NAMES` (three) who
+  came, the reader first if they came, then the rest as a count: "Pip,
+  Burse, Nav and 2 more came." (F030). With long names it names fewer, so
+  the line stays under `NEWS_MAX`: 28 players of 12 letters read
+  "AbcdefghijAA and 27 more came." A player who did not vote reads the
+  voters in id order.
+- **The TV:** `tv()` holds `weekend: {"event": "picnic", "at": "wm2"}` on
+  Sunday only. The town draws it (W004).
+  Test: `tests/test_island_weekend.py`.
+- **The phone check** (M004b): `tools/island_rpa.mjs` plays a player
+  `aday` (first by id, so the island's week is its week) four days through
+  the door, opens the page on its Friday (October 14 on its clock), sees
+  the three picks with none chosen, taps Picnic (filled, `vote.mine` is
+  `picnic`), taps Film (the pick changes), taps Picnic again, plays Friday
+  and Saturday, and on Sunday reads "The island had a picnic by the
+  windmill. Ada came." under the news with the vote gone. It runs before
+  the play-back, which overwrites the island file.
+
+### The Friends tab (built, M003 and M003b)
+
+`GET /island/friends` answers `island.friends(isl, player, now)`: the
+other players in id order, on a copy, after the night's catch-up, and the
+named ones your Smiski knows.
+
+```json
+{"ok": true, "player": "owner", "smiski": "Pip",
+ "friends": [{"id": "mochi", "name": "Mochi", "house": 8, "wear": ["hood-sakura"],
+              "state": "home", "where": "h8", "step": "Hides", "does": "Out", "hearts": 1, "ago": 2,
+              "last": "Mochi got the roll into the basket on the second try."}],
+ "named": [{"id": "mochi", "name": "Mochi", "hearts": 2, "about": "The baker at the market."}],
+ "hearts_max": 5}
+```
+
+`last` (F033) is how the friend's last played day went: the `turn` line
+of its newest `log` row, filled with its name (`_last_turn`), or `null`
+before its first day. The page draws it as a third line on the card
+(`.about.last`), hidden when `null`, so four cards no longer say the same
+two things.
+
+`hearts_max` is `HEARTS_MAX`: the page draws the empty hearts up to it and
+holds no number of its own (the review of 2026-10-10 03:42 found a 5 in
+`island.js`).
+
+`step` is the friend's step of confidence (`step_name`), `does` one word
+for what it does now (`does_now`: `DOES` maps its step of the day, Asleep,
+Waking, Up, Out, Home, Hiding, Resting), `hearts` is `hearts_between` (0
+to 5), `ago` the days since its `seen` date (0 is today). `named` is
+`known(isl, player)`: the ones your Smiski has met, in the order it met
+them (F031). One is met on the first day it is the day's `with` in
+`plan.json`, up to today, so day 9 lists Nori, Neko and Pico and not Old
+Yuzu. After those come, in the cast's order, the ones the player has
+`hearts` with, and the ones that arrive after week 1 once their `arrives`
+week has come (Tofu from week 17). Each has the player's own `hearts` with
+it (the `hearts` dict on the player, capped at 5) and `about`, the cast's
+one line about it (`about` in `cast.json`). Before you have a Smiski,
+`smiski` is null and both lists are empty. The phone check reads the
+rules' answer and wants the page's list to match it, name by name.
+The phone (`drawFriends` in `web/island.js`) draws one card a friend: its
+figure (`window.drawFriend(pose, wear)` in `island.html` paints it once a
+pose and outfit into a picture with the same `figure.js` as the Today
+figure, on a canvas held off the page's edge while it paints, since
+`show()` reads the canvas's size on the page; `FRIEND_POSE` in `island.js`
+picks the pose from `does`), name, "House 8", "Hides · ♥♡♡♡♡", "Out ·
+Today" (the page words `ago` as Today, Yesterday, N days ago), and a Gift
+button. Gift opens a row of the things you own (from the closet already
+drawn); a tap sends `{"action": "gift", "to": id, "item": id}` and the
+tab is drawn again. When the view's `gave` is set, every Gift button is
+off and the friend's reads "Sent". Under the players, "Known" lists the
+named ones: name, hearts, the line. `tools/island_rpa.mjs` opens the tab
+as the second person, reads the first Smiski's card and the named ones,
+and sends a gift.
+Test: `tests/test_island_friends_tab.py`.
+
 ## The actions
 
 The phone sends one action at a time to `POST /island/act`. Every action
@@ -1256,8 +1620,8 @@ answers the whole new view (see "What the phone gets"), or a refusal.
 | `steer` | `x`, `y` (-1 to 1) | not `asleep`, not away | pushes it on the TV | T031 |
 | `press` | none | while steering | the button that fits the place | T031 |
 | `open`, `buy` | none | a box in hand; enough shells | a thing from a blind box | T035 |
-| `gift` | `to` (player id), `item` | owns the item | in their news tomorrow | T050 |
-| `vote` | `event`: `picnic`, `film`, `fishing` | the weekend | the island's choice | T049 |
+| `gift` | `to` (player id), `item`: the id of a thing in `closet` | always; one a day | the thing leaves `closet` and `wear`; the friend opens it in the night (see "Gifts") | M002 |
+| `vote` | `event`: `picnic`, `film`, `fishing` | the island's Friday and Saturday | the island's choice for Sunday (see "The shared weekend") | M004 |
 
 A refusal is a `ValueError` raised in `island.py` (a subclass,
 `island.Refused`). `server.py` already turns a `ValueError` from a handler
@@ -1288,9 +1652,14 @@ words are already looked up from the story files.
   "card": {"kind": "out", "text": "Pip waves one corner of the box at Nori."},
   "picks": [],
   "can": ["snack", "pat", "walk"],
-  "later": "Back at 5"
+  "later": "Back at 5",
+  "gave": null
 }
 ```
+
+`gave` is today's gift, `{"to": "friend1", "item": "hood-sakura"}`, or
+null (M002). On the `news` step the card may also carry `meet` (M001) and
+`gifts` (M002), a list of lines.
 
 What is built (T012): `island.view(isl, player, now)`. It works on a JSON
 copy and runs the nights and the clock on it (`catch_up`, `_tick`), so it
@@ -1457,9 +1826,9 @@ Three of the fourteen, as the file has them:
 
 ```json
 {
-  "mochi": {"name": "Mochi", "home": "market", "body": 42, "arrives": 1},
-  "tofu":  {"name": "Tofu", "home": "beach", "body": 47, "arrives": 17},
-  "neko":  {"name": "TJ", "home": "square", "body": null, "arrives": 1}
+  "mochi": {"name": "Mochi", "home": "market", "body": 42, "arrives": 1, "about": "The baker at the market."},
+  "tofu":  {"name": "Tofu", "home": "beach", "body": 47, "arrives": 17, "about": "New in month five. Lives at the beach."},
+  "neko":  {"name": "TJ", "home": "square", "body": null, "arrives": 1, "about": "The island's cat."}
 }
 ```
 
@@ -1467,7 +1836,8 @@ Three of the fourteen, as the file has them:
 this one (TJ is a cat, so he has none). Each body was picked by where it
 stands when the town opens: Mochi (42) at the market stall, the guards (14,
 15) at the hall's door, Rail (34) a skater. `home` is a place id. `arrives`
-is a week. Tofu's body (47) sits on the front beach from the start, so the
+is a week. `about` is the one line the Friends tab shows under its name
+(M003b). Tofu's body (47) sits on the front beach from the start, so the
 TV must hide it until week 17 (T021 on).
 
 ### `places.json`
@@ -1819,7 +2189,8 @@ script, because they hold no secret.
 
 `GET /island/story` answers `island.path(isl, player, now)`, behind the
 same door as `/island/state` (owner only, `?as=` and `?at=` in the dev
-profile). It works on a copy and writes nothing.
+profile). It works on a copy and writes nothing. `GET /island/friends`
+(M003, see "The Friends tab") stands behind the same door.
 
 ```json
 {"ok": true, "player": "owner", "week": 2, "weeks": [
@@ -1939,6 +2310,10 @@ FD002 added `named` and `weather`; `scene` is not in it yet.
 }
 ```
 
+- **`with`, `does`** (M001) sit on a player's Smiski while it is with
+  another player's Smiski: `{"id": "owner", ..., "to": "j3", "with":
+  ["friend1"], "does": "sit"}`. Absent when it is alone. See "Two players
+  who both came meet".
 - **`hill`** (FS002b) is the far hill, the giant TJ out at sea.
   `day` is the owner's story day, `here` is `false` on days 162 to 166, and
   `does` is `null` (still) or one of `ear`, `eye`, `tail`, `head`, read
@@ -2100,7 +2475,7 @@ FD002 added `named` and `weather`; `scene` is not in it yet.
   pier (`PIER_SPOTS`, places 57 and 58, one stands and one sits), or just
   short of them if both are taken. `hide`: round one side of its house to
   the back, and it peeks about. `HIDE_WAYS` in `life.js` holds the way for
-  each house (all 22 homes have one). `home`: in through its door, out of
+  each house (all 28 homes have one). `home`: in through its door, out of
   sight. `ferry`: to the end of the pier, a wave, and gone. A first
   message that says `ferry` puts it out of sight at once. `practise` and
   `out` are a walk to `to` for now.
@@ -2122,8 +2497,10 @@ FD002 added `named` and `weather`; `scene` is not in it yet.
   when one on foot is near its point less than 80% of the time, when Tofu
   shows before it arrives or is not on its beach after, or when two of them
   stand in one spot. It also drives one body through every state from
-  each of the 22 homes, with a skater's, a Link's and two folks' bodies,
+  each of the 28 homes, with a skater's, a Link's and two folks' bodies,
   and fails if it ends up in the wrong place, in the sea, or in a house.
+  An order to or from a far village home gets 240 seconds, as one from
+  another island does, since the way there crosses two bridges.
 - **Names over heads (T023).** `labels(where)` in `game.js` gives the
   names to show now, each `{key, text, x, y}` in stage dots, and
   `makeTags(holder)` draws them as small boxes (`.sk-name` in
@@ -2135,8 +2512,11 @@ FD002 added `named` and `weather`; `scene` is not in it yet.
   same length laid flat on the ground, so a camera that looks straight
   down (the close camera over roofs) still gives a name (FT002,
   `shots/tv-luna-tower.jpg`);
-  nobody hidden has one. The player's name goes first, then the nearest,
-  and a name that would cover one already placed is left out. `NAMES.font`
+  nobody hidden has one. The player's name goes first, then the nearest.
+  A player's name that would cover one already placed moves up a name's
+  height at a time, up to `NAMES.stack` (4) names high, so three who sit
+  0.6 apart stack their names (FD006, `shots/fd006-picnic-3.jpg`); a
+  named one's name that would cover one is left out instead. `NAMES.font`
   (30 stage dots) is the one size: capitals measure 44 dots on a 3840 by
   2160 picture, the bar asks for 28. With no message there is no name and
   no work. To measure: open the page at 3840 by 2160 with `?island=`,
@@ -2222,8 +2602,10 @@ FD002 added `named` and `weather`; `scene` is not in it yet.
 - **Places and ground.** `NODES` holds 147 node ids (`h0` to `h22` are the
   doors). `wrongAt(x, z)` in `map_check.mjs` says if a Smiski can stand at
   a spot. Steering (T031) uses the same test.
-- **Houses.** `HOUSES` in `plan.js`, 23 of them. `HOUSES[0]` is the hall;
-  `HOUSES[4]` is the hut on the mountain.
+- **Houses.** `HOUSES` in `plan.js`, 29 of them. `HOUSES[0]` is the hall;
+  `HOUSES[4]` is the hut on the mountain; 23 to 28 (`far: true`) are the
+  far village's, built with the town's and with the same doors. `map_check`
+  measures a far house's place on the far island, not the town's.
 - **Outfits.** `OUTFITS` in `plan.js` (not exported) lists sets of pieces:
   `tee, hoodie, beanie, cuff, shoes, soles, chain, helmet, board, tunic,
   cap, belt, boots, shield, sword`. `wear` holds these piece names.
@@ -2367,7 +2749,7 @@ FD002 added `named` and `weather`; `scene` is not in it yet.
   9 days, and checks where the Smiski waits on the day the player comes
   back (pier, hide or ferry, by the bar's own numbers).
 - **The phone check** (`node tools/island_rpa.mjs --gate`, T015) does part
-  3 of the bar in about a minute. It starts `server.Handler` in the dev
+  3 of the bar in about 12 minutes (run it with a limit above that). It starts `server.Handler` in the dev
   profile on a free port with `ISLAND_STORE` in a temporary folder, so it
   never touches `var/island.dev.json` or the pretend room on 18160. It plays
   one whole day by taps at 320, 375, 430 and 768 wide, light and dark, each
@@ -2378,7 +2760,9 @@ FD002 added `named` and `weather`; `scene` is not in it yet.
   times the first screen, taps Snack twice in one go (one post must leave),
   and plays a second person beside the first. After the next morning it
   opens Story and checks the 26 weeks, day 1's own four lines in week 1,
-  later weeks with their names only, and Today again. A picture of every screen goes
+  later weeks with their names only, and Today again. Then a player first
+  by id votes on the island's Friday and reads Sunday's news (M004b, "The
+  shared weekend"). A picture of every screen goes
   to `var/island-shots/`. It exits 1 on a FAIL, 2 when this machine cannot
   run it. A new step or button on the page needs a line in it.
 - **The one town** (N004): `node design/village/mirror_check.mjs` after any

@@ -1302,3 +1302,183 @@ Proof: the report lists the run's kept commits from `git log 87e4579..HEAD`; the
 Files: design/village/game/reports/2026-10-08-1349.md, design/village/game/JOURNAL.md
 Commit: this one
 For the next session: T088 is next. T085 and F022 wait on test pages that draw faster than 2 frames a second here.
+
+## BUILD M001, 2026-10-10 00:34
+Outcome: Two players who both came on one day now meet. The next morning both read the same line under the news, with the other's name in it ("Pip, Burse and Nav dared each other to try the big ramp."), and while both are awake that day the TV message puts the two (or three) at the line's place with `with` and `does`. Every third meeting is a heart between the two.
+Proof:
+- `tests/test_island_meet.py` (13 tests): a pair reads one line that names the other; alone meets nobody; three make one group; four make two pairs; the same seed gives the same pairs and lines; the TV shows the pair where the news says; a friend asleep leaves the other alone; the meeting is gone the next morning; hearts go up every third meeting to 5; a save with no `met` and no `meetings` still plays; every line fits 90 letters with three names of 12; the phone page draws `card.meet`; the test player plays islands of 1, 2 and 5 players to the feast and the players with friends met on more than 90 days.
+- With the old `island.py` put back, 10 of the 13 fail or error.
+- Printed one morning of three players: all three read the same line, and the TV gives each `with` the other two, `does` chat, `to` k2.
+- Whole suite and `tools/island_sim.py --gate`: see the commit block below (they ran after this block was written; the next session reads `var/tmp/suite.log` and `var/tmp/gate.log` if they still exist).
+- No picture: the phone draws one more line of text in the same card, and the town does not draw `with` yet (W002).
+Files: homectl/island.py, tools/island_sim.py, web/island.html, web/island.js, tests/test_island_meet.py, design/village/game/HOW.md
+Commit: 86e1926, and this one
+For the next session: `met` and `meetings` are the only new fields; `_met_today` is the one place that says whether a meeting still counts (the news date). W002 reads `with`, `does`, `to` from `tv()`. M003's hearts between players come from `hearts_between(isl, a, b)`. The sim's `--gate` still plays 1,000 lone players; `others=N` is used only by the unit test.
+- Whole suite after the commit: 3240 ran, 3 failed, all known (wake stream, the pointer, TV remote script and style). The sim's gate ran after it; its result is in var/tmp/gate.log if the next session is in this worktree, else run tools/island_sim.py --gate first.
+- tools/island_sim.py --gate after the commit: all clear (1000 players in 5.1 s).
+
+## BUILD M002, 2026-10-10 01:02
+Outcome: A player can give a friend one thing a day from the Closet. The thing leaves the giver's Closet (and comes off), and the friend finds it the next morning under the news ("A parcel from Pip: Sakura Hoodie.") and in their Closet. A thing they had pays its shells back, and the line says so. A gift counts as one meeting toward the pair's hearts.
+Proof:
+- `tests/test_island_gift.py` (9 tests): a gift leaves the Closet and the wear list; the friend finds it the next morning and only that morning; a thing they have pays `BACK[rare]` shells and the line says so; a gift counts as a meeting; a gift to nobody, to yourself, of a thing not owned, of no thing or to no one is refused and changes nothing; a friend who has not started is refused; a second gift on one day is refused and the thing stays, and the morning after a new gift goes; a save with no `parcels`, `gave` or `got` plays; the door takes `{"action": "gift"}` from the phone, saves the parcel, and refuses an unknown friend with 400.
+- With the old `island.py`, 7 of the 9 fail or error.
+- The pretend room on 18160: Pip rolled, wore and gave the Sakura Hoodie to Mochi; both played the day; Mochi's morning at 375 wide shows the parcel line under the news and the meeting line. Picture looked at: `design/village/game/shots/m002-parcel-morning.jpg`.
+- Neighbours (`test_island_meet`, `_closet`, `_door`, `_view`, `_night`, `_sim`): 122 ran, OK.
+- Whole suite: 3249 ran, 3 failed, all known (wake stream, the pointer, TV remote script and style). `tools/island_sim.py --gate`: all clear (1000 players in 6.3 s).
+Files: homectl/island.py, web/island.html, web/island.js, tests/test_island_gift.py, design/village/game/HOW.md, design/village/game/shots/m002-parcel-morning.jpg
+Commit: 2b71072, and this one
+For the next session: `gave` (top of the view) and `card.gifts` are what M003 draws; a Gift button sends `{"action": "gift", "to": <player id>, "item": <id>}` and reads the refusal text as the error. Only `news` draws `card.gifts`: a friend who wakes on `coax` (hidden after days away) gets the thing in the Closet but never reads the parcel line. If that matters, show `got` on `coax` too. The TV draws nothing for a parcel.
+
+## BUILD M003, 2026-10-10 01:08
+Outcome: The phone has a Friends tab. Each other player is a card: name, house, its step, the hearts between you as five hearts, and when it last came ("Today", "Yesterday", "3 days ago"). Gift opens a row of the things you own; one tap sends it, and the button reads "Sent" for the rest of the day. The drawn figures, what it does now, and the named ones below are split off as M003b.
+Proof:
+- `tests/test_island_friends_tab.py` (8 tests): the others and not yourself, with name, house, step, hearts, days and wear; hearts from the meetings count and days since the friend came; a friend's wear; alone is an empty list; before a Smiski the list is empty; the page has the tab and sends a gift; the route lists the others through the door; a guest is refused. With the old code, 6 of 8 fail.
+- The pretend room on 18160: Pip (two rolls) opened Friends, tapped Gift, saw two things, tapped the hoodie; the button then read "Sent", the view's `gave` named Mochi and the hoodie, and the Closet had one thing left. Pictures looked at: `design/village/game/shots/m003-friends-gift.jpg` (the open row).
+- `node --check web/island.js` clean. Neighbours (`test_island_gift`, `test_island_door`): OK.
+- The first whole run failed two tests of the remote's "Island friends" setting: my route handler took the name `_island_friends`, which that setting's handler already had. Renamed to `_island_friends_tab`. Whole suite after: 3257 ran, 3 failed, all known (wake stream, the pointer, TV remote script and style). `tools/island_sim.py --gate`: all clear.
+Files: homectl/island.py, server.py, web/island.html, web/island.js, web/island.css, tests/test_island_friends_tab.py, design/village/game/HOW.md, design/village/game/shots/m003-friends-gift.jpg
+Commit: b57be67, and this one
+For the next session: M003b draws each friend's figure (the Today figure's drawing in `web/island.js` takes a `wear` list; the route already gives `wear`, `state` and `where`), adds "what it does now" (a rule in `island.py`, not the page), lists the named ones under the players, and teaches `tools/island_rpa.mjs` to open the tab and send a gift. The hearts are drawn as ♥ and ♡ in one text line; at 320 px it fits with "Yesterday", check it with "10 days ago".
+
+## BUILD M003b, 2026-10-10 01:45
+Outcome: Each friend's card on the Friends tab now shows its Smiski drawn with what it wears, one word for what it does now ("Up", "Out", "Asleep") beside when it came, and under the players a "Known" list: every named one your Smiski knows, with the hearts you have with it and one line about it ("The baker at the market.").
+Proof:
+- `tests/test_island_friends_tab.py` grew by three tests (11 in all): `does` follows the friend's day (Waking, Up, Out, Home, Asleep) and `DOES` maps every step; the named ones come in the cast's order from the week each arrives (no Tofu before week 17), with the player's own hearts capped at 5 and the cast's `about` line (short, no em dash), and a friend's hearts stay its own; the page has `drawFriend`, the named list and the does line. With the old `island.py` put back, 3 of the 11 error.
+- The pretend room on 18160, Playwright with no window, two players: at 375 light and 320 dark the card reads "Mochi | House 4 | Hides · ♡♡♡♡♡ | Up · Today | Gift", 13 known, nothing wider than the screen and no word cut, no console error. Pictures looked at: both widths, and `design/village/game/shots/m003b-friends-figures.jpg` (the open Gift row).
+- First picture showed a broken figure and a white "Known" heading: `show()` reads the canvas's size on the page, so a canvas off the page painted nothing. Fixed by holding the canvas off the page's edge while it paints; the heading got the ink colour.
+- `tools/island_rpa.mjs`: the second person rolls, opens Friends, reads the first Smiski's card (drawn, step, hearts, what it does now, when it came), the named ones (13 or more, each with hearts, nothing cut), taps Gift and a thing, and the button reads Sent while the state's `gave` names the first player. Its first run was stopped by a 10 minute limit of this session's shell, at the second person's first tap, before the new steps (the whole check runs longer than that). A second run started at 01:52 in the background and writes `var/tmp/rpa.log`; a line below says how it ended if it ended before the stop.
+- `tools/island_story_check.py`: all 26 weeks pass with `about` in `cast.json`. Whole suite: 3260 ran, 3 failed, all known (wake stream, the pointer, TV remote script and style). `tools/island_sim.py --gate`: all clear (1000 players in 17 s).
+Files: homectl/island.py, web/island.html, web/island.js, web/island.css, design/village/story/cast.json, tests/test_island_friends_tab.py, tools/island_rpa.mjs, design/village/game/HOW.md, design/village/game/shots/m003b-friends-figures.jpg
+Commit: 37afb09, and this one
+For the next session: `does_now` and `known` in `island.py` are the one place for the word and the list; `about` lives in `cast.json` (the story lane owns the words, change them there). `drawFriend` paints once a pose and outfit and keeps the picture, so a tab with ten friends costs ten small paints at most. A friend's `wear` shows on the figure only for things with a drawn piece in `gear.js`.
+- `tools/island_rpa.mjs --gate` ended at 02:00 with exit 0: 380 checks passed, 0 failed, among them the three new ones (the first Smiski drawn with its step, hearts and "Asleep · Today"; 13 known with hearts and nothing cut; Gift sent "tee-sun" to the first player and the button read Sent). The whole check takes about 12 minutes: run it with a limit above that.
+
+## BUILD M004, 2026-10-10 02:52
+Outcome: On the island's Friday and Saturday the phone shows three buttons under Today (Picnic, Film, Fishing); a tap picks, a tap on another changes it, and the chosen one is filled. On Sunday every player's news reads "The island had a picnic by the windmill. Pip and Burse came." and the TV message holds `weekend` with the event and its place. The most votes win, a tie goes to the seed's pick among the tied, one player gets their pick, and with no vote the seed picks and nobody is named.
+Proof:
+- `tests/test_island_weekend.py` (10 tests): the vote opens on Friday and not Monday; a vote and a changed vote, and a wrong event refused; the most votes win (fishing 2 to 1) and everyone who voted came; a tie over six seeds goes to one of the two tied, the same seed picks the same, and both tied events win somewhere; one player gets their pick; no vote lets the seed pick with nobody named; Sunday's news for two players, the vote closed on Sunday, the TV's `weekend`, and both gone on Monday; every line under 90 letters with no em dash; a save with no `votes` plays; the page casts a vote from the view. With the old code, 9 of the 10 fail or error.
+- `node --check web/island.js` clean. Whole suite: 3273 ran, 3 failed, all known (wake stream, the pointer, TV remote script and style). `tools/island_sim.py --gate`: all clear (1000 players in 11.1 s).
+- No picture and no phone check: the pretend room's players are not on a Friday together, and the whole check takes 12 minutes, more than this session had left. Split as M004b.
+Files: homectl/island.py, web/island.html, web/island.js, web/island.css, tests/test_island_weekend.py, design/village/game/HOW.md
+Commit: 6b21096, and this one
+For the next session: the island's day is `island_day(isl)`: the owner's story day, or the first player's by id when there is no owner (the dev room and the tests have no "owner"). M004b needs the phone check's players on days 5 to 7 together. `came` is everyone who voted, not only the winners' voters: a choice made here, not in the plan. W004 reads `weekend.event` and `weekend.at` from `tv()`; the rules do not move the awake Smiskis to `at`, the town does that.
+
+## BUILD M004b, 2026-10-10 02:58
+Outcome: The phone check now plays the weekend's vote for real: a player first by id plays four days through the door, opens the page on the island's Friday, sees Picnic, Film and Fishing under Today with none chosen, taps Picnic (filled, and the island holds `picnic`), taps Film (the pick changes), taps Picnic again, plays Friday and Saturday, and on Sunday reads "The island had a picnic by the windmill. Ada came." under the news with the vote gone.
+Proof:
+- `node tools/island_rpa.mjs --gate`: 389 checks passed, 0 failed, exit 0, about 12 minutes. The nine new ones: four days to Friday; three picks and none chosen; the vote lays out clean; the server takes the vote; Picnic filled and `vote.mine` is `picnic`; Film changes the pick; Sunday closes the vote and the news names Ada; Sunday's news lays out clean; no console error and no failed request.
+- Not run against the page without M004: a second 12 minute run did not fit the session. The first vote check reads `#vote` and its three buttons, which the page before 6b21096 did not have, so it would fail there.
+- Pictures looked at: `design/village/game/shots/m004b-vote-picnic.jpg` (Friday, Picnic filled) and `m004b-vote-sunday.jpg` (Sunday's line under the news). Both read right at 375 wide.
+- Whole suite: 3273 ran, 3 failed, all known (wake stream, the pointer, TV remote script and style). The suite does not read the check, so nothing else could change.
+Files: tools/island_rpa.mjs, design/village/game/HOW.md, design/village/game/shots/m004b-vote-picnic.jpg, design/village/game/shots/m004b-vote-sunday.jpg
+Commit: 8cf30b5, and this one
+For the next session: the vote block sits before the play-back, which overwrites the island file. Its player `aday` is first by id, so the island's week is its week; a new player whose id sorts before `aday` would move the island's day and break the block. Through the door a day counts once `read` and `pep` are sent (no answer, no sleep needed), so Ada reaches Sunday with every need low and "Hides · Low" on the screen: that is the check's play style, not a fault. HOW.md now says the check takes about 12 minutes, not a minute.
+
+## REVIEW none, 2026-10-10 03:30
+Outcome: Every commit since the last review (9891f51) holds: the meeting, the gift, the Friends tab and its figures, the far village's homes, the close camera's last way, the weekend vote and the phone check's vote. One weak pep line is rewritten, and one gap from M002's own note is now an item (F027).
+Proof:
+- Read every diff since 9891f51. The loop's own work since the merge 144bacb: `homectl/island.py`, `server.py`, `web/island.*`, `design/village/plan.js`, `close.js`, `town.js`, the checks, `cast.json`, seven test files, `tools/island_sim.py` and `tools/island_rpa.mjs`.
+- Broke nine rules on purpose, one at a time, and ran the test each time: the TV's meeting place off (test_island_meet: 1 error); no meetings made (2 failures, 6 errors); Sunday's line without names (test_island_weekend: 1 failure); parcels never opened (test_island_gift: 2 failures); the camera's last way off (test_island_last_way: 1 failure); the known list empty (test_island_friends_tab: 1 failure); homes 23 to 28 closed (test_island_homes: 2 failures); a tie not by the seed (1 failure); two gifts a day (1 failure). All nine fail without the change and the files were put back.
+- The rules stay in `island.py`: the phone page draws `card.meet`, `card.gifts`, `card.weekend`, `vote` and the Friends list and decides nothing. `FRIEND_POSE` and `EVENTS` in `web/island.js` map the rules' words to a pose and a label, which is drawing. The TV does not read `does`, `with` or `weekend` yet: W002 and W004 are the open items for that, as the M001 and M004 blocks say.
+- Nothing reaches outside this machine, and nothing new reaches a TV: `tv()` gains three small fields.
+- No em dash in any added line but the three test lines that forbid it.
+- The bar: `tools/island_story_check.py` passes (26 weeks, 180 days); `node design/village/map_check.mjs` all clear (29 houses); `python3 design/village/build_theme.py` gives the page that is in git (no diff). `life_check 600` and `bench 200 2` ran in the days lane after W001 and FD005 (5.7 ms a frame, under the bar's 8); not rerun here. `tools/island_rpa.mjs --gate` passed 389 checks at M004b (12 minutes, not rerun here).
+- 20 story lines read at random: all plain, under the limits, light. Rewrote one flat one, week 22 day 4's curious pep: "Ask Tofu what you should do." is now "Ask Tofu what Tofu would do." (Tofu is the one who lost its nerve that week, so the question is the joke). Story check passes after it.
+- HOW.md: read against the code for the meeting, the gift, the Friends route and the vote; it is true.
+- Whole suite after the rewrite: 3275 ran, 3 failed, all known (wake stream, the pointer, TV remote script and style). `tools/island_sim.py --gate`: all clear (1000 players in 10.8 s).
+Files: design/village/story/week22.json, design/village/game/BACKLOG.md (F027), design/village/game/JOURNAL.md
+Commit: this one
+For the next session: `tools/island_sim.py --gate` still plays lone players, so no bar line covers meetings, gifts or the vote: the unit tests do. If the bar ever names them, teach the sim's `--gate` the `others` players it already knows. The theme's `does` word is only on the TV message until W002 draws it. The phone check runs 12 minutes: start it first, in the background.
+
+## PLAY M005, 2026-10-10 04:05
+Outcome: Two phones played 14 days on one island, then five phones played 7 days and one more day with four parcels to one player. The other player matters every morning: a meeting line names you both, a parcel names its sender, Sunday names who came, and hearts grow on the Friends tab. But the meeting line often says what a week 1 Smiski cannot do, repeats within days, and the Known list gives the whole cast away on day 9. Verdict in one line: a friend is a line a day, true enough to open tomorrow, but the line is often a wrong one.
+Proof:
+- `var/tmp/play_m005.py Ada,Ben 14` and `Ada,Ben,Cho,Dee,Eli 7` through the pretend room on 18160, as test players on a test clock from 2026-10-05: every day read, pep, snack, pat, roll, friends, a gift every other day, a vote on Friday and Saturday, answer and sleep. No refusal, no fault in a step: every day ended asleep (`faults: []`).
+- Read every morning on every phone as a story. Meetings came every night two or more played (pairs and threes with five players). Parcels showed the morning after the night of the gift, named by the sender's Smiski ("A parcel from Cho: Teal Cap."), four in one morning for Eli. Sunday: "The island had a picnic by the windmill. Ada, Ben, Cho, Dee and Eli came." (one picnic, one film, one fishing vote: the seed broke the tie). Hearts: Ada and Ben had 1 on day 4 and 4 by day 13.
+- Pictures at 375 wide with Playwright (no window): Eli's day 9 morning with the news, the meeting and four parcels, and Eli's Friends tab (four friends, 13 Known). Theme 78 with the five Smiskis posted as the TV message, 1920 by 1080. Looked at each. The five are drawn on four different islands though the message says two groups (`to` bb1 and pp): the town does not draw `with` and `to` yet, which is W002 in the days lane, so no new item.
+- Faults written as items: F028 (meeting lines a hiding Smiski cannot do, P2), F029 (the same line twice in a week, P2), F030 (Sunday's line grows with every player, P2), F031 (Known lists the whole cast on day 9, P2), F032 (the meeting line reads as news, P3), F033 (every friend's card says the same two things, P3).
+- `design/village/game/shots/m005-phone-parcels.jpg`, `m005-phone-friends.jpg`, `m005-tv-five.jpg`.
+- No code changed, so the suite was not rerun.
+Files: design/village/game/BACKLOG.md, design/village/game/JOURNAL.md, design/village/game/shots/m005-*.jpg
+Commit: this one
+For the next session: `?island=` in the address gives theme 78 a blank picture through `design/village/shot.sh`; post `{island: ...}` with `window.postMessage` from Playwright on `78-smiski-town.html?skip=0` and wait 9 seconds, as the 2026-10-08 block says. The pretend room on 18160 is stopped and `var/island.dev.json` holds the five player island at day 9, in case a BUILD session wants it. `/island/tv` at 10:00 on a morning nobody has read yet already pairs the five with `to` and `with`.
+
+## STORY F028, 2026-10-10 04:52
+Outcome: Two players whose Smiskis still hide in their boxes now read "Pip and Burse squeaked at each other through the box." or one of five other box and doorstep lines, all on the beach. Nobody skates or dares the big ramp before step 5 (Has a friend); the slide, the market and the picnics wait for step 4; the ferry wave and the hall for step 3; the pier, the pond and the stairs for step 2. A pair of different steps gets the lower one's lines.
+Proof:
+- `tests/test_island_meet.py` grew by two tests and five lines (15 in all): a week 1 pair over 12 seeds always gets a step 1 line on the beach and never the skate spot; a pair at steps 5 and 2 gets steps 1 and 2 only, over 30 seeds; two at step 5 reach the skate spot within 40 seeds; every line's step is 1 to 10 and at least 4 lines are step 1; the TV test asserts a week 1 pair meets at a step 1 place. Without the change, 4 of the 15 error (the old lines had no step).
+- Printed two weeks for one pair (seed 5): story days 2 to 14 all box and doorstep lines, day 15 "peeked out at the same time. Then back in." at Peeks. Reads right. The same line comes twice or three times in a week: that is F029, still open.
+- Whole suite: 3278 ran, 3 failed, all known (wake stream, the pointer, TV remote script and style). `tools/island_sim.py --gate`: all clear (1000 players in 12.6 s).
+- No picture: the phone draws the line as before and nothing on a screen changed.
+Files: homectl/island.py, tests/test_island_meet.py, design/village/game/HOW.md, design/village/game/BACKLOG.md
+Commit: d39fbc1, and this one
+For the next session: `MEETINGS` is now `(step, place, does, line)`, 32 lines; `meet_line` reads index 3 and `_together` unpacks four. F029 (no repeat within a week) can filter the fitting list by the pair's last lines before `r.choice`; with 6 step 1 lines a week 1 pair has room for it. The step is read from `confidence` after the night sets it, so the first morning after a step up already uses the new lines.
+
+## BUILD F029, 2026-10-10 05:36
+Outcome: A pair no longer reads the same meeting line twice in a week. Two Smiskis still in their boxes read all six box lines in six mornings, and week two comes in a different order. A pair with every line open never repeats inside seven mornings. A group of three skips what any two of them read.
+Proof:
+- `tests/test_island_meet.py` grew by four tests (19 in all): six seeds of a step 1 pair read six different lines in six mornings and one of the three oldest on the seventh; four seeds of a step 5 pair never repeat a line inside any seven mornings of fourteen; a group of three never reads the line two of them read the day before; a save without `met_lines` still meets and grows the record. Without the change, 3 fail and 1 errors (seed 0 read lines 2, 4, 1, 2, 4, 2 in six mornings).
+- Printed two weeks for one pair (seed 5): week one is the six box lines, each once; week two is the same six in a different order; day 14 is the first step 2 line. Reads right.
+- Whole suite: 3282 ran, 3 failed, all known (wake stream, the pointer, TV remote script and style). `tools/island_sim.py --gate`: all clear.
+- No picture: the phone draws the line as before and nothing on a screen changed.
+Files: homectl/island.py, tests/test_island_meet.py, design/village/game/HOW.md, design/village/game/BACKLOG.md
+Commit: fb3295e, and this one
+For the next session: the record is `isl["met_lines"][pair key][line index as text] = morning date`; it is never pruned (at most 32 entries a pair). `MEET_WINDOW` (7) is the one number. The fallback picks from the oldest half, so a step 1 pair's week two is not week one's order; a deterministic "oldest first" made the same cycle every week, which is why the test takes any of the three oldest on day seven. The pretend room's `var/island.dev.json` from M005 has no `met_lines`; it grows one on the next night.
+
+## REVIEW none, 2026-10-10 06:20
+Outcome: Every commit since the last review (09e5dac) holds: the hearts cap from the rules, the meeting lines by step (F028), no line twice in a week (F029), and the Smiskis together in the town (W002, W002b). One test that a page could fool is sharper, and one flat pep line is rewritten.
+Proof:
+- Read every diff since 09e5dac: `homectl/island.py`, `web/island.js`, `design/village/game.js`, `life.js`, `life_check.mjs`, `build_theme.py`, the two test files, HOW.md, the list and the lane journals.
+- Broke each rule on purpose and ran its test, then put the file back: the night picks any fitting line without `_fresh` (test_island_meet: 3 failures); every line fits every step (3 failures); the together plan switched off in `life.js` (`life_check 20`: 23 WRONG lines, the pairs stand in one spot and nobody sits or rides). A hearts cap of 5 written back into one call of the phone page passed the old test: the test looked only for `repeat(5 - `. It now reads every `HEARTS(` call and wants `v.hearts_max` as the cap (1 failure with the number, OK without). The test gained lines and lost none.
+- The rules stay in `island.py`: `MEET_WINDOW`, the steps of the lines and `HEARTS_MAX` have one home each; `TOGETHER` in `life.js` is sizes for drawing. The TV does the together work only when a message carries `with`, so theme 78 with no players costs nothing new: `bench 200 2` draws in 5.9 ms (the bar is 8). Nothing reaches outside this machine.
+- The bar: `python3 design/village/build_theme.py` gives the page in git (no diff); `map_check` all clear (29 houses); `life_check 600` nothing wrong; `tools/island_story_check.py` passes (26 weeks); `tools/island_sim.py --gate` all clear (1000 players in 8.1 s). `tools/island_rpa.mjs --gate` not rerun (12 minutes; the days lane ran it after the hearts fix, ec1cdf5, and no phone file changed since).
+- No em dash in any added line. HOW.md read against `_meet`, `_fresh`, `take` and `togetherPlan`: true.
+- 20 story lines read at random: all plain and light. Rewrote week 23 day 5's kind pep, "Look at each one when you read their line." (whose line?) to "When you get to a friend's part, look at them." Story check passes after it.
+- Whole suite: 3282 ran, 3 failed, all known (wake stream, the pointer, TV remote script and style).
+Files: tests/test_island_friends_tab.py, design/village/story/week23.json, design/village/game/JOURNAL.md
+Commit: this one
+For the next session: a test that greps a page for one string is an echo; make it read every call, as the hearts test now does. The next open items are F030 (Sunday's line grows with every voter), F031 (Known lists the whole cast on day 9) and W002c (the close camera holds the group).
+
+## BUILD F030, 2026-10-10 06:48
+Outcome: Sunday's news no longer lists every voter. It names you first if you voted, then up to two more, and counts the rest: "The island had a picnic by the windmill. Pip, Burse, Nav and 2 more came." With 28 voters of 12 letter names it reads "AbcdefghijAA and 27 more came." and stays under the news cap.
+Proof:
+- `tests/test_island_weekend.py` grew by two tests (14 in all): five voters read three names and "2 more", the reader first, and a non voter reads the voters in id order; 28 players with 12 letter names and the longest event line (the film) stay under `NEWS_MAX` (90) with no line fault, for the first and the last player. The two player test now wants "Burse and Pip came." for the second player. Without the change, 3 fail (the old line listed all five).
+- Printed the 28 player Sunday: p00 reads an 88 letter line. A player still in its box has no news card, so that test reads the rule for it.
+- Whole suite: 3284 ran, 3 failed, all known (wake stream, the pointer, TV remote script and style). `tools/island_sim.py --gate`: all clear (1000 players in 4.8 s). `node design/village/life_check.mjs 600`: nothing wrong, in 40 s.
+- No picture: the phone draws the line as before and nothing on a screen changed.
+Files: homectl/island.py, tests/test_island_weekend.py, design/village/game/HOW.md, design/village/game/BACKLOG.md
+Commit: 36a3741, and this one
+For the next session: the last try of F030 was thrown out because the life check hit the gate's 120 s cap (exit 124), not because of the change; on a quiet laptop it takes 40 s. Do not run it beside the suite. `WEEKEND_NAMES` (3) is the one number; `weekend_line(isl, player)` now takes the reader, and `view` passes it. The phone check's one voter line ("Ada came.") is unchanged.
+
+## BUILD F031, 2026-10-10 07:05
+Outcome: The Friends tab's Known list no longer gives the island away. On day one it names Captain Nori alone; on day 9 Captain Nori, TJ and Nav Nav, in the order your Smiski met them; Old Yuzu comes on the day the story takes you to the hut. Hearts with one make it known, and Tofu still arrives in week 17.
+Proof:
+- `tests/test_island_friends_tab.py` grew by one test (day 9 lists the partners of days 1 to 9 in met order, never Old Yuzu, fewer than 13; a heart with Old Yuzu adds it after the met ones; Tofu is there on day 180 and day 200), and the old Known test now wants day one to read the day's partner, Mochi and Rail. Without the change, 2 fail (day 9 listed all 13).
+- Printed five days: day 1 one name, day 9 three, day 30 nine, day 113 all fourteen with Tofu last. Reads like meeting people.
+- `tools/island_rpa.mjs --gate`: all clear. Its Known step wanted 13 or more and now reads the rules' answer for that player and wants the page's list to match it name by name, at least one and fewer than 13 (1 known, the rules say 1). Picture `design/village/game/shots/f031-known-day-one.jpg`: Known has one card, Captain Nori with empty hearts, under the nine friends.
+- Whole suite: 3285 ran, 3 failed, all known (wake stream, the pointer, TV remote script and style).
+Files: homectl/island.py, tests/test_island_friends_tab.py, tools/island_rpa.mjs, design/village/game/HOW.md, design/village/game/BACKLOG.md, design/village/game/shots/f031-known-day-one.jpg
+Commit: f318e74, and this one
+For the next session: `known` walks `plan_day(d)["with"]` for days 1 to today (at most 180 lookups a call, cheap). A partner that is not a cast key is skipped. The phone check's Known step is the pattern for a page list: ask the rules through `/island/friends?as=<who>&at=<clock>` and compare, never a fixed count.
+
+## BUILD F032, 2026-10-10 07:40
+Outcome: The meeting line no longer reads as a second sentence of the news. On the phone it sits 12px under the news in 15px type and the quieter ink, the parcels' look without their bar: "Small paw prints went round and round the box all night." then, apart, "Ben and Eli squeaked at each other through the box."
+Proof:
+- `tests/test_island_meet.py` grew by one test that reads `web/island.css` for a `#card-meet` rule with a gap of 10px or more, a size under 17px and a colour. Without the change it fails (no rule); with it, OK.
+- Two test players (Ben, Eli) played day one through the pretend room on 18160 and woke on day two with a meeting line. Playwright at 375 wide, no window, measured the page: gap 12, 15px, ink-2 in light and in dark mode. Pictures looked at: `design/village/game/shots/f032-meeting-line.jpg` (light, the whole page) and a dark one in `var/tmp`. Both read as two things.
+- Whole suite: 3286 ran, 3 failed, all known (wake stream, the pointer, TV remote script and style). No TV file changed, so the island's checks did not run.
+Files: web/island.css, tests/test_island_meet.py, design/village/game/HOW.md, design/village/game/shots/f032-meeting-line.jpg, design/village/game/BACKLOG.md
+Commit: 5fdf5c5, and this one
+For the next session: the rule is `.card #card-meet` in `island.css`, one line. The parcels (`.own`) keep their bar and italic; the meeting line has neither, so the three levels read as news, then the meeting, then the parcels. `var/tmp/f032_play.py` and `f032_shot.mjs` show the short way to a day two morning with a meeting line and a 375 wide picture, if `var/` still has them.
+
+## BUILD F033, 2026-10-10 07:58
+Outcome: A friend's card on the Friends tab carries a third line: how its last day went, in the rules' words with its name ("Ben peeks out so fast the box rolls over."). A friend that has not played a day has no third line. Four cards no longer say the same two things.
+Proof:
+- `tests/test_island_friends_tab.py` grew by one test: before a day `last` is None; after `play_day` it is the `turn` line of the newest log row with the name filled in, and the page reads `f.last`. Without the change it fails (KeyError 'last'); with it, OK.
+- The rule is `_last_turn(p)` in `island.py`, and `friends()` sends `last`. The page draws it as `.about.last`, hidden when null, and decides nothing.
+- `tools/island_rpa.mjs --gate`: all clear, 390 checks. Its Friends step now reads every card's third line against `/island/friends` (matched by house, since every test player is Pip) and wants at least one card with a line and one without: "8 of 9 cards have a line, all as the rules say". The first run of the gate crashed at the Gift tap: the card filter `hasText: 'Bo'` now matched "box" in the new line on seven cards. The tap matches the card's name exactly now (`nameIs`).
+- Pretend room on 18160: Ben and Eli played day one; Eli's Friends tab on day two at 375 wide. Picture looked at: `design/village/game/shots/f033-friend-last-day.jpg` (Ben's card with its line, nothing cut).
+- Whole suite: 3287 ran, 3 failed, all known (wake stream, the pointer, TV remote script and style). No TV file changed, so the island's checks did not run.
+Files: homectl/island.py, web/island.js, tools/island_rpa.mjs, tests/test_island_friends_tab.py, design/village/game/HOW.md, design/village/game/shots/f033-friend-last-day.jpg, design/village/game/BACKLOG.md
+Commit: 9286d4e, and this one
+For the next session: the item offered two ways (a line from the last day, or the figure wearing what it last got); the line was built, the figure still wears only what the friend chose to wear, which is right. A phone check that filters a card by `hasText` with a short name will match words in the new line; use `nameIs`. F027 (a friend back from hiding never reads of the parcel) is next.

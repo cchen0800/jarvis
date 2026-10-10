@@ -75,7 +75,8 @@ export const flyTo = to => typeof to === 'string' && Object.hasOwn(NODES, to) ? 
 // high and the capitals 44, so a name reads from the couch (the bar
 // asks for 28). A named one shows its name only when its figure is at least
 // `close` stage dots tall, which is when the camera has come near it.
-export const NAMES = {font: 30, close: 60};
+// `stack`: how many names high a player's name climbs to clear the others (FD006).
+export const NAMES = {font: 30, close: 60, stack: 4};
 
 // The line under the close camera (a scene's or a find's `line`): one line
 // at the bottom, in the names' cream and green. At 36 stage dots its small
@@ -99,6 +100,10 @@ export function makeGame(life, on = {}) {
   let steered = null;   // the body the stick walks now
   let sky = 'sun';      // the weather the page draws now
   let feastKey = 'null';   // the feast the page draws now, as JSON
+  let weekendKey = 'null'; // the weekend's event the town shows now, as JSON
+  let feastNow = null, weekendNow = null;
+  // The town gathers for the feast, or else for the weekend's event (W004).
+  function gather() { if (feastNow) life.feast?.(feastNow.at); else life.feast?.(weekendNow ? weekendNow.at : null, weekendNow ? weekendNow.event : 'feast'); }
   let arrived = false;      // the new arrival's box shows now (T027e)
   function take(island) {
     if (!island || typeof island !== 'object') return;
@@ -113,7 +118,16 @@ export function makeGame(life, on = {}) {
       const f = island.feast;
       const now = f && typeof f === 'object' && typeof f.at === 'string' ? {at: f.at, last: f.last === true} : null;
       const key = JSON.stringify(now);
-      if (key !== feastKey) { feastKey = key; on.feast?.(now); }
+      if (key !== feastKey) { feastKey = key; feastNow = now; gather(); on.feast?.(now); }
+    }
+    // The weekend's event (W004): {event, at} on the island's Sunday. The TV
+    // message carries it on Sunday only, so a message with `smiskis` (the
+    // whole state) and no `weekend` ends it; a message with neither keeps it.
+    if ('weekend' in island || Array.isArray(island.smiskis)) {
+      const w = island.weekend;
+      const now = w && typeof w === 'object' && typeof w.at === 'string' && typeof w.event === 'string' ? {event: w.event, at: w.at} : null;
+      const key = JSON.stringify(now);
+      if (key !== weekendKey) { weekendKey = key; weekendNow = now; gather(); on.weekend?.(now); }
     }
     // The new arrival's box (T027e): shown while `arrival` is true, heard
     // once each time it changes. A message with no `arrival` keeps it.
@@ -159,23 +173,32 @@ export function makeGame(life, on = {}) {
       for (const [id, n] of Object.entries(island.named)) if (n && body(n.body)) kept.set(id, {body: n.body, name: named(n.name)});
     }
     if (!Array.isArray(island.smiskis)) return pushed();
+    // A Smiski and the friends it is with today (W002): its body first, then
+    // their ids as bodies. The close camera holds them all (W002c).
+    const group = s => {
+      const pals = Array.isArray(s.with) ? s.with.map(id => island.smiskis.find(o => o && o.id === id)).filter(o => o && body(o.body) && o.body !== s.body).map(o => o.body) : [];
+      return [s.body, ...pals];
+    };
     // Find: a new counter asks the camera to fly to that player's Smiski.
     // The same counter again is the same press, read again.
     const f = island.find;
     if (f && typeof f === 'object' && f.n !== findN) {
       findN = f.n;
       const s = island.smiskis.find(s => s && s.id === f.who && body(s.body));
-      if (s) found = {body: s.body, line: typeof f.line === 'string' ? f.line.trim().slice(0, LINE.most) : ''};
+      if (s) found = {body: s.body, line: typeof f.line === 'string' ? f.line.trim().slice(0, LINE.most) : '', group: group(s)};
     }
     for (const s of island.smiskis) {
       if (!s || !body(s.body)) continue;
       const had = mine.get(s.id), wear = JSON.stringify(s.wear || []);
       mine.set(s.id, {body: s.body, wear, name: named(s.name)});
+      const pals = group(s).slice(1);
       life.drive(s.body, {
         state: STATES.includes(s.state) ? s.state : 'walk',
         to: typeof s.to === 'string' ? s.to : null,
         house: Number.isInteger(s.house) ? s.house : null,
         wear: had && had.wear === wear ? null : outfit(s.wear),
+        with: pals,
+        does: typeof s.does === 'string' ? s.does : null,
       });
     }
     // The day's moment (T025): a new `scene` counter walks the player's
@@ -186,7 +209,7 @@ export function makeGame(life, on = {}) {
       last.scene = sc.n;
       const b = bodyOf(sc.who), pal = typeof sc.with === 'string' ? kept.get(sc.with) : null;
       if (body(b) && life.act(b, pal ? pal.body : null, sc.at, sc.turn))
-        found = {body: b, line: typeof sc.line === 'string' ? sc.line.trim().slice(0, LINE.most) : '', wait: () => life.acting(b)};
+        found = {body: b, line: typeof sc.line === 'string' ? sc.line.trim().slice(0, LINE.most) : '', wait: () => life.acting(b), group: pal ? [b, pal.body] : [b]};
     }
     pushed();
   }
@@ -213,16 +236,20 @@ export function makeGame(life, on = {}) {
     for (const [id, m] of mine) add('p:' + id, m.body, m.name, true);
     for (const [id, n] of kept) add('n:' + id, n.body, n.name, false);
     // Two names never lie on one another: a player's comes first, then the
-    // nearest, and a name that would cover one already placed is left out.
+    // nearest. A player's name that would cover one already placed moves up
+    // a name's height at a time until it is clear (FD006: three who sit
+    // 0.6 apart stack their names). A named one's is left out instead.
     out.sort((a, b) => b.mine - a.mine || b.near - a.near);
     const placed = [];
+    const covers = box => placed.some(b => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3]);
     for (const l of out) {
       const w = l.text.length * NAMES.font * 0.62 + 40, h = NAMES.font * 1.6;
       const box = [l.x - w / 2, l.y - h, l.x + w / 2, l.y];
-      if (!l.mine && placed.some(b => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3])) continue;
+      if (l.mine) { for (let up = 0; up < NAMES.stack && covers(box); up++) { box[1] -= h; box[3] -= h; } }
+      else if (covers(box)) continue;
       placed.push(Object.assign(box, {l}));
     }
-    return placed.map(b => ({key: b.l.key, text: b.l.text, x: b.l.x, y: b.l.y}));
+    return placed.map(b => ({key: b.l.key, text: b.l.text, x: b.l.x, y: b[3]}));
   }
   // What a new Find asks for, once: {body, line}, or null. A scene's has
   // `wait` too: true while the Smiski walks to its moment or plays it, so

@@ -7,6 +7,298 @@ work is in `gameloop/PROMPT.md`, under "The list and its marks".
 An item's first line is `- [ ] ID ROLE Title`. The runner reads it. The
 lines under it say what to build and when it is done.
 
+## First: Chris's ask of 2026-10-10, a life together
+
+Chris, 2026-10-10: "i still need to make sure that the smikis have a life
+together and that our users have stories", then, on the list of what is
+missing, "build all of these in an over night loop".
+
+What is true today: each friend that Chris adds has a Smiski and a house of
+their own, and all 180 days of story play for each of them. But every
+player's story is alone. No other player's Smiski is in it, and in the town
+the players' Smiskis pass each other and do nothing together. These items
+fix that. They come before every other open item.
+
+Two builders share them. The main lane takes the M items (the rules in
+`homectl/island.py` and the phone page `web/island.*`). The days lane takes
+the W items (what the town draws: `design/village/`). Both build to this
+shape, so neither waits for the other:
+
+- In the message the TV page takes (`tv()` in `homectl/island.py`), each
+  entry of `smiskis` may hold `with` (a list of the ids of the players'
+  Smiskis it is with now; absent or empty when it is alone) and `does` (one
+  word for what they do together: `chat`, `sit`, `skate`, `picnic`, `fish`
+  or `walk`). The place is `to`, as today.
+- The message may hold `weekend`: `{"event": "picnic" | "film" | "fishing",
+  "at": "<a node in NODES of plan.js>"}` on the days the weekend's event
+  happens, and nothing on other days.
+
+Rules for all of them. A page never shows another player's email: a friend
+is named by their Smiski's name and house. No player can read or change
+another player's needs, shells, answers or story lines. An island with one
+player works as it does today. Every rule of the game stays in
+`homectl/island.py`. `HOW.md` says what was built.
+
+- [x] M001 BUILD Two players who both came meet, and each one's news says so 86e1926
+  The rules pair the players who came on the same day. Three players make
+  one group of three; a player alone meets nobody. Both of a pair get the
+  same line in the next morning's news, with the friend's Smiski named
+  ("Pip and Burse sat on the pier until the lamps came on."), from a set of
+  at least 24 written lines, each with a place id from `places.json` and a
+  `does` word. The line sits beside the day's own news and does not replace
+  it. While both are awake that day, `tv()` gives each of the two `with`,
+  `does` and the same `to`. Each meeting adds to a heart count between the
+  two players, 0 to 5, one heart for every third meeting.
+  Done when: tests cover a pair (both news lines agree and name the other),
+  three players, a player alone, the same seed giving the same pairs, a
+  save from before this item, and that `tv()` shows the pair the news
+  names; the test player (`tools/island_sim.py`) plays islands of 1, 2 and
+  5 players and its bar still passes; no line is longer than the story
+  check allows.
+
+- [x] M002 BUILD Gifts: give a friend a thing from your Closet 2b71072
+  A `gift` action with `to` (the friend) and `item` (a thing you own). The
+  thing leaves your Closet, and comes off if your Smiski wears it. The
+  friend finds it in the next morning's news ("A parcel from Pip: Blue
+  Umbrella.") and in their Closet. A thing they have already pays them its
+  shells back, as a roll does. One gift a day for each player. Each gift
+  adds one meeting to the heart count of M001.
+  Done when: tests cover a gift sent, a gift found the next morning, a
+  thing the friend has, a gift to nobody, to yourself, of a thing you do
+  not own, a second gift on one day, and a friend who has not started;
+  the phone page can send one (M003 gives it a button; until then a test
+  through the door is enough).
+
+- [x] M003 BUILD The Friends tab: the other players, hearts, and a Gift button b57be67
+  A fourth tab on the phone page, Friends: the other players, each with its
+  name, its house, its step ("Says hi"), the hearts between you (0 to 5),
+  and when it last came ("Today", "2 days ago"). A Gift button on a friend
+  opens a row of the things you own; a tap on one sends it (M002), and the
+  button reads "Sent" for the rest of the day. `GET /island/friends` gives
+  the list from the rules (`island.friends`).
+  Done when: tests cover the list (the others and not yourself, hearts,
+  days since it came, what it wears, alone, before a Smiski), the route and
+  a guest refused, and that the page has the tab and sends a gift; a
+  picture of the tab was looked at and is in `design/village/game/shots/`.
+  Split 2026-10-10 01:06: the rest is M003b.
+
+- [x] M003b BUILD The Friends tab: drawn figures, what it does now, the named ones 37afb09
+  Each friend's Smiski drawn with what it wears (as the Today figure is
+  drawn) and what it does now. Under the players, the named ones your
+  Smiski knows, each with its hearts and one line about them (the old
+  T033). The words on the page are one word or a short name, as on the
+  other tabs.
+  Done when: the tab shows what the rules hold and nothing else; the phone
+  check (`tools/island_rpa.mjs`) opens the tab with two players, reads a
+  friend, and sends a gift; nothing on the page cuts its words at 320 px;
+  a picture of the tab was looked at and is in `design/village/game/shots/`.
+
+- [x] M004 BUILD The shared weekend: the island votes 6b21096
+  On Friday and Saturday each player picks one of three for Sunday: a
+  picnic, a film night, a fishing contest. The pick can change until the
+  day ends. The one with the most votes happens. A tie goes to the seed's
+  pick. With one player, their pick happens; with no vote, the seed picks.
+  On Sunday every player's news says what happened and names who came,
+  and `tv()` holds `weekend`. Today shows the vote on Friday and Saturday
+  as three plain buttons.
+  Done when: tests cover a vote, a changed vote, a tie, one player, no
+  vote, and Sunday's news for two players; the phone check casts a vote.
+  Split 2026-10-10 02:50: the phone check's vote is M004b.
+
+- [x] M004b BUILD The phone check casts a vote 8cf30b5
+  `tools/island_rpa.mjs` brings a player to the island's Friday (the
+  island's day is the first player's by id when there is no owner, so the
+  check's players must be on day 5 to 7 together), taps Picnic, sees it
+  filled and `vote.mine` set, and reads Sunday's line on the news.
+  Done when: the check has the steps and `--gate` passes with them.
+
+- [x] M005 PLAY Two players for two weeks, and five players for one (see the journal, 2026-10-10 04:05)
+  Play two phones against one island for 14 days (the pretend room, days
+  moved on by the clock the tests use), then five players for 7 days. Send
+  gifts, vote, read each morning's news on both phones, and look at the
+  town with both Smiskis in it. Ask of each day: did the other player
+  matter today? Would I open it tomorrow to see what my friend did?
+  Done when: each fault is an item with what you saw and a "Done when";
+  the best three pictures are in `design/village/game/shots/`; the journal
+  has a verdict in one line.
+
+- [x] F028 STORY P2 A meeting line says what a hiding Smiski cannot do yet d39fbc1
+  Day 2, both Smiskis still in their boxes and too shy to peek: "Ada and
+  Ben rode the skate spot until the stars came." Day 3: "smelled every
+  bread at the market." Day 9, step Hides: "Ben, Dee and Eli took turns on
+  the slide. Twice." The story says they cannot leave the doorstep, and
+  the meeting says they skated. Seen in M005 (2026-10-10). Done when: each
+  line in `MEETINGS` has the lowest step it fits, the night picks only
+  lines at or under the lower step of the two (weeks 1 and 2 stay at the
+  boxes, the doorsteps and the beach: a squeak through cardboard, two
+  boxes side by side), and a test fails when a week 1 pair gets a line
+  from the skate spot.
+
+- [x] F029 BUILD P2 A pair reads the same meeting line twice in a week fb3295e
+  Ada and Ben: "waved at the ferry from the quay" on day 6 and again on
+  day 7; "sat on the stairs and watched the sea" on days 4 and 13; "talked
+  in the square until it got dark" on days 11 and 14. In the five player
+  week Ada read "took turns on the slide. Twice." on days 3 and 4. Seen in
+  M005. Done when: a pair never reads a line it read in the last seven
+  days while another fits (the seed skips them), and a test fails without it.
+
+- [x] F030 BUILD P2 Sunday's line grows with every player who voted 36a3741
+  With five players: "The island had a picnic by the windmill. Ada, Ben,
+  Cho, Dee and Eli came." With 28 players and long names it is a
+  paragraph, past `NEWS_MAX`. Seen in M005. Done when: the line names at
+  most three (you first, if you came) and says "and 25 more came", stays
+  under `NEWS_MAX` with 28 players of 12 letters, and a test fails without it.
+
+- [x] F031 BUILD P2 Known lists the whole cast on day 9 f318e74
+  The Friends tab's Known list on day 9 names all 13: Old Yuzu "in the hut
+  on the mountain", Luna "at the tower in the evening", Mayor Dorbo, both
+  guards, each with no hearts, before the story has shown one of them.
+  It gives the island away and reads like a database. Seen in M005. Done
+  when: Known lists only the ones your Smiski has met (a day's `with` so
+  far, or hearts above 0), in the order it met them, Tofu from week 17 as
+  now, and a test fails when day 9 lists Old Yuzu.
+
+- [x] F032 BUILD P3 The meeting line reads as a second sentence of the news 5fdf5c5
+  On the phone the meeting line sits straight under the news in the same
+  type, so "The doormat walked off in the night. It is on the slide at the
+  playground. Ben, Dee and Eli took turns on the slide. Twice." reads as
+  one story (`shots/m005-phone-parcels.jpg`). Done when: the meeting line
+  stands apart (a gap, or the parcels' quieter style), seen in a picture.
+
+- [x] F033 BUILD P3 Every friend's card says the same two things 9286d4e
+  Four friends, four cards, each "Hides · ♥♥♡♡♡" and "Waking · Yesterday"
+  over the same bare figure (`shots/m005-phone-friends.jpg`). Nothing says
+  what the friend did yesterday, and the figure of one that got four
+  parcels wears none of them. Done when: a card carries one line from the
+  friend's last day (its moment's outcome, from `island.py`), or the
+  figure wears what it last got, and the phone check reads it.
+
+- [ ] F027 BUILD P3 A friend back from hiding never reads of the parcel
+  Only the morning's news draws `card.gifts`. A friend whose Smiski wakes
+  on `coax` (hidden after three days away) finds the gift in the Closet
+  with no word about who sent it. Found by the review of 2026-10-10 03:30,
+  from M002's own note. Done when: the parcel line shows on the `coax`
+  card too (or the day after, on the first news), a test fails without it,
+  and the phone page draws it.
+
+- [x] W001 BUILD More homes: the far village opens 040ac3c
+  The island has 22 homes, so the 23rd friend has none. Open the six
+  closed houses of the far village (`FAR_HOUSES` in
+  `design/village/plan.js`) as homes 23 to 28. Houses 1 to 22 keep their
+  numbers, so a saved island is unchanged. The rules read the count of
+  homes from one list that a test holds equal to `plan.js`. A Smiski
+  whose home is on the far island walks there and back by the ways that
+  exist. The first visit on the phone still picks a house in one tap.
+  (Split 2026-10-10: the other islands' homes are W001b.)
+  Done when: `map_check.mjs` and `life_check.mjs` pass with a player's
+  Smiski living in each new home; a test starts 28 players and each gets
+  a different home; a picture of a new home with its Smiski at the door
+  was looked at.
+
+- [x] FD005 BUILD P2 The close camera's last way up never ends in a tall building d74945b
+  Seen 2026-10-10 in `life_check.mjs` while W001b added houses to the
+  city. When no side round a Smiski is clear (`closeAt` in `close.js`
+  tries 25 turns at 5 tilts), the camera takes "the last way": straight
+  above at tilt 80, 14 away. In the city that point can be inside the
+  tall tower (a Smiski in the plaza) or the 18 floor glass building (one
+  on the city's beach), and the check says "the camera is in a house".
+  The town has nothing that tall, so the last way was always safe there.
+  A new house that takes the last clear side turns this on, which is why
+  W001b could not add a row along the sea walk or at the left end of it.
+  Done when: the last way checks `inside` too and goes higher, or to the
+  nearest clear turn at tilt 80, so no pose `closeAt` returns is inside a
+  block; a test in `life_check.mjs` or a unit test puts a Smiski at the
+  tall tower's foot and at the city's beach with every side blocked and
+  sees the camera outside every block; then W001b goes on.
+
+- [!] W001b BUILD More homes: the other islands, to 40 homes (2026-10-10 03:40: set aside again, each try moved `life_check` to a new fault: seven city houses gave "finding 47 from 60 degrees, the camera is in a house at 5.3 s" and "player 11 told pier from home 3"; three houses behind the back street gave "player 23 is in the sea at 27.78, -16.55"; the patch of the three house try, which passed `map_check` and the unit tests for 31 players, is in the gate's saved patches; the steps are in JOURNAL-days.md. 2026-10-10 03:00: open again, FD005 is fixed in d74945b; before that it was blocked twice by FD005: each try at a row of city houses took the close camera's last clear side and it rose into a tall building; the patch of the try that passed `map_check` with 7 city homes is in the gate's saved patches and in JOURNAL-days.md)
+  Add homes on Palm Key and the city, to at least 40 homes in all, after
+  house 28. A home that no way reaches is not offered. Each new house
+  stands on flat ground on its own island (`map_check.mjs` measures a
+  house with `far` on the far island; a house on another island needs
+  its own measure), with a way to a lane. The town's own 50 keep to the
+  town's houses (`TOWN_HOUSES` in `plan.js`).
+  Done when: `map_check.mjs` and `life_check.mjs` pass with a player's
+  Smiski living in each new home; `tests/test_island_homes.py` starts 40
+  players and each gets a different home; a picture of a new home with
+  its Smiski at the door was looked at.
+
+- [x] W002 BUILD Two players' Smiskis do something together in the town (2026-10-10: chat, walk and sit are built; the poses for skate, picnic and fish, and the close camera that holds both, are W002b) e7a4e49
+  When the message gives two or three Smiskis `with` each other, they walk
+  to `to`, stand or sit facing each other, and act out `does`: `chat` and
+  `walk` (talk, wave, a pat, side by side), `sit` (on a bench or the
+  ground, side by side), `skate` (both ride; one with no ride from the
+  Closet runs beside), `picnic` and `fish` (the poses the town has). They
+  keep what they wear. Their names show as today. When one is yours, the
+  close camera holds both in the picture. When `with` ends, each goes back
+  to its own day. Build to the shape above; until M001 joins this lane,
+  feed the town a made-up message (the page takes `?island=`).
+  Done when: `life_check.mjs` has a case with two and with three together
+  and nobody stands in a wall or in each other; one frame still costs 8 ms
+  at most; a sheet of pictures (each `does`, two and three Smiskis) was
+  looked at and is in `design/village/game/shots/`.
+
+- [x] W002b BUILD Together in the town: skate, picnic, fish, and the chat keeps off the court (2026-10-10: the poses and the court are built; the close camera that holds the whole group is W002c) 4937946
+  The rest of W002. `skate`: both ride round the point (one with no ride
+  from the Closet runs beside). `picnic` and `fish`: the poses the town
+  has, side by side. A chat's ring keeps off the skate court when the
+  point is beside it (k7).
+  Done when: `life_check.mjs` has a case for each of the three, nobody in
+  a wall or in each other; a frame still costs 8 ms at most; pictures of
+  each, two and three Smiskis, were looked at and are in
+  `design/village/game/shots/`.
+
+- [x] W002c BUILD The close camera holds the whole group 9bec943 (the built page: ce874d5)
+  When one of the group is yours and a Find or the day's moment brings
+  the close camera, it holds the whole group in the picture (today it
+  frames your Smiski alone, and a friend is in the picture only by luck:
+  `shots/w002b-close-2.jpg` has both, `shots/w002-chat-2.jpg` has Burse
+  half behind Pip). `found` in `game.js` carries one body; a group needs
+  a middle and a wider `far` in `close.js`.
+  Done when: `life_check.mjs` runs a close flight at a pair who chat and
+  a trio who picnic and fails when one of the group is outside the
+  camera's view or behind another; one close camera picture with the
+  whole group in it was looked at and is in `design/village/game/shots/`.
+
+- [x] FD006 BUILD P2 Names of Smiskis side by side do not cover each other 97a4ab7
+  Three who picnic side by side 0.6 apart (`shots/w002b-picnic-3.jpg`)
+  and two who fish (`shots/w002b-fish-2.jpg`) get name tags that lie over
+  one another: "Burse" is hidden under "Pip" and "Mochi Jr". The tags are
+  placed in `game.js` (the names over the heads).
+  Done when: a check in `life_check.mjs` or the camera check places the
+  names for three Smiskis 0.6 apart at the close camera's size and fails
+  when two tags overlap by more than a quarter; the picnic picture was
+  taken again and looked at.
+
+- [x] W003 BUILD The feast: everyone in one place, the players' Smiskis too db78a79
+  On a feast day the town walks to the feast's node (`feast.at` in the
+  message) and stays there, standing and sitting round it, while the
+  lanterns hang. Every player's Smiski that is awake is among them, near
+  the middle, with its name. Night still sends most to bed. (This is the
+  old T066b.)
+  Done when: `life_check.mjs` counts at least 35 of 50 within reach of
+  the feast's node on a feast day, and every awake player's Smiski there;
+  the frame cost passes; a picture of a feast with three players' Smiskis
+  was looked at.
+
+- [x] W004 BUILD The weekend's event in the town 9316592
+  When the message holds `weekend`, the town shows it at `at`: a picnic
+  (cloths and baskets on the grass, Smiskis sitting round them), a film
+  night (a white sheet between two posts, rows of Smiskis sitting, after
+  dark), a fishing contest (a row on the pier with rods). Every player's
+  Smiski that is awake is there. Build to the shape above; until M004
+  joins this lane, feed the town a made-up message.
+  Built: the gathering, the poses and the facing by event (HOW.md, "The
+  weekend's event in the town"). The things are W004b.
+- [ ] W004b BUILD The weekend's things on the ground
+  The picnic's cloths and baskets on the grass round the windmill, the film
+  night's white sheet between two posts up the open way from the square,
+  and a rod in each fisher's hands on the pier. Drawn only while the event
+  is on, nothing when it is not. Done when: a picture of each of the three
+  shows its things, and `bench.sh 200 2` stays under its bar. P2.
+  Done when: `life_check.mjs` has a case for each event; the frame cost
+  passes; a picture of each event was looked at.
+
 ## Step 1. The rules and a test player
 
 At the end of this step a script plays 180 days in a few seconds, and weeks
@@ -1362,7 +1654,7 @@ T029, T030 and T031 moved to Step 1b by Chris's note N001.
 
 ## Step 5. Friends, work, boxes and shells
 
-- [ ] T033 BUILD The Friends tab, and hearts
+- [!] T033 BUILD The Friends tab, and hearts (replaced 2026-10-10 by M003, at the top of the list)
   Who your Smiski knows, each with 0 to 5 hearts, and one line about them.
   Done when: the tab shows what the rules hold; the phone check covers it.
 
@@ -1417,18 +1709,18 @@ T029, T030 and T031 moved to Step 1b by Chris's note N001.
 
 ## Step 6. More than one player
 
-- [ ] T048 BUILD A second player
+- [!] T048 BUILD A second player (replaced 2026-10-10 by M001 and W002, at the top of the list)
   Each person the login names gets one Smiski and one house. When two came
   today, their Smiskis do something together on the TV.
   Done when: tests cover two players who never see or change each other's
   Smiski; a picture of the two together was looked at.
 
-- [ ] T049 BUILD The shared weekend
+- [!] T049 BUILD The shared weekend (replaced 2026-10-10 by M004, at the top of the list)
   The island votes on the weekend's event: a picnic, a film night, a
   fishing contest. The one with the most votes happens.
   Done when: tests cover a vote, a tie, and a weekend with one player.
 
-- [ ] T050 BUILD Gifts
+- [!] T050 BUILD Gifts (replaced 2026-10-10 by M002, at the top of the list)
   Send a snack or a box to another player's Smiski. It is in their news the
   next morning.
   Done when: tests cover a gift sent, a gift found, and a gift to nobody.
@@ -1439,7 +1731,7 @@ T029, T030 and T031 moved to Step 1b by Chris's note N001.
   come back. The phone says each one in a kind way.
   Done when: a picture of each on the TV page and on the phone was looked at.
 
-- [ ] T052 PLAY Two players for two weeks
+- [!] T052 PLAY Two players for two weeks (replaced 2026-10-10 by M005, at the top of the list)
   Done when: each fault is an item, with a verdict in one line.
 
 ## Step 7. The rest of the story, the feast, the play-back
@@ -1468,7 +1760,7 @@ T029, T030 and T031 moved to Step 1b by Chris's note N001.
   Done when: a picture of each feast was looked at, and the frame cost
   passes during the fireworks.
 
-- [ ] T066b BUILD The feast: everyone in one place
+- [!] T066b BUILD The feast: everyone in one place (replaced 2026-10-10 by W003, at the top of the list)
   On a feast day the town walks to the feast's node (`feast.at` in the
   message, from `island.feast`) and stays there, standing and sitting
   round it, while the lanterns hang. Night still sends most to bed.

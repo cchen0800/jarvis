@@ -17,6 +17,8 @@
 //   - a pat sends up a heart, a snack shows, a new card slides in (T018)
 //   - it blinks; Loading, a failed first view with Try again, Offline, a
 //     Story with no days, and no breath or blink with less motion (T018b)
+//   - the weekend's vote on the island's Friday, a changed pick, and
+//     Sunday's news (M004b)
 //   - a picture of every screen in var/island-shots/
 //
 //   node tools/island_rpa.mjs --gate [--shots DIR]
@@ -423,6 +425,61 @@ for (const width of [320, 375, 430, 768]) for (const scheme of ['light', 'dark']
      'and nothing they do moves the first Smiski');
   ok(!(mine.houses || []).includes(before.smiski.house) || mine.smiski.house !== before.smiski.house,
      'and they cannot take the first one\'s house');
+
+  // The Friends tab (M003, M003b): the first Smiski is a card with a drawn
+  // figure, its step, hearts, what it does now and when it came; the named
+  // ones it knows are under it. A roll gives Tam a thing, and Gift sends it.
+  await page.locator('.tab', {hasText: 'Closet'}).tap();
+  await page.waitForSelector('#closet:not([hidden]) #roll');
+  await page.locator('#roll').tap();
+  await page.waitForSelector('#reveal:not([hidden])');
+  await page.locator('#reveal-done').tap();
+  await page.locator('.tab', {hasText: 'Friends'}).tap();
+  await page.waitForSelector('#friends-list .friend img.fig[src^="data:image"]');
+  await still(page);
+  await page.screenshot({path: join(SHOTS, 'other-friends.png'), fullPage: true});
+  const friends = await page.evaluate(() => ({
+    cards: [...document.querySelectorAll('.friend')].map(li => ({
+      name: li.querySelector('.who b').textContent, house: li.querySelector('.who span').textContent,
+      about: li.querySelector('.about').textContent, now: li.querySelector('.now').textContent,
+      pic: li.querySelector('img.fig').naturalWidth > 0, gift: li.querySelector('.gift').textContent,
+      last: li.querySelector('.last').hidden ? null : li.querySelector('.last').textContent,
+      off: li.querySelector('.gift').disabled})),
+    known: [...document.querySelectorAll('.known')].map(li => li.innerText.replace(/\n/g, ' | ')),
+    cut: [...document.querySelectorAll('#friends b, #friends span, #friends .about')].filter(e => e.scrollWidth > e.clientWidth + 1).length,
+  }));
+  const card = friends.cards.find(c => c.name === before.smiski.name);
+  ok(card && card.house === `House ${before.smiski.house}` && card.pic && /♥|♡/.test(card.about)
+     && /^(Asleep|Waking|Up|Out|Home|Hiding|Resting) · (Today|Yesterday|\d+ days ago)$/.test(card.now)
+     && card.gift === 'Gift' && !card.off,
+     'the Friends tab shows the first Smiski drawn, with its step, hearts and what it does now', JSON.stringify(friends.cards));
+  // F031: it knows only the ones it has met, so the list is short on day one and matches the rules' answer.
+  const rulesFriends = await (await fetch(`${BASE}/island/friends?as=other&at=${encodeURIComponent(AT.morning)}`)).json();
+  const named = rulesFriends.named || [];
+  // F033: the card's third line is how the friend's last day went, as the rules say it, or nothing before a day.
+  // Names repeat (every test player is Pip), so a card is matched to the rules by its house.
+  const ruleLastOf = c => (rulesFriends.friends.find(f => `House ${f.house}` === c.house) || {}).last || null;
+  const lastMatch = friends.cards.every(c => c.last === ruleLastOf(c) && (c.last === null || (c.last.length > 0 && !c.last.includes('{name}'))));
+  const lastLines = friends.cards.filter(c => c.last !== null).length;
+  ok(lastMatch && lastLines >= 1 && friends.cards.length > lastLines,
+     'and each card says how its last day went, as the rules say it, and nothing before a first day',
+     `${lastLines} of ${friends.cards.length} cards have a line, all as the rules say: ${lastMatch}`);
+  ok(friends.known.length >= 1 && friends.known.length < 13 && friends.known.length === named.length
+     && friends.known.every((k, i) => k.startsWith(named[i].name) && /♥|♡/.test(k)) && friends.cut === 0,
+     'and only the named ones it has met, in that order, each with hearts and one line, nothing cut',
+     `${friends.known.length} known (the rules say ${named.length}), ${friends.cut} cut`);
+  // The card by its exact name: a card's last day line may hold the name inside a word ("Bo" in "box").
+  const nameIs = n => page.locator('.friend').filter({has: page.locator('.who b', {hasText: new RegExp(`^${n}$`)})}).first();
+  await nameIs(before.smiski.name).locator('.gift').tap();
+  await page.waitForSelector('.friend .give .thing');
+  const sent = page.waitForResponse(r => r.url().includes('/island/act') && r.request().method() === 'POST');
+  await page.locator('.friend .give .thing').first().tap();
+  await sent;
+  await page.waitForFunction(() => [...document.querySelectorAll('.friend .gift')].some(b => b.textContent === 'Sent'));
+  await page.screenshot({path: join(SHOTS, 'other-gift-sent.png'), fullPage: true});
+  const gave = (await state('other', AT.morning)).gave;
+  ok(gave && gave.to === 'twice' && (await page.locator('.friend .gift', {hasText: 'Sent'}).count()) === 1,
+     'Gift sends a thing to the first player, and the button reads Sent', JSON.stringify(gave));
   await ctx.close();
 }
 
@@ -499,6 +556,87 @@ for (const width of [320, 375, 430, 768]) for (const scheme of ['light', 'dark']
   await page.addStyleTag({content: '.me::after { animation: none !important; opacity: 1 !important; }'});
   await sleep(300);
   await page.locator('#me-box').screenshot({path: join(SHOTS, 'state-blink.png')});
+  await ctx.close();
+}
+
+// ------------------------------------------------------------------ the weekend's vote (M004b)
+// The island's week is its first player's by id (there is no owner here), so
+// a player "aday", first by id, plays four days through the door and opens
+// the page on its Friday: three picks under Today, a tap fills Picnic, a tap
+// on Film changes it. Then it plays Friday and Saturday, and Sunday's news
+// says what happened and names it.
+{
+  const who = 'aday';
+  const day = (d, h = 9) => `2026-10-${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}:00:00-07:00`;
+  const door = async (at, body) => (await fetch(`${BASE}/island/act?as=${who}&at=${encodeURIComponent(at)}`,
+    {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Jarvis-Remote': '1'}, body: JSON.stringify(body)})).json();
+  // Day 1 is October 10, the morning after the whole days above; day 5, the
+  // Friday, is October 14.
+  const playDay = async d => {
+    const v = await door(day(d), {action: 'read'});
+    return door(day(d), {action: 'pep', tone: v.picks[0].tone});
+  };
+  const first = await state(who, day(10));
+  const started = await door(day(10), {action: 'start', name: 'Ada', house: first.houses[0]});
+  let played = started.ok;
+  for (let d = 10; d < 14 && played; d++) played = (await playDay(d)).ok;
+  ok(played && (await state(who, day(14))).vote?.mine === null, 'a player first by id plays four days to the island\'s Friday');
+
+  const {ctx, page, errors} = await open(375, 'light');
+  const votes = () => page.evaluate(() => ({
+    shown: !document.getElementById('vote').hidden,
+    picks: [...document.querySelectorAll('#vote-picks .act')].map(b => b.textContent),
+    on: [...document.querySelectorAll('#vote-picks .act.on')].map(b => b.textContent),
+    pressed: [...document.querySelectorAll('#vote-picks .act[aria-pressed="true"]')].map(b => b.textContent),
+    line: document.getElementById('card-weekend').hidden ? '' : document.getElementById('card-weekend').textContent,
+  }));
+  const voted = () => page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/island/act')
+    && (r.request().postData() || '').includes('"vote"'), {timeout: 10000}).then(r => r.status(), () => 'none');
+  try {
+    await page.goto(page_url(who, day(14)));
+    await settle(page);
+    await page.screenshot({path: join(SHOTS, 'vote-friday.png'), fullPage: true});
+    let v = await votes();
+    ok(v.shown && JSON.stringify(v.picks) === '["Picnic","Film","Fishing"]' && v.on.length === 0,
+       'Friday shows three picks for Sunday under Today, none chosen', JSON.stringify(v));
+    const faults = await layout(page);
+    ok(faults.length === 0, 'the vote lays out clean', faults.slice(0, 3).join('; '));
+    let sent = voted();
+    await page.locator('#vote-picks .act', {hasText: 'Picnic'}).tap();
+    ok(await sent === 200, 'the server takes the vote');
+    await settle(page);
+    await still(page);
+    await page.screenshot({path: join(SHOTS, 'vote-picnic.png'), fullPage: true});
+    v = await votes();
+    const mine = (await state(who, day(14))).vote?.mine;
+    ok(JSON.stringify(v.on) === '["Picnic"]' && JSON.stringify(v.pressed) === '["Picnic"]' && mine === 'picnic',
+       'a tap on Picnic fills it, and the island holds the vote', `${JSON.stringify(v.on)}, mine ${mine}`);
+    sent = voted();
+    await page.locator('#vote-picks .act', {hasText: 'Film'}).tap();
+    await sent;
+    await settle(page);
+    v = await votes();
+    ok(JSON.stringify(v.on) === '["Film"]' && (await state(who, day(14))).vote?.mine === 'film',
+       'a tap on Film changes the pick', JSON.stringify(v.on));
+    sent = voted();
+    await page.locator('#vote-picks .act', {hasText: 'Picnic'}).tap();
+    await sent;
+
+    played = true;
+    for (const d of [14, 15]) played = played && (await playDay(d)).ok;
+    const sunday = await state(who, day(16));
+    await page.goto(page_url(who, day(16)));
+    await settle(page);
+    await page.screenshot({path: join(SHOTS, 'vote-sunday.png'), fullPage: true});
+    v = await votes();
+    ok(played && !v.shown && sunday.vote === null && v.line === sunday.card.weekend
+       && /^The island had a picnic by the windmill\. Ada came\.$/.test(v.line),
+       'Sunday closes the vote and the news says what happened and who came', v.line || JSON.stringify(sunday.card));
+    ok((await layout(page)).length === 0, 'Sunday\'s news lays out clean', (await layout(page)).join('; '));
+  } catch (e) {
+    ok(false, 'the vote stopped', String(e.message).split('\n')[0]);
+  }
+  ok(errors.length === 0, 'the vote: no console error and no failed request', errors.slice(0, 3).join('; '));
   await ctx.close();
 }
 

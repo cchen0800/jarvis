@@ -30,6 +30,7 @@
     <button class="tab on" data-tab="today">Today</button>
     <button class="tab" data-tab="story">Story</button>
     <button class="tab" data-tab="closet">Closet</button>
+    <button class="tab" data-tab="friends">Friends</button>
     <a class="tab" id="to-island" href="/island/play" hidden>Island</a>
   </nav>
 
@@ -41,12 +42,16 @@
     <article class="card" id="card">
       <h2 id="card-title"></h2>
       <p id="card-text"></p>
+      <p id="card-meet" hidden></p>
+      <ul class="own" id="card-gifts" hidden></ul>
+      <p id="card-weekend" hidden></p>
       <ul class="own" id="card-own" hidden></ul>
       <div class="reply" id="card-reply" hidden><p id="reply-you"></p><p id="reply-it"></p></div>
       <div class="picks" id="picks"></div>
     </article>
     <div class="later" id="later" hidden></div>
     <nav class="acts" id="acts"></nav>
+    <section class="vote" id="vote" hidden><h3>Sunday</h3><nav class="acts" id="vote-picks"></nav></section>
   </section>
 
   <section id="story" hidden>
@@ -60,6 +65,14 @@
     <header class="top"><b>Closet</b><span id="closet-count"></span></header>
     <div class="roll-bar"><span class="shells"><b id="shells">0</b> shells</span><button class="go" id="roll">Roll</button></div>
     <div id="items"></div>
+  </section>
+
+  <section id="friends" hidden>
+    <header class="top"><b>Friends</b><span id="friends-count"></span></header>
+    <p class="empty" id="friends-empty" hidden>Nobody else yet.</p>
+    <ul class="friends" id="friends-list"></ul>
+    <header class="top named-top" id="named-top" hidden><b>Known</b><span id="named-count"></span></header>
+    <ul class="named" id="named-list"></ul>
   </section>
 
   <section class="reveal" id="reveal" role="dialog" aria-labelledby="reveal-name" hidden>
@@ -117,7 +130,27 @@
     shut.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
     shut.remove();
   };
+  // A friend's Smiski, small, for the Friends tab (M003b): painted once a
+  // pose and outfit into a picture, so a card holds no WebGL of its own.
+  const friendPics = new Map();
+  window.drawFriend = (pose, wear) => {
+    const key = pose + '|' + wear.join(',');
+    if (friendPics.has(key)) return friendPics.get(key);
+    const bg = getComputedStyle(document.documentElement).getPropertyValue('--card').trim() || '#fff';
+    const {pieces, gear} = outfitOf(wear);
+    // show() reads the canvas's size on the page, so it is on the page, out of sight, while it paints.
+    const canvas = document.createElement('canvas');
+    canvas.style.cssText = 'position:fixed;left:-300px;top:0;width:96px;height:96px;';
+    document.body.append(canvas);
+    show(canvas, {look: 'toy', bg, figures: [{pose, wear: Object.entries(pieces), gear, turn: -10, look: [0, 10]}], room: 1.2});
+    const pic = canvas.toDataURL();
+    canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+    canvas.remove();
+    friendPics.set(key, pic);
+    return pic;
+  };
   if (window.smiskiWaiting) window.drawSmiski(...window.smiskiWaiting);
+  if (window.friendsWaiting) window.friendsWaiting();
 </script>
 <script src="/island-items.js"></script>
 <script src="/island.js"></script>

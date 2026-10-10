@@ -16,6 +16,7 @@
   const TITLES = {news: 'In the night', moment: 'Today', out: 'Out', evening: 'How it went',
                   coax: 'Hiding', care: 'A quiet day', asleep: 'Asleep'};
   const LABELS = {read: 'Read', sleep: 'Sleep', snack: 'Snack', pat: 'Pat'};
+  const EVENTS = {picnic: 'Picnic', film: 'Film', fishing: 'Fishing'};
   const NEEDS = [['rest', 'Rest'], ['food', 'Food'], ['fun', 'Fun'], ['friends', 'Friends']];
   const MOODS = ['Sad', 'Low', 'Okay', 'Happy', 'Very happy'];   // mood -2 to 2 (MOOD_BANDS)
   // How it stands, by step, then by mood. A pose name from POSES in
@@ -136,6 +137,16 @@
     $('card-title').textContent = TITLES[v.card.kind] || '';
     $('card-text').textContent = v.card.text || '';
     $('card-text').hidden = !v.card.text;
+    // Who it met: the line both players read on the morning after they both came.
+    $('card-meet').textContent = v.card.meet || '';
+    $('card-meet').hidden = !v.card.meet;
+    // Parcels: the gifts a friend sent, opened in the night.
+    $('card-gifts').replaceChildren(...(v.card.gifts || []).map(line => {
+      const li = document.createElement('li');
+      li.textContent = line;
+      return li;
+    }));
+    $('card-gifts').hidden = !(v.card.gifts || []).length;
     // Its own way: lines you picked, said back in its pep talk or its speech.
     $('card-own').replaceChildren(...(v.card.own || []).map(line => {
       const li = document.createElement('li');
@@ -160,6 +171,17 @@
     $('later').textContent = v.later || '';
     $('later').hidden = !v.later;
     $('acts').replaceChildren(...v.can.filter(a => LABELS[a]).map(a => button(LABELS[a], 'act', () => act({action: a}))));
+    // The weekend (M004): Sunday's line on the news, and on Friday and
+    // Saturday three picks for Sunday. The chosen one is marked.
+    $('card-weekend').textContent = v.card.weekend || '';
+    $('card-weekend').hidden = !v.card.weekend;
+    const vote = v.vote;
+    $('vote').hidden = !vote;
+    $('vote-picks').replaceChildren(...(vote ? vote.picks : []).map(e => {
+      const b = button(EVENTS[e] || e, 'act' + (vote.mine === e ? ' on' : ''), () => act({action: 'vote', event: e}));
+      b.setAttribute('aria-pressed', String(vote.mine === e));
+      return b;
+    }));
     figure(v);
   }
 
@@ -342,6 +364,105 @@
   $('reveal-again').addEventListener('click', () => { closeReveal(); act({action: 'roll'}); });
   $('reveal-done').addEventListener('click', closeReveal);
 
+  // The Friends tab: the other players, from GET /island/friends. Gift opens
+  // a row of the things you own; a tap on one sends it (M002).
+  let giving = null, gaveNow = null;   // the friend whose row of things is open; today's gift
+  const AGO = n => n === 0 ? 'Today' : n === 1 ? 'Yesterday' : `${n} days ago`;
+  // The cap on hearts comes with the friends view (`hearts_max`): the rules hold it, not the page.
+  const HEARTS = (n, max) => '♥'.repeat(n) + '♡'.repeat(Math.max(0, max - n));
+  // How a friend's figure stands, from the word the rules give for what it does now.
+  const FRIEND_POSE = {Asleep: 'sit', Hiding: 'hug', Resting: 'sit', Out: 'walk', Home: 'chat'};
+  function friendPicture(f) {
+    const img = document.createElement('img');
+    img.className = 'fig';
+    img.alt = '';
+    const paint = () => { img.src = window.drawFriend(FRIEND_POSE[f.does] || 'stand', f.wear || []); };
+    if (window.drawFriend) paint();
+    else {
+      const earlier = window.friendsWaiting;
+      window.friendsWaiting = () => { if (earlier) earlier(); if (img.isConnected) paint(); };
+    }
+    return img;
+  }
+  function drawFriends(v) {
+    const list = v.friends || [];
+    $('friends-count').textContent = list.length ? String(list.length) : '';
+    $('friends-empty').hidden = list.length > 0;
+    $('friends-list').replaceChildren(...list.map(f => {
+      const li = document.createElement('li');
+      li.className = 'friend';
+      li.append(friendPicture(f));
+      const head = document.createElement('div');
+      head.className = 'who';
+      const name = document.createElement('b');
+      name.textContent = f.name;
+      const house = document.createElement('span');
+      house.textContent = `House ${f.house}`;
+      head.append(name, house);
+      const line = document.createElement('div');
+      line.className = 'about';
+      line.textContent = `${f.step} · ${HEARTS(f.hearts, v.hearts_max)}`;
+      const now = document.createElement('div');
+      now.className = 'about now';
+      now.textContent = `${f.does} · ${AGO(f.ago)}`;
+      // F033: how its last day went, from the rules. Nothing before its first day.
+      const last = document.createElement('div');
+      last.className = 'about last';
+      last.textContent = f.last || '';
+      last.hidden = !f.last;
+      const gave = gaveNow;
+      const gift = button(gave ? (gave.to === f.id ? 'Sent' : 'Gift') : 'Gift', 'gift', () => {
+        giving = giving === f.id ? null : f.id;
+        drawFriends(v);
+      });
+      gift.disabled = !!gave || !(closetNow && closetNow.owned.length);
+      const text = document.createElement('div');
+      text.className = 'text';
+      text.append(head, line, now, last);
+      li.append(text, gift);
+      if (giving === f.id && !gave) {
+        const row = document.createElement('div');
+        row.className = 'things give';
+        for (const id of closetNow.owned) {
+          const n = ITEMS.items.findIndex(it => it.id === id);
+          if (n < 0) continue;
+          const b = document.createElement('button');
+          b.className = `thing ${RARE[ITEMS.items[n].rare]}`;
+          b.setAttribute('aria-label', `Give ${ITEMS.items[n].name}`);
+          picture(b, n);
+          b.addEventListener('click', async () => {
+            giving = null;
+            await act({action: 'gift', to: f.id, item: id});
+            show('friends');
+          });
+          row.append(b);
+        }
+        li.append(row);
+      }
+      return li;
+    }));
+    // The named ones your Smiski knows, under the players: name, hearts, one line.
+    const named = v.named || [];
+    $('named-top').hidden = named.length === 0;
+    $('named-count').textContent = named.length ? String(named.length) : '';
+    $('named-list').replaceChildren(...named.map(k => {
+      const li = document.createElement('li');
+      li.className = 'known';
+      const head = document.createElement('div');
+      head.className = 'who';
+      const name = document.createElement('b');
+      name.textContent = k.name;
+      const hearts = document.createElement('span');
+      hearts.textContent = HEARTS(k.hearts, v.hearts_max);
+      head.append(name, hearts);
+      const about = document.createElement('div');
+      about.className = 'about';
+      about.textContent = k.about;
+      li.append(head, about);
+      return li;
+    }));
+  }
+
   let tab = 'today';
   async function show(name) {
     tab = name;
@@ -349,6 +470,10 @@
     $('today').hidden = name !== 'today';
     $('story').hidden = name !== 'story';
     $('closet').hidden = name !== 'closet';
+    $('friends').hidden = name !== 'friends';
+    if (name === 'friends') {
+      try { drawFriends(await call('/island/friends')); } catch (e) { oops(e); }
+    }
     if (name !== 'closet') closeReveal();
     oops(null);
     if (name !== 'story') closeFilm();
@@ -365,6 +490,7 @@
   function draw(v) {
     $('status').hidden = true;
     $('tabs').hidden = !v.smiski;
+    gaveNow = v.gave || null;
     if (v.smiski) { drawToday(v); drawCloset(v); } else drawFirst(v);
     if (v.smiski && tab !== 'today') $('today').hidden = true;
   }

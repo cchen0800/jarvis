@@ -570,7 +570,14 @@ export const HOUSES = [
   house(13.2, 4.4, 'cap', 1, 5, 0, BACK), house(16.0, 4.1, 'gable', 1, 0, 2, BACK),
   // the harbour row: two houses that face the sea
   house(3.6, 11.9, 'gable', 1, 3, 5, {shop: 1}), house(6.8, 11.9, 'flat', 2, 4, 1),
+  // the far village's six houses (W001): homes 23 to 28, on the island at
+  // the back. Written where the village was first drawn, moved with onFar.
+  ...[
+    house(-8.8, -46.4, 'gable', 1, 2, 6), house(-5.2, -46.5, 'cap', 1, 5, 2), house(1.4, -46.6, 'peak', 2, 7, 3),
+    house(-8.4, -39.9, 'gable', 1, 0, 1, BACK), house(-3.9, -39.7, 'flat', 2, 3, 5, BACK), house(4.6, -39.9, 'cap', 1, 6, 0, BACK),   // a step in from the hill's foot, so it stands flat
+  ].map(h => ({...h, x: h.x + FAR_MOVE[0], z: h.z + FAR_MOVE[1], far: true})),
 ];
+export const TOWN_HOUSES = 23;   // houses 0 to 22 stand on the town's island; the rest are on other islands
 export const HALL = 0;
 export const HOMES = HOUSES.map((h, i) => i).filter(i => !HOUSES[i].use);
 export const HOUSE = 1.3;   // how big a house is beside a Smiski
@@ -587,16 +594,10 @@ export const LAMPS = [
   ...[[-3.6, -44.5], [-0.4, -44.5], [-8.4, -44.0], [4.0, -44.1], [-13.5, -44.0], [1.2, -37.0]].map(onFar),                              // the far village
   ...[[-14.5, 9.3], [-6, 9.3], [6.6, 9.3], [-19.0, -1.3], [-11.85, -1.3], [-7.0, -1.3], [1.4, -6.4], [7.0, -1.3], [-1.4, -11.6], [1.4, -11.6], [-22.5, -1.4], [-22.5, 1.6], [4.0, 6.2]].map(([x, z]) => [72 + x, 4 + z]),   // the city
 ];
-// The far village's houses. They are closed: nobody lives in them yet, so
-// they are not in HOUSES, and the town's homes stay as they were.
-export const FAR_HOUSES = [
-  {x: -8.8, z: -46.4, turn: 0, kind: 'gable', floors: 1, wall: 2, roof: 6, w: 1.7, d: 1.5, size: 1},
-  {x: -5.2, z: -46.5, turn: 0, kind: 'cap', floors: 1, wall: 5, roof: 2, w: 1.4, d: 1.5, size: 1},
-  {x: 1.4, z: -46.6, turn: 0, kind: 'peak', floors: 2, wall: 7, roof: 3, w: 1.7, d: 1.5, size: 1},
-  {x: -8.4, z: -39.9, turn: Math.PI, kind: 'gable', floors: 1, wall: 0, roof: 1, w: 1.7, d: 1.5, size: 1},
-  {x: -3.9, z: -39.7, turn: Math.PI, kind: 'flat', floors: 2, wall: 3, roof: 5, w: 1.7, d: 1.5, size: 1},
-  {x: 5.6, z: -40.4, turn: Math.PI, kind: 'cap', floors: 1, wall: 6, roof: 0, w: 1.4, d: 1.5, size: 1},
-].map(h => ({...h, x: h.x + FAR_MOVE[0], z: h.z + FAR_MOVE[1]}));
+// The far village's houses: the ones in HOUSES that stand on the far
+// island. Since W001 they are open homes (23 to 28) with doors like the
+// town's; town.js reads this list only to keep bushes and trees off them.
+export const FAR_HOUSES = HOUSES.filter(h => h.far);
 // The far village's own benches, as BENCHES.
 export const FAR_BENCHES = [[-2.0, -41.4, Math.PI, 'fv3', 'fv3'], [7.4, -43.6, Math.PI / 2, 'fv7', 'fv6']].map(onFar);
 // ---- the city (Chris, 2026-10-09: "another big island the same size as
@@ -779,6 +780,8 @@ EDGES.push(
   ['pk1', 'wa1', PATH], ['wa1', 'wa2', 0.25], ['wa2', 'wa3', 0.25], ['wa3', 'fv5', PATH],
   ['fv1', 'fv2', PATH], ['fv2', 'fv3', WAY], ['fv3', 'fv4', WAY], ['fv4', 'fv5', WAY], ['fv5', 'fs0', PATH], ['fs0', 'st3', 0.2],
   ['fv2', 'fv6', PATH], ['fv6', 'fv7', PATH], ['fv3', 'fb0', PATH], ['fb0', 'fb1', WAY], ['fb0', 'fb2', WAY], ['fb1', 'fb2', WAY],
+  // the far village's doors to its lane (W001)
+  ['h23', 'fv5', LANE], ['h24', 'fv4', LANE], ['h25', 'fv2', LANE], ['h26', 'fv4', LANE], ['h27', 'fv3', LANE], ['h28', 'fv6', LANE],
 );
 // The railway as ways: from each platform to the next one, the way the train
 // runs. [from, to, how far along the line that is]. A walk that is shorter
@@ -1018,15 +1021,17 @@ export const CAST = (() => {
   // A home: first each house gets the one who starts nearest to it, then
   // each of the rest gets the nearest house that is not full (four live in
   // a house at most). The Links live in the hall.
-  const room = HOUSES.map(() => 0), far = (who, i) => Math.hypot(HOUSES[i].x - who.x, HOUSES[i].z - who.z);
+  // The 50 live in the town's own houses: the far village's homes (W001)
+  // are kept for players, so a saved town is as it was.
+  const room = HOUSES.map(() => 0), far = (who, i) => Math.hypot(HOUSES[i].x - who.x, HOUSES[i].z - who.z), townHomes = HOMES.filter(i => i < TOWN_HOUSES);
   const homeless = cast.filter(who => who.job !== 'guard' && who.job !== 'ranger');
-  for (const i of HOMES) {
+  for (const i of townHomes) {
     const who = homeless.filter(w => w.home === 0).sort((a, b) => far(a, i) - far(b, i))[0];
     if (who) { who.home = i; room[i]++; }
   }
   for (const who of homeless) {
     if (who.home) continue;
-    who.home = [...HOMES].sort((a, b) => far(who, a) - far(who, b)).find(i => room[i] < 4);
+    who.home = [...townHomes].sort((a, b) => far(who, a) - far(who, b)).find(i => room[i] < 4);
     room[who.home]++;
   }
   // Friends: the ones it lives with, and two from the rest of the town.
@@ -1055,7 +1060,7 @@ const SOLIDS = [[...TOWER, 0.6, 'tower'], [...LIGHT, 0.8, 'lighthouse'], [...PEA
   ...LAMPS.map(([x, z]) => [x, z, 0.3, 'lamp']), ...STALLS.map(([x, z]) => [x, z, 0.75, 'stall']),
   [...PLAY.slide, 0.8, 'slide'], [...PLAY.sand, 0.7, 'sandbox'], ...BENCHES.map(([x, z]) => [x, z, 0.3, 'bench']),
   [BANDED.x, BANDED.z, BANDED.wide * 0.72, 'banded house'], [...BANDED.rocks, 0.9, 'rocks'], [...bandedAt(...BANDED.lounge), 0.85, 'lounge'], ...BANDED.benches.map(([x, z]) => [x, z, 0.3, 'bench']),
-  ...FAR_HOUSES.map(h => [h.x, h.z, 1.15 * HOUSE * h.size, 'far house']), ...FAR_BENCHES.map(([x, z]) => [x, z, 0.3, 'bench']),
+  ...FAR_BENCHES.map(([x, z]) => [x, z, 0.3, 'bench']),   // the far village's houses are in HOUSES (inHouseAt) since W001
   [...cityAt(...CITY.tower), 1.35, 'tall tower'], ...CITY.cafe.map(([x, z]) => [...cityAt(x, z), 0.55, 'café table']), ...CITY_BENCHES.map(([x, z]) => [x, z, 0.3, 'bench'])];
 const solidAt = (x, z, skip) => SOLIDS.find(([sx, sz, r, n]) => n !== skip && Math.hypot(x - sx, z - sz) < r) || cityBlockAt(x, z);
 const inField = (x, z) => FIELDS.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1);

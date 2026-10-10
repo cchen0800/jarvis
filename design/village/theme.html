@@ -276,7 +276,7 @@ said.className = 'sk-name sk-line'; said.style.fontSize = game.LINE.font + 'px';
 holder.append(said);
 function seek() {
   const f = play.find();
-  if (f) { view.find(() => play.spot(f.body), f.wait); said.textContent = f.line; }
+  if (f) { view.find(() => play.spot(f.body), f.wait, f.group ? () => f.group.map(b => play.spot(b)) : null); said.textContent = f.line; }
 }
 // While the stick walks your Smiski, the camera follows it as Find does, and
 // flies back to its circle 8 seconds after the last push (close.js FOLLOW).

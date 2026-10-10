@@ -1228,7 +1228,14 @@ const HOUSES = [
   house(13.2, 4.4, 'cap', 1, 5, 0, BACK), house(16.0, 4.1, 'gable', 1, 0, 2, BACK),
   // the harbour row: two houses that face the sea
   house(3.6, 11.9, 'gable', 1, 3, 5, {shop: 1}), house(6.8, 11.9, 'flat', 2, 4, 1),
+  // the far village's six houses (W001): homes 23 to 28, on the island at
+  // the back. Written where the village was first drawn, moved with onFar.
+  ...[
+    house(-8.8, -46.4, 'gable', 1, 2, 6), house(-5.2, -46.5, 'cap', 1, 5, 2), house(1.4, -46.6, 'peak', 2, 7, 3),
+    house(-8.4, -39.9, 'gable', 1, 0, 1, BACK), house(-3.9, -39.7, 'flat', 2, 3, 5, BACK), house(4.6, -39.9, 'cap', 1, 6, 0, BACK),   // a step in from the hill's foot, so it stands flat
+  ].map(h => ({...h, x: h.x + FAR_MOVE[0], z: h.z + FAR_MOVE[1], far: true})),
 ];
+const TOWN_HOUSES = 23;   // houses 0 to 22 stand on the town's island; the rest are on other islands
 const HALL = 0;
 const HOMES = HOUSES.map((h, i) => i).filter(i => !HOUSES[i].use);
 const HOUSE = 1.3;   // how big a house is beside a Smiski
@@ -1245,16 +1252,10 @@ const LAMPS = [
   ...[[-3.6, -44.5], [-0.4, -44.5], [-8.4, -44.0], [4.0, -44.1], [-13.5, -44.0], [1.2, -37.0]].map(onFar),                              // the far village
   ...[[-14.5, 9.3], [-6, 9.3], [6.6, 9.3], [-19.0, -1.3], [-11.85, -1.3], [-7.0, -1.3], [1.4, -6.4], [7.0, -1.3], [-1.4, -11.6], [1.4, -11.6], [-22.5, -1.4], [-22.5, 1.6], [4.0, 6.2]].map(([x, z]) => [72 + x, 4 + z]),   // the city
 ];
-// The far village's houses. They are closed: nobody lives in them yet, so
-// they are not in HOUSES, and the town's homes stay as they were.
-const FAR_HOUSES = [
-  {x: -8.8, z: -46.4, turn: 0, kind: 'gable', floors: 1, wall: 2, roof: 6, w: 1.7, d: 1.5, size: 1},
-  {x: -5.2, z: -46.5, turn: 0, kind: 'cap', floors: 1, wall: 5, roof: 2, w: 1.4, d: 1.5, size: 1},
-  {x: 1.4, z: -46.6, turn: 0, kind: 'peak', floors: 2, wall: 7, roof: 3, w: 1.7, d: 1.5, size: 1},
-  {x: -8.4, z: -39.9, turn: Math.PI, kind: 'gable', floors: 1, wall: 0, roof: 1, w: 1.7, d: 1.5, size: 1},
-  {x: -3.9, z: -39.7, turn: Math.PI, kind: 'flat', floors: 2, wall: 3, roof: 5, w: 1.7, d: 1.5, size: 1},
-  {x: 5.6, z: -40.4, turn: Math.PI, kind: 'cap', floors: 1, wall: 6, roof: 0, w: 1.4, d: 1.5, size: 1},
-].map(h => ({...h, x: h.x + FAR_MOVE[0], z: h.z + FAR_MOVE[1]}));
+// The far village's houses: the ones in HOUSES that stand on the far
+// island. Since W001 they are open homes (23 to 28) with doors like the
+// town's; town.js reads this list only to keep bushes and trees off them.
+const FAR_HOUSES = HOUSES.filter(h => h.far);
 // The far village's own benches, as BENCHES.
 const FAR_BENCHES = [[-2.0, -41.4, Math.PI, 'fv3', 'fv3'], [7.4, -43.6, Math.PI / 2, 'fv7', 'fv6']].map(onFar);
 // ---- the city (Chris, 2026-10-09: "another big island the same size as
@@ -1437,6 +1438,8 @@ EDGES.push(
   ['pk1', 'wa1', PATH], ['wa1', 'wa2', 0.25], ['wa2', 'wa3', 0.25], ['wa3', 'fv5', PATH],
   ['fv1', 'fv2', PATH], ['fv2', 'fv3', WAY], ['fv3', 'fv4', WAY], ['fv4', 'fv5', WAY], ['fv5', 'fs0', PATH], ['fs0', 'st3', 0.2],
   ['fv2', 'fv6', PATH], ['fv6', 'fv7', PATH], ['fv3', 'fb0', PATH], ['fb0', 'fb1', WAY], ['fb0', 'fb2', WAY], ['fb1', 'fb2', WAY],
+  // the far village's doors to its lane (W001)
+  ['h23', 'fv5', LANE], ['h24', 'fv4', LANE], ['h25', 'fv2', LANE], ['h26', 'fv4', LANE], ['h27', 'fv3', LANE], ['h28', 'fv6', LANE],
 );
 // The railway as ways: from each platform to the next one, the way the train
 // runs. [from, to, how far along the line that is]. A walk that is shorter
@@ -1676,15 +1679,17 @@ const CAST = (() => {
   // A home: first each house gets the one who starts nearest to it, then
   // each of the rest gets the nearest house that is not full (four live in
   // a house at most). The Links live in the hall.
-  const room = HOUSES.map(() => 0), far = (who, i) => Math.hypot(HOUSES[i].x - who.x, HOUSES[i].z - who.z);
+  // The 50 live in the town's own houses: the far village's homes (W001)
+  // are kept for players, so a saved town is as it was.
+  const room = HOUSES.map(() => 0), far = (who, i) => Math.hypot(HOUSES[i].x - who.x, HOUSES[i].z - who.z), townHomes = HOMES.filter(i => i < TOWN_HOUSES);
   const homeless = cast.filter(who => who.job !== 'guard' && who.job !== 'ranger');
-  for (const i of HOMES) {
+  for (const i of townHomes) {
     const who = homeless.filter(w => w.home === 0).sort((a, b) => far(a, i) - far(b, i))[0];
     if (who) { who.home = i; room[i]++; }
   }
   for (const who of homeless) {
     if (who.home) continue;
-    who.home = [...HOMES].sort((a, b) => far(who, a) - far(who, b)).find(i => room[i] < 4);
+    who.home = [...townHomes].sort((a, b) => far(who, a) - far(who, b)).find(i => room[i] < 4);
     room[who.home]++;
   }
   // Friends: the ones it lives with, and two from the rest of the town.
@@ -1713,7 +1718,7 @@ const SOLIDS = [[...TOWER, 0.6, 'tower'], [...LIGHT, 0.8, 'lighthouse'], [...PEA
   ...LAMPS.map(([x, z]) => [x, z, 0.3, 'lamp']), ...STALLS.map(([x, z]) => [x, z, 0.75, 'stall']),
   [...PLAY.slide, 0.8, 'slide'], [...PLAY.sand, 0.7, 'sandbox'], ...BENCHES.map(([x, z]) => [x, z, 0.3, 'bench']),
   [BANDED.x, BANDED.z, BANDED.wide * 0.72, 'banded house'], [...BANDED.rocks, 0.9, 'rocks'], [...bandedAt(...BANDED.lounge), 0.85, 'lounge'], ...BANDED.benches.map(([x, z]) => [x, z, 0.3, 'bench']),
-  ...FAR_HOUSES.map(h => [h.x, h.z, 1.15 * HOUSE * h.size, 'far house']), ...FAR_BENCHES.map(([x, z]) => [x, z, 0.3, 'bench']),
+  ...FAR_BENCHES.map(([x, z]) => [x, z, 0.3, 'bench']),   // the far village's houses are in HOUSES (inHouseAt) since W001
   [...cityAt(...CITY.tower), 1.35, 'tall tower'], ...CITY.cafe.map(([x, z]) => [...cityAt(x, z), 0.55, 'café table']), ...CITY_BENCHES.map(([x, z]) => [x, z, 0.3, 'bench'])];
 const solidAt = (x, z, skip) => SOLIDS.find(([sx, sz, r, n]) => n !== skip && Math.hypot(x - sx, z - sz) < r) || cityBlockAt(x, z);
 const inField = (x, z) => FIELDS.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
@@ -1753,7 +1758,7 @@ function wayWrong(ax, az, bx, bz, skipHouses = [], skipSolid) {
   return null;
 }
 
-return {TALL, SIZE, SEA, QUAY, TOP, LAND, shore, sand, howFarOut, COAST, GRASS, WATER, BOLLARDS, ROCKS, coast, KNOLLS, STEPS, PIER, BOATS, HULL, soil, TIERS, tierOf, inTier, rim, rimAt, tierAt, STAIRS, BRIDGE, BANDED, bandedAt, ISLES, isleOf, ISLE_WATER, isleShore, isleSand, isleOut, isleAt, isleSoil, landAt, RING, PLATFORM, DECKS, deckOf, deckAt, RAILWAY, TRACK, railAt, TRAIN, onRail, STATIONS, stationOf, seatAt, high, POND, RIVER, POOLS, waterAt, TOWER, LIGHT, PEAK, MILL, ISLETS, HILL, HILL_MOVE, hillMove, TILT, ORBIT, extent, MIDDLE, MAIN, CROSS, UPPER, PROM, SQUARE, SKATE, RAMP, RAIL, STALLS, PLAY, FIELDS, FENCES, HOUSES, HALL, HOMES, HOUSE, DOOR, LAMPS, FAR_HOUSES, FAR_BENCHES, cityAt, CITY, CITY_BLOCKS, BENCHES, SEAT, doorOf, DOORS, NODES, EDGES, RAILS, STREETS, PARK, PLACES, SANDS, LAWNS, CITY_BENCHES, ISLE_SANDS, ISLE_LAWNS, RINGS, RESTS, PACKS, STARTS, dice, HAUNTS, HAUNT_STARTS, CAST, STAIR, wrongAt, wayWrong};
+return {TALL, SIZE, SEA, QUAY, TOP, LAND, shore, sand, howFarOut, COAST, GRASS, WATER, BOLLARDS, ROCKS, coast, KNOLLS, STEPS, PIER, BOATS, HULL, soil, TIERS, tierOf, inTier, rim, rimAt, tierAt, STAIRS, BRIDGE, BANDED, bandedAt, ISLES, isleOf, ISLE_WATER, isleShore, isleSand, isleOut, isleAt, isleSoil, landAt, RING, PLATFORM, DECKS, deckOf, deckAt, RAILWAY, TRACK, railAt, TRAIN, onRail, STATIONS, stationOf, seatAt, high, POND, RIVER, POOLS, waterAt, TOWER, LIGHT, PEAK, MILL, ISLETS, HILL, HILL_MOVE, hillMove, TILT, ORBIT, extent, MIDDLE, MAIN, CROSS, UPPER, PROM, SQUARE, SKATE, RAMP, RAIL, STALLS, PLAY, FIELDS, FENCES, HOUSES, TOWN_HOUSES, HALL, HOMES, HOUSE, DOOR, LAMPS, FAR_HOUSES, FAR_BENCHES, cityAt, CITY, CITY_BLOCKS, BENCHES, SEAT, doorOf, DOORS, NODES, EDGES, RAILS, STREETS, PARK, PLACES, SANDS, LAWNS, CITY_BENCHES, ISLE_SANDS, ISLE_LAWNS, RINGS, RESTS, PACKS, STARTS, dice, HAUNTS, HAUNT_STARTS, CAST, STAIR, wrongAt, wayWrong};
 })();
 const close = (() => {
 // The close camera. "Find" on the phone, and later a moment of the day, flies
@@ -1781,7 +1786,7 @@ const close = (() => {
 //                            stick walks (T031d): it stays while `wait()` is
 //                            true, and flies back FOLLOW.stay seconds after
 //                            the last push; `out()` is true once it flies back
-const {HOUSES, HOUSE, TOWER, LIGHT, MILL, TIERS, KNOLLS, PIER, BRIDGE, high, BANDED, FAR_HOUSES, CITY, cityAt} = plan;
+const {HOUSES, HOUSE, TOWER, LIGHT, MILL, TIERS, KNOLLS, PIER, BRIDGE, high, BANDED, FAR_HOUSES, CITY, cityAt, ORBIT} = plan;
 
 const DEG = Math.PI / 180;
 
@@ -1944,15 +1949,92 @@ function inTheWay(pose, pad = 0) {
 // The close pose for a Smiski whose feet are at `spot`: the turn nearest to
 // `turn` from which the camera sees it clear, steeper when nothing is
 // clear, and from above at `turn` as the last way. `pad` as in `inside`.
-function closeAt(spot, turn, pad = 0, o = CLOSE) {
+// `pts` is the group's feet (W002c): a turn from which no one of them stands
+// behind another comes first, and a turn that only sees the middle clear is
+// the fallback.
+function closeAt(spot, turn, pad = 0, o = CLOSE, pts = null) {
   const aim = [spot[0], spot[1] + o.up, spot[2]];
-  const top = o.steep ?? 80;
-  for (const tilt of [o.tilt, o.tilt + 14, o.tilt + 28, 66, 80]) {
-    if (tilt > top) continue;
+  const top = o.steep ?? 80, far = pts ? fit(pts, o) : o.far;
+  for (const need of pts && pts.length > 1 ? [true, false] : [false]) {
+    for (const tilt of [o.tilt, o.tilt + 14, o.tilt + 28, 66, 80]) {
+      if (tilt > top) continue;
+      for (let d = 0; d <= 180; d += 15) {
+        for (const s of d ? [d, -d] : [0]) {
+          const pose = {turn: turn + s, tilt, far, aim};
+          if (clear(pose, pad) && (!need || apart(pose, pts, 1.1))) return pose;
+        }
+      }
+    }
+  }
+  return lastWay(aim, turn, top, pad, {...o, far});
+}
+
+// A group in the close camera (W002c): the camera aims at the middle of
+// the group's feet, stands off far enough that the whole group fits in
+// the picture, and takes a turn from which no one stands behind another.
+// The lens (ORBIT.lens in plan.js) sees its degrees top to bottom and 16:9
+// across; the group keeps to the middle `fill` of each.
+
+function middle(pts) {
+  return pts[0].map((_, j) => pts.reduce((s, p) => s + p[j], 0) / pts.length);
+}
+
+// Where a point sits in the picture from `pose`: [across, down, depth],
+// across and down as a share of half the picture (1 is its edge), depth
+// in units from the eye.
+function seen(pose, [x, y, z]) {
+  const e = eye(pose), f = pose.aim.map((v, j) => v - e[j]), fl = Math.hypot(...f);
+  const d = f.map(v => v / fl), r = [d[2], 0, -d[0]], rl = Math.hypot(r[0], r[2]);
+  r[0] /= rl; r[2] /= rl;
+  const u = [r[1] * d[2] - r[2] * d[1], r[2] * d[0] - r[0] * d[2], r[0] * d[1] - r[1] * d[0]];
+  const v = [x - e[0], y - e[1], z - e[2]], depth = v[0] * d[0] + v[1] * d[1] + v[2] * d[2];
+  const tanV = Math.tan(ORBIT.lens * Math.PI / 360), tanH = tanV * 16 / 9;
+  return [(v[0] * r[0] + v[1] * r[1] + v[2] * r[2]) / depth / tanH, -(v[0] * u[0] + v[1] * u[1] + v[2] * u[2]) / depth / tanV, depth];
+}
+
+// How far off the camera stands so that every point of the group is
+// within FILL of the picture's middle, never nearer than `o.far`.
+function fit(pts, o = CLOSE) {
+  if (!pts || pts.length < 2) return o.far;
+  const aim = middle(pts).map((v, j) => j === 1 ? v + o.up : v);
+  let far = o.far;
+  for (let i = 0; i < 6; i++) {
+    const pose = {turn: 0, tilt: o.tilt, far, aim};
+    const most = Math.max(...pts.map(p => { const [a, d] = seen(pose, [p[0], p[1] + 0.4, p[2]]); return Math.max(Math.abs(a), Math.abs(d)); }));
+    if (most <= GROUP.fill) break;
+    far *= most / GROUP.fill;
+  }
+  return Math.min(far, 3 * o.far);
+}
+
+// Does no one of the group stand behind another from `pose`? Two bodies
+// hide each other when their middles are within GROUP.gap of each other
+// across the picture and GROUP.tall up it, in units at the aim's depth (a
+// body is about half a unit wide and a unit tall). `margin` over 1 asks
+// for more room: the camera picks its turn with 1.1 (three who sit 0.6 apart still
+// pass face on), so the turn it picks
+// still passes once the flight has eased in.
+const GROUP = {fill: 0.6, gap: 0.5, tall: 0.9};
+function apart(pose, pts, margin = 1) {
+  const spots = pts.map(p => { const [a, d] = seen(pose, [p[0], p[1] + 0.4, p[2]]); const k = Math.tan(ORBIT.lens * Math.PI / 360) * pose.far; return [a * k * 16 / 9, d * k]; });
+  for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) {
+    const dx = (spots[i][0] - spots[j][0]) / (GROUP.gap * margin), dy = (spots[i][1] - spots[j][1]) / (GROUP.tall * margin);
+    if (dx * dx + dy * dy < 1) return false;
+  }
+  return true;
+}
+
+// The last way, when no side is clear: from above at `top`, the turn
+// nearest to `turn` whose eye is outside every block (FD005: in the city,
+// straight above at 14 away can be inside the tall tower or the glass
+// building). If every turn at `far` is inside something, the camera goes
+// further off, up to twice as far, until its eye is out.
+function lastWay(aim, turn, top, pad, o) {
+  for (let far = o.far; far <= 2 * o.far + 0.01; far += 2) {
     for (let d = 0; d <= 180; d += 15) {
       for (const s of d ? [d, -d] : [0]) {
-        const pose = {turn: turn + s, tilt, far: o.far, aim};
-        if (clear(pose, pad)) return pose;
+        const pose = {turn: turn + s, tilt: top, far, aim};
+        if (!inside(eye(pose), pad)) return pose;
       }
     }
   }
@@ -2010,7 +2092,9 @@ function makeBack(from, o = PLACE) {
   };
 }
 
-function makeClose(spot, o = CLOSE, from = null, wait = null) {
+// `group`, when given, returns the feet of every Smiski in the group (yours
+// too); the camera then aims at their middle and holds them all (W002c).
+function makeClose(spot, o = CLOSE, from = null, wait = null, group = null) {
   let t = 0, near = null, low = o.tilt, waited = 0;
   let held = null, go = [0, 0, 0], lift = 0;   // with `smooth`: the aim that glides, its speed, and the tilt's
   let swing = null;   // the turn the camera is turning round to, kept while it stays clear
@@ -2030,14 +2114,15 @@ function makeClose(spot, o = CLOSE, from = null, wait = null) {
       // clear. It looks with each house a unit wider and taller than it is,
       // so it rises before the house is in the way. Going up never takes it
       // into a house, where turning round could.
-      const at = spot();
+      const pts = group ? group() : null, at = pts && pts.length > 1 ? middle(pts) : spot();
       let aim = [at[0], at[1] + o.up, at[2]];
       if (o.smooth) {
         if (!held) held = aim;
         else for (let j = 0; j < 3; j++) [held[j], go[j]] = glide(held[j], go[j], aim[j], o.smooth.aim, dt, o.smooth.rate);
         aim = held.slice();
       }
-      if (!near) { near = closeAt(at, (from || circle).turn, 1, o); low = near.tilt; }
+      if (!near) { near = closeAt(at, (from || circle).turn, 1, o, pts); low = near.tilt; }
+      else if (pts && pts.length > 1) near.far = fit(pts, o);
       let goal = near.tilt;
       const top = o.steep ?? 80, sees = tilt => clear({...near, tilt, aim}, 1);
       if (!sees(near.tilt)) { goal = top; for (let tilt = near.tilt + 4; tilt < top; tilt += 4) if (sees(tilt)) { goal = tilt; break; } }
@@ -2056,7 +2141,7 @@ function makeClose(spot, o = CLOSE, from = null, wait = null) {
       // chose while that side stays clear; it does not swing to and fro.
       if (near.tilt >= Math.min(66, top) - 1 && !sees(near.tilt)) {
         if (swing === null || !clear({...near, turn: swing}, 0)) {
-          swing = closeAt(at, near.turn, 1, o).turn;
+          swing = closeAt(at, near.turn, 1, o, pts).turn;
           if (!clear({...near, turn: swing}, 0)) find: for (let d = 15; d <= 180; d += 15) for (const s of [d, -d]) if (clear({...near, turn: near.turn + s}, 0)) { swing = near.turn + s; break find; }
         }
         const d = ((swing - near.turn) % 360 + 540) % 360 - 180;
@@ -2078,7 +2163,7 @@ function makeClose(spot, o = CLOSE, from = null, wait = null) {
   };
 }
 
-return {CLOSE, PLACE, FOLLOW, glide, BLOCKS, eye, ROOF, TREES, plant, inside, clear, treeInTheWay, inTheWay, closeAt, blend, closeK, round, makeBack, makeClose};
+return {CLOSE, PLACE, FOLLOW, glide, BLOCKS, eye, ROOF, TREES, plant, inside, clear, treeInTheWay, inTheWay, closeAt, middle, seen, fit, GROUP, apart, blend, closeK, round, makeBack, makeClose};
 })();
 const orbit = (() => {
 // The camera of the Smiski island. It circles the island, slowly, and looks
@@ -2415,7 +2500,7 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
       // `now` puts the camera there at once, for a picture or a check.
       if (o.now) { Object.assign(at, goal); speed.turn = speed.tilt = speed.zoom = 0; focus ? turned() : place(); }
     },
-    find(spot, wait) { start(from => makeClose(spot, undefined, from, wait)); },
+    find(spot, wait, group = null) { start(from => makeClose(spot, undefined, from, wait, group)); },
     fly(to) { start(from => makeClose(() => to, PLACE, from)); },
     follow(spot, wait) {
       if (flight?.follow && !flight.out()) return;
@@ -4086,13 +4171,9 @@ function buildTown(pal, {clouds = true, map = 3400} = {}) {
     }
   }
 
-  // ---- the far village: six closed houses with stones to the lane ----
-  FAR_HOUSES.forEach((b, i) => {
-    building(b, HOUSES.length + i, true);
-    const k = HOUSE * b.size, way = Math.cos(b.turn), front = (b.kind === 'cap' ? 0.7 : b.d / 2) * k, dx = (b.kind === 'cap' ? 0 : -0.3) * k * way;
-    for (let z = b.z + way * (front + 0.45), n = 0; Math.abs(z - NODES.fv3[1]) > 0.75 && n < 12; z += way * 0.62, n++)
-      town.add(solid(new THREE.CylinderGeometry(0.22, 0.25, 0.06, 16), M(pal.stone, {rim: 0}), b.x + dx + (rnd2() - 0.5) * 0.1, 0.03, z));
-  });
+  // The far village's six houses are homes 23 to 28 of HOUSES since W001:
+  // built above with the town's, each with a door, windows and stones to
+  // its lane.
 
   // ---- on the two islands: a few trees (Chris: "not too much forest"), bushes, flowers, palms at the sand, a sunshade ----
   const inBanded = (x, z, m) => {
@@ -4910,6 +4991,118 @@ function makeCat(seed = 7) {
 
 return {CAT, makeCat};
 })();
+const items = (() => {
+// The 100 things a Smiski can collect (Chris, 2026-10-09: "build all the cool
+// artifacts that we can collect i want like 100 of them with different
+// rarities", "rolling for outfits and cool new stuff like skateboards, light
+// sabers, and outfits").
+//
+// This file is the one list. It holds no drawing, so it loads in Node:
+// `node design/village/items_json.mjs` writes it out for the rules
+// (design/village/story/items.json, read by homectl/island.py) and for the
+// phone's page (web/island-items.js). gear.js draws each `kind`.
+//
+// A row: [id, name, slot, kind, rarity, colour, second colour, more].
+//   id      never changes once a player may own it: a saved closet holds ids
+//   slot    where it goes. A Smiski wears one thing in each slot.
+//   kind    the shape gear.js builds, or a piece of clothing built into every
+//           figure (CLOTH below): that one only takes the colour
+//   rarity  0 common, 1 uncommon, 2 rare, 3 epic, 4 legendary
+const RARITIES = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'];
+// How often a roll gives each rarity, in parts of 1000 (homectl/island.py).
+const ODDS = [560, 270, 120, 42, 8];
+const SLOTS = ['head', 'face', 'neck', 'top', 'back', 'hand', 'ride', 'shoes', 'friend'];
+// Kinds that are clothing grown with the figure (smiski.js CLOTHES and
+// EXTRAS, PACKS in plan.js): [the pieces it puts on, which take the colour].
+const CLOTH = {
+  tee: ['tee'], hoodie: ['hoodie'], beanie: ['beanie', 'cuff'], kicks: ['shoes', 'soles'], chain: ['chain'],
+};
+
+const ROWS = [
+  // ---- tops
+  ['tee-sun', 'Sunny Tee', 'top', 'tee', 0, '#f2c53d'], ['tee-cherry', 'Cherry Tee', 'top', 'tee', 0, '#c0392b'],
+  ['tee-ocean', 'Ocean Tee', 'top', 'tee', 0, '#24406e'], ['tee-mint', 'Mint Tee', 'top', 'tee', 0, '#2f9f8a'],
+  ['tee-grape', 'Grape Tee', 'top', 'tee', 0, '#7a5bd0'], ['tee-gum', 'Bubblegum Tee', 'top', 'tee', 0, '#ef8fb0'],
+  ['tee-cloud', 'Cloud Tee', 'top', 'tee', 0, '#f4f1ea'], ['tee-moss', 'Moss Tee', 'top', 'tee', 0, '#6f8f3a'],
+  ['hood-night', 'Midnight Hoodie', 'top', 'hoodie', 0, '#26272d'], ['hood-ember', 'Ember Hoodie', 'top', 'hoodie', 0, '#e4572e'],
+  ['hood-lagoon', 'Lagoon Hoodie', 'top', 'hoodie', 0, '#2f6f6a'], ['hood-royal', 'Royal Hoodie', 'top', 'hoodie', 0, '#5b3fb0'],
+  ['hood-storm', 'Storm Hoodie', 'top', 'hoodie', 0, '#8a8f98'], ['hood-sakura', 'Sakura Hoodie', 'top', 'hoodie', 1, '#f4a6c0'],
+  ['hood-honey', 'Honey Hoodie', 'top', 'hoodie', 1, '#f0a83c'], ['hood-snow', 'Snow Hoodie', 'top', 'hoodie', 1, '#fbfaf5'],
+  // ---- shoes
+  ['kicks-white', 'White Kicks', 'shoes', 'kicks', 0, '#f4f1ea', '#d9382c'], ['kicks-black', 'Black Kicks', 'shoes', 'kicks', 0, '#20222a', '#f4f1ea'],
+  ['kicks-red', 'Red Kicks', 'shoes', 'kicks', 0, '#d9382c', '#f4f1ea'], ['kicks-gold', 'Gold Kicks', 'shoes', 'kicks', 2, '#e9b83a', '#fff3c4'],
+  // ---- heads
+  ['beanie-tomato', 'Tomato Beanie', 'head', 'beanie', 0, '#e4572e'], ['beanie-mustard', 'Mustard Beanie', 'head', 'beanie', 0, '#f2c53d'],
+  ['beanie-ink', 'Ink Beanie', 'head', 'beanie', 0, '#26272d'], ['beanie-plum', 'Plum Beanie', 'head', 'beanie', 0, '#7a5bd0'],
+  ['party-red', 'Red Party Hat', 'head', 'party', 0, '#e4572e', '#f2c53d'], ['party-blue', 'Blue Party Hat', 'head', 'party', 0, '#3f7fd6', '#f4f1ea'],
+  ['party-pink', 'Pink Party Hat', 'head', 'party', 0, '#ef8fb0', '#7a5bd0'],
+  ['cap-teal', 'Teal Cap', 'head', 'cap', 0, '#18b7a0', '#f4f1ea'], ['cap-red', 'Red Cap', 'head', 'cap', 0, '#d9382c', '#20222a'],
+  ['cap-black', 'Black Cap', 'head', 'cap', 1, '#20222a', '#e9b83a'],
+  ['straw', 'Straw Hat', 'head', 'brim', 1, '#e9c46a', '#c0392b', {wide: 0.3, tall: 0.11}],
+  ['cowboy', 'Cowboy Hat', 'head', 'brim', 1, '#8a5a34', '#e9c46a', {wide: 0.33, tall: 0.15, curl: 1}],
+  ['top-hat', 'Top Hat', 'head', 'tophat', 1, '#20222a', '#c0392b'], ['magic-hat', 'Magician Hat', 'head', 'tophat', 2, '#3a2a6b', '#e9b83a'],
+  ['chef', 'Chef Hat', 'head', 'chef', 1, '#fbfaf5'], ['wizard', 'Wizard Hat', 'head', 'wizard', 2, '#2a4fb0', '#f2c53d'],
+  ['witch', 'Witch Hat', 'head', 'wizard', 2, '#2a2433', '#7a5bd0', {brim: 1}], ['propeller', 'Propeller Cap', 'head', 'propeller', 2, '#3f7fd6', '#d9382c'],
+  ['ears-cat', 'Cat Ears', 'head', 'ears', 1, '#26272d', '#ef8fb0', {sharp: 1}], ['ears-fox', 'Fox Ears', 'head', 'ears', 1, '#e07b2c', '#fbfaf5', {sharp: 1}],
+  ['ears-bear', 'Bear Ears', 'head', 'ears', 1, '#8a5a34', '#e9c9a0'], ['ears-bunny', 'Bunny Ears', 'head', 'ears', 2, '#fbfaf5', '#ef8fb0', {long: 1}],
+  ['horns', 'Little Horns', 'head', 'horns', 2, '#c0392b'], ['viking', 'Viking Helmet', 'head', 'viking', 2, '#9aa3ad', '#f4f1ea'],
+  ['pirate', 'Pirate Hat', 'head', 'pirate', 2, '#20222a', '#f4f1ea'], ['mushroom', 'Mushroom Cap', 'head', 'mushroom', 2, '#d9382c', '#fbfaf5'],
+  ['flowers', 'Flower Crown', 'head', 'flowers', 1, '#ef8fb0', '#f2c53d'], ['space', 'Space Helmet', 'head', 'space', 3, '#f4f1ea', '#3f7fd6'],
+  ['halo', 'Halo', 'head', 'halo', 3, '#ffe27a'], ['crown-silver', 'Silver Crown', 'head', 'crown', 3, '#c9ced6', '#3f7fd6'],
+  ['crown-gold', 'Crown of the Island', 'head', 'crown', 4, '#f0bd3a', '#d9382c'], ['tj-hat', 'TJ on Your Head', 'head', 'cat', 4, '#fbfaf5', '#26272d'],
+  // ---- faces
+  ['specs', 'Round Glasses', 'face', 'specs', 0, '#26272d'], ['shades', 'Sunglasses', 'face', 'shades', 1, '#20222a'],
+  ['shades-heart', 'Heart Glasses', 'face', 'shades', 1, '#ef5f8f', '', {heart: 1}], ['patch', 'Eye Patch', 'face', 'patch', 1, '#20222a'],
+  ['monocle', 'Monocle', 'face', 'monocle', 2, '#e9b83a'], ['shades-star', 'Star Shades', 'face', 'shades', 2, '#f2c53d', '', {star: 1}],
+  ['visor', 'Laser Visor', 'face', 'visor', 3, '#ff3b3b'],
+  // ---- necks
+  ['scarf-red', 'Red Scarf', 'neck', 'scarf', 0, '#d9382c'], ['scarf-blue', 'Blue Scarf', 'neck', 'scarf', 0, '#3f7fd6'],
+  ['scarf-green', 'Green Scarf', 'neck', 'scarf', 0, '#4f9d3f'], ['scarf-stripe', 'Stripy Scarf', 'neck', 'scarf', 1, '#f2c53d', '#26272d'],
+  ['bow-red', 'Red Bow Tie', 'neck', 'bow', 0, '#c0392b'], ['bow-black', 'Black Bow Tie', 'neck', 'bow', 1, '#20222a'],
+  ['chain-gold', 'Gold Chain', 'neck', 'chain', 1, '#e9b83a'], ['lei', 'Flower Necklace', 'neck', 'lei', 1, '#ef8fb0', '#f2c53d'],
+  ['medal-bronze', 'Bronze Medal', 'neck', 'medal', 1, '#c98a4b', '#3f7fd6'], ['medal-silver', 'Silver Medal', 'neck', 'medal', 2, '#c9ced6', '#d9382c'],
+  ['medal-gold', 'Gold Medal', 'neck', 'medal', 3, '#f0bd3a', '#7a5bd0'],
+  // ---- backs
+  ['pack-red', 'Red Backpack', 'back', 'backpack', 0, '#d9382c', '#f2c53d'], ['pack-blue', 'Blue Backpack', 'back', 'backpack', 0, '#3f7fd6', '#f4f1ea'],
+  ['shell', 'Turtle Shell', 'back', 'shell', 1, '#4f9d3f', '#2f6f3a'], ['cape-red', 'Red Cape', 'back', 'cape', 1, '#d9382c'],
+  ['cape-blue', 'Blue Cape', 'back', 'cape', 1, '#2a4fb0'], ['cape-hero', 'Hero Cape', 'back', 'cape', 2, '#5b3fb0', '#f0bd3a'],
+  ['guitar', 'Guitar', 'back', 'guitar', 2, '#e07b2c', '#fbfaf5'], ['wings-bat', 'Bat Wings', 'back', 'wings', 2, '#3a2a4a', '', {bat: 1}],
+  ['wings-fly', 'Butterfly Wings', 'back', 'wings', 2, '#f08a3c', '#26272d', {round: 1}], ['cape-night', 'Night Cape', 'back', 'cape', 3, '#1b1f3a', '#ffe27a', {stars: 1}],
+  ['jetpack', 'Jetpack', 'back', 'jetpack', 3, '#c9ced6', '#ff8a2a'], ['wings-angel', 'Angel Wings', 'back', 'wings', 3, '#fbfaf5'],
+  ['wings-dragon', 'Dragon Wings', 'back', 'wings', 4, '#c0392b', '#f0bd3a', {bat: 1, big: 1}],
+  // ---- hands
+  ['flower', 'Flower', 'hand', 'flower', 0, '#ef8fb0', '#f2c53d'], ['lolly-red', 'Cherry Lolly', 'hand', 'lolly', 0, '#d9382c', '#fbfaf5'],
+  ['lolly-blue', 'Berry Lolly', 'hand', 'lolly', 0, '#3f7fd6', '#fbfaf5'], ['cone-pink', 'Strawberry Cone', 'hand', 'icecream', 0, '#f4a6c0'],
+  ['cone-mint', 'Mint Cone', 'hand', 'icecream', 0, '#a8e0c4'], ['flag-red', 'Red Flag', 'hand', 'flag', 0, '#d9382c'],
+  ['flag-blue', 'Blue Flag', 'hand', 'flag', 0, '#3f7fd6'], ['balloon-red', 'Red Balloon', 'hand', 'balloon', 0, '#e4572e'],
+  ['balloon-blue', 'Blue Balloon', 'hand', 'balloon', 0, '#3f9fe6'], ['balloon-sun', 'Yellow Balloon', 'hand', 'balloon', 0, '#f2c53d'],
+  ['balloon-heart', 'Heart Balloon', 'hand', 'balloon', 1, '#ef5f8f', '', {heart: 1}], ['brolly-red', 'Red Umbrella', 'hand', 'umbrella', 1, '#d9382c', '#fbfaf5'],
+  ['brolly-sky', 'Sky Umbrella', 'hand', 'umbrella', 1, '#6fc3f0', '#fbfaf5'], ['rod', 'Fishing Rod', 'hand', 'rod', 1, '#a9774d', '#d9382c'],
+  ['lantern', 'Lantern', 'hand', 'lantern', 1, '#ffd36b', '#26272d'], ['bubbles', 'Bubble Wand', 'hand', 'bubbles', 1, '#6fc3f0', '#ef8fb0'],
+  ['wand', 'Star Wand', 'hand', 'wand', 2, '#ffe27a', '#7a5bd0'], ['sparkler', 'Sparkler', 'hand', 'sparkler', 2, '#fff1a8'],
+  ['saber-green', 'Green Light Sword', 'hand', 'saber', 2, '#22f05a'], ['saber-blue', 'Blue Light Sword', 'hand', 'saber', 2, '#2f9bff'],
+  ['saber-red', 'Red Light Sword', 'hand', 'saber', 2, '#ff2b2b'], ['saber-purple', 'Purple Light Sword', 'hand', 'saber', 3, '#b040ff'],
+  ['trident', 'Sea Trident', 'hand', 'trident', 3, '#f0bd3a', '#3f9fe6'], ['saber-sun', 'Sun Blade', 'hand', 'saber', 3, '#ffc21e', '', {wide: 1}],
+  ['saber-rainbow', 'Rainbow Blade', 'hand', 'saber', 4, '#ffffff', '', {rainbow: 1}],
+  // ---- rides
+  ['board-teal', 'Teal Skateboard', 'ride', 'board', 0, '#18b7a0'], ['board-orange', 'Orange Skateboard', 'ride', 'board', 0, '#e4572e'],
+  ['board-sun', 'Yellow Skateboard', 'ride', 'board', 0, '#f2c53d'], ['board-grape', 'Purple Skateboard', 'ride', 'board', 0, '#7a5bd0'],
+  ['board-check', 'Checker Skateboard', 'ride', 'board', 1, '#fbfaf5', '#20222a', {check: 1}], ['board-flame', 'Flame Skateboard', 'ride', 'board', 1, '#20222a', '#ff8a2a', {stripe: 1}],
+  ['surf-sky', 'Sky Surfboard', 'ride', 'surf', 1, '#6fc3f0', '#fbfaf5'], ['surf-sunset', 'Sunset Surfboard', 'ride', 'surf', 1, '#f08a3c', '#f2c53d'],
+  ['board-gold', 'Gold Skateboard', 'ride', 'board', 3, '#f0bd3a', '#fff3c4', {metal: 1}], ['carpet', 'Flying Carpet', 'ride', 'carpet', 3, '#8a2f6b', '#f0bd3a'],
+  ['hover', 'Hoverboard', 'ride', 'hover', 3, '#e9edf2', '#4de1ff'], ['cloud', 'Little Cloud', 'ride', 'cloud', 4, '#fbfdff'],
+  // ---- friends that float by its head
+  ['fly', 'Butterfly Friend', 'friend', 'butterfly', 1, '#6fc3f0', '#26272d'], ['heart', 'Floating Heart', 'friend', 'heart', 1, '#ef5f8f'],
+  ['firefly', 'Firefly', 'friend', 'firefly', 1, '#d8ff6b'], ['moon', 'Tiny Moon', 'friend', 'moon', 2, '#f4f1e2'],
+  ['star', 'Lucky Star', 'friend', 'star', 2, '#ffe27a'], ['flame', 'Little Flame', 'friend', 'flame', 2, '#ff9a3c'],
+  ['ghost', 'Ghost Friend', 'friend', 'ghost', 3, '#f4f8ff'], ['planet', 'Pocket Planet', 'friend', 'planet', 3, '#f08a3c', '#f2c53d'],
+];
+
+const ITEMS = ROWS.map(([id, name, slot, kind, rare, c = '', c2 = '', more = {}], n) => ({id, name, slot, kind, rare, c, c2, n, ...more}));
+const ITEM = Object.fromEntries(ITEMS.map(it => [it.id, it]));
+
+return {RARITIES, ODDS, SLOTS, CLOTH, ITEMS, ITEM};
+})();
 const life = (() => {
 // The life of the Smiski town: what each of the 50 does, moment by moment.
 //
@@ -4942,9 +5135,10 @@ const life = (() => {
 // short lists of steps, and a check three times a second for who is near
 // whom. It uses a list of numbers that is the same on every run, so the town
 // at a given second is the same every time.
-const {NODES, EDGES, PLACES, PARK, RINGS, RESTS, DOORS, HOUSES, HOUSE, HOMES, SKATE, RAMP, RAIL, CAST, SEA, SQUARE, high, dice, wrongAt, wayWrong,
+const {NODES, EDGES, PLACES, PARK, RINGS, RESTS, DOORS, HOUSES, HOUSE, HOMES, SKATE, RAMP, RAIL, CAST, SEA, SQUARE, POND, high, dice, wrongAt, wayWrong,
   RAILS, RAILWAY, STATIONS, TRACK, TRAIN, PLATFORM, railAt, seatAt, DECKS, deckAt, isleAt, HAUNTS, HAUNT_STARTS} = plan;
 const {makeCat} = cat;
+const {ITEM} = items;
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -5080,6 +5274,20 @@ const BALL = {at: [-2.4, 6.2], room: 2.6, r: 0.15, kick: 3.2, slow: 1.3, wait: 1
 // they are told, as by day.
 const BED = 0.4;
 const OWLS = new Set([9, 13, 22, 31, 40]);
+// The feast (W003): on a feast day the whole town walks to the feast's node
+// and stays round it, standing and sitting, facing the middle. Each one has
+// a spot of its own on a spiral out from the node (`step` apart, `turn` is
+// the sunflower's angle), so nobody stands on anybody. A player's Smiski
+// that is awake takes the first spots, nearest the middle (`inner` of them
+// are kept for players); the town takes the rest. `reach` is how far from
+// the node still counts as at the feast, and `near` where a player's Smiski
+// must be. Night still sends most to bed.
+const FEAST = {reach: 5, near: 2.2, step: 0.62, turn: 2.39996, inner: 4, sit: 3};
+// The weekend's event (W004) gathers the town the same way, at the event's
+// node: a picnic (everyone sits round the middle), a film night (everyone
+// sits and looks the one way, where the sheet stands), a fishing contest (a
+// row along the pier, standing, looking out). `gap` is a fisher's space.
+const WEEKEND = {picnic: {sit: true, face: 'middle'}, film: {sit: true, face: 'out'}, fishing: {sit: false, face: 'out', gap: 0.42}};
 // The day's moment on the TV (T025): the ways a moment turns out
 // (homectl/island.py), each with its own act, and how long the act lasts.
 const ACTS = ['great', 'ok', 'oops'];
@@ -5510,6 +5718,7 @@ function makeLife({seed = 7} = {}) {
     if (who.job === 'guard') return guardPlan(who);
     if (who.job === 'skater') return skatePlan(who);
     if (bed && !up(who)) { who.plan = [...leave(who), walkTo(who, 'h' + who.home), ...sleep(who.home)]; who.last = 'home'; who.free = false; return; }
+    if (feastAt) return feastPlan(who, FEAST.inner + who.id);
     const choices = (bed && OWLS.has(who.id) ? OWL_DOES : who.link ? [['stroll', 3], ['view', 1.2], ['watch', 1.4], ['beach', 0.6]] : LEISURE)
       .map(([k, w]) => [k, w * (LIKES[k] ? who.likes[LIKES[k]] : 1) * (k === who.last ? 0.15 : 1)]);
     const sum = choices.reduce((s, [, w]) => s + w, 0);
@@ -5539,7 +5748,14 @@ function makeLife({seed = 7} = {}) {
       plan.push(along([...who.round].reverse().map(p => point(p)).concat([point(NODES[front], {node: front})]), 'walk'), {kind: 'call', fn: w => { w.round = null; }});
       who.node = front;
     }
-    if (o.state === 'ferry') {
+    if (feastAt && !['ferry', 'home', 'hide'].includes(o.state)) {
+      // The feast wins the day: an awake one takes a spot near the middle, in the order of the bodies.
+      const awake = folk.filter(w => w.order && !['ferry', 'home', 'hide'].includes(w.order.state)).map(w => w.id).sort((a, b) => a - b);
+      return feastPlan(who, awake.indexOf(who.id), plan);
+    }
+    if (o.with.length && o.state !== 'ferry' && o.state !== 'home') {
+      plan.push(...togetherPlan(who, o));
+    } else if (o.state === 'ferry') {
       if (!who.hidden) plan.push(walkTo(who, 'j3', [PIER_END]), {kind: 'face', to: 0}, hold('wave', 1.6, {open: false, wave: 1.6}));
       plan.push({kind: 'hide', for: LONG});
     } else if (o.state === 'home') {
@@ -5559,6 +5775,137 @@ function makeLife({seed = 7} = {}) {
     }
     who.plan = plan;
   }
+  // Two or three players' Smiskis together (W002). Each one in the group
+  // has a rank (the bodies in order), so all of them work out the same
+  // spots round the point `to` with nobody told twice. `sit` takes the
+  // seats nearest the point, one each, and stands when there are too few.
+  // `walk` stands side by side, looking the same way. Everything else
+  // stands in a ring, facing the middle, and waves now and then. The hold
+  // is short and the plan comes round again, so the wave repeats.
+  // W002b: `skate` rides a lap of 8 points round the point, each one
+  // starting at its own point of the lap (one with a ride from the Closet
+  // glides on it, the others run). `picnic` and `fish` sit on the ground
+  // side by side, facing the open side (the way the ground falls most:
+  // the sea, the pond, the field). A chat's ring keeps off the skate court.
+  const TOGETHER = {ring: 0.55, side: 0.6, seats: 3, hold: [6, 14], wave: 1.6, lap: 1.1, laps: 8, open: 1.5, court: 0.3};
+  const rides = who => Object.values(who.wear || {}).flat().some(id => ITEM[id] && ITEM[id].slot === 'ride');
+  const clearSpot = (nx, nz, x, z) => high(x, z) > SEA + 0.3 && !wayWrong(nx, nz, x, z);
+  // The way out of 8 where the ground falls most (the water, the view).
+  function openTurn(nx, nz) {
+    let best = 0, low = Infinity;
+    for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI / 4, x = nx + Math.sin(a) * TOGETHER.open, z = nz + Math.cos(a) * TOGETHER.open;
+      if (wayWrong(nx, nz, x, z)) continue;
+      const h = high(x, z);
+      if (h < low) { low = h; best = a; }
+    }
+    return best;
+  }
+  // A ring's middle pushed off the skate court, so nobody chats on it.
+  function offCourt(nx, nz) {
+    const pad = TOGETHER.ring + TOGETHER.court, dx = nx - SKATE.x, dz = nz - SKATE.z, hw = SKATE.w / 2 + pad, hd = SKATE.d / 2 + pad;
+    if (Math.abs(dx) >= hw || Math.abs(dz) >= hd) return [nx, nz];
+    const out = Math.abs(dz) / hd >= Math.abs(dx) / hw ? [nx, SKATE.z + Math.sign(dz || 1) * hd] : [SKATE.x + Math.sign(dx || 1) * hw, nz];
+    return clearSpot(nx, nz, ...out) ? out : [nx, nz];
+  }
+  function togetherPlan(who, o) {
+    const to = NODES[o.to] ? o.to : 'h' + who.home, [nx, nz] = NODES[to];
+    const group = [who.id, ...o.with].sort((a, b) => a - b), rank = group.indexOf(who.id), n = group.length;
+    // One who sits looks out the one way (the `about` look sways the body).
+    const rest = (pose = 'stand', wave = true) => hold(pose, span(...TOGETHER.hold), {open: false, look: pose === 'stand' ? 'about' : 'idle', wave: wave && rnd() < 0.5 ? TOGETHER.wave : 0});
+    if (o.does === 'sit') {
+      const seats = PLACES.filter(p => (p.pose === 'sit' || p.pose === 'perch') && (free(p.id) || group.includes(by[p.id])) && Math.hypot(p.at[0] - nx, p.at[1] - nz) < TOGETHER.seats)
+        .sort((p, q) => Math.hypot(p.at[0] - nx, p.at[1] - nz) - Math.hypot(q.at[0] - nx, q.at[1] - nz));
+      const seat = seats[rank];
+      if (seat && (free(seat.id) || by[seat.id] === who.id)) return who.place === seat.id ? [rest()] : goPlace(who, seat.id, LONG);
+    }
+    if (o.does === 'skate') {
+      const pts = [];
+      for (let k = 0; k <= TOGETHER.laps; k++) {
+        const a = ((k % TOGETHER.laps) / TOGETHER.laps + rank / n) * Math.PI * 2, p = [nx + Math.sin(a) * TOGETHER.lap, nz + Math.cos(a) * TOGETHER.lap];
+        if (!clearSpot(nx, nz, ...p)) break;
+        pts.push(p);
+      }
+      if (pts.length > TOGETHER.laps) {
+        const lap = along(pts.map(p => point(p)), rides(who) ? 'ride' : 'run');
+        return Math.hypot(who.x - pts[0][0], who.z - pts[0][1]) < 0.3 ? [lap] : [walkTo(who, to, [pts[0]]), lap];
+      }
+    }
+    let spot, face, pose = 'stand';
+    if (o.does === 'walk') {
+      spot = [nx + (rank - (n - 1) / 2) * TOGETHER.side, nz];
+      face = {kind: 'face', to: 0};
+    } else if (o.does === 'picnic' || o.does === 'fish') {
+      // Side by side across the open way, all looking out along it. One who
+      // fishes by the pond looks at the pond.
+      const pond = o.does === 'fish' && Math.hypot(nx - POND.x, nz - POND.z) < POND.r + 2;
+      const a = pond ? Math.atan2(POND.x - nx, POND.z - nz) : openTurn(nx, nz), k = rank - (n - 1) / 2;
+      spot = [nx + Math.cos(a) * k * TOGETHER.side, nz - Math.sin(a) * k * TOGETHER.side];
+      face = {kind: 'face', to: a};
+      pose = packPose(who, 'sit');
+    } else {
+      const [cx, cz] = offCourt(nx, nz), a = 0.7 + rank * Math.PI * 2 / n;
+      spot = [cx + Math.sin(a) * TOGETHER.ring, cz + Math.cos(a) * TOGETHER.ring];
+      face = {kind: 'face', to: a + Math.PI};
+    }
+    // A spot in a wall or in the sea: stand at the point itself instead.
+    if (!clearSpot(nx, nz, ...spot)) spot = [nx, nz];
+    const there = Math.hypot(who.x - spot[0], who.z - spot[1]) < 0.05;
+    const stay = rest(pose, o.does !== 'fish');
+    return there ? [face, stay] : [walkTo(who, to, [spot]), face, stay];
+  }
+  // The feast (W003). `feastSpot` is spot `k` on the spiral out from the
+  // feast's node, turned round the node up to three times to find clear
+  // ground, or the node itself.
+  let feastAt = null, feastKind = 'feast';   // the node of the feast or the weekend's event, and which it is
+  function feastSpot(k, nx, nz) {
+    if (feastKind === 'fishing') {
+      // A row back along the pier from its end, a fisher each `gap`, one on
+      // each side of the way in turn. The way runs toward the open side of
+      // the node (the quay), since the other side is the sea.
+      const a = openTurn(nx, nz), d = Math.ceil((k + 1) / 2) * WEEKEND.fishing.gap, s = (k % 2 ? 1 : -1) * 0.3;
+      const p = [nx + Math.sin(a) * d + Math.cos(a) * s, nz + Math.cos(a) * d - Math.sin(a) * s];
+      if (clearSpot(nx, nz, ...p)) return p;
+    }
+    const r = FEAST.step * Math.sqrt(k + 1);
+    for (let t = 0; t < 4; t++) {
+      const a = k * FEAST.turn + t * 1.9;
+      const p = [nx + Math.sin(a) * r, nz + Math.cos(a) * r];
+      if (clearSpot(nx, nz, ...p)) return p;
+    }
+    return [nx, nz];
+  }
+  // Walk to spot `k` of the feast and stay there facing the middle, standing
+  // or sitting on the ground (one in `FEAST.sit`), with a wave now and then.
+  // The hold is short and the plan comes round again, so the wave repeats.
+  // `first` are steps that come before the walk (a player's way out from behind its house).
+  function feastPlan(who, k, first = []) {
+    const [nx, nz] = NODES[feastAt], spot = feastSpot(k, nx, nz), ev = WEEKEND[feastKind];
+    const sits = ev ? ev.sit : k % FEAST.sit === 1;
+    const pose = sits ? packPose(who, 'sit') : 'stand';
+    // Fishers look out to sea, the back of the open way; a film's crowd looks up the open way, where the sheet stands.
+    const out = ev && ev.face === 'out';
+    const face = {kind: 'face', to: out ? openTurn(nx, nz) + (feastKind === 'fishing' ? Math.PI : 0) : toward({x: spot[0], z: spot[1]}, {x: nx, z: nz})};
+    const stay = hold(pose, span(...TOGETHER.hold), {open: false, look: pose === 'stand' && !out ? 'about' : 'idle', wave: !out && rnd() < 0.3 ? TOGETHER.wave : 0});
+    who.free = false; who.last = 'feast';
+    const there = Math.hypot(who.x - spot[0], who.z - spot[1]) < 0.05;
+    who.plan = there ? [face, stay] : [...first, ...leave(who), walkTo(who, feastAt, [spot]), face, stay];
+  }
+  // The feast begins at node `at`, or ends with null. Those who stand or sit
+  // about drop what they do and plan again; a walk, a talk, a game or a ride
+  // on the train ends first.
+  // `kind` is `feast`, or the weekend's event (`picnic`, `film`, `fishing`).
+  function setFeast(at, kind = 'feast') {
+    const next = NODES[at] ? at : null, nextKind = WEEKEND[kind] ? kind : 'feast';
+    if (next === feastAt && (next === null || nextKind === feastKind)) return;
+    feastAt = next; feastKind = nextKind;
+    for (const who of folk) {
+      if (who.hidden || who.in !== null || who.rail || !who.step || who.step.kind !== 'hold' || who.step.chat) continue;
+      if (who.job !== 'folk' || who.keep) continue;
+      release(who); clear(who);
+      if (who.order) orderPlan(who);
+    }
+  }
   // Give back what a Smiski holds before its plan is thrown away: the
   // `call` steps left in the plan free the ramp, a rest at the court or a
   // corner of the square; and the broom and the boxes are let go.
@@ -5569,7 +5916,9 @@ function makeLife({seed = 7} = {}) {
   }
   // Tell Smiski `i` what to do. A new order stops what it does now; the
   // same order again changes nothing.
-  function drive(i, {state = 'walk', to = null, house = null, wear = null} = {}) {
+  // `with` (W002) is the bodies of the friends it is with today, and `does`
+  // what they do together (`chat`, `walk`, `sit`; the rest stand for now).
+  function drive(i, {state = 'walk', to = null, house = null, wear = null, with: pals = null, does = null} = {}) {
     const who = folk[i];
     if (!who.order) {
       // It leaves the town's own life: no job, no friends, no board.
@@ -5580,11 +5929,13 @@ function makeLife({seed = 7} = {}) {
     if (wear) who.wear = wear;
     const moved = house !== null && HOMES.includes(house) && house !== who.home;
     if (moved) who.home = house;
-    if (!moved && who.order && who.order.state === state && who.order.to === to) return;
+    const group = Array.isArray(pals) ? pals.filter(b => Number.isInteger(b) && b !== i && folk[b]) : [];
+    const key = group.length ? [...group].sort((a, b) => a - b).join() + ':' + does : '';
+    if (!moved && who.order && who.order.state === state && who.order.to === to && who.order.key === key) return;
     const first = !who.order, inside = who.in;
     if (who.step && who.step.kind === 'steer') { who.node = nearestNode(who.x, who.z); who.stick = null; }
     clear(who);
-    who.order = {state, to};
+    who.order = {state, to, with: group, does, key};
     // Away from the start: it is not on the island, and comes back by the pier.
     if (first && state === 'ferry') { who.x = PIER_END[0]; who.z = PIER_END[1]; who.node = 'j3'; who.hidden = true; }
     else if (inside !== null) who.node = 'h' + inside;
@@ -6278,6 +6629,9 @@ function makeLife({seed = 7} = {}) {
     acting: i => !!folk[i] && [folk[i].step, ...folk[i].plan].some(s => s && s.act),
     // How dark the sky is now (cycle.js `dark`): past BED the town goes to bed.
     night(dark) { bed = dark > BED; },
+    // The feast begins at this node, or ends with null (W003). A second
+    // argument names the weekend's event instead (W004).
+    feast: setFeast,
     time: () => now,
     put: putAt, out: comeOut, stepOne,
     // Run the town on by many seconds at once, for a picture of a later moment.
@@ -6288,119 +6642,7 @@ function makeLife({seed = 7} = {}) {
   };
 }
 
-return {route, howFar, nearestNode, GAITS, PIER_SPOTS, HIDE_WAYS, STEER, PRESS, BALL, BED, OWLS, ACTS, ACT, makeLife};
-})();
-const items = (() => {
-// The 100 things a Smiski can collect (Chris, 2026-10-09: "build all the cool
-// artifacts that we can collect i want like 100 of them with different
-// rarities", "rolling for outfits and cool new stuff like skateboards, light
-// sabers, and outfits").
-//
-// This file is the one list. It holds no drawing, so it loads in Node:
-// `node design/village/items_json.mjs` writes it out for the rules
-// (design/village/story/items.json, read by homectl/island.py) and for the
-// phone's page (web/island-items.js). gear.js draws each `kind`.
-//
-// A row: [id, name, slot, kind, rarity, colour, second colour, more].
-//   id      never changes once a player may own it: a saved closet holds ids
-//   slot    where it goes. A Smiski wears one thing in each slot.
-//   kind    the shape gear.js builds, or a piece of clothing built into every
-//           figure (CLOTH below): that one only takes the colour
-//   rarity  0 common, 1 uncommon, 2 rare, 3 epic, 4 legendary
-const RARITIES = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'];
-// How often a roll gives each rarity, in parts of 1000 (homectl/island.py).
-const ODDS = [560, 270, 120, 42, 8];
-const SLOTS = ['head', 'face', 'neck', 'top', 'back', 'hand', 'ride', 'shoes', 'friend'];
-// Kinds that are clothing grown with the figure (smiski.js CLOTHES and
-// EXTRAS, PACKS in plan.js): [the pieces it puts on, which take the colour].
-const CLOTH = {
-  tee: ['tee'], hoodie: ['hoodie'], beanie: ['beanie', 'cuff'], kicks: ['shoes', 'soles'], chain: ['chain'],
-};
-
-const ROWS = [
-  // ---- tops
-  ['tee-sun', 'Sunny Tee', 'top', 'tee', 0, '#f2c53d'], ['tee-cherry', 'Cherry Tee', 'top', 'tee', 0, '#c0392b'],
-  ['tee-ocean', 'Ocean Tee', 'top', 'tee', 0, '#24406e'], ['tee-mint', 'Mint Tee', 'top', 'tee', 0, '#2f9f8a'],
-  ['tee-grape', 'Grape Tee', 'top', 'tee', 0, '#7a5bd0'], ['tee-gum', 'Bubblegum Tee', 'top', 'tee', 0, '#ef8fb0'],
-  ['tee-cloud', 'Cloud Tee', 'top', 'tee', 0, '#f4f1ea'], ['tee-moss', 'Moss Tee', 'top', 'tee', 0, '#6f8f3a'],
-  ['hood-night', 'Midnight Hoodie', 'top', 'hoodie', 0, '#26272d'], ['hood-ember', 'Ember Hoodie', 'top', 'hoodie', 0, '#e4572e'],
-  ['hood-lagoon', 'Lagoon Hoodie', 'top', 'hoodie', 0, '#2f6f6a'], ['hood-royal', 'Royal Hoodie', 'top', 'hoodie', 0, '#5b3fb0'],
-  ['hood-storm', 'Storm Hoodie', 'top', 'hoodie', 0, '#8a8f98'], ['hood-sakura', 'Sakura Hoodie', 'top', 'hoodie', 1, '#f4a6c0'],
-  ['hood-honey', 'Honey Hoodie', 'top', 'hoodie', 1, '#f0a83c'], ['hood-snow', 'Snow Hoodie', 'top', 'hoodie', 1, '#fbfaf5'],
-  // ---- shoes
-  ['kicks-white', 'White Kicks', 'shoes', 'kicks', 0, '#f4f1ea', '#d9382c'], ['kicks-black', 'Black Kicks', 'shoes', 'kicks', 0, '#20222a', '#f4f1ea'],
-  ['kicks-red', 'Red Kicks', 'shoes', 'kicks', 0, '#d9382c', '#f4f1ea'], ['kicks-gold', 'Gold Kicks', 'shoes', 'kicks', 2, '#e9b83a', '#fff3c4'],
-  // ---- heads
-  ['beanie-tomato', 'Tomato Beanie', 'head', 'beanie', 0, '#e4572e'], ['beanie-mustard', 'Mustard Beanie', 'head', 'beanie', 0, '#f2c53d'],
-  ['beanie-ink', 'Ink Beanie', 'head', 'beanie', 0, '#26272d'], ['beanie-plum', 'Plum Beanie', 'head', 'beanie', 0, '#7a5bd0'],
-  ['party-red', 'Red Party Hat', 'head', 'party', 0, '#e4572e', '#f2c53d'], ['party-blue', 'Blue Party Hat', 'head', 'party', 0, '#3f7fd6', '#f4f1ea'],
-  ['party-pink', 'Pink Party Hat', 'head', 'party', 0, '#ef8fb0', '#7a5bd0'],
-  ['cap-teal', 'Teal Cap', 'head', 'cap', 0, '#18b7a0', '#f4f1ea'], ['cap-red', 'Red Cap', 'head', 'cap', 0, '#d9382c', '#20222a'],
-  ['cap-black', 'Black Cap', 'head', 'cap', 1, '#20222a', '#e9b83a'],
-  ['straw', 'Straw Hat', 'head', 'brim', 1, '#e9c46a', '#c0392b', {wide: 0.3, tall: 0.11}],
-  ['cowboy', 'Cowboy Hat', 'head', 'brim', 1, '#8a5a34', '#e9c46a', {wide: 0.33, tall: 0.15, curl: 1}],
-  ['top-hat', 'Top Hat', 'head', 'tophat', 1, '#20222a', '#c0392b'], ['magic-hat', 'Magician Hat', 'head', 'tophat', 2, '#3a2a6b', '#e9b83a'],
-  ['chef', 'Chef Hat', 'head', 'chef', 1, '#fbfaf5'], ['wizard', 'Wizard Hat', 'head', 'wizard', 2, '#2a4fb0', '#f2c53d'],
-  ['witch', 'Witch Hat', 'head', 'wizard', 2, '#2a2433', '#7a5bd0', {brim: 1}], ['propeller', 'Propeller Cap', 'head', 'propeller', 2, '#3f7fd6', '#d9382c'],
-  ['ears-cat', 'Cat Ears', 'head', 'ears', 1, '#26272d', '#ef8fb0', {sharp: 1}], ['ears-fox', 'Fox Ears', 'head', 'ears', 1, '#e07b2c', '#fbfaf5', {sharp: 1}],
-  ['ears-bear', 'Bear Ears', 'head', 'ears', 1, '#8a5a34', '#e9c9a0'], ['ears-bunny', 'Bunny Ears', 'head', 'ears', 2, '#fbfaf5', '#ef8fb0', {long: 1}],
-  ['horns', 'Little Horns', 'head', 'horns', 2, '#c0392b'], ['viking', 'Viking Helmet', 'head', 'viking', 2, '#9aa3ad', '#f4f1ea'],
-  ['pirate', 'Pirate Hat', 'head', 'pirate', 2, '#20222a', '#f4f1ea'], ['mushroom', 'Mushroom Cap', 'head', 'mushroom', 2, '#d9382c', '#fbfaf5'],
-  ['flowers', 'Flower Crown', 'head', 'flowers', 1, '#ef8fb0', '#f2c53d'], ['space', 'Space Helmet', 'head', 'space', 3, '#f4f1ea', '#3f7fd6'],
-  ['halo', 'Halo', 'head', 'halo', 3, '#ffe27a'], ['crown-silver', 'Silver Crown', 'head', 'crown', 3, '#c9ced6', '#3f7fd6'],
-  ['crown-gold', 'Crown of the Island', 'head', 'crown', 4, '#f0bd3a', '#d9382c'], ['tj-hat', 'TJ on Your Head', 'head', 'cat', 4, '#fbfaf5', '#26272d'],
-  // ---- faces
-  ['specs', 'Round Glasses', 'face', 'specs', 0, '#26272d'], ['shades', 'Sunglasses', 'face', 'shades', 1, '#20222a'],
-  ['shades-heart', 'Heart Glasses', 'face', 'shades', 1, '#ef5f8f', '', {heart: 1}], ['patch', 'Eye Patch', 'face', 'patch', 1, '#20222a'],
-  ['monocle', 'Monocle', 'face', 'monocle', 2, '#e9b83a'], ['shades-star', 'Star Shades', 'face', 'shades', 2, '#f2c53d', '', {star: 1}],
-  ['visor', 'Laser Visor', 'face', 'visor', 3, '#ff3b3b'],
-  // ---- necks
-  ['scarf-red', 'Red Scarf', 'neck', 'scarf', 0, '#d9382c'], ['scarf-blue', 'Blue Scarf', 'neck', 'scarf', 0, '#3f7fd6'],
-  ['scarf-green', 'Green Scarf', 'neck', 'scarf', 0, '#4f9d3f'], ['scarf-stripe', 'Stripy Scarf', 'neck', 'scarf', 1, '#f2c53d', '#26272d'],
-  ['bow-red', 'Red Bow Tie', 'neck', 'bow', 0, '#c0392b'], ['bow-black', 'Black Bow Tie', 'neck', 'bow', 1, '#20222a'],
-  ['chain-gold', 'Gold Chain', 'neck', 'chain', 1, '#e9b83a'], ['lei', 'Flower Necklace', 'neck', 'lei', 1, '#ef8fb0', '#f2c53d'],
-  ['medal-bronze', 'Bronze Medal', 'neck', 'medal', 1, '#c98a4b', '#3f7fd6'], ['medal-silver', 'Silver Medal', 'neck', 'medal', 2, '#c9ced6', '#d9382c'],
-  ['medal-gold', 'Gold Medal', 'neck', 'medal', 3, '#f0bd3a', '#7a5bd0'],
-  // ---- backs
-  ['pack-red', 'Red Backpack', 'back', 'backpack', 0, '#d9382c', '#f2c53d'], ['pack-blue', 'Blue Backpack', 'back', 'backpack', 0, '#3f7fd6', '#f4f1ea'],
-  ['shell', 'Turtle Shell', 'back', 'shell', 1, '#4f9d3f', '#2f6f3a'], ['cape-red', 'Red Cape', 'back', 'cape', 1, '#d9382c'],
-  ['cape-blue', 'Blue Cape', 'back', 'cape', 1, '#2a4fb0'], ['cape-hero', 'Hero Cape', 'back', 'cape', 2, '#5b3fb0', '#f0bd3a'],
-  ['guitar', 'Guitar', 'back', 'guitar', 2, '#e07b2c', '#fbfaf5'], ['wings-bat', 'Bat Wings', 'back', 'wings', 2, '#3a2a4a', '', {bat: 1}],
-  ['wings-fly', 'Butterfly Wings', 'back', 'wings', 2, '#f08a3c', '#26272d', {round: 1}], ['cape-night', 'Night Cape', 'back', 'cape', 3, '#1b1f3a', '#ffe27a', {stars: 1}],
-  ['jetpack', 'Jetpack', 'back', 'jetpack', 3, '#c9ced6', '#ff8a2a'], ['wings-angel', 'Angel Wings', 'back', 'wings', 3, '#fbfaf5'],
-  ['wings-dragon', 'Dragon Wings', 'back', 'wings', 4, '#c0392b', '#f0bd3a', {bat: 1, big: 1}],
-  // ---- hands
-  ['flower', 'Flower', 'hand', 'flower', 0, '#ef8fb0', '#f2c53d'], ['lolly-red', 'Cherry Lolly', 'hand', 'lolly', 0, '#d9382c', '#fbfaf5'],
-  ['lolly-blue', 'Berry Lolly', 'hand', 'lolly', 0, '#3f7fd6', '#fbfaf5'], ['cone-pink', 'Strawberry Cone', 'hand', 'icecream', 0, '#f4a6c0'],
-  ['cone-mint', 'Mint Cone', 'hand', 'icecream', 0, '#a8e0c4'], ['flag-red', 'Red Flag', 'hand', 'flag', 0, '#d9382c'],
-  ['flag-blue', 'Blue Flag', 'hand', 'flag', 0, '#3f7fd6'], ['balloon-red', 'Red Balloon', 'hand', 'balloon', 0, '#e4572e'],
-  ['balloon-blue', 'Blue Balloon', 'hand', 'balloon', 0, '#3f9fe6'], ['balloon-sun', 'Yellow Balloon', 'hand', 'balloon', 0, '#f2c53d'],
-  ['balloon-heart', 'Heart Balloon', 'hand', 'balloon', 1, '#ef5f8f', '', {heart: 1}], ['brolly-red', 'Red Umbrella', 'hand', 'umbrella', 1, '#d9382c', '#fbfaf5'],
-  ['brolly-sky', 'Sky Umbrella', 'hand', 'umbrella', 1, '#6fc3f0', '#fbfaf5'], ['rod', 'Fishing Rod', 'hand', 'rod', 1, '#a9774d', '#d9382c'],
-  ['lantern', 'Lantern', 'hand', 'lantern', 1, '#ffd36b', '#26272d'], ['bubbles', 'Bubble Wand', 'hand', 'bubbles', 1, '#6fc3f0', '#ef8fb0'],
-  ['wand', 'Star Wand', 'hand', 'wand', 2, '#ffe27a', '#7a5bd0'], ['sparkler', 'Sparkler', 'hand', 'sparkler', 2, '#fff1a8'],
-  ['saber-green', 'Green Light Sword', 'hand', 'saber', 2, '#22f05a'], ['saber-blue', 'Blue Light Sword', 'hand', 'saber', 2, '#2f9bff'],
-  ['saber-red', 'Red Light Sword', 'hand', 'saber', 2, '#ff2b2b'], ['saber-purple', 'Purple Light Sword', 'hand', 'saber', 3, '#b040ff'],
-  ['trident', 'Sea Trident', 'hand', 'trident', 3, '#f0bd3a', '#3f9fe6'], ['saber-sun', 'Sun Blade', 'hand', 'saber', 3, '#ffc21e', '', {wide: 1}],
-  ['saber-rainbow', 'Rainbow Blade', 'hand', 'saber', 4, '#ffffff', '', {rainbow: 1}],
-  // ---- rides
-  ['board-teal', 'Teal Skateboard', 'ride', 'board', 0, '#18b7a0'], ['board-orange', 'Orange Skateboard', 'ride', 'board', 0, '#e4572e'],
-  ['board-sun', 'Yellow Skateboard', 'ride', 'board', 0, '#f2c53d'], ['board-grape', 'Purple Skateboard', 'ride', 'board', 0, '#7a5bd0'],
-  ['board-check', 'Checker Skateboard', 'ride', 'board', 1, '#fbfaf5', '#20222a', {check: 1}], ['board-flame', 'Flame Skateboard', 'ride', 'board', 1, '#20222a', '#ff8a2a', {stripe: 1}],
-  ['surf-sky', 'Sky Surfboard', 'ride', 'surf', 1, '#6fc3f0', '#fbfaf5'], ['surf-sunset', 'Sunset Surfboard', 'ride', 'surf', 1, '#f08a3c', '#f2c53d'],
-  ['board-gold', 'Gold Skateboard', 'ride', 'board', 3, '#f0bd3a', '#fff3c4', {metal: 1}], ['carpet', 'Flying Carpet', 'ride', 'carpet', 3, '#8a2f6b', '#f0bd3a'],
-  ['hover', 'Hoverboard', 'ride', 'hover', 3, '#e9edf2', '#4de1ff'], ['cloud', 'Little Cloud', 'ride', 'cloud', 4, '#fbfdff'],
-  // ---- friends that float by its head
-  ['fly', 'Butterfly Friend', 'friend', 'butterfly', 1, '#6fc3f0', '#26272d'], ['heart', 'Floating Heart', 'friend', 'heart', 1, '#ef5f8f'],
-  ['firefly', 'Firefly', 'friend', 'firefly', 1, '#d8ff6b'], ['moon', 'Tiny Moon', 'friend', 'moon', 2, '#f4f1e2'],
-  ['star', 'Lucky Star', 'friend', 'star', 2, '#ffe27a'], ['flame', 'Little Flame', 'friend', 'flame', 2, '#ff9a3c'],
-  ['ghost', 'Ghost Friend', 'friend', 'ghost', 3, '#f4f8ff'], ['planet', 'Pocket Planet', 'friend', 'planet', 3, '#f08a3c', '#f2c53d'],
-];
-
-const ITEMS = ROWS.map(([id, name, slot, kind, rare, c = '', c2 = '', more = {}], n) => ({id, name, slot, kind, rare, c, c2, n, ...more}));
-const ITEM = Object.fromEntries(ITEMS.map(it => [it.id, it]));
-
-return {RARITIES, ODDS, SLOTS, CLOTH, ITEMS, ITEM};
+return {route, howFar, nearestNode, GAITS, PIER_SPOTS, HIDE_WAYS, STEER, PRESS, BALL, BED, OWLS, FEAST, WEEKEND, ACTS, ACT, makeLife};
 })();
 const game = (() => {
 // The game on the TV: what the island's message says, put into the town.
@@ -6480,7 +6722,8 @@ const flyTo = to => typeof to === 'string' && Object.hasOwn(NODES, to) ? [NODES[
 // high and the capitals 44, so a name reads from the couch (the bar
 // asks for 28). A named one shows its name only when its figure is at least
 // `close` stage dots tall, which is when the camera has come near it.
-const NAMES = {font: 30, close: 60};
+// `stack`: how many names high a player's name climbs to clear the others (FD006).
+const NAMES = {font: 30, close: 60, stack: 4};
 
 // The line under the close camera (a scene's or a find's `line`): one line
 // at the bottom, in the names' cream and green. At 36 stage dots its small
@@ -6504,6 +6747,10 @@ function makeGame(life, on = {}) {
   let steered = null;   // the body the stick walks now
   let sky = 'sun';      // the weather the page draws now
   let feastKey = 'null';   // the feast the page draws now, as JSON
+  let weekendKey = 'null'; // the weekend's event the town shows now, as JSON
+  let feastNow = null, weekendNow = null;
+  // The town gathers for the feast, or else for the weekend's event (W004).
+  function gather() { if (feastNow) life.feast?.(feastNow.at); else life.feast?.(weekendNow ? weekendNow.at : null, weekendNow ? weekendNow.event : 'feast'); }
   let arrived = false;      // the new arrival's box shows now (T027e)
   function take(island) {
     if (!island || typeof island !== 'object') return;
@@ -6518,7 +6765,16 @@ function makeGame(life, on = {}) {
       const f = island.feast;
       const now = f && typeof f === 'object' && typeof f.at === 'string' ? {at: f.at, last: f.last === true} : null;
       const key = JSON.stringify(now);
-      if (key !== feastKey) { feastKey = key; on.feast?.(now); }
+      if (key !== feastKey) { feastKey = key; feastNow = now; gather(); on.feast?.(now); }
+    }
+    // The weekend's event (W004): {event, at} on the island's Sunday. The TV
+    // message carries it on Sunday only, so a message with `smiskis` (the
+    // whole state) and no `weekend` ends it; a message with neither keeps it.
+    if ('weekend' in island || Array.isArray(island.smiskis)) {
+      const w = island.weekend;
+      const now = w && typeof w === 'object' && typeof w.at === 'string' && typeof w.event === 'string' ? {event: w.event, at: w.at} : null;
+      const key = JSON.stringify(now);
+      if (key !== weekendKey) { weekendKey = key; weekendNow = now; gather(); on.weekend?.(now); }
     }
     // The new arrival's box (T027e): shown while `arrival` is true, heard
     // once each time it changes. A message with no `arrival` keeps it.
@@ -6564,23 +6820,32 @@ function makeGame(life, on = {}) {
       for (const [id, n] of Object.entries(island.named)) if (n && body(n.body)) kept.set(id, {body: n.body, name: named(n.name)});
     }
     if (!Array.isArray(island.smiskis)) return pushed();
+    // A Smiski and the friends it is with today (W002): its body first, then
+    // their ids as bodies. The close camera holds them all (W002c).
+    const group = s => {
+      const pals = Array.isArray(s.with) ? s.with.map(id => island.smiskis.find(o => o && o.id === id)).filter(o => o && body(o.body) && o.body !== s.body).map(o => o.body) : [];
+      return [s.body, ...pals];
+    };
     // Find: a new counter asks the camera to fly to that player's Smiski.
     // The same counter again is the same press, read again.
     const f = island.find;
     if (f && typeof f === 'object' && f.n !== findN) {
       findN = f.n;
       const s = island.smiskis.find(s => s && s.id === f.who && body(s.body));
-      if (s) found = {body: s.body, line: typeof f.line === 'string' ? f.line.trim().slice(0, LINE.most) : ''};
+      if (s) found = {body: s.body, line: typeof f.line === 'string' ? f.line.trim().slice(0, LINE.most) : '', group: group(s)};
     }
     for (const s of island.smiskis) {
       if (!s || !body(s.body)) continue;
       const had = mine.get(s.id), wear = JSON.stringify(s.wear || []);
       mine.set(s.id, {body: s.body, wear, name: named(s.name)});
+      const pals = group(s).slice(1);
       life.drive(s.body, {
         state: STATES.includes(s.state) ? s.state : 'walk',
         to: typeof s.to === 'string' ? s.to : null,
         house: Number.isInteger(s.house) ? s.house : null,
         wear: had && had.wear === wear ? null : outfit(s.wear),
+        with: pals,
+        does: typeof s.does === 'string' ? s.does : null,
       });
     }
     // The day's moment (T025): a new `scene` counter walks the player's
@@ -6591,7 +6856,7 @@ function makeGame(life, on = {}) {
       last.scene = sc.n;
       const b = bodyOf(sc.who), pal = typeof sc.with === 'string' ? kept.get(sc.with) : null;
       if (body(b) && life.act(b, pal ? pal.body : null, sc.at, sc.turn))
-        found = {body: b, line: typeof sc.line === 'string' ? sc.line.trim().slice(0, LINE.most) : '', wait: () => life.acting(b)};
+        found = {body: b, line: typeof sc.line === 'string' ? sc.line.trim().slice(0, LINE.most) : '', wait: () => life.acting(b), group: pal ? [b, pal.body] : [b]};
     }
     pushed();
   }
@@ -6618,16 +6883,20 @@ function makeGame(life, on = {}) {
     for (const [id, m] of mine) add('p:' + id, m.body, m.name, true);
     for (const [id, n] of kept) add('n:' + id, n.body, n.name, false);
     // Two names never lie on one another: a player's comes first, then the
-    // nearest, and a name that would cover one already placed is left out.
+    // nearest. A player's name that would cover one already placed moves up
+    // a name's height at a time until it is clear (FD006: three who sit
+    // 0.6 apart stack their names). A named one's is left out instead.
     out.sort((a, b) => b.mine - a.mine || b.near - a.near);
     const placed = [];
+    const covers = box => placed.some(b => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3]);
     for (const l of out) {
       const w = l.text.length * NAMES.font * 0.62 + 40, h = NAMES.font * 1.6;
       const box = [l.x - w / 2, l.y - h, l.x + w / 2, l.y];
-      if (!l.mine && placed.some(b => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3])) continue;
+      if (l.mine) { for (let up = 0; up < NAMES.stack && covers(box); up++) { box[1] -= h; box[3] -= h; } }
+      else if (covers(box)) continue;
       placed.push(Object.assign(box, {l}));
     }
-    return placed.map(b => ({key: b.l.key, text: b.l.text, x: b.l.x, y: b.l.y}));
+    return placed.map(b => ({key: b.l.key, text: b.l.text, x: b.l.x, y: b[3]}));
   }
   // What a new Find asks for, once: {body, line}, or null. A scene's has
   // `wait` too: true while the Smiski walks to its moment or plays it, so
@@ -7485,7 +7754,7 @@ said.className = 'sk-name sk-line'; said.style.fontSize = game.LINE.font + 'px';
 holder.append(said);
 function seek() {
   const f = play.find();
-  if (f) { view.find(() => play.spot(f.body), f.wait); said.textContent = f.line; }
+  if (f) { view.find(() => play.spot(f.body), f.wait, f.group ? () => f.group.map(b => play.spot(b)) : null); said.textContent = f.line; }
 }
 // While the stick walks your Smiski, the camera follows it as Find does, and
 // flies back to its circle 8 seconds after the last push (close.js FOLLOW).

@@ -121,6 +121,9 @@ input:focus { border-color: var(--sky); }
 .card { background: var(--card); border-radius: 22px; padding: 16px 18px; box-shadow: 0 6px 20px rgba(20, 60, 110, .12); }
 .card h2 { margin: 0 0 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--sky); }
 .card p { margin: 0; font-size: 17px; }
+/* The meeting line (F032): a gap and the parcels' quieter type, so it
+   does not read as a second sentence of the news. */
+.card #card-meet { margin-top: 12px; font-size: 15px; color: var(--ink-2); }
 .own { list-style: none; margin: 12px 0 0; padding: 0 0 0 12px; border-left: 3px solid var(--sky-2);
        display: grid; gap: 6px; font-size: 15px; font-style: italic; color: var(--ink-2); }
 /* Your evening answer and its reply (F017). */
@@ -271,3 +274,30 @@ button.thing:not(:disabled):active { transform: scale(.94); }
 @keyframes prize { from { opacity: 0; transform: scale(.6) rotate(-6deg); } 60% { transform: scale(1.05) rotate(1deg); } to { opacity: 1; transform: none; } }
 @keyframes shine { 50% { box-shadow: 0 0 0 14px color-mix(in srgb, var(--rare) 38%, transparent), 0 18px 60px rgba(0, 0, 0, .35); } }
 @media (prefers-reduced-motion: reduce) { .prize, .prize.legendary, .prize.epic { animation: none; } }
+
+/* The Friends tab (M003): one card a friend, Gift opens a row of your things. */
+.friends { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.friend { background: var(--card, #fff); border-radius: 18px; padding: 14px 16px; display: grid; grid-template-columns: 72px 1fr; gap: 6px 12px; align-items: center; }
+.friend .fig { width: 72px; height: 72px; border-radius: 16px; background: var(--card, #fff); grid-row: 1; }
+.friend .text { display: grid; gap: 4px; min-width: 0; }
+.friend .who { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.friend .who b { font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.friend .who span { color: var(--ink-2); font-size: 14px; white-space: nowrap; }
+.friend .about { color: var(--ink-2); font-size: 15px; }
+.friend .gift { grid-column: 1 / -1; justify-self: end; width: auto; min-width: 96px; margin: 0; padding: 8px 18px; border-radius: 999px; border: 0; background: var(--go, #1b74e4); color: #fff; font: inherit; font-weight: 600; }
+.friend .gift:disabled { opacity: .45; }
+.friend .give { grid-column: 1 / -1; margin-top: 4px; }
+/* The named ones it knows (M003b): name, hearts, one line each. */
+.named-top { margin-top: 22px; color: var(--ink, #0b2a4a); }
+.named-top span { color: var(--ink-2); opacity: 1; }
+.named { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.known { background: var(--card, #fff); border-radius: 16px; padding: 12px 16px; display: grid; gap: 3px; }
+.known .who { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.known .who b { font-size: 17px; }
+.known .who span { color: var(--ink-2); font-size: 15px; white-space: nowrap; }
+.known .about { color: var(--ink-2); font-size: 14px; }
+/* The weekend's vote (M004): three picks for Sunday, the chosen one filled. */
+.vote { margin-top: 20px; text-align: center; }
+.vote h3 { margin: 0; font-size: 14px; font-weight: 600; opacity: .8; }
+.vote .acts { margin-top: 8px; }
+.vote .act.on { background: var(--sky-2); color: #fff; }

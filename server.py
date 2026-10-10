@@ -7064,6 +7064,13 @@ def _island_story(q: dict) -> dict:
     return island_mod.path(isl, q["player"], now)
 
 
+def _island_friends_tab(q: dict) -> dict:
+    """GET /island/friends: the Friends tab, the other players and the hearts between you."""
+    now = _island_now(q)
+    isl = ISLAND_STORE.load() or island_mod.new(int(now.timestamp()), now)
+    return island_mod.friends(isl, q["player"], now)
+
+
 def _island_playback(q: dict) -> dict:
     """GET /island/playback: the 180 days played back after the feast, scene by scene."""
     now = _island_now(q)
@@ -7199,6 +7206,7 @@ ROUTES = {
         "/personal": lambda q, b: _personal_task({"action": "list"}),
         "/island/state": lambda q, b: _island(q, None),
         "/island/story": lambda q, b: _island_story(q),
+        "/island/friends": lambda q, b: _island_friends_tab(q),
         "/island/playback": lambda q, b: _island_playback(q),
         "/island/tv": lambda q, b: _island_tv(q),
         "/island-friends": lambda q, b: _island_friends(None),

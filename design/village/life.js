@@ -29,9 +29,10 @@
 // short lists of steps, and a check three times a second for who is near
 // whom. It uses a list of numbers that is the same on every run, so the town
 // at a given second is the same every time.
-import {NODES, EDGES, PLACES, PARK, RINGS, RESTS, DOORS, HOUSES, HOUSE, HOMES, SKATE, RAMP, RAIL, CAST, SEA, SQUARE, high, dice, wrongAt, wayWrong,
+import {NODES, EDGES, PLACES, PARK, RINGS, RESTS, DOORS, HOUSES, HOUSE, HOMES, SKATE, RAMP, RAIL, CAST, SEA, SQUARE, POND, high, dice, wrongAt, wayWrong,
   RAILS, RAILWAY, STATIONS, TRACK, TRAIN, PLATFORM, railAt, seatAt, DECKS, deckAt, isleAt, HAUNTS, HAUNT_STARTS} from './plan.js';
 import {makeCat} from './cat.js';
+import {ITEM} from './items.js';
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -167,6 +168,20 @@ export const BALL = {at: [-2.4, 6.2], room: 2.6, r: 0.15, kick: 3.2, slow: 1.3, 
 // they are told, as by day.
 export const BED = 0.4;
 export const OWLS = new Set([9, 13, 22, 31, 40]);
+// The feast (W003): on a feast day the whole town walks to the feast's node
+// and stays round it, standing and sitting, facing the middle. Each one has
+// a spot of its own on a spiral out from the node (`step` apart, `turn` is
+// the sunflower's angle), so nobody stands on anybody. A player's Smiski
+// that is awake takes the first spots, nearest the middle (`inner` of them
+// are kept for players); the town takes the rest. `reach` is how far from
+// the node still counts as at the feast, and `near` where a player's Smiski
+// must be. Night still sends most to bed.
+export const FEAST = {reach: 5, near: 2.2, step: 0.62, turn: 2.39996, inner: 4, sit: 3};
+// The weekend's event (W004) gathers the town the same way, at the event's
+// node: a picnic (everyone sits round the middle), a film night (everyone
+// sits and looks the one way, where the sheet stands), a fishing contest (a
+// row along the pier, standing, looking out). `gap` is a fisher's space.
+export const WEEKEND = {picnic: {sit: true, face: 'middle'}, film: {sit: true, face: 'out'}, fishing: {sit: false, face: 'out', gap: 0.42}};
 // The day's moment on the TV (T025): the ways a moment turns out
 // (homectl/island.py), each with its own act, and how long the act lasts.
 export const ACTS = ['great', 'ok', 'oops'];
@@ -597,6 +612,7 @@ export function makeLife({seed = 7} = {}) {
     if (who.job === 'guard') return guardPlan(who);
     if (who.job === 'skater') return skatePlan(who);
     if (bed && !up(who)) { who.plan = [...leave(who), walkTo(who, 'h' + who.home), ...sleep(who.home)]; who.last = 'home'; who.free = false; return; }
+    if (feastAt) return feastPlan(who, FEAST.inner + who.id);
     const choices = (bed && OWLS.has(who.id) ? OWL_DOES : who.link ? [['stroll', 3], ['view', 1.2], ['watch', 1.4], ['beach', 0.6]] : LEISURE)
       .map(([k, w]) => [k, w * (LIKES[k] ? who.likes[LIKES[k]] : 1) * (k === who.last ? 0.15 : 1)]);
     const sum = choices.reduce((s, [, w]) => s + w, 0);
@@ -626,7 +642,14 @@ export function makeLife({seed = 7} = {}) {
       plan.push(along([...who.round].reverse().map(p => point(p)).concat([point(NODES[front], {node: front})]), 'walk'), {kind: 'call', fn: w => { w.round = null; }});
       who.node = front;
     }
-    if (o.state === 'ferry') {
+    if (feastAt && !['ferry', 'home', 'hide'].includes(o.state)) {
+      // The feast wins the day: an awake one takes a spot near the middle, in the order of the bodies.
+      const awake = folk.filter(w => w.order && !['ferry', 'home', 'hide'].includes(w.order.state)).map(w => w.id).sort((a, b) => a - b);
+      return feastPlan(who, awake.indexOf(who.id), plan);
+    }
+    if (o.with.length && o.state !== 'ferry' && o.state !== 'home') {
+      plan.push(...togetherPlan(who, o));
+    } else if (o.state === 'ferry') {
       if (!who.hidden) plan.push(walkTo(who, 'j3', [PIER_END]), {kind: 'face', to: 0}, hold('wave', 1.6, {open: false, wave: 1.6}));
       plan.push({kind: 'hide', for: LONG});
     } else if (o.state === 'home') {
@@ -646,6 +669,137 @@ export function makeLife({seed = 7} = {}) {
     }
     who.plan = plan;
   }
+  // Two or three players' Smiskis together (W002). Each one in the group
+  // has a rank (the bodies in order), so all of them work out the same
+  // spots round the point `to` with nobody told twice. `sit` takes the
+  // seats nearest the point, one each, and stands when there are too few.
+  // `walk` stands side by side, looking the same way. Everything else
+  // stands in a ring, facing the middle, and waves now and then. The hold
+  // is short and the plan comes round again, so the wave repeats.
+  // W002b: `skate` rides a lap of 8 points round the point, each one
+  // starting at its own point of the lap (one with a ride from the Closet
+  // glides on it, the others run). `picnic` and `fish` sit on the ground
+  // side by side, facing the open side (the way the ground falls most:
+  // the sea, the pond, the field). A chat's ring keeps off the skate court.
+  const TOGETHER = {ring: 0.55, side: 0.6, seats: 3, hold: [6, 14], wave: 1.6, lap: 1.1, laps: 8, open: 1.5, court: 0.3};
+  const rides = who => Object.values(who.wear || {}).flat().some(id => ITEM[id] && ITEM[id].slot === 'ride');
+  const clearSpot = (nx, nz, x, z) => high(x, z) > SEA + 0.3 && !wayWrong(nx, nz, x, z);
+  // The way out of 8 where the ground falls most (the water, the view).
+  function openTurn(nx, nz) {
+    let best = 0, low = Infinity;
+    for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI / 4, x = nx + Math.sin(a) * TOGETHER.open, z = nz + Math.cos(a) * TOGETHER.open;
+      if (wayWrong(nx, nz, x, z)) continue;
+      const h = high(x, z);
+      if (h < low) { low = h; best = a; }
+    }
+    return best;
+  }
+  // A ring's middle pushed off the skate court, so nobody chats on it.
+  function offCourt(nx, nz) {
+    const pad = TOGETHER.ring + TOGETHER.court, dx = nx - SKATE.x, dz = nz - SKATE.z, hw = SKATE.w / 2 + pad, hd = SKATE.d / 2 + pad;
+    if (Math.abs(dx) >= hw || Math.abs(dz) >= hd) return [nx, nz];
+    const out = Math.abs(dz) / hd >= Math.abs(dx) / hw ? [nx, SKATE.z + Math.sign(dz || 1) * hd] : [SKATE.x + Math.sign(dx || 1) * hw, nz];
+    return clearSpot(nx, nz, ...out) ? out : [nx, nz];
+  }
+  function togetherPlan(who, o) {
+    const to = NODES[o.to] ? o.to : 'h' + who.home, [nx, nz] = NODES[to];
+    const group = [who.id, ...o.with].sort((a, b) => a - b), rank = group.indexOf(who.id), n = group.length;
+    // One who sits looks out the one way (the `about` look sways the body).
+    const rest = (pose = 'stand', wave = true) => hold(pose, span(...TOGETHER.hold), {open: false, look: pose === 'stand' ? 'about' : 'idle', wave: wave && rnd() < 0.5 ? TOGETHER.wave : 0});
+    if (o.does === 'sit') {
+      const seats = PLACES.filter(p => (p.pose === 'sit' || p.pose === 'perch') && (free(p.id) || group.includes(by[p.id])) && Math.hypot(p.at[0] - nx, p.at[1] - nz) < TOGETHER.seats)
+        .sort((p, q) => Math.hypot(p.at[0] - nx, p.at[1] - nz) - Math.hypot(q.at[0] - nx, q.at[1] - nz));
+      const seat = seats[rank];
+      if (seat && (free(seat.id) || by[seat.id] === who.id)) return who.place === seat.id ? [rest()] : goPlace(who, seat.id, LONG);
+    }
+    if (o.does === 'skate') {
+      const pts = [];
+      for (let k = 0; k <= TOGETHER.laps; k++) {
+        const a = ((k % TOGETHER.laps) / TOGETHER.laps + rank / n) * Math.PI * 2, p = [nx + Math.sin(a) * TOGETHER.lap, nz + Math.cos(a) * TOGETHER.lap];
+        if (!clearSpot(nx, nz, ...p)) break;
+        pts.push(p);
+      }
+      if (pts.length > TOGETHER.laps) {
+        const lap = along(pts.map(p => point(p)), rides(who) ? 'ride' : 'run');
+        return Math.hypot(who.x - pts[0][0], who.z - pts[0][1]) < 0.3 ? [lap] : [walkTo(who, to, [pts[0]]), lap];
+      }
+    }
+    let spot, face, pose = 'stand';
+    if (o.does === 'walk') {
+      spot = [nx + (rank - (n - 1) / 2) * TOGETHER.side, nz];
+      face = {kind: 'face', to: 0};
+    } else if (o.does === 'picnic' || o.does === 'fish') {
+      // Side by side across the open way, all looking out along it. One who
+      // fishes by the pond looks at the pond.
+      const pond = o.does === 'fish' && Math.hypot(nx - POND.x, nz - POND.z) < POND.r + 2;
+      const a = pond ? Math.atan2(POND.x - nx, POND.z - nz) : openTurn(nx, nz), k = rank - (n - 1) / 2;
+      spot = [nx + Math.cos(a) * k * TOGETHER.side, nz - Math.sin(a) * k * TOGETHER.side];
+      face = {kind: 'face', to: a};
+      pose = packPose(who, 'sit');
+    } else {
+      const [cx, cz] = offCourt(nx, nz), a = 0.7 + rank * Math.PI * 2 / n;
+      spot = [cx + Math.sin(a) * TOGETHER.ring, cz + Math.cos(a) * TOGETHER.ring];
+      face = {kind: 'face', to: a + Math.PI};
+    }
+    // A spot in a wall or in the sea: stand at the point itself instead.
+    if (!clearSpot(nx, nz, ...spot)) spot = [nx, nz];
+    const there = Math.hypot(who.x - spot[0], who.z - spot[1]) < 0.05;
+    const stay = rest(pose, o.does !== 'fish');
+    return there ? [face, stay] : [walkTo(who, to, [spot]), face, stay];
+  }
+  // The feast (W003). `feastSpot` is spot `k` on the spiral out from the
+  // feast's node, turned round the node up to three times to find clear
+  // ground, or the node itself.
+  let feastAt = null, feastKind = 'feast';   // the node of the feast or the weekend's event, and which it is
+  function feastSpot(k, nx, nz) {
+    if (feastKind === 'fishing') {
+      // A row back along the pier from its end, a fisher each `gap`, one on
+      // each side of the way in turn. The way runs toward the open side of
+      // the node (the quay), since the other side is the sea.
+      const a = openTurn(nx, nz), d = Math.ceil((k + 1) / 2) * WEEKEND.fishing.gap, s = (k % 2 ? 1 : -1) * 0.3;
+      const p = [nx + Math.sin(a) * d + Math.cos(a) * s, nz + Math.cos(a) * d - Math.sin(a) * s];
+      if (clearSpot(nx, nz, ...p)) return p;
+    }
+    const r = FEAST.step * Math.sqrt(k + 1);
+    for (let t = 0; t < 4; t++) {
+      const a = k * FEAST.turn + t * 1.9;
+      const p = [nx + Math.sin(a) * r, nz + Math.cos(a) * r];
+      if (clearSpot(nx, nz, ...p)) return p;
+    }
+    return [nx, nz];
+  }
+  // Walk to spot `k` of the feast and stay there facing the middle, standing
+  // or sitting on the ground (one in `FEAST.sit`), with a wave now and then.
+  // The hold is short and the plan comes round again, so the wave repeats.
+  // `first` are steps that come before the walk (a player's way out from behind its house).
+  function feastPlan(who, k, first = []) {
+    const [nx, nz] = NODES[feastAt], spot = feastSpot(k, nx, nz), ev = WEEKEND[feastKind];
+    const sits = ev ? ev.sit : k % FEAST.sit === 1;
+    const pose = sits ? packPose(who, 'sit') : 'stand';
+    // Fishers look out to sea, the back of the open way; a film's crowd looks up the open way, where the sheet stands.
+    const out = ev && ev.face === 'out';
+    const face = {kind: 'face', to: out ? openTurn(nx, nz) + (feastKind === 'fishing' ? Math.PI : 0) : toward({x: spot[0], z: spot[1]}, {x: nx, z: nz})};
+    const stay = hold(pose, span(...TOGETHER.hold), {open: false, look: pose === 'stand' && !out ? 'about' : 'idle', wave: !out && rnd() < 0.3 ? TOGETHER.wave : 0});
+    who.free = false; who.last = 'feast';
+    const there = Math.hypot(who.x - spot[0], who.z - spot[1]) < 0.05;
+    who.plan = there ? [face, stay] : [...first, ...leave(who), walkTo(who, feastAt, [spot]), face, stay];
+  }
+  // The feast begins at node `at`, or ends with null. Those who stand or sit
+  // about drop what they do and plan again; a walk, a talk, a game or a ride
+  // on the train ends first.
+  // `kind` is `feast`, or the weekend's event (`picnic`, `film`, `fishing`).
+  function setFeast(at, kind = 'feast') {
+    const next = NODES[at] ? at : null, nextKind = WEEKEND[kind] ? kind : 'feast';
+    if (next === feastAt && (next === null || nextKind === feastKind)) return;
+    feastAt = next; feastKind = nextKind;
+    for (const who of folk) {
+      if (who.hidden || who.in !== null || who.rail || !who.step || who.step.kind !== 'hold' || who.step.chat) continue;
+      if (who.job !== 'folk' || who.keep) continue;
+      release(who); clear(who);
+      if (who.order) orderPlan(who);
+    }
+  }
   // Give back what a Smiski holds before its plan is thrown away: the
   // `call` steps left in the plan free the ramp, a rest at the court or a
   // corner of the square; and the broom and the boxes are let go.
@@ -656,7 +810,9 @@ export function makeLife({seed = 7} = {}) {
   }
   // Tell Smiski `i` what to do. A new order stops what it does now; the
   // same order again changes nothing.
-  function drive(i, {state = 'walk', to = null, house = null, wear = null} = {}) {
+  // `with` (W002) is the bodies of the friends it is with today, and `does`
+  // what they do together (`chat`, `walk`, `sit`; the rest stand for now).
+  function drive(i, {state = 'walk', to = null, house = null, wear = null, with: pals = null, does = null} = {}) {
     const who = folk[i];
     if (!who.order) {
       // It leaves the town's own life: no job, no friends, no board.
@@ -667,11 +823,13 @@ export function makeLife({seed = 7} = {}) {
     if (wear) who.wear = wear;
     const moved = house !== null && HOMES.includes(house) && house !== who.home;
     if (moved) who.home = house;
-    if (!moved && who.order && who.order.state === state && who.order.to === to) return;
+    const group = Array.isArray(pals) ? pals.filter(b => Number.isInteger(b) && b !== i && folk[b]) : [];
+    const key = group.length ? [...group].sort((a, b) => a - b).join() + ':' + does : '';
+    if (!moved && who.order && who.order.state === state && who.order.to === to && who.order.key === key) return;
     const first = !who.order, inside = who.in;
     if (who.step && who.step.kind === 'steer') { who.node = nearestNode(who.x, who.z); who.stick = null; }
     clear(who);
-    who.order = {state, to};
+    who.order = {state, to, with: group, does, key};
     // Away from the start: it is not on the island, and comes back by the pier.
     if (first && state === 'ferry') { who.x = PIER_END[0]; who.z = PIER_END[1]; who.node = 'j3'; who.hidden = true; }
     else if (inside !== null) who.node = 'h' + inside;
@@ -1365,6 +1523,9 @@ export function makeLife({seed = 7} = {}) {
     acting: i => !!folk[i] && [folk[i].step, ...folk[i].plan].some(s => s && s.act),
     // How dark the sky is now (cycle.js `dark`): past BED the town goes to bed.
     night(dark) { bed = dark > BED; },
+    // The feast begins at this node, or ends with null (W003). A second
+    // argument names the weekend's event instead (W004).
+    feast: setFeast,
     time: () => now,
     put: putAt, out: comeOut, stepOne,
     // Run the town on by many seconds at once, for a picture of a later moment.

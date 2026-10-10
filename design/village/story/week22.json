@@ -99,7 +99,7 @@
       "moment": "Tofu is on the steps of the hall. I want to sit with Tofu and say I am scared.",
       "pep": {
         "kind": "Tell Tofu the truth. Tofu will get it.",
-        "curious": "Ask Tofu what you should do.",
+        "curious": "Ask Tofu what Tofu would do.",
         "silly": "Ask Tofu for a pep talk. It is Tofu's turn."
       },
       "turn": {

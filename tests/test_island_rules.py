@@ -72,7 +72,7 @@ class Start(unittest.TestCase):
     def test_a_bad_name_or_a_taken_house_is_refused(self):
         isl = island.new(7)
         for body in ({"name": "", "house": 7}, {"name": "A" * 13, "house": 7},
-                     {"name": "Pip", "house": 0}, {"name": "Pip", "house": 23}):
+                     {"name": "Pip", "house": 0}, {"name": "Pip", "house": 29}):   # one past the last home (W001: 28)
             with self.assertRaises(island.Refused):
                 island.act(isl, "owner", {"action": "start", **body}, at(9))
         isl = started()
