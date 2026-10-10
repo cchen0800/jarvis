@@ -161,8 +161,16 @@ const KINDS = {
     at(cut(starPts(0.03, 0.013), 0.012, M(WHITE)), 0.09, 0.32, 0)),
   balloon: it => group(cyl(0.003, 0.003, 0.34, M(WHITE), 0, 0.15, 0, 4),
     it.heart ? at(cut(heartPts(0.1), 0.06, M(it.c, {shine: 3})), 0, 0.41, 0) : size(ball(0.095, M(it.c, {shine: 3}), 0, 0.42, 0), 1, 1.18, 1), cone(0.016, 0.022, M(it.c), 0, 0.305, 0, 6)),
-  umbrella: it => group(cyl(0.007, 0.007, 0.42, M(DARK), 0, 0.18, 0, 6), size(dome(0.2, Object.assign(M(it.c), {side: THREE.DoubleSide}), 0, 0.32, 0), 1, 0.55, 1), ball(0.014, M(it.c2), 0, 0.44, 0),
-    around(8, 0.2, 0.32, (x, y, z) => ball(0.012, M(it.c2), x, y, z)), turn(ring(0.024, 0.007, M(DARK), 0.024, -0.03, 0, Math.PI), 0, 0, Math.PI)),
+  // Held up over the head. `top` is where the stick ends, from the hand, and
+  // `over` moves the cover from there to the middle of the head (`dress`).
+  umbrella: it => {
+    const top = it.top || [0, 0.5, 0], over = it.over || [0, 0], long = Math.hypot(...top), wide = 0.3;
+    const stick = group(cyl(0.007, 0.007, long + 0.03, M(DARK), 0, (long - 0.03) / 2, 0, 6), turn(ring(0.024, 0.007, M(DARK), 0.024, -0.03, 0, Math.PI), 0, 0, Math.PI));
+    stick.quaternion.setFromUnitVectors(UP, new THREE.Vector3(...top).normalize());
+    const cover = group(size(dome(wide, Object.assign(M(it.c), {side: THREE.DoubleSide}), 0, 0, 0), 1, 0.45, 1), ball(0.014, M(it.c2), 0, wide * 0.45 + 0.008, 0),
+      around(8, wide, 0, (x, y, z) => ball(0.012, M(it.c2), x, y, z)));
+    return group(stick, at(cover, top[0] + over[0], top[1], top[2] + over[1]));
+  },
   rod: it => turn(group(cyl(0.004, 0.009, 0.62, M(it.c), 0, 0.27, 0, 6), cyl(0.014, 0.014, 0.1, M(DARK), 0, 0.0, 0, 8), ball(0.02, metal(STEEL), 0.018, 0.06, 0)), 0.75)
     .add(cyl(0.002, 0.002, 0.3, M(WHITE), 0, 0.3, 0.42, 4), ball(0.022, M(it.c2), 0, 0.14, 0.42), ball(0.012, M(WHITE), 0, 0.158, 0.42)),
   lantern: it => group(ring(0.03, 0.005, M(it.c2), 0, 0.01, 0), cyl(0.045, 0.05, 0.012, M(it.c2), 0, -0.03, 0, 8), cyl(0.05, 0.045, 0.012, M(it.c2), 0, -0.14, 0, 8),
@@ -256,6 +264,21 @@ export function outfitOf(ids) {
 const UP = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3();
 // `figure` is one built figure in pose `pose` (pack.js stamp). `at` holds the
 // joints of that pose: {head, look, chest, up, ha}. `gear` is the items.
+// An umbrella with its cover over the head, wherever the hand is. The stick
+// ends a little over the top of the head, and it stays clear of the head's
+// side: a hand that hangs under the head leans the stick outward. The cover
+// then sits toward the middle of the head.
+// A hat lifts the cover by its own height, so no hat pokes through.
+const CLEAR = R + 0.03, OVER = 0.07, IN = 0.13, HAT = 0.1, TALL = {wizard: 0.28, party: 0.17, ears: 0.2, cat: 0.2, chef: 0.14};
+function overHead(it, at, gear) {
+  const hand = at.ha[1], head = at.head, hat = gear.find(g => g.slot === 'head'), lift = hat ? TALL[hat.kind] ?? HAT : 0;
+  let x = hand[0] - head[0], z = hand[2] - head[2];
+  const far = Math.hypot(x, z) || 1;
+  if (far < CLEAR) { x *= CLEAR / far; z *= CLEAR / far; }
+  const out = Math.hypot(x, z), back = Math.min(IN, out) / out;
+  return {...it, top: [head[0] + x - hand[0], head[1] + R + OVER + lift - hand[1], head[2] + z - hand[2]], over: [-x * back, -z * back]};
+}
+
 export function dress(figure, at, pose, gear) {
   if (!gear || !gear.length || !at) return figure;
   const all = new THREE.Group(), head = new THREE.Group(), body = new THREE.Group(), hand = new THREE.Group(), friend = new THREE.Group();
@@ -273,7 +296,7 @@ export function dress(figure, at, pose, gear) {
       if (!RIDES_IN.includes(pose)) continue;
       figure.position.y = LIFT[it.kind] || 0;
       all.add(make(it));
-    } else if (it.slot === 'hand') { if (!NO_HAND.includes(pose)) hand.add(make(it)); }
+    } else if (it.slot === 'hand') { if (!NO_HAND.includes(pose)) hand.add(make(it.kind === 'umbrella' ? overHead(it, at, gear) : it)); }
     else if (it.slot === 'friend') friend.add(make(it));
     else (it.slot === 'head' || it.slot === 'face' ? head : body).add(make(it));
   }
