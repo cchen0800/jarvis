@@ -240,6 +240,16 @@ class ThePlugIsTheLampsPowerTests(_DarkRoom):
         self.assertEqual(room(LEFT)["Left lamp top"][1], 9)
         self.assertEqual(room(LEFT)["Left lamp middle"][1], 60)
 
+    def test_a_room_that_was_reset_is_not_sent_the_old_look(self) -> None:
+        """The second send waits 8 seconds. On 2026-10-10 one left by an
+        earlier test landed in the next test's room and failed its check."""
+        lights.set_light(PLUG, room=LIVING, on=False)
+        with mock.patch.object(lights, "BULB_WAKE_S", 0.3):
+            lights.set_light("Left lamp", room=LIVING, on=True, brightness=60)
+            devmode.reset()
+            time.sleep(0.7)
+        self.assertFalse(any(on for on, *_ in room(LEFT).values()), "the reset room stays dark")
+
     def test_a_plug_that_does_not_answer_does_not_hold_the_lamp_up(self) -> None:
         def silent(name, room=None):
             time.sleep(3)

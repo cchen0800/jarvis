@@ -910,13 +910,14 @@ def again_soon(looks: list[tuple[dict, dict]], wait: float | None = None) -> Non
 
     A bulb whose power has just come on is not on the Wi-Fi yet, so the
     command that woke it was lost. A bulb that got a newer command in the
-    meantime keeps the newer one."""
+    meantime keeps the newer one. A bulb whose claim is gone is left alone
+    too: the pretend room was reset, and the next test owns it."""
     stamped = {t["name"]: claimed_at(t["name"]) for t, _ in looks}
 
     def work() -> None:
         time.sleep(BULB_WAKE_S if wait is None else wait)
         for target, look in looks:
-            if claimed_at(target["name"]) > stamped[target["name"]]:
+            if claimed_at(target["name"]) != stamped[target["name"]]:
                 continue
             try:
                 apply(target, **look)
