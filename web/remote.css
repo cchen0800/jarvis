@@ -525,8 +525,9 @@ body[data-face="ultra"] #pad-key, body[data-face="game"] #pad-key, body[data-fac
 /* Gradients for a lamp: a tile is the lamp's shade, top to bottom. */
 .gradients { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .grad { --press: .95; position: relative; height: 72px; border-radius: 16px; overflow: hidden; display: flex; align-items: flex-end; padding: 0 8px 7px; text-align: left; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35); outline: 0 solid transparent; outline-offset: 2px; transition: transform var(--t-press) var(--ease-out), outline-color .2s ease; }
-.grad::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8, 10, 16, 0) 45%, rgba(8, 10, 16, .42)); }
-.grad .n { position: relative; font-size: 12.5px; font-weight: 600; color: #fff; text-shadow: 0 1px 5px rgba(0, 0, 0, .6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A thin shade under the name only: the foot of a tile is a white, and it must read as one. */
+.grad::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8, 10, 16, 0) 68%, rgba(8, 10, 16, .26)); }
+.grad .n { position: relative; font-size: 12.5px; font-weight: 600; color: #fff; text-shadow: 0 1px 4px rgba(0, 0, 0, .75), 0 0 10px rgba(0, 0, 0, .35); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .grad[aria-pressed="true"] { outline: 2px solid rgba(255, 255, 255, .92); }
 /* One bar for any colour and one for any white. The knob follows the finger. */
 .track { position: relative; height: 34px; border-radius: 17px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), inset 0 0 0 1px rgba(8, 10, 16, .12); touch-action: pan-y; cursor: ew-resize; outline: 0 solid transparent; outline-offset: 2px; }

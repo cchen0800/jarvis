@@ -75,10 +75,33 @@ LAMP_KEYS = (_LEFT, _RIGHT, _TOP, _MIDDLE, _BOTTOM)
 # that look dumb (2026-10-10). So a look gives the three bulbs colours that
 # sit next to each other, both lamps the same, and the strip and the Arch
 # lamp a colour from the same family.
-def _gradient(top: str, middle: str, bottom: str, brightness: int) -> dict:
+FOOT_K = 2700       # the bottom bulb of a lamp: the white of a plain light bulb
+
+
+def _gradient(top: str, middle: str, brightness: int, foot: int = FOOT_K) -> dict:
+    """A lamp's three bulbs. Chris, 2026-10-10: "start with white at the
+    bottom or a light natural lightbulb color and then continue with the
+    gradients at the top." So the bottom bulb is a plain warm white, and the
+    colour begins at the middle bulb and deepens at the top."""
+    return {_TOP: {"on": True, "brightness": brightness, "color": top},
+            _MIDDLE: {"on": True, "brightness": brightness, "color": middle},
+            _BOTTOM: {"on": True, "brightness": brightness, "color_temp": foot}}
+
+
+def _all_colour(top: str, middle: str, bottom: str, brightness: int) -> dict:
     return {_TOP: {"on": True, "brightness": brightness, "color": top},
             _MIDDLE: {"on": True, "brightness": brightness, "color": middle},
             _BOTTOM: {"on": True, "brightness": brightness, "color": bottom}}
+
+
+# The first gradients (store version 5) were colour on all three bulbs. A
+# store that still holds exactly these moves to the white foot (version 6).
+BEFORE_WHITE_FOOT = {
+    "living_room_hangout": _all_colour("ffd9a8", "ffbe7a", "ffa04e", 70),
+    "living_room_chill": _all_colour("ffae54", "ff7a2e", "ff4a1e", 28),
+    "living_room_game": _all_colour("2f7bff", "5a45ff", "9a30ff", 50),
+    "living_room_party": _all_colour("8a3cff", "dc32e6", "ff2d7a", 90),
+}
 
 
 # What the lamps, the strip and the Arch lamp wore in the looks before the
@@ -110,35 +133,35 @@ LIVING_ROOM_SCENES: dict[str, dict] = {
     },
     "living_room_hangout": {
         "label": "Hangout",
-        "desc": "warm and bright enough to talk, the lamps soft white fading to amber",
+        "desc": "warm and bright enough to talk, the lamps white at the foot rising to amber",
         "lights": {_LAMP: {"on": True, "brightness": 70, "color_temp": 2700},
                    _STRIP: {"on": True, "brightness": 45, "color": "ff8a3c"},
                    _IKEA: {"on": True},
-                   **_gradient("ffd9a8", "ffbe7a", "ffa04e", 70)},
+                   **_gradient("ff9a45", "ffc27a", 70)},
     },
     "living_room_chill": {
         "label": "Chill",
-        "desc": "low and warm, the lamps amber fading to ember",
+        "desc": "low and warm, the lamps white at the foot rising to ember",
         "lights": {_LAMP: {"on": True, "brightness": 25, "color_temp": 2200},
                    _STRIP: {"on": True, "brightness": 15, "color": "ff6a2a"},
                    _IKEA: {"on": False},
-                   **_gradient("ffae54", "ff7a2e", "ff4a1e", 28)},
+                   **_gradient("ff4a1e", "ff8a3c", 28)},
     },
     "living_room_game": {
         "label": "Game",
-        "desc": "the lamps blue fading to violet, violet behind the TV",
+        "desc": "the lamps white at the foot rising to blue and violet, violet behind the TV",
         "lights": {_STRIP: {"on": True, "brightness": 60, "color": "7a35ff"},
                    _LAMP: {"on": True, "brightness": 12, "color_temp": 2700},
                    _IKEA: {"on": False},
-                   **_gradient("2f7bff", "5a45ff", "9a30ff", 50)},
+                   **_gradient("7a35ff", "5a8cff", 50)},
     },
     "living_room_party": {
         "label": "Party",
-        "desc": "the lamps violet fading to hot pink, everything bright",
+        "desc": "the lamps white at the foot rising to pink and violet, everything bright",
         "lights": {_LAMP: {"on": True, "brightness": 80, "color": "ff3d9a"},
                    _STRIP: {"on": True, "brightness": 80, "color": "c83cff"},
                    _IKEA: {"on": True},
-                   **_gradient("8a3cff", "dc32e6", "ff2d7a", 90)},
+                   **_gradient("b040ff", "ff5cd0", 90)},
     },
     "living_room_bright": {
         "label": "Bright",

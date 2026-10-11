@@ -809,10 +809,25 @@ def set_gradient(name: str, colours: list[str], room: str | None = None, strict:
     colours from first to last, spread evenly, so two colours on three bulbs
     put their mix in the middle. "the lamps" gives every lamp the same.
 
+    A stop written as a white, "2700k", is a plain white of that warmth. A
+    bulb that lands on it is set as a white, which is the bulb's own white
+    light and not a mix of its colours. The phone's gradients end in one,
+    so the bottom bulb of a lamp is a natural white (Chris, 2026-10-10).
+
     A lamp's bulbs shine through one shade, so neighbouring colours read as
     one gradient. This is the one command for it: the bulbs are set side by
     side and each is marked as set by hand, like any light command."""
-    stops = [parse_colour(c) for c in colours if str(c).strip()]
+    whites: dict[int, int] = {}
+    stops = []
+    for c in colours:
+        if not str(c).strip():
+            continue
+        white = re.fullmatch(r"(\d{4})\s*k", str(c).strip().lower())
+        if white:
+            whites[len(stops)] = max(2000, min(6500, int(white.group(1))))
+            stops.append(tuple(devmode.kelvin_to_rgb(whites[len(stops)])))
+        else:
+            stops.append(parse_colour(c))
     if not stops:
         return {"ok": False, "error": "A gradient needs at least one colour."}
     picked = _lamp(name, config.resolve_room(room), strict)
@@ -832,6 +847,8 @@ def set_gradient(name: str, colours: list[str], room: str | None = None, strict:
             hi, f = min(lo + 1, len(stops) - 1), at - lo
             rgb = tuple(round(stops[lo][i] + (stops[hi][i] - stops[lo][i]) * f) for i in range(3))
             kw = {"on": True, "color": "%02x%02x%02x" % rgb}
+            if f < 1e-6 and lo in whites:
+                kw = {"on": True, "color_temp": whites[lo]}
             if brightness is not None:
                 kw["brightness"] = max(1, min(100, int(brightness)))
             looks.append((bulb, kw))

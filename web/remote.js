@@ -102,11 +102,18 @@
   // A gradient for a floor lamp: its three bulbs, top to bottom. The three
   // colours sit next to each other, so the shade reads as one gradient and
   // not as three blocks.
+  // A lamp's bulbs from top to bottom. The bottom one is a plain white, the
+  // white of a light bulb, and the colour rises above it (Chris, 2026-10-10).
   const GRADIENTS = [
-    {label: 'Sunset', stops: ['ff3d8a', 'ff6a3c', 'ffb84a']}, {label: 'Ember', stops: ['ffae54', 'ff7a2e', 'ff4a1e']},
-    {label: 'Candle', stops: ['ffd9a8', 'ffbe7a', 'ffa04e']}, {label: 'Rose', stops: ['ffc8c0', 'ff86a6', 'ff3d7a']},
-    {label: 'Ocean', stops: ['3cf0d2', '1e9bff', '2a3cff']}, {label: 'Aurora', stops: ['3cff9a', '1ed2ff', '6a5cff']},
-    {label: 'Dusk', stops: ['2f7bff', '5a45ff', '9a30ff']}, {label: 'Berry', stops: ['8a3cff', 'dc32e6', 'ff2d7a']}];
+    {label: 'Sunset', stops: ['ff3d7a', 'ff9a5a', '2700k']}, {label: 'Ember', stops: ['ff4a1e', 'ff9a3c', '2700k']},
+    {label: 'Candle', stops: ['ff9a45', 'ffc27a', '2700k']}, {label: 'Rose', stops: ['ff3d7a', 'ffa0b4', '2700k']},
+    {label: 'Ocean', stops: ['1e5bff', '5cc8ff', '2700k']}, {label: 'Aurora', stops: ['1eb4ff', '3cf0a8', '2700k']},
+    {label: 'Dusk', stops: ['7a35ff', '6a8cff', '2700k']}, {label: 'Berry', stops: ['c832e6', 'ff7ac8', '2700k']}];
+  // A stop is a colour, or a white such as '2700k'.
+  const stopK = c => /^\d{4}k$/.test(c) ? parseInt(c, 10) : 0;
+  // How a tile draws a stop. A white is drawn paler than the lists draw it,
+  // so the foot of a tile reads as white beside its colours.
+  const stopHex = c => stopK(c) ? 'ffe6c4' : c;
   const SHORT = {'bedroom bulb': 'Bulb', 'chris light bars': 'Light bars', 'rgbic tv backlight': 'TV backlight',
     'living room lamp': 'Arch lamp', 'living room tv light': 'TV light', 'living room ikea lamp': 'IKEA lamp',
     'the lamps': 'Both lamps'};
@@ -2832,7 +2839,10 @@
   // The colour a row's bar wears: a lamp shows its bulbs as a gradient.
   const barColour = l => {
     const lit = stack(l).filter(b => b.on && b.reachable !== false);
-    return lit.length > 1 ? `linear-gradient(90deg, ${lit.map(b => rgba(lightHex(b), 0.66)).join(', ')})` : rgba(lightHex(lit[0] || l), 0.66);
+    // A white foot under colours is drawn as the tiles draw it.
+    const mixed = lit.some(b => b.color_temp) && lit.some(b => !b.color_temp);
+    const hex = b => mixed && b.color_temp ? stopHex(b.color_temp + 'k') : lightHex(b);
+    return lit.length > 1 ? `linear-gradient(90deg, ${lit.map(b => rgba(hex(b), 0.66)).join(', ')})` : rgba(lightHex(lit[0] || l), 0.66);
   };
   const hasLamps = () => here().rows.some(l => l.bulbs);
 
@@ -2909,7 +2919,11 @@
   }
   async function setGradient(l, g) {
     const r = room;
-    for (const b of l.bulbs || []) { b.on = true; b.color = g.stops[Math.min(place(b), g.stops.length - 1)]; delete b.color_temp; }
+    for (const b of l.bulbs || []) {
+      const stop = g.stops[Math.min(place(b), g.stops.length - 1)];
+      b.on = true;
+      if (stopK(stop)) { b.color_temp = stopK(stop); delete b.color; } else { b.color = stop; delete b.color_temp; }
+    }
     st[r.key].scene = null;
     if (r === room) { paintLights(); paintLooks(); }
     try {
@@ -3036,7 +3050,8 @@
   const hueAt = f => { const x = f * (HUE_STOPS.length - 1), i = Math.min(HUE_STOPS.length - 2, Math.floor(x)); return HUE_STOPS[i] + (HUE_STOPS[i + 1] - HUE_STOPS[i]) * (x - i); };
   const atHue = h => { for (let i = 0; i < HUE_STOPS.length - 1; i++) if (h <= HUE_STOPS[i + 1]) return (i + (h - HUE_STOPS[i]) / (HUE_STOPS[i + 1] - HUE_STOPS[i])) / (HUE_STOPS.length - 1); return 1; };
   const K_MIN = 2700, K_MAX = 6500;
-  const wearing = l => { const one = stack(l); return one.length ? one.map(b => b.on && !b.color_temp ? (b.color || '').toLowerCase() : '') : null; };
+  // A white reads as its warmth to the nearest 100, as a gradient's stop does.
+  const wearing = l => { const one = stack(l); return one.length ? one.map(b => !b.on ? '' : b.color_temp ? Math.round(b.color_temp / 100) * 100 + 'k' : (b.color || '').toLowerCase()) : null; };
   const picked = () => here().rows.find(x => x.name === here().pick);
 
   function track(node, read, patchOf) {
@@ -3102,11 +3117,22 @@
       const box = $('#gradients');
       if (!box.children.length) {
         refill(box, GRADIENTS.map(g => el('button', {type: 'button', class: 'grad', 'aria-label': g.label, data: {grad: g.label},
-          style: {'background-image': `linear-gradient(180deg, ${g.stops.map(c => '#' + c).join(', ')})`},
+          style: {'background-image': `linear-gradient(180deg, ${g.stops.map(c => '#' + stopHex(c)).join(', ')})`},
           onclick: () => { const cur = picked(); if (cur?.bulbs) { haptic(); setGradient(cur, g); } }}, el('span', {class: 'n'}, g.label))));
       }
-      const now = (wearing(l) || []).join();
-      for (const b of box.children) b.setAttribute('aria-pressed', String(GRADIENTS.find(g => g.label === b.dataset.grad).stops.join() === now));
+      // A bulb reads back a colour a little off the one it was sent, so a
+      // gradient is "on" when each bulb is close to its stop.
+      const now = wearing(l) || [];
+      const sameStop = (stop, worn) => {
+        if (!worn || Boolean(stopK(stop)) !== Boolean(stopK(worn))) return false;
+        if (stopK(stop)) return Math.abs(stopK(stop) - stopK(worn)) <= 200;
+        const a = parseInt(stop, 16), b = parseInt(worn, 16);
+        return [16, 8, 0].every(n => Math.abs(((a >> n) & 255) - ((b >> n) & 255)) <= 24);
+      };
+      for (const b of box.children) {
+        const stops = GRADIENTS.find(g => g.label === b.dataset.grad).stops;
+        b.setAttribute('aria-pressed', String(stops.length === now.length && stops.every((stop, i) => sameStop(stop, now[i]))));
+      }
     }
     if (!dragging) { paintHue(l); paintWarmth(l); }
     // The buttons stay put while only the pick changes, so the ring around

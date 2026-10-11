@@ -172,8 +172,8 @@ class WhatHeSetsIsHisTests(_Wall):
         self.assertFalse(wallshow.showing())
         now = room()
         self.assertEqual([now[n][:3] for n in LEFT],
-                         [(True, (0x2f, 0x7b, 0xff), 50), (True, (0x5a, 0x45, 0xff), 50),
-                          (True, (0x9a, 0x30, 0xff), 50)])
+                         [(True, (0x7a, 0x35, 0xff), 50), (True, (0x5a, 0x8c, 0xff), 50),
+                          (True, tuple(devmode.kelvin_to_rgb(2700)), 50)])      # a white foot
         self.assertEqual(now[STRIP], (True, (0x7a, 0x35, 0xff), 60, 0))
 
     def test_another_show_fades_in_and_the_first_look_still_comes_back(self) -> None:

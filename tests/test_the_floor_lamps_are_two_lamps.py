@@ -172,22 +172,40 @@ class ThePhonesLampControlsTests(unittest.TestCase):
         self.assertGreater(len(names), 300)
         self.assertEqual([n for n, count in Counter(names).items() if count > 1], [])
 
-    def test_every_gradient_on_the_phone_is_three_neighbouring_colours(self) -> None:
+    def test_every_gradient_on_the_phone_is_two_neighbouring_colours_over_a_white_foot(self) -> None:
+        """Chris, 2026-10-10: "start with white at the bottom or a light
+        natural lightbulb color and then continue with the gradients at the
+        top." A tile's stops run from the top bulb to the bottom one."""
         import colorsys
         import re
         block = self.js[self.js.index("const GRADIENTS = ["):]
         block = block[:block.index("];")]
-        found = re.findall(r"label: '(\w+)', stops: \['(\w{6})', '(\w{6})', '(\w{6})'\]", block)
-        self.assertGreaterEqual(len(found), 8)
+        self.assertEqual(block.count("label:"), 8)
+        found = re.findall(r"label: '(\w+)', stops: \['(\w{6})', '(\w{6})', '(\d{4})k'\]", block)
+        self.assertEqual(len(found), 8, "every tile ends in a white")
 
         def hue(code: str) -> float:
             r, g, b = (int(code[i:i + 2], 16) / 255 for i in (0, 2, 4))
             return colorsys.rgb_to_hsv(r, g, b)[0] * 360
 
-        for label, *stops in found:
-            steps = [(hue(b) - hue(a) + 180) % 360 - 180 for a, b in zip(stops, stops[1:])]
-            self.assertLessEqual(max(abs(x) for x in steps), 60, label)
-            self.assertGreaterEqual(steps[0] * steps[1], 0, f"{label}: the hue turns back on itself")
+        for label, top, middle, foot in found:
+            self.assertLessEqual(abs((hue(middle) - hue(top) + 180) % 360 - 180), 50, label)
+            self.assertLessEqual(int(foot), 3000, f"{label}: the white of a light bulb")
+
+    def test_a_white_stop_sets_the_bulb_as_a_white(self) -> None:
+        out = lights.set_gradient("the lamps", ["1e5bff", "5cc8ff", "2700k"], room=LIVING, strict=True)
+        self.assertTrue(out["ok"])
+        state = {d["name"]: d for d in devmode.snapshot()["lights"]}
+        for lamp in ("Left lamp", "Right lamp"):
+            self.assertEqual(state[f"{lamp} bottom"]["kelvin"], 2700, "the bulb's own white, not a mix of colours")
+            self.assertIsNone(state[f"{lamp} middle"]["kelvin"])
+            self.assertEqual(tuple(state[f"{lamp} top"]["rgb"]), (0x1e, 0x5b, 0xff))
+        self.assertEqual(lights.claimed_look("Left lamp bottom"), {"on": True, "color_temp": 2700})
+        # Two stops on three bulbs: the middle bulb is the mix, in colour.
+        lights.set_gradient("Left lamp", ["ff0000", "2700k"], room=LIVING)
+        state = {d["name"]: d for d in devmode.snapshot()["lights"]}
+        self.assertIsNone(state["Left lamp middle"]["kelvin"])
+        self.assertEqual(state["Left lamp bottom"]["kelvin"], 2700)
 
     def test_the_page_has_the_gradients_and_both_bars(self) -> None:
         for mark in ('id="gradients"', 'id="hue"', 'id="warmth"'):

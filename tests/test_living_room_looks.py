@@ -98,9 +98,11 @@ class LivingRoomLooksTests(_OwnStore):
 
     def test_a_lamp_wears_a_gradient_and_never_three_unrelated_colours(self) -> None:
         """Chris, 2026-10-10: "the presets for the lights should be nice
-        gradients rather than of variance in colors. It looks dumb." The
-        three bulbs of a lamp shine through one shade, so each bulb's hue
-        sits close to the next one's, and the hue moves one way."""
+        gradients rather than of variance in colors. It looks dumb." And
+        later that day: "start with white at the bottom or a light natural
+        lightbulb color and then continue with the gradients at the top."
+        So the bottom bulb is a plain warm white, and the two bulbs above it
+        wear neighbouring colours."""
         import colorsys
 
         def hue(code: str) -> float:
@@ -110,15 +112,41 @@ class LivingRoomLooksTests(_OwnStore):
         def step(a: float, b: float) -> float:
             return (b - a + 180) % 360 - 180        # the short way round the wheel
 
+        seen = 0
         for name, spec in scenes.LIVING_ROOM_SCENES.items():
             body = spec["lights"]
             if "lamp top" not in body:
                 continue
-            hues = [hue(body[key]["color"]) for key in ("lamp top", "lamp middle", "lamp bottom")]
-            first, second = step(hues[0], hues[1]), step(hues[1], hues[2])
-            self.assertLessEqual(max(abs(first), abs(second)), 50, name)
-            self.assertGreaterEqual(first * second, 0, f"{name}: the hue turns back on itself")
+            seen += 1
+            foot = body["lamp bottom"]
+            self.assertNotIn("color", foot, f"{name}: the bottom bulb is a white, not a colour")
+            self.assertLessEqual(foot["color_temp"], 3000, f"{name}: the white of a light bulb")
+            self.assertLessEqual(abs(step(hue(body["lamp middle"]["color"]), hue(body["lamp top"]["color"]))), 50, name)
             self.assertEqual(len({body[key]["brightness"] for key in ("lamp top", "lamp middle", "lamp bottom")}), 1, name)
+        self.assertEqual(seen, 4, "Hangout, Chill, Game and Party")
+
+    def test_the_first_gradients_move_to_the_white_foot_and_his_changes_stay(self) -> None:
+        """A version 5 store holds colour on all three bulbs."""
+        old = [json.loads(json.dumps(p)) for p in presets.seed()]
+        for p in old:
+            before = scenes.BEFORE_WHITE_FOOT.get(p["name"])
+            if before:
+                p["lights"].update(json.loads(json.dumps(before)))
+                p["desc"] = "an older line"
+        party = next(p for p in old if p["name"] == "living_room_party")
+        party["lights"]["lamp bottom"] = {"on": True, "brightness": 90, "color": "00ff00"}       # his
+        presets.STORE.write_text(json.dumps({"version": 5, "presets": old}))
+        looks = {p["name"]: p for p in presets.all_presets(LIVING)}
+        for name in ("living_room_hangout", "living_room_chill", "living_room_game"):
+            self.assertEqual(looks[name]["lights"]["lamp bottom"],
+                             {"on": True, "brightness": looks[name]["lights"]["lamp top"]["brightness"],
+                              "color_temp": scenes.FOOT_K}, name)
+            self.assertIn("white at the foot", looks[name]["desc"])
+        self.assertEqual(looks["living_room_game"]["lights"]["lamp top"]["color"], "7a35ff")
+        self.assertEqual(looks["living_room_party"]["lights"]["lamp bottom"]["color"], "00ff00",
+                         "a bulb he recoloured keeps the whole look as he left it")
+        self.assertEqual(looks["living_room_party"]["lights"]["lamp top"]["color"], "8a3cff")
+        self.assertEqual(json.loads(presets.STORE.read_text())["version"], presets.STORE_VERSION)
 
     def test_the_looks_from_before_the_gradients_move_on_and_his_changes_stay(self) -> None:
         """A version 4 store holds the old blocks of colour."""
@@ -136,11 +164,11 @@ class LivingRoomLooksTests(_OwnStore):
         presets.STORE.write_text(json.dumps({"version": 4, "presets": old}))
         looks = {p["name"]: p for p in presets.all_presets(LIVING)}
         game = looks["living_room_game"]["lights"]
-        self.assertEqual((game["lamp top"]["color"], game["lamp bottom"]["color"]), ("2f7bff", "9a30ff"))
+        self.assertEqual((game["lamp top"]["color"], game["lamp bottom"]["color_temp"]), ("7a35ff", 2700))
         self.assertEqual(game["living room TV light"]["color"], "7a35ff", "the strip joins the lamps' colours")
         self.assertNotIn("Left lamp", looks["living_room_hangout"]["lights"])
-        self.assertEqual(looks["living_room_hangout"]["lights"]["lamp middle"]["color"], "ffbe7a")
-        self.assertEqual(looks["living_room_party"]["lights"]["lamp top"]["color"], "8a3cff")
+        self.assertEqual(looks["living_room_hangout"]["lights"]["lamp middle"]["color"], "ffc27a")
+        self.assertEqual(looks["living_room_party"]["lights"]["lamp top"]["color"], "b040ff")
         self.assertEqual(looks["living_room_party"]["lights"]["living room TV light"]["color"], "00ff00",
                          "a strip he recoloured is his")
         self.assertEqual(looks["living_room_chill"]["lights"]["Left lamp"]["brightness"], 5,
@@ -161,7 +189,7 @@ class LivingRoomLooksTests(_OwnStore):
         looks = {p["name"]: p for p in presets.all_presets(LIVING)}
         self.assertEqual(looks["living_room_movie"]["lights"]["Left lamp"], {"on": False})
         self.assertEqual(looks["living_room_movie"]["lights"]["living room TV light"]["brightness"], 77)
-        self.assertEqual(looks["living_room_game"]["lights"]["lamp top"]["color"], "2f7bff")
+        self.assertEqual(looks["living_room_game"]["lights"]["lamp top"]["color"], "7a35ff")
         self.assertEqual(list(looks["living_room_reading"]["lights"]), ["Living room lamp"],
                          "a look he made is his")
         self.assertEqual(json.loads(presets.STORE.read_text())["version"], presets.STORE_VERSION)

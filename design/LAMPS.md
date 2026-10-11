@@ -18,15 +18,18 @@ for "really vivid and cool light animations".
   bulb plays Govee's own moving scene of the same name. They are on the
   phone remote, under Lights, in the living room.
 - **Looks that use the lamps.** Movie, Hangout, Chill, Game, Party, Bright and
-  Off say what the lamps do. A coloured look gives a lamp a gradient: three
-  neighbouring colours from the top bulb to the bottom one, both lamps the
-  same. Three unrelated colours read as three blocks through one shade, and
-  Chris called that dumb (2026-10-10).
+  Off say what the lamps do. A coloured look gives a lamp a gradient, both
+  lamps the same. The bottom bulb is a plain warm white, the white of a
+  light bulb (2700 K). The colour begins at the middle bulb and deepens at
+  the top. Chris asked for both rules on 2026-10-10: three unrelated colours
+  read as three blocks through one shade ("it looks dumb"), and "start with
+  white at the bottom ... then continue with the gradients at the top".
 - **Controls on the phone.** One row sets both lamps. Under the list: eight
   gradients for a lamp, a bar for any colour, a bar for any white, and twelve
   colours. A lamp follows the finger while it drags, because the Mini
   reaches the bulbs directly over Matter. `lights.set_gradient` is the one
-  call behind a gradient tile.
+  call behind a gradient tile. A tile's last stop is `2700k`, a white: the
+  bulb that lands on it is set to its own white light, not a colour mix.
 
 ## What the real bulbs turned out to be (2026-10-10)
 
