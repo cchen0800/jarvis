@@ -1,3 +1,36 @@
+# Handoff: the living room TV changes input faster (2026-10-11, 01:45)
+
+Chris: "the hdmi switch in the living room is way too slow".
+
+**On the branch `claude/hdmi-switch-latency-f8245f`, not pushed, so the Mini
+still runs the slow way.** Proven on the real TV with the new module run by
+hand on the Mini: PS5, Jarvis, PS5, Jarvis, four out of four, and the TV was
+left on HDMI 2.
+
+- **Why it was slow.** Jarvis opened the TV's own input list and stepped
+  through it. Each key started a new program on the TV (1.5 seconds), and
+  each read of the list took 2.4 seconds or more. Two presses on 2026-10-10
+  took 18 and 10 seconds; on 2026-10-07 they took 12 to 37.
+- **What it does now.** One request to the service inside the TV that the
+  input list itself uses (`livingtv._direct`). No list opens. Seven changes
+  took 1, 2, 7, 9, 10, 10 and 17 seconds.
+- **Why it is not instant.** The request lands in 0.2 seconds. Then the TV's
+  service asks another program on the TV for the list of inputs, and the TV
+  (1.8 GB of memory) has often just killed that program to free memory. The
+  TV's own remote waits on the same thing. Nothing found from adb skips it.
+- **The old walk is the fallback** for a TV that refuses the request.
+- **The input list picks by itself.** With no key for 5 seconds it switches
+  to the row that has focus. A test that only opened the list moved the TV
+  from AirPlay to HDMI 2 that way.
+- **The PS5 wakes when the TV turns to it,** and a PS5 that has just woken
+  pulls the TV back to HDMI 3 once. Both happen with the TV's own remote too.
+- **Dead ends, each one refused by the TV:** listed at the top of
+  `homectl/livingtv.py`. Two more that looked good: the TV's key tool
+  (`monkey --port`) sends a key in 10 ms but cannot read the input list, and
+  it stops when `uiautomator` runs beside it.
+- **Tests:** 36 in `tests/test_the_living_room_fire_tv.py`. The whole suite
+  is red only on the two known tests (the wake stream, the pointer).
+
 # Handoff: five games on the living room TV (2026-10-07, night)
 
 Chris: "five new mini games for the Jarvis in the living room that players

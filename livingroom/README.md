@@ -56,9 +56,14 @@ If the server is restarted, refresh the TV page before using its displayed code.
 **Wrong TV, found 2026-10-04 21:50.** The living room TV is a Fire TV
 (192.168.1.161 that day). The LG this section describes is someone else's
 TV in the apartment. Do not press Connect: it puts "Accept?" on that LG.
-The living room needs the bedroom's way, adb, and that is not built. See
-the top of `HANDOFF.md`. The rest of this section is the LG build as
-written.
+The rest of this section is the LG build as written.
+
+**What works the Fire TV, since 2026-10-04:** `homectl/livingtv.py` on the
+Mini, over adb, behind the same `GET` and `POST /living-tv`. On, off and the
+input change all work. Since 2026-10-11 the input changes with one request
+to the TV's own switch service, with no list on the screen: 1 to 17
+seconds, where the list took 12 to 37. The top of that file says why the TV
+is the slow part and which other ways the TV refuses.
 
 The power key at the top right of the phone remote works the living room TV
 the way the bedroom's works the Fire TV. The TV is an LG, and it takes these

@@ -14,13 +14,31 @@ Fire OS names an HDMI socket by a hardware id, and the ids here are not the
 bedroom's: HW2, HW3 and HW4 are HDMI 1, 2 and 3. The phone sees HDMI_1 to
 HDMI_3.
 
-The input changes through the TV's own input panel, the one its remote
-opens. The TV refuses every direct request adb can make, and the panel's
-rows are not where a blind walk expects them. So `_switch` reads the panel
-(`uiautomator dump` names each row and says which one has focus), moves one
-read at a time, and presses OK only on a row it has just read. On the
-real TV, 2026-10-06 and 07: 15 changes out of 15, 12 to 37 seconds each. The
-TV is the slow part: a key takes 2 to 5 seconds and a read about 4.
+The input changes with one request to the TV's own switch service
+(`_direct`). The TV's input list hands its pick to that service, and the
+service takes the same request from adb, so nothing opens on the screen. On
+the real TV, 2026-10-11: 7 changes out of 7, in 1, 2, 7, 9, 10, 10 and 17
+seconds. The request itself lands in 0.2 seconds. The wait is the TV: it has
+1.8 GB of memory, and it often kills the helper program its service asks for
+the list of inputs (`com.android.providers.tv`) and has to start it again.
+The TV's own remote waits on the same thing.
+
+Every other direct request is refused, so do not try these again: a start
+of the TV's input player (needs TUNE_INPUT), its three "show inputs"
+requests (LAUNCH_INPUTS, SET_UPDATE_INPUT_STATE), the Alexa switch receiver
+(SEND_DATA_TO_ALEXA), the `amazoninputswitchservice` call (SET_INPUT_SWITCH),
+the keys KEYCODE_TV_INPUT_HDMI_n, and a write to /dev/input.
+
+The old way is kept for a TV that refuses the request: `_walk` opens the
+input list the remote opens, reads it (`uiautomator dump` names each row and
+says which one has focus), moves one read at a time, and presses OK only on a
+row it has just read. That took 12 to 37 seconds on 2026-10-07, because each
+key starts a program on the TV (1.5 seconds) and each read takes 2.4 or more.
+The list picks the row with focus by itself after 5 seconds with no key.
+
+Turning the TV to the PS5's socket wakes the PS5 over HDMI, and a PS5 that
+has just woken pulls the TV back to itself once. That is the two of them,
+not this module.
 
 Nothing here runs on a timer. Every call follows a press on the phone.
 """
@@ -51,11 +69,17 @@ PAIR_WAIT = 60
 # False gives the phone no inputs to offer. It was False from 2026-10-04 to
 # 2026-10-06, while no input change worked on this TV.
 CAN_SWITCH = True
+# The TV's own input list hands its pick to this service.
+SWITCHER = "com.amazon.tv.inputpreference.service/.KaminoInputSwitchService"
+# Amazon's numbers for the HDMI sockets, as that service reads them.
+TYPE = {"HDMI_1": 2, "HDMI_2": 3, "HDMI_3": 4}
+# 12 to 17 seconds of reads. The slowest change seen took 17.
+DIRECT_READS = 24
 PANEL = "com.amazon.tv.quicksettings"
 # One read of the panel takes about 4 seconds on the TV.
 PANEL_SETTLE = 1.5
 PANEL_WAIT = 18
-# A change took 16 to 37 seconds on 2026-10-07. The phone waits 60.
+# A walk of the list took 16 to 37 seconds on 2026-10-07. The phone waits 60.
 SWITCH_WAIT = 45
 BUSY_WAIT = 3
 NOT_LISTED = "The TV did not show that input."
@@ -324,10 +348,29 @@ def _walk(want: str) -> str:
     return ""
 
 
+def _direct(want: str) -> dict | None:
+    """Ask the TV's own switch service for one input, and read until the TV
+    shows it. None when the TV refused the request or never moved."""
+    out = _adb("shell", "am", "start-foreground-service", "-n", SWITCHER,
+               "--ei", "inputType", str(TYPE[want]))
+    if "Starting service" not in out or "Error" in out:
+        return None
+    for _ in range(DIRECT_READS):
+        got = _read_tv()
+        if got["on"] and got["input"] == want:
+            return got
+        time.sleep(0.25)
+    return None
+
+
 def _switch(want: str) -> dict:
-    """Turn the TV to one input through its own input panel, and read back
-    what it shows. The TV is the only one that says where it landed."""
+    """Turn the TV to one input and read back what it shows: by one request
+    to its switch service, or through its input list when that fails. The
+    TV is the only one that says where it landed."""
     got = _read_tv()
+    if got["on"] and got["input"] == want:
+        return got
+    got = _direct(want) or _read_tv()
     if got["on"] and got["input"] == want:
         return got
     why, deadline = "", time.time() + SWITCH_WAIT

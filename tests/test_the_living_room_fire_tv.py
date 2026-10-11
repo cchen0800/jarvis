@@ -1,8 +1,8 @@
 """The living room TV is a Fire TV, worked over adb (homectl/livingtv.py).
 
 A pretend TV stands in for adb here: it keeps a panel, a live input, its
-input panel and a list of the keys it got, and answers the reads the module
-makes.
+switch service, its input panel and a list of the keys it got, and answers
+the reads the module makes.
 """
 import tempfile
 import unittest
@@ -19,6 +19,10 @@ class PretendFireTv:
     def __init__(self, on=True, hw="HW3", state="device", app=False):
         self.on, self.hw, self.state, self.app = on, hw, state, app
         self.keys, self.silent = [], False
+        # The TV's own switch service: the inputs it was asked for, and how
+        # it answers. "refused" says no, and "deaf" says yes and does
+        # nothing. `slow` is how many reads pass before the TV moves.
+        self.asks, self.direct, self.slow, self.pending = [], "works", 0, None
         # The input panel: closed, and it opens with focus on its top row.
         self.panel, self.focus = False, 0
         # Faults a real TV has shown: reads that come back empty while the
@@ -69,6 +73,14 @@ class PretendFireTv:
         if self.silent:
             return 1, "error: device offline"
         cmd = " ".join(args[2:])
+        if "start-foreground-service" in cmd:
+            want = int(args[args.index("inputType") + 1])
+            self.asks.append(want)
+            if self.direct == "refused" or livingtv.SWITCHER not in cmd:
+                return 0, "Error: Requires permission not exported from uid 1000"
+            if self.direct == "works":
+                self.pending = [{2: "HW2", 3: "HW3", 4: "HW4"}[want], self.slow]
+            return 0, "Starting service: Intent { cmp=%s (has extras) }" % livingtv.SWITCHER
         if "keyevent" in cmd:
             for name in args[args.index("keyevent") + 1:]:
                 self.key(name)
@@ -80,6 +92,11 @@ class PretendFireTv:
             if self.checks == self.closes_on_check:
                 self.panel = False
             return 0, f"  mCurrentFocus=Window{{1 u0 {livingtv.PANEL if self.panel else livingtv.PLAYER}}}\n"
+        if self.pending:
+            if self.pending[1] == 0:
+                self.hw, self.app, self.pending = self.pending[0], False, None
+            else:
+                self.pending[1] -= 1
         top = "com.netflix.ninja/.MainActivity" if self.app else livingtv.PLAYER
         return 0, (f"  mScreenState={'ON' if self.on else 'OFF'}\n"
                    f"    mResumedActivity: ActivityRecord{{1 u0 {top} t1}}\n"
@@ -155,6 +172,7 @@ class WhatTheTvSays(Base):
         livingtv.on()
         livingtv.switch("ps5")
         self.assertEqual(self.tv.keys, [])
+        self.assertEqual(self.tv.asks, [])
 
 
 class Presses(Base):
@@ -176,13 +194,15 @@ class Presses(Base):
     def test_on_wakes_it_and_turns_it_to_jarvis(self):
         self.tv.on, self.tv.hw = False, "HW4"
         got = livingtv.on()
-        self.assertEqual(self.tv.keys, ["KEYCODE_WAKEUP", "KEYCODE_TV_INPUT", "KEYCODE_DPAD_CENTER"])
+        self.assertEqual(self.tv.keys, ["KEYCODE_WAKEUP"])
+        self.assertEqual(self.tv.asks, [3])
         self.assertEqual(got["input"], "HDMI_2")
         self.assertEqual(livingtv.wake_state(), "woke")
 
     def test_on_already_on_jarvis_sends_nothing(self):
         livingtv.on()
         self.assertEqual(self.tv.keys, [])
+        self.assertEqual(self.tv.asks, [])
 
     def test_a_tv_that_never_answers_fails_the_wake(self):
         livingtv.status()
@@ -191,9 +211,60 @@ class Presses(Base):
         self.assertIs(got["ok"], False)
         self.assertEqual(livingtv.wake_state(), "failed")
 
+    def test_switch_asks_the_tv_once_and_opens_no_list(self):
+        got = livingtv.switch("ps5")
+        self.assertEqual(got["input"], "HDMI_3")
+        self.assertEqual(self.tv.asks, [4])
+        self.assertEqual(self.tv.keys, [])
+
+    def test_each_input_has_its_own_number(self):
+        for to in ("HDMI_1", "pc", "ps5"):
+            livingtv.switch(to)
+        self.assertEqual(self.tv.asks, [2, 3, 4])
+
+    def test_switch_waits_for_a_tv_that_is_slow_to_move(self):
+        self.tv.slow = 15
+        got = livingtv.switch("ps5")
+        self.assertEqual(got["input"], "HDMI_3")
+        self.assertEqual(self.tv.keys, [])
+
+    def test_switch_on_the_input_it_shows_sends_nothing(self):
+        self.assertEqual(livingtv.switch("pc")["input"], "HDMI_2")
+        self.assertEqual(self.tv.keys, [])
+        self.assertEqual(self.tv.asks, [])
+
+    def test_switch_leaves_an_app_of_the_tv_for_the_input(self):
+        self.tv.app = True
+        self.assertEqual(livingtv.switch("pc")["input"], "HDMI_2")
+        self.assertEqual(self.tv.keys, [])
+
+    def test_a_tv_that_says_yes_and_does_nothing_gets_the_list(self):
+        self.tv.direct = "deaf"
+        got = livingtv.switch("ps5")
+        self.assertEqual(got["input"], "HDMI_3")
+        self.assertEqual(self.tv.keys, ["KEYCODE_TV_INPUT", "KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_CENTER"])
+
+    def test_an_unknown_input_is_refused(self):
+        self.assertIs(livingtv.switch("HDMI_9")["ok"], False)
+        self.assertEqual(self.tv.asks, [])
+
+    def test_pair_remembers_the_first_yes(self):
+        got = livingtv.pair()
+        self.assertTrue(got["paired"])
+        self.assertTrue(livingtv._read()["allowed"])
+
+
+class TheListWhenTheTvRefuses(Base):
+    """The old way: the TV's own input list, walked one read at a time."""
+
+    def setUp(self):
+        super().setUp()
+        self.tv.direct = "refused"
+
     def test_switch_walks_the_panel_to_the_row_and_presses_ok(self):
         got = livingtv.switch("ps5")
         self.assertEqual(got["input"], "HDMI_3")
+        self.assertEqual(self.tv.asks, [4])
         self.assertEqual(self.tv.keys, ["KEYCODE_TV_INPUT", "KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_CENTER"])
 
     def test_switch_to_the_top_row_needs_no_move(self):
@@ -206,13 +277,10 @@ class Presses(Base):
         self.assertEqual(livingtv.switch("HDMI_1")["input"], "HDMI_1")
         self.assertEqual(self.tv.keys.count("KEYCODE_DPAD_DOWN"), 2)
 
-    def test_switch_on_the_input_it_shows_sends_nothing(self):
-        self.assertEqual(livingtv.switch("pc")["input"], "HDMI_2")
-        self.assertEqual(self.tv.keys, [])
-
     def test_switch_leaves_an_app_of_the_tv_for_the_input(self):
         self.tv.app = True
         self.assertEqual(livingtv.switch("pc")["input"], "HDMI_2")
+        self.assertIn("KEYCODE_DPAD_CENTER", self.tv.keys)
 
     def test_a_panel_that_reads_empty_at_first_is_read_again(self):
         self.tv.empty_reads = 2
@@ -266,15 +334,6 @@ class Presses(Base):
             got = livingtv.switch("ps5")
         self.assertIs(got["ok"], False)
         self.assertEqual(self.tv.keys, ["KEYCODE_TV_INPUT", "KEYCODE_BACK"])
-
-    def test_an_unknown_input_is_refused(self):
-        self.assertIs(livingtv.switch("HDMI_9")["ok"], False)
-
-    def test_pair_remembers_the_first_yes(self):
-        got = livingtv.pair()
-        self.assertTrue(got["paired"])
-        self.assertTrue(livingtv._read()["allowed"])
-
 
 class TheServerUsesIt(unittest.TestCase):
     def test_the_power_key_goes_to_the_fire_tv_module(self):
