@@ -234,9 +234,15 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
 - **The plug is the lamp's power now, not a light.** Nothing switches
   "Living room ikea lamp" off but a press on it. All off and the looks leave
   it on, because a bulb with no power is off the Wi-Fi (`lights.feeds_lamps`).
-- **A light on Govee's cloud cannot animate.** It gets a colour about every
-  8 seconds and the phone says it "follows slowly". The fix is LAN Control
-  for that light in the Govee app, never a faster cloud call.
+- **The lamp bulbs are on Govee's newer list only.** The old list
+  (`/v1/devices`) does not carry the H600B. `homectl/cloud.py` reads both and
+  routes by the light, so call `cloud.control` and `cloud.state` as for any
+  light. A test that stands in for `cloud.call` must stand in for
+  `cloud._call_v2` too, or it calls Govee for real.
+- **A light on Govee's cloud cannot be sent a picture.** A show starts the
+  bulb's own moving scene instead (one call, then the bulb moves by itself),
+  and gives it a steady colour when the show ends. Never fix it with faster
+  cloud calls: Govee stops answering after ten a minute for a light.
 - **Look at a show without the room.** `preview_start remote-preview`, then
   `/room-sim#living` draws the wall from what the lights were sent.
 - **A show is not a reason to touch the TV.** It moves lights only.

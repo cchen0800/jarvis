@@ -1,7 +1,8 @@
 # The living room lamps and their light shows
 
-*Written 2026-10-09. Built and tested in the simulated room. The bulbs go into
-the lamps on 2026-10-10, so no real bulb has played a show yet.*
+*Written 2026-10-09 in the simulated room. The bulbs went into the lamps on
+2026-10-10, and "What the real bulbs turned out to be" below is from that
+evening.*
 
 Chris bought six Govee colour bulbs (model H600B, the small E12 size) for the
 two tall floor lamps that stand left and right of the living room TV. Each
@@ -12,35 +13,72 @@ for "really vivid and cool light animations".
 
 - **Two lamps, not six bulbs.** The phone shows "Left lamp" and "Right lamp".
   A change to a lamp goes to its three bulbs.
-- **Shows.** Nine moving pictures that play across both lamps and the strip
-  behind the TV at once: Aurora, Sunset, Ocean, Lava, Neon, Rainbow, Fire,
-  Storm, Party. They are on the phone remote, under Lights, in the living
-  room.
+- **Shows.** Nine of them: Aurora, Sunset, Ocean, Lava, Neon, Rainbow, Fire,
+  Storm, Party. The strip behind the TV plays a moving picture. Each lamp
+  bulb plays Govee's own moving scene of the same name. They are on the
+  phone remote, under Lights, in the living room.
 - **Looks that use the lamps.** Movie, Hangout, Chill, Game, Party, Bright and
   Off now say what the lamps do. Game and Party give each bulb its own colour.
 
-## The first evening: what to do when the bulbs are in
+## What the real bulbs turned out to be (2026-10-10)
 
-1. Screw the bulbs in and add all six in the Govee app. Any names.
-2. In the Govee app, open each bulb's settings and switch on **LAN Control**.
-   This is the one thing that decides how good a show looks (see "How fast a
-   light can follow"). If the app shows no such switch for this bulb, say so.
-3. Ask Claude to run step 1 of `tools/lamps_setup.py` on the Mini. Each bulb
-   lights a different colour: red, yellow, green, cyan, blue, magenta.
-4. Say which colour is where, or send one photo. For example: "left: red,
-   green, blue. Right: yellow, cyan, magenta", each lamp from top to bottom.
-5. Claude runs step 2, which writes each bulb's Govee id into
-   `data/lamps.json`, and pushes. The lamps then show on the phone.
+- **Govee's old list does not have them.** Govee keeps two lists of an
+  account's lights. Jarvis read the old one, and the H600B is only on the
+  newer one. `homectl/cloud.py` now reads both, and sends a command for such
+  a light through the newer API.
+- **None answers on the local network.** The Mini asked four of them
+  directly and got no answer, while the bedroom bulb answered the same
+  question. So "LAN Control" is off for them in the Govee app, or this model
+  has none. Chris is to look for the switch (a bulb's page, the gear).
+- **Each bulb has 63 moving scenes built in**, and one call starts one. That
+  is how a lamp animates without the local network.
+- **Two of the six were off the Wi-Fi** that evening: the app's "Govee Smart
+  Bulb 4" and one of its two "Govee Smart Bulb 3".
 
-Also say which lamp is still plugged into the smart plug, if either is.
+## Setting the bulbs up
+
+1. Add all six in the Govee app, each on the Wi-Fi. Any names.
+2. Look for **LAN Control** in a bulb's settings and switch it on if it is
+   there.
+3. `tools/lamps_setup.py` lights each bulb its own colour: red, yellow,
+   green, cyan, blue, magenta. It needs no deploy: it talks to Govee from
+   any machine that has the key.
+4. Chris says which colour is where, each lamp from top to bottom. A bulb
+   that did not light is "dark".
+5. `tools/lamps_setup.py --seen "red dark green, cyan magenta dark"` writes
+   each bulb's Govee id into `data/lamps.json`. Commit and push. The lamps
+   then show on the phone.
+
+Also ask which lamp is still plugged into the smart plug, if either is.
 
 ## How a show works
 
 A show is a picture that moves. The code for one is a small function: a place
 on the wall and the seconds elapsed go in, a colour comes out
-(`homectl/wallshow.py`). Every bulb and every piece of the TV strip takes the
-colour of the picture at the place where it sits. So a wave that leaves the
-left lamp is seen crossing the TV and arriving at the right lamp.
+(`homectl/wallshow.py`). Every piece of the TV strip takes the colour of the
+picture at the place where it sits, and so does a bulb that answers on the
+local network. A wave that leaves the left lamp is then seen crossing the TV
+and arriving at the right lamp.
+
+A bulb that answers only through Govee's cloud cannot be sent a picture (see
+"How fast a light can follow"). It plays its own scene instead:
+
+| Show | The bulb's own scene |
+| --- | --- |
+| Aurora | Aurora |
+| Sunset | Sunset Glow |
+| Ocean | River |
+| Lava | Desert |
+| Neon | Technology |
+| Rainbow | Rainbow |
+| Fire | Fire |
+| Storm | Thunderstorm |
+| Party | Dance Party |
+
+The scene names are Govee's. They were picked by name, and nobody has looked
+at them beside the strip yet. To change one, edit `"scene"` in `SHOWS`. Each
+bulb runs its scene alone, so the two lamps wear the show's colours and
+motion and are not one picture with the strip.
 
 The TV is the ruler for "where it sits", the same as for Light sync: the
 screen is 0 to 1 across and 0 to 1 down. The left lamp stands at -0.5 (half a
@@ -69,29 +107,33 @@ changes its input. The lights play under whatever he is watching.
 
 ## How fast a light can follow
 
-| The light answers on | It gets a new colour | What it looks like |
+| The light answers on | What a show sends it | What it looks like |
 | --- | --- | --- |
-| The local network, a strip | 20 times a second, each piece its own | Smooth |
-| The local network, a bulb | 10 times a second | Smooth |
-| Govee's cloud only | About every 8 seconds | A slow drift |
+| The local network, a strip | A colour for each piece, 20 times a second | The picture, smooth |
+| The local network, a bulb | A colour 10 times a second | The picture, smooth |
+| Govee's cloud only | One call that starts the bulb's own scene | Smooth, by itself |
+| Govee's cloud only, no such scene | A colour about every 8 seconds | A slow drift |
 
 Govee's cloud stops answering a light that gets more than ten changes a
-minute, and all cloud calls together are capped at 10,000 a day. So a light
-without LAN Control cannot animate. It drifts, and the phone says which light
-"follows slowly". A show stops spending cloud calls when fewer than 1,500 are
-left for the day.
+minute, and all cloud calls together are capped at 10,000 a day. So a picture
+cannot be sent through it. A scene costs one call, and then the bulb moves by
+itself. A show spends no cloud calls when fewer than 1,500 are left for the
+day.
 
-**Not known until the bulbs are in:** whether the H600B has LAN Control. It is
-not on the public lists of Govee models that do (checked 2026-10-09). Its
-sister models H6008 and H600A are. If it has none, the two ways forward are:
+The phone says which lights play Govee's scene, which follow slowly and which
+are off the Wi-Fi.
 
-- **Matter.** The bulb speaks it over the Wi-Fi with no cloud. Jarvis has no
-  Matter code today, so this is a new driver.
-- **Govee's own moving scenes.** The bulb can animate by itself after one
-  cloud call. Each bulb would move alone, not as one picture across the wall.
+**After a scene, the bulb gets one steady colour.** A bulb that is only
+switched off keeps its scene and would start moving again at the next plain
+"on". So when a show ends, a bulb that was off before it gets the colour it
+wore, and is then switched off.
 
-The Arch lamp is cloud only today, so it already drifts while the strip
-moves.
+**If the H600B has no LAN Control**, the one way to the full picture on the
+lamps is Matter: the bulb speaks it over the Wi-Fi with no cloud. Jarvis has
+no Matter code today, so that is a new driver.
+
+The Arch lamp is cloud only too, so it plays Govee's scene like the lamp
+bulbs.
 
 ## The plug
 
@@ -138,5 +180,8 @@ The simulated room has the six bulbs whether or not the Govee account does.
   does not show them one by one.
 - **Light sync into the lamps.** The animation on the TV reaches the strip.
   It could reach the lamps too, as two columns beside the screen.
-- **Numbers to tune by eye** once real bulbs play: ten colours a second per
-  bulb (`BULB_EVERY`), and each show's speed and brightness.
+- **Things to judge by eye** now that real bulbs play: which Govee scene
+  goes with each show, and each show's speed and brightness on the strip.
+- **A look costs about four cloud calls for each bulb** (a read, on, level,
+  colour), so a look takes a few seconds to reach all six. The read could be
+  dropped for a lamp.
