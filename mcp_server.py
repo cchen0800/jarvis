@@ -749,8 +749,9 @@ def wall_show(show: str = "", minutes: int = 0, stop: bool = False) -> str:
     beside the TV and the strip behind it play one moving picture. It runs
     for two hours (or `minutes`, up to 480), then the lights go back to how
     they were; a look, "all off" or a light set by hand ends it sooner. The
-    TV itself is not touched. Shows: aurora (default), sunset, ocean, lava,
-    neon, rainbow, fire, storm, party. The answer names any light that only
+    TV itself is not touched. Shows: aurora (default), sunset, ocean, ember,
+    dusk, rose, forest, glacier, candle. Each is a slow gradient that slides
+    up and down the lamps; none flashes. The answer names any light that only
     follows slowly (`slow`)."""
     if stop:
         return _homectl_post("/wallshow/stop", {"room": "living room"}, timeout=15)

@@ -13,10 +13,10 @@ for "really vivid and cool light animations".
 
 - **Two lamps, not six bulbs.** The phone shows "Left lamp" and "Right lamp".
   A change to a lamp goes to its three bulbs.
-- **Shows.** Nine of them: Aurora, Sunset, Ocean, Lava, Neon, Rainbow, Fire,
-  Storm, Party. The strip behind the TV plays a moving picture. Each lamp
-  bulb plays Govee's own moving scene of the same name. They are on the
-  phone remote, under Lights, in the living room.
+- **Shows.** Nine of them: Aurora, Sunset, Ocean, Ember, Dusk, Rose, Forest,
+  Glacier, Candle. Each is one soft gradient that slides up and down both
+  lamps, and the strip behind the TV wears the same colours at the same
+  height. They are on the phone remote, under Lights, in the living room.
 - **Looks that use the lamps.** Movie, Hangout, Chill, Game, Party, Bright and
   Off say what the lamps do. A coloured look gives a lamp a gradient, both
   lamps the same. The bottom bulb is a plain warm white, the white of a
@@ -70,32 +70,38 @@ Also ask which lamp is still plugged into the smart plug, if either is.
 
 ## How a show works
 
-A show is a picture that moves. The code for one is a small function: a place
-on the wall and the seconds elapsed go in, a colour comes out
-(`homectl/wallshow.py`). Every piece of the TV strip takes the colour of the
-picture at the place where it sits, and so does a bulb that answers on the
-local network. A wave that leaves the left lamp is then seen crossing the TV
-and arriving at the right lamp.
+Chris, 2026-10-11, of the first nine shows: "the colors dont move fluidly, i
+want the shows to have more of an artistic elegant flow like a gradient where
+the bulbs on each lamp shift colors up and down. i dont want the lights to
+flash different colors, its too corny and tacky like the basic RGB setup".
+Then: "sync it with the tv lights as well". So every show is now the same
+kind of thing, and only the colours differ.
 
-A bulb that answers only through Govee's cloud cannot be sent a picture (see
-"How fast a light can follow"). It plays its own scene instead:
+- **A show is a row of four or five colours** that sit close together, such
+  as green, teal, blue and violet for Aurora. `SHOWS` in
+  `homectl/wallshow.py` lists them.
+- **A lamp shows a short piece of the row.** Its three bulbs are three
+  neighbours on it, so a lamp is always a gradient, never three blocks.
+- **The piece slides along the row and back.** One swing takes 48 seconds
+  (64 for Candle). That is the colours moving up the lamp, then down.
+- **It also drifts on slowly**, one full row in about seven minutes, so an
+  hour of a show is never the same two swings.
+- **The row runs out and back, not around.** Its last colour never meets its
+  first, so nothing jumps.
+- **Both lamps are alike.** The left lamp and the right lamp wear the same
+  colours at the same moment.
+- **The strip behind the TV is the same picture.** A piece of the strip takes
+  the colour for its height on the wall, so the strip's top matches the lamp
+  tops. It moves with the lamps.
+- **The light breathes a little**, between 88 and 100 percent, very slowly.
 
-| Show | The bulb's own scene |
-| --- | --- |
-| Aurora | Aurora |
-| Sunset | Sunset Glow |
-| Ocean | River |
-| Lava | Desert |
-| Neon | Technology |
-| Rainbow | Rainbow |
-| Fire | Fire |
-| Storm | Thunderstorm |
-| Party | Dance Party |
+No show uses a bulb's own Govee scene now. Those move in their own way,
+and several of them flash. The code that starts one is still there
+(`"scene"` in `SHOWS`), with a test, in case a scene is wanted again.
 
-The scene names are Govee's. They were picked by name, and nobody has looked
-at them beside the strip yet. To change one, edit `"scene"` in `SHOWS`. Each
-bulb runs its scene alone, so the two lamps wear the show's colours and
-motion and are not one picture with the strip.
+**The old names still answer.** Rainbow starts Aurora, Lava starts Ember,
+Fire starts Candle, Neon starts Dusk, Storm starts Glacier and Party starts
+Rose (`OLD_NAMES`).
 
 The TV is the ruler for "where it sits", the same as for Light sync: the
 screen is 0 to 1 across and 0 to 1 down. The left lamp stands at -0.5 (half a
@@ -113,9 +119,10 @@ changes its input. The lights play under whatever he is watching.
 - **What he sets is his.** A lamp he changes by hand leaves the show and keeps
   his colour. A look or All off ends the show.
 - **A show ends.** Two hours unless told otherwise, eight at most.
-- **Nothing flashes fast.** The quickest change is a colour hop every half
-  second (Party). Storm has one lightning stroke every few seconds. A test
-  holds every show to at most three jumps in brightness in any second.
+- **Nothing flashes, and nothing jumps.** A test holds every show to a
+  change too small to see in a tenth of a second, and to a small step in
+  two seconds. Another test fails a show whose colours go around the whole
+  rainbow.
 - **A restart does not leave it on the wall.** A deploy restarts the server.
   The look from before the show is kept in `var/wallshow.json` while it
   plays, and the next start puts it back.
@@ -128,23 +135,28 @@ changes its input. The lights play under whatever he is watching.
 | --- | --- | --- |
 | The local network, a strip | A colour for each piece, 20 times a second | The picture, smooth |
 | The local network, a bulb | A colour 10 times a second | The picture, smooth |
-| Matter (the lamp bulbs) | A colour and a level about 3 times a second | The picture, softer, half a second behind |
-| Govee's cloud only | One call that starts the bulb's own scene | Smooth, by itself |
-| Govee's cloud only, no such scene | A colour about every 8 seconds | A slow drift |
+| Matter (the lamp bulbs) | A colour to fade to, every 2.5 seconds, with a 2.8 second fade | One long glide, no steps |
+| Govee's cloud only (the Arch lamp) | A colour about every 8 seconds | A slow drift |
+
+**A lamp bulb is told where to go, not each step.** It took about three
+colours a second before, and the steps showed. Now the Mini sends the colour
+the picture has 2.5 seconds from now and asks the bulb to fade there over
+2.8 seconds. The bulb makes the glide itself, and the next colour arrives
+before it stops. Not yet proven on the real bulbs: that an H600B honours a
+fade this long for a colour over Matter. If the lamps step every 2.5
+seconds, that is the cause, and `MATTER_FADE_S` is the number to look at.
 
 Govee's cloud stops answering a light that gets more than ten changes a
 minute, and all cloud calls together are capped at 10,000 a day. So a picture
-cannot be sent through it. A scene costs one call, and then the bulb moves by
-itself. A show spends no cloud calls when fewer than 1,500 are left for the
-day.
+cannot be sent through it. A show spends no cloud calls when fewer than
+1,500 are left for the day.
 
-The phone says which lights play Govee's scene, which follow slowly and which
-are off the Wi-Fi.
+The phone says which lights follow slowly and which are off the Wi-Fi.
 
-**After a scene, the bulb gets one steady colour.** A bulb that is only
-switched off keeps its scene and would start moving again at the next plain
-"on". So when a show ends, a bulb that was off before it gets the colour it
-wore, and is then switched off.
+**After a Govee scene, the bulb gets one steady colour.** A bulb that is
+only switched off keeps its scene and would start moving again at the next
+plain "on". No show starts a scene today, and the rule stays for the day one
+does.
 
 ## The Matter link
 
@@ -183,8 +195,8 @@ directly, with no cloud. It is the local way to these bulbs, built on
 3. `tools/matter_pair.py --pair <number>`. It takes about 15 seconds. Which
    lamp bulb it is, is read from the bulb's Wi-Fi address.
 
-The Arch lamp is cloud only too, so it plays Govee's scene like the lamp
-bulbs.
+The Arch lamp is cloud only, so in a show it takes one colour of the
+picture about every 8 seconds.
 
 ## The Lamps screen
 
@@ -383,8 +395,8 @@ The simulated room has the six bulbs whether or not the Govee account does.
   opens a new one today.
 - **Light sync into the lamps.** The animation on the TV reaches the strip.
   It could reach the lamps too, as two columns beside the screen.
-- **Things to judge by eye** now that real bulbs play: which Govee scene
-  goes with each show, and each show's speed and brightness on the strip.
+- **Things to judge by eye** on the real lamps: each show's colours, its
+  speed (48 seconds a swing) and whether the long fade is smooth.
 - **A look costs about four cloud calls for each bulb** (a read, on, level,
   colour), so a look takes a few seconds to reach all six. The read could be
   dropped for a lamp.

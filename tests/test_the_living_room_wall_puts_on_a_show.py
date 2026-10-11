@@ -89,7 +89,7 @@ class TheWallPerformsAndComesBackTests(_Wall):
         self.assertGreater(wallshow.status()["frames"], 5)
 
     def test_the_room_comes_back_when_he_stops_it(self) -> None:
-        wallshow.start("party")
+        wallshow.start("rose")
         time.sleep(0.4)
         out = wallshow.stop()
         self.assertTrue(out["was_running"] and out["restored"])
@@ -98,7 +98,7 @@ class TheWallPerformsAndComesBackTests(_Wall):
 
     def test_a_show_has_an_end(self) -> None:
         with mock.patch.object(wallshow, "MIN_MIN", 0.005):
-            out = wallshow.start("neon", minutes=0.005)
+            out = wallshow.start("dusk", minutes=0.005)
         self.assertLessEqual(out["remaining"], 1)
         self.ended(3.0)
         wallshow.wait()
@@ -111,7 +111,7 @@ class TheWallPerformsAndComesBackTests(_Wall):
                                8 * 3600, delta=5)
 
     def test_the_bedroom_and_the_plug_are_left_alone(self) -> None:
-        wallshow.start("rainbow")
+        wallshow.start("aurora")
         time.sleep(0.5)
         self.assertEqual(room(config.DEFAULT_ROOM), self.bedroom)
         self.assertEqual(room()[PLUG], self.before[PLUG])
@@ -139,7 +139,7 @@ class TheWallPerformsAndComesBackTests(_Wall):
 class WhatHeSetsIsHisTests(_Wall):
 
     def test_a_lamp_he_sets_in_the_middle_is_his(self) -> None:
-        wallshow.start("lava")
+        wallshow.start("ember")
         time.sleep(0.4)
         lights.set_light("Left lamp", room=LIVING, strict=True, on=True, brightness=7, color="00ff00")
         time.sleep(0.6)
@@ -156,7 +156,7 @@ class WhatHeSetsIsHisTests(_Wall):
                          {n: self.before[n] for n in RIGHT + [STRIP, ARCH]})
 
     def test_all_off_ends_the_show_in_the_dark(self) -> None:
-        wallshow.start("party")
+        wallshow.start("rose")
         time.sleep(0.4)
         lights.set_light("all", room=LIVING, strict=True, on=False)
         self.ended()
@@ -177,20 +177,20 @@ class WhatHeSetsIsHisTests(_Wall):
         self.assertEqual(now[STRIP], (True, (0x7a, 0x35, 0xff), 60, 0))
 
     def test_another_show_fades_in_and_the_first_look_still_comes_back(self) -> None:
-        wallshow.start("fire")
+        wallshow.start("candle")
         time.sleep(0.4)
         out = wallshow.start("ocean")
-        self.assertEqual((out["show"], out["switched_from"]), ("ocean", "fire"))
+        self.assertEqual((out["show"], out["switched_from"]), ("ocean", "candle"))
         time.sleep(0.3)
         wallshow.stop()
         self.assertEqual(room(), self.before)
 
     def test_a_lamp_he_took_back_joins_the_next_show(self) -> None:
-        wallshow.start("fire")
+        wallshow.start("candle")
         time.sleep(0.3)
         lights.set_light("Left lamp", room=LIVING, on=True, brightness=7, color="00ff00")
         time.sleep(0.5)
-        wallshow.start("neon")
+        wallshow.start("dusk")
         time.sleep(0.6)
         self.assertEqual(wallshow.status()["yielded"], [])
         self.assertNotEqual(room()[LEFT[0]], (True, (0, 255, 0), 7, 0), "it plays again")
@@ -209,7 +209,7 @@ class WhatHeSetsIsHisTests(_Wall):
 class AShowTheServerDiedInTests(_Wall):
 
     def test_the_look_from_before_is_kept_while_it_plays(self) -> None:
-        wallshow.start("storm")
+        wallshow.start("glacier")
         time.sleep(0.4)
         kept = json.loads(wallshow.SAVED_FILE.read_text())[LIVING]["saved"]
         self.assertEqual(sorted(kept), sorted(LEFT + RIGHT + [STRIP, ARCH]))
@@ -246,48 +246,108 @@ class ThePicturesTests(unittest.TestCase):
     def test_the_same_moment_is_the_same_picture(self) -> None:
         self.assertEqual(wallshow.picture("aurora", 71.3), wallshow.picture("aurora", 71.3))
 
-    def test_every_show_is_bright_and_strong_in_colour(self) -> None:
-        """Vivid: on average a bulb is well lit, and its colour is far from grey."""
+    def test_every_show_is_well_lit(self) -> None:
         for name in wallshow.SHOWS:
-            levels, greys = [], []
-            for t in self.TIMES:
-                for n in LEFT + RIGHT:
-                    colour = wallshow.picture(name, t)[n]
-                    levels.append(max(colour))
-                    if max(colour) > 40:
-                        greys.append(min(colour) / max(colour))
-            self.assertGreater(sum(levels) / len(levels), 90, name)
-            if name != "storm":         # lightning is white on purpose
-                self.assertLess(sum(greys) / len(greys), 0.3, name)
+            levels = [max(wallshow.picture(name, t)[n]) for t in self.TIMES for n in LEFT + RIGHT]
+            self.assertGreater(min(levels), 150, name)
 
-    def test_sunset_is_cooler_at_the_top_of_a_lamp_than_at_the_bottom(self) -> None:
-        for t in self.TIMES:
-            pic = wallshow.picture("sunset", t)
-            top, bottom = pic["Left lamp top"], pic["Left lamp bottom"]
-            self.assertGreater(bottom[0] - bottom[2], top[0] - top[2], t)
+    # Chris, 2026-10-11, of the first shows: "the colors dont move fluidly, i
+    # want the shows to have more of an artistic elegant flow like a gradient
+    # where the bulbs on each lamp shift colors up and down. i dont want the
+    # lights to flash different colors, its too corny and tacky like the
+    # basic RGB setup". And: "sync it with the tv lights as well".
 
-    def test_the_two_lamps_are_not_one_colour(self) -> None:
-        """A picture across the wall, not six copies of one light."""
+    @staticmethod
+    def hue(colour) -> float:
+        import colorsys
+        return colorsys.rgb_to_hsv(*(ch / 255 for ch in colour))[0]
+
+    @staticmethod
+    def apart(a, b) -> int:
+        return max(abs(x - y) for x, y in zip(a, b))
+
+    def turn(self, a, b) -> float:
+        d = abs(self.hue(a) - self.hue(b))
+        return min(d, 1 - d)
+
+    def test_a_lamp_is_a_gradient_and_never_three_unrelated_colours(self) -> None:
+        """Each bulb is a neighbour of the one above it."""
         for name in wallshow.SHOWS:
-            apart = 0
             for t in self.TIMES:
                 pic = wallshow.picture(name, t)
-                left, right = pic["Left lamp middle"], pic["Right lamp middle"]
-                apart += sum(abs(a - b) for a, b in zip(left, right)) > 40
-            self.assertGreater(apart / len(self.TIMES), 0.6, name)
+                top, middle, bottom = (pic[n] for n in LEFT)
+                self.assertLess(self.turn(top, middle), 0.2, (name, t))
+                self.assertLess(self.turn(middle, bottom), 0.2, (name, t))
+
+    def test_the_colours_shift_up_and_down_each_lamp(self) -> None:
+        """What the top bulb wears now, the middle bulb wears a little later
+        or wore a little before: the row of colours slides along the lamp."""
+        for name in wallshow.SHOWS:
+            moved = [self.apart(wallshow.picture(name, t)[LEFT[0]], wallshow.picture(name, t + 12)[LEFT[0]]) for t in self.TIMES]
+            self.assertGreater(max(moved), 40, name)
+            met = 0
+            for t in self.TIMES[::6]:
+                top = wallshow.picture(name, t)[LEFT[0]]
+                met += any(self.apart(top, wallshow.picture(name, t + dt)[LEFT[1]]) < 24 for dt in range(-40, 41, 2))
+            self.assertGreater(met / len(self.TIMES[::6]), 0.5, name)
+
+    def test_nothing_jumps(self) -> None:
+        """Fluid: in a tenth of a second no light changes by more than a hair,
+        and in two seconds by no more than a small step."""
+        points = [(-0.5, 0.3), (-0.5, 0.8), (1.46, 1.3), (0.5, -0.03), (0.0, 0.5)]
+        for name, spec in wallshow.SHOWS.items():
+            for x, y in points:
+                for i in range(1200):
+                    t = i * 0.1
+                    now = spec["fn"](x, y, t)
+                    self.assertLess(max(abs(a - b) for a, b in zip(now, spec["fn"](x, y, t + 0.1))), 0.012, (name, x, y, t))
+                    self.assertLess(max(abs(a - b) for a, b in zip(now, spec["fn"](x, y, t + 2.0))), 0.22, (name, x, y, t))
+
+    def test_no_show_is_the_whole_rainbow(self) -> None:
+        """A show keeps to colours that sit beside each other. Red, green and
+        blue in turn is the RGB strip he called tacky."""
+        for name in wallshow.SHOWS:
+            hues = [self.hue(wallshow.picture(name, t)[n]) for t in self.TIMES for n in LEFT]
+            # The widest empty stretch of the colour wheel that the show never enters.
+            ring = sorted(hues)
+            gap = max([b - a for a, b in zip(ring, ring[1:])] + [ring[0] + 1 - ring[-1]])
+            self.assertGreater(gap, 0.4, name)
+        self.assertFalse({"rainbow", "party", "neon", "storm"} & set(wallshow.SHOWS))
+
+    def test_both_lamps_wear_the_same_thing(self) -> None:
+        for name in wallshow.SHOWS:
+            for t in self.TIMES[::5]:
+                pic = wallshow.picture(name, t)
+                for left, right in zip(LEFT, RIGHT):
+                    self.assertLess(self.apart(pic[left], pic[right]), 12, (name, t, left))
+
+    def test_the_tv_strip_moves_with_the_lamps(self) -> None:
+        """One picture on the wall: at the same height, the strip behind the
+        TV wears what the lamps wear, at the same moment."""
+        for name, spec in wallshow.SHOWS.items():
+            for t in self.TIMES[::5]:
+                for y in (0.3, 0.6, 0.97):
+                    lamp = spec["fn"](-0.5, y, t)
+                    for x in (0.0, 0.5, 1.0):
+                        strip_ = spec["fn"](x, y, t)
+                        self.assertLess(max(abs(a - b) for a, b in zip(lamp, strip_)), 0.08, (name, t, x, y))
+
+    def test_no_show_plays_a_scene_of_govees(self) -> None:
+        """Govee's own scenes move their own way and flash."""
+        for name, spec in wallshow.SHOWS.items():
+            self.assertIsNone(spec["scene"], name)
+
+    def test_a_show_that_was_replaced_still_answers_to_its_old_name(self) -> None:
+        self.assertEqual([wallshow.pick(n) for n in ("lava", "Fire", "neon", "rainbow", "storm", "party")],
+                         ["ember", "candle", "dusk", "aurora", "glacier", "rose"])
 
     def test_nothing_flashes_fast(self) -> None:
-        """At most three jumps in brightness in any second, on any light."""
+        """No jump in brightness at all, on any light."""
         step, points = 0.05, [(-0.5, 0.3), (-0.5, 1.3), (1.46, 0.8), (0.5, -0.03)]
         for name, spec in wallshow.SHOWS.items():
             for x, y in points:
                 level = [max(spec["fn"](x, y, i * step)) for i in range(int(90 / step))]
-                jumps = [i for i in range(3, len(level)) if level[i] - level[i - 3] > 0.4]
-                # One rise seen at three samples in a row is one jump.
-                starts = [i for k, i in enumerate(jumps) if k == 0 or i - jumps[k - 1] > 1]
-                for k, i in enumerate(starts):
-                    in_a_second = [j for j in starts[k:] if j - i < 1 / step]
-                    self.assertLessEqual(len(in_a_second), 3, (name, x, y, i * step))
+                self.assertFalse([i for i in range(3, len(level)) if abs(level[i] - level[i - 3]) > 0.05], (name, x, y))
 
 
 class _Wires(unittest.TestCase):
@@ -329,6 +389,13 @@ class _Wires(unittest.TestCase):
             p = mock.patch.object(target, attr, value)
             p.start()
             self.addCleanup(p.stop)
+        # No show names a Govee scene now (Chris, 2026-10-11: the scenes
+        # flash). The way a scene is started and ended is still here for a
+        # show that may name one, so these tests give four shows a scene.
+        for show, scene in (("aurora", "Aurora"), ("ocean", "River"), ("candle", "Fire"), ("glacier", "Thunderstorm")):
+            p = mock.patch.dict(wallshow.SHOWS[show], {"scene": scene})
+            p.start()
+            self.addCleanup(p.stop)
 
     def play(self, show: str, seconds: float) -> wallshow._Run:
         run = wallshow._Run(LIVING, show, 60.0)
@@ -344,7 +411,7 @@ class OnTheRealNetworkTests(_Wires):
     """What a real strip, a real bulb and a cloud light are sent."""
 
     def test_the_strip_streams_a_colour_for_each_piece(self) -> None:
-        self.play("rainbow", 0.6)
+        self.play("aurora", 0.6)
         self.wire["begin"].assert_called_once_with("192.0.2.5")
         frames = self.wire["frame"].call_args_list
         self.assertGreater(len(frames), 6)
@@ -353,7 +420,7 @@ class OnTheRealNetworkTests(_Wires):
         self.wire["end"].assert_called_with("192.0.2.5")
 
     def test_a_bulb_gets_a_colour_at_full_strength_and_a_level(self) -> None:
-        self.play("lava", 0.6)
+        self.play("ember", 0.6)
         self.wire["turn"].assert_called_once_with("192.0.2.6", True)
         colours = [c.args for c in self.wire["color"].call_args_list]
         self.assertTrue(colours and all(a[0] == "192.0.2.6" for a in colours))
@@ -370,7 +437,7 @@ class OnTheRealNetworkTests(_Wires):
 
     def test_a_cloud_light_with_no_scene_gets_a_colour_now_and_then_and_never_a_stream(self) -> None:
         with mock.patch.object(wallshow, "CLOUD_EACH_S", 0.3), mock.patch.object(wallshow, "CLOUD_GAP_S", 0.3):
-            self.play("rainbow", 1.0)
+            self.play("aurora", 1.0)
         time.sleep(0.1)
         calls = self.wire["control"].call_args_list
         self.assertTrue(2 <= len(calls) <= 5, len(calls))
@@ -379,7 +446,7 @@ class OnTheRealNetworkTests(_Wires):
 
     def test_the_cloud_is_left_alone_when_the_day_is_nearly_spent(self) -> None:
         self.wire["usage"].return_value = {"remaining": wallshow.CLOUD_FLOOR - 1}
-        run = self.play("rainbow", 0.4)
+        run = self.play("aurora", 0.4)
         self.wire["control"].assert_not_called()
         self.assertIn("daily limit", run.cloud_note)
 
@@ -416,17 +483,10 @@ class OnTheRealNetworkTests(_Wires):
     def test_a_cloud_light_plays_its_own_scene_of_the_show(self) -> None:
         self.wire["scene"].return_value = {"code": 200}
         with mock.patch.object(wallshow, "CLOUD_EACH_S", 0.2), mock.patch.object(wallshow, "CLOUD_GAP_S", 0.2):
-            self.play("storm", 0.9)
+            self.play("glacier", 0.9)
         self.wire["scene"].assert_called_once_with("C", "H6008", "Thunderstorm")
         self.wire["apply"].assert_any_call(self.far, on=True, brightness=100)
         self.assertEqual(self.colours_sent(), [], "a colour would stop the scene")
-
-    def test_every_show_names_a_scene_the_lamp_bulbs_have(self) -> None:
-        """The H600B's own list, read from Govee on 2026-10-10."""
-        has = {"aurora", "sunset glow", "river", "desert", "technology", "rainbow", "fire",
-               "thunderstorm", "dance party", "party", "candlelight", "karst cave", "dusk"}
-        for name, spec in wallshow.SHOWS.items():
-            self.assertIn(spec["scene"].lower(), has, name)
 
     def test_another_show_starts_the_other_scene(self) -> None:
         self.wire["scene"].return_value = {"code": 200}
@@ -436,7 +496,7 @@ class OnTheRealNetworkTests(_Wires):
             wallshow._runs[LIVING] = run
         run.thread.start()
         time.sleep(0.4)
-        wallshow.start("fire", LIVING)
+        wallshow.start("candle", LIVING)
         time.sleep(0.4)
         try:
             self.assertEqual([c.args[2] for c in self.wire["scene"].call_args_list], ["Aurora", "Fire"])
@@ -517,13 +577,17 @@ class ABulbPairedOverMatterTests(_Wires):
             self.addCleanup(p.stop)
 
     def test_it_takes_the_picture_and_never_the_cloud(self) -> None:
-        self.play("rainbow", 0.9)
+        import colorsys
+        quick = {"fn": lambda x, y, t: colorsys.hsv_to_rgb((t / 3) % 1.0, 1.0, 1.0), "label": "Quick",
+                 "colours": ("ff0000",) * 3, "scene": None}
+        with mock.patch.dict(wallshow.SHOWS, {"quick": quick}), mock.patch.object(wallshow, "MATTER_EVERY_S", 0.05):
+            self.play("quick", 0.9)
         self.wire["m_turn"].assert_called_once_with(self.node, True)
         self.assertGreater(len(self.sent), 4)
         colours = [rgb for rgb, _, _ in self.sent if rgb]
         self.assertGreater(len(set(colours)), 2, "the colour moves")
         self.assertTrue(all(max(rgb) == 255 for rgb in colours), "the brightness is the level's job")
-        self.assertTrue(all(fade == wallshow.MATTER_FADE_S for _, _, fade in self.sent), "the bulb fades between")
+        self.assertTrue(all(fade == wallshow.MATTER_FADE_S for _, _, fade in self.sent[1:]), "the bulb fades between")
         self.wire["scene"].assert_not_called()
         self.wire["control"].assert_not_called()
         self.wire["apply"].assert_not_called()
@@ -531,7 +595,7 @@ class ABulbPairedOverMatterTests(_Wires):
     def test_it_is_sent_one_change_at_a_time(self) -> None:
         """Sent faster than it answers, the real bulb stopped answering at
         all (2026-10-10, 10 a second)."""
-        self.play("party", 0.9)
+        self.play("rose", 0.9)
         self.assertEqual(self.most_at_once, 1)
         self.assertLess(len(self.sent), 20)
 
@@ -539,7 +603,18 @@ class ABulbPairedOverMatterTests(_Wires):
         still = {"fn": lambda x, y, t: (1.0, 0.0, 0.0), "label": "Still", "colours": ("ff0000",) * 3}
         with mock.patch.dict(wallshow.SHOWS, {"still": still}):
             self.play("still", 0.7)
-        self.assertEqual(self.sent, [((255, 0, 0), 100, wallshow.MATTER_FADE_S)])
+        self.assertEqual(self.sent, [((255, 0, 0), 100, wallshow.FADE_IN_S)])
+
+    def test_it_is_given_a_place_to_fade_to_and_not_a_stream_of_colours(self) -> None:
+        """Chris, 2026-10-11: "the colors dont move fluidly". A bulb sent a
+        new colour as fast as it answers moves in steps. It is sent where the
+        picture will be in a few seconds, with that long to fade there, and
+        it draws the colours in between by itself."""
+        self.play("sunset", 0.9)
+        self.assertEqual(len(self.sent), 2, "the colour it comes up in, then one long fade")
+        self.assertEqual(self.sent[1][2], wallshow.MATTER_FADE_S)
+        self.assertGreaterEqual(wallshow.MATTER_FADE_S, wallshow.MATTER_EVERY_S, "the fade lasts until the next one starts")
+        self.assertGreaterEqual(wallshow.MATTER_EVERY_S, 2.0)
 
     def test_the_status_does_not_call_it_slow(self) -> None:
         run = wallshow._Run(LIVING, "ocean", 60.0)
@@ -666,7 +741,7 @@ class ThroughTheServerTests(_Wall):
     def test_light_sync_on_the_living_room_tv_ends_the_show(self) -> None:
         """Both stream to the one strip, and two streams on a strip flicker."""
         import server
-        wallshow.start("neon")
+        wallshow.start("dusk")
         time.sleep(0.3)
         with mock.patch.object(server, "_living_tv_follow"):
             server._living_after(json.dumps({"actions": [{"type": "key", "key": "ok"}]}))

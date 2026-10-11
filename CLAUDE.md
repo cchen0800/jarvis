@@ -245,10 +245,19 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   it. A bulb takes about three changes a second. Send a bulb one command at
   a time and wait for its answer: sent faster, it stops answering until the
   Matter server is restarted. `design/LAMPS.md`, "The Matter link".
-- **A light on Govee's cloud cannot be sent a picture.** A show starts the
-  bulb's own moving scene instead (one call, then the bulb moves by itself),
-  and gives it a steady colour when the show ends. Never fix it with faster
-  cloud calls: Govee stops answering after ten a minute for a light.
+- **A show is one soft gradient that slides up and down both lamps.** Chris,
+  2026-10-11: no flashing, no colour hops, nothing like "the basic RGB
+  setup". The strip wears the same colours at the same height. A new show
+  is a row of close colours in `SHOWS` (`homectl/wallshow.py`), never a new
+  kind of motion. The tests fail a show that jumps or goes around the
+  rainbow.
+- **A lamp bulb in a show gets a place to fade to, not a stream.** One
+  colour every 2.5 seconds with a 2.8 second fade, and the bulb glides
+  there by itself. Do not send it faster to make it smoother.
+- **A light on Govee's cloud cannot be sent a picture.** In a show it takes
+  one colour about every 8 seconds. Never fix it with faster cloud calls:
+  Govee stops answering after ten a minute for a light. No show starts a
+  bulb's own Govee scene now: they flash.
 - **An effect (fireworks, confetti) plays on the lamps too.**
   `homectl/fxlights.py` feeds each bulb one change at a time and deals a
   fast pattern out lamp by lamp. Keep it that way: a pattern sent to a bulb

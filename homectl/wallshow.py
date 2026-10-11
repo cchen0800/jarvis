@@ -52,7 +52,6 @@ The rules every borrower of the lights keeps (lightshow.py, fxlights.py):
 """
 from __future__ import annotations
 
-import colorsys
 import json
 import math
 import threading
@@ -69,9 +68,15 @@ CROSS_S = 2.0           # one show fades into the next
 CLOUD_EACH_S = 8.0      # one cloud light gets a new colour at most this often
 CLOUD_GAP_S = 1.5       # and all the cloud lights together, one call per this
 CLOUD_FLOOR = 1500      # cloud calls left today below which a show spends no more
-MATTER_FADE_S = 0.4     # a Matter bulb fades to each new colour over this long
-MATTER_LEAD_S = 0.4     # and is sent the picture this far ahead: its answer takes that long
-MATTER_LEVEL_STEP = 3   # a change in level smaller than this is not worth a command
+# A Matter bulb is not fed frames. It is told where the picture will be a
+# few seconds from now and given that long to fade there, and the bulb draws
+# every colour in between by itself. That is what makes a lamp move like a
+# gradient and not in steps: sent a new colour as fast as it answers (about
+# three a second, each with a short fade) it visibly ticks.
+MATTER_EVERY_S = 2.5    # a Matter bulb gets a new place to fade to this often
+MATTER_FADE_S = 2.8     # and fades there over this long: a little more, so it never stands still
+MATTER_LEAD_S = 2.5     # the place is the picture this far ahead
+MATTER_LEVEL_STEP = 2   # a change in level smaller than this is not worth a command
 MATTER_MISSES = 4       # this many commands with no answer, and the bulb goes back to the cloud
 MATTER_REST_S = 9.0     # the longest a bulb's last command is waited for when the show lets go
 SNAPSHOT_WAIT_S = 1.6
@@ -111,201 +116,83 @@ def _mix(a: RGB, b: RGB, f: float) -> RGB:
             a[2] + (b[2] - a[2]) * f)
 
 
-def _vivid(colour: RGB, keep: float = 0.45) -> RGB:
-    """The same colour with the grey taken out of it. Halfway between two
-    strong colours sits a washed-out one (green to violet passes a pale
-    blue); this pulls the weakest channel down and scales to full again."""
-    low, high = min(colour), max(colour)
-    if high <= 0:
-        return colour
-    cut = low * (1 - keep)
-    span = high - cut
-    return tuple((ch - cut) / span for ch in colour)  # type: ignore
-
-
-def _ramp(stops: tuple[RGB, ...], u: float, loop: bool = True) -> RGB:
-    """A place along a row of colours, at full brightness. `loop` joins the
-    last colour to the first, so u can keep growing; without it u is 0..1
-    from the first colour to the last."""
-    n = len(stops)
-    if loop:
-        pos = (u % 1.0) * n
-        i = int(pos) % n
-        a, b = stops[i], stops[(i + 1) % n]
-    else:
-        pos = _clamp(u) * (n - 1)
-        i = min(int(pos), n - 2)
-        a, b = stops[i], stops[i + 1]
-    f = pos - int(pos) if pos < n else 1.0
-    f = f * f * (3 - 2 * f)
-    return _vivid(_mix(a, b, f))
-
-
-def _rand(i: int, j: int = 0) -> float:
-    """A fixed number 0..1 for a pair of whole numbers: the same every run."""
-    n = (i * 374761393 + j * 668265263) & 0xFFFFFFFF
-    n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
-    return ((n ^ (n >> 16)) & 0xFFFF) / 0xFFFF
-
-
-def _noise(x: float, y: float = 0.0) -> float:
-    """Smooth random hills, 0..1. Unlike a sum of sines it never visibly
-    repeats, which is what makes a slow show look alive after an hour."""
-    xi, yi = math.floor(x), math.floor(y)
-    fx, fy = x - xi, y - yi
-    fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
-    top = _rand(xi, yi) + (_rand(xi + 1, yi) - _rand(xi, yi)) * fx
-    bottom = _rand(xi, yi + 1) + (_rand(xi + 1, yi + 1) - _rand(xi, yi + 1)) * fx
-    return top + (bottom - top) * fy
-
-
 # ------------------------------------------------------------------ shows
 # Each takes (x, y, t). The TV is the ruler: its screen is 0..1 across and
 # 0..1 down, the left lamp stands at x -0.5 and the right one at x 1.46, and
 # a lamp's bulbs run from y 0.3 (top) to y 1.3 (bottom). t is seconds.
+#
+# Every show is one thing: a gradient that travels. Chris, 2026-10-11, of
+# the first nine shows (curtains, lightning, a colour hop every half second):
+# "the colors dont move fluidly, i want the shows to have more of an artistic
+# elegant flow like a gradient where the bulbs on each lamp shift colors up
+# and down. i dont want the lights to flash different colors, its too corny
+# and tacky like the basic RGB setup". And: "sync it with the tv lights as
+# well".
+#
+# So a show is a short row of colours that sit next to each other (never the
+# whole rainbow), laid down each lamp from top to bottom. The row slides up
+# the lamp and back down, slowly, so a bulb passes from one colour to its
+# neighbour and never jumps. Both lamps wear the same thing, and the strip
+# behind the TV takes the same row at the same height, so the wall is one
+# picture. Brightness only breathes a little. Nothing flashes.
 
-GREENS = tuple(map(_c, ("00ff5a", "00ff96", "00ffd2", "00d2ff", "32ff78")))
-VIOLETS = tuple(map(_c, ("7828ff", "b428ff", "ff28c8", "5a3cff")))
-
-
-def _ease(v: float) -> float:
-    v = _clamp(v)
-    return v * v * (3 - 2 * v)
-
-
-def aurora(x: float, y: float, t: float) -> RGB:
-    """Northern lights: green and teal curtains, a violet and pink veil that
-    wanders across the wall through them, and bands of brightness that climb
-    the lamps."""
-    green = _ramp(GREENS, _noise(x * 0.45 + t * 0.04, y * 0.4 - t * 0.05) * 1.6 + t * 0.01)
-    violet = _ramp(VIOLETS, _noise(x * 0.4 - t * 0.03 + 40.0, y * 0.5 + t * 0.045) * 1.4)
-    veil = _noise(x * 0.75 + t * 0.055 + 20.0, y * 0.35 - t * 0.02)
-    colour = _vivid(_mix(green, violet, _ease((veil - 0.52) / 0.16)), keep=0.2)
-    curtain = _noise(x * 0.8 - t * 0.07 + 11.0, y * 0.9 + t * 0.21)
-    return _dim(colour, 0.3 + 0.7 * curtain ** 1.2)
-
-
-SUNSET = tuple(map(_c, ("2a14ff", "7a1cff", "e0189a", "ff2a50", "ff5a0a", "ffa814")))
+SWING_S = 48.0          # the row slides up a lamp and back down in this long
+DRIFT = 1 / 420.0       # and creeps on by this much a second, so no evening repeats
+REACH = 0.3             # how far up and down the row slides, in rows
+SPAN = 0.42             # how much of the row one lamp wears, top to bottom
 
 
-def sunset(x: float, y: float, t: float) -> RGB:
-    """A sky after sunset, top to bottom: indigo, violet, pink, orange,
-    gold. The bands breathe up and down each lamp."""
-    u = (y - 0.1) / 1.4
-    u += 0.2 * math.sin(t / 8 + x * 0.7) + 0.07 * math.sin(t / 3.1 + x * 2.3)
-    return _dim(_ramp(SUNSET, u, loop=False), 0.72 + 0.28 * _swell(t / 12 + x * 0.15))
+def _blend(stops: tuple[RGB, ...], u: float) -> RGB:
+    """A place along a row of colours that runs out and back again, so u can
+    keep growing and never meets a seam. Plain mixing: the colours are
+    neighbours, so halfway between two of them is a colour too."""
+    n = len(stops) - 1
+    pos = (u % 2.0)
+    pos = (2.0 - pos if pos > 1.0 else pos) * n
+    i = min(int(pos), n - 1)
+    f = pos - i
+    return _mix(stops[i], stops[i + 1], f * f * (3 - 2 * f))
 
 
-OCEAN = tuple(map(_c, ("0018ff", "0050ff", "00a0ff", "00e6ff", "3cffc8")))
-FOAM = _c("c8fff5")
+def flow(*codes: str, swing: float = SWING_S):
+    """A show: these colours, top to bottom, sliding up and down the lamps."""
+    stops = tuple(map(_c, codes))
 
+    def picture(x: float, y: float, t: float) -> RGB:
+        # How far a place is from the middle of the TV, so the two lamps
+        # match and the strip's ends lean toward them.
+        side = abs(x - 0.48)
+        u = (y - 0.3) * SPAN + REACH * math.sin(2 * math.pi * t / swing) + t * DRIFT + 0.03 * side
+        breath = 0.88 + 0.12 * _swell(t / (swing * 0.61) + y * 0.18)
+        return _dim(_blend(stops, u), breath)
 
-def ocean(x: float, y: float, t: float) -> RGB:
-    """Waves that roll across the wall from the left lamp to the right:
-    deep blue in the trough, cyan and sea green at the crest."""
-    wave = _swell(x * 0.42 - t / 5.5 + 0.1 * math.sin(y * 2.2 + t / 2.1))
-    swell = _noise(x * 0.7 + t * 0.06, y * 0.6 + t * 0.1)
-    colour = _ramp(OCEAN, 0.7 * wave + 0.3 * swell, loop=False)
-    colour = _mix(colour, FOAM, (wave - 0.9) * 6)
-    return _dim(colour, 0.25 + 0.75 * wave ** 1.4)
-
-
-LAVA = tuple(map(_c, ("960000", "dc0a00", "ff2800", "ff6e00", "ffc31e")))
-
-
-def lava(x: float, y: float, t: float) -> RGB:
-    """A lava lamp: slow glowing blobs that rise from the bottom bulb to the
-    top one, deep red between them."""
-    blob = _ease((_noise(x * 1.6 + 3.0, y * 1.25 + t * 0.2) - 0.2) / 0.5)
-    return _dim(_ramp(LAVA, blob, loop=False), 0.3 + 0.7 * blob)
-
-
-NEON = tuple(map(_c, ("ff0a96", "c814ff", "3c32ff", "00c8ff", "00ffdc", "ff0a96")))
-
-
-def neon(x: float, y: float, t: float) -> RGB:
-    """Arcade colours: hot pink, purple, electric blue and cyan chase each
-    other across the wall, so the two lamps are never the same colour."""
-    u = x * 0.26 + y * 0.1 - t / 9
-    return _dim(_ramp(NEON, u), 0.78 + 0.22 * _swell(t / 1.6 - y * 0.35 + x * 0.2))
-
-
-def rainbow(x: float, y: float, t: float) -> RGB:
-    """The whole spectrum, flowing across the wall and up the lamps."""
-    return colorsys.hsv_to_rgb((x * 0.3 + y * 0.14 - t / 11) % 1.0, 1.0, 1.0)
-
-
-FIRE = tuple(map(_c, ("780000", "e61400", "ff4600", "ff8c0a", "ffc83c")))
-
-
-def fire(x: float, y: float, t: float) -> RGB:
-    """A fireplace: every bulb flickers on its own, hotter at the bottom."""
-    lick = _noise(x * 3.1 + 5.0, y * 1.5 + t * 1.25)
-    gust = _noise(x * 1.3, t * 0.4 + 9.0)
-    heat = _clamp(0.1 + lick * (0.6 + 0.6 * gust) + (y - 0.8) * 0.3)
-    return _dim(_ramp(FIRE, heat, loop=False), 0.16 + 0.84 * heat ** 1.3)
-
-
-STORM = tuple(map(_c, ("0a14aa", "1432f0", "5a1eff", "961edc", "1450d2")))
-BOLT = _c("d2dcff")
-STRIKE_EVERY_S = 5.0
-
-
-def storm(x: float, y: float, t: float) -> RGB:
-    """Dark blue and violet cloud, and now and then lightning: one side of
-    the wall goes white for a moment and dies away."""
-    cloud_ = _noise(x * 0.9 + t * 0.09, y * 0.6 + t * 0.04)
-    heavy = _noise(x * 0.7 - t * 0.05 + 30.0, y * 0.5 + t * 0.07)
-    colour = _dim(_ramp(STORM, _ease((cloud_ - 0.15) / 0.7), loop=False), 0.24 + 0.5 * heavy)
-    slot = math.floor(t / STRIKE_EVERY_S)
-    since = t - (slot * STRIKE_EVERY_S + 0.6 + _rand(slot, 1) * 3.0)
-    if 0.0 <= since < 1.3:
-        where = -0.5 + _rand(slot, 2) * 2.0
-        near = math.exp(-((x - where) ** 2) / 0.45)
-        # One stroke, and a weaker one a third of a second after it.
-        stroke = math.exp(-since * 5.0) + (0.55 * math.exp(-(since - 0.34) * 6.0) if since > 0.34 else 0.0)
-        colour = _mix(colour, BOLT, stroke * (0.3 + 0.7 * near))
-    return colour
-
-
-PARTY = tuple(map(_c, ("ff0050", "ffdc00", "00a0ff", "1eff50", "c832ff",
-                       "ff7800", "00f0ff", "ff28b4")))
-HOP_S = 0.5
-
-
-def party(x: float, y: float, t: float) -> RGB:
-    """A new colour on every light each half second, loud and soft in turn."""
-    step = int(t // HOP_S)
-    cell = round(x * 2) * 7 + round(y * 2) * 13
-    colour = PARTY[int(_rand(step, cell) * len(PARTY)) % len(PARTY)]
-    return _dim(colour, 1.0 if (step + cell) % 2 == 0 else 0.45)
+    return picture
 
 
 # name -> the picture, the name on the phone's tile, and the tile's colours.
-# "scene" is the name of the Govee scene a cloud bulb plays for the show (see
-# the top of this file). The names are Govee's, read from the H600B's own
-# list on 2026-10-10. They were picked by name: nobody has yet looked at
-# Lava next to "Desert" or Neon next to "Technology" and said they match.
+# "scene" would name a Govee scene for a light that answers only through
+# Govee's cloud. No show has one now: Govee's scenes move in their own way
+# and flash, which is what he asked to be rid of. A cloud light takes the
+# row's colour slowly instead.
+def _show(label: str, *codes: str, swing: float = SWING_S) -> dict:
+    return {"fn": flow(*codes, swing=swing), "label": label, "scene": None,
+            "colours": (codes[0], codes[len(codes) // 2], codes[-1])}
+
+
 SHOWS: dict[str, dict] = {
-    "aurora":  {"fn": aurora,  "label": "Aurora",  "colours": ("00ff5a", "00d2ff", "b428ff"),
-                "scene": "Aurora"},
-    "sunset":  {"fn": sunset,  "label": "Sunset",  "colours": ("7a1cff", "ff2a50", "ffa814"),
-                "scene": "Sunset Glow"},
-    "ocean":   {"fn": ocean,   "label": "Ocean",   "colours": ("0018ff", "00a0ff", "3cffc8"),
-                "scene": "River"},
-    "lava":    {"fn": lava,    "label": "Lava",    "colours": ("dc0a00", "ff6e00", "ffc31e"),
-                "scene": "Desert"},
-    "neon":    {"fn": neon,    "label": "Neon",    "colours": ("ff0a96", "3c32ff", "00ffdc"),
-                "scene": "Technology"},
-    "rainbow": {"fn": rainbow, "label": "Rainbow", "colours": ("ff0000", "00ff00", "0000ff"),
-                "scene": "Rainbow"},
-    "fire":    {"fn": fire,    "label": "Fire",    "colours": ("e61400", "ff8c0a", "ffc83c"),
-                "scene": "Fire"},
-    "storm":   {"fn": storm,   "label": "Storm",   "colours": ("0f0f96", "6420ff", "d2dcff"),
-                "scene": "Thunderstorm"},
-    "party":   {"fn": party,   "label": "Party",   "colours": ("ff0050", "ffdc00", "00f0ff"),
-                "scene": "Dance Party"},
+    "aurora":  _show("Aurora", "1ee68c", "14d2c8", "3c8cff", "8c5aff"),
+    "sunset":  _show("Sunset", "5a3cff", "c83cc8", "ff5a6e", "ff9a3c", "ffc864"),
+    "ocean":   _show("Ocean", "0a32c8", "1478ff", "1ec8f0", "78f0dc"),
+    "ember":   _show("Ember", "c81e00", "e63c0a", "ff7814", "ffb43c"),
+    "dusk":    _show("Dusk", "3c28c8", "7a35ff", "c850dc", "ff78aa"),
+    "rose":    _show("Rose", "e6327a", "ff6496", "ffa0aa", "ffc8a0"),
+    "forest":  _show("Forest", "0fb464", "3cc85a", "a0dc50", "e6d25a"),
+    "glacier": _show("Glacier", "2864ff", "5ab4ff", "a0e6ff", "dcd2ff"),
+    "candle":  _show("Candle", "ff6a1e", "ff9a45", "ffc27a", "ffdcaa", swing=64.0),
 }
+# The shows these replaced, by the name someone may still say.
+OLD_NAMES = {"lava": "ember", "fire": "candle", "neon": "dusk", "rainbow": "aurora",
+             "storm": "glacier", "party": "rose"}
 
 
 def catalogue() -> list[dict]:
@@ -322,6 +209,8 @@ def pick(said: str | None) -> str:
     for name, spec in SHOWS.items():
         if word in (name, spec["label"].lower()):
             return name
+    if word in OLD_NAMES:
+        return OLD_NAMES[word]
     raise ValueError(f"No show called {said!r}. Shows: " + ", ".join(SHOWS) + ".")
 
 
@@ -605,17 +494,22 @@ class _Run:
                 if not any(m is member for m in self.live):
                     return
             now = time.time()
-            rgb, level = _split(self._colour(*member["point"], now - self.began + MATTER_LEAD_S, now))
+            lead = FADE_IN_S if last_rgb is None else MATTER_LEAD_S
+            rgb, level = _split(self._colour(*member["point"], now - self.began + lead, now))
             rgb = rgb or last_rgb or (255, 255, 255)
             new_rgb = rgb if rgb != last_rgb else None
             new_level = level if last_level is None or abs(level - last_level) >= MATTER_LEVEL_STEP else None
             if new_rgb is None and new_level is None:
                 self.halt.wait(0.1)
                 continue
-            if matter.both(node, new_rgb, new_level, fade_s=MATTER_FADE_S):
+            # The first colour comes up quickly. After that each one is a
+            # long fade, and the next is sent as this one ends.
+            first = last_rgb is None
+            if matter.both(node, new_rgb, new_level, fade_s=FADE_IN_S if first else MATTER_FADE_S):
                 misses = 0
                 last_rgb = new_rgb or last_rgb
                 last_level = new_level if new_level is not None else last_level
+                self.halt.wait(max(0.0, (FADE_IN_S if first else MATTER_EVERY_S) - (time.time() - now)))
                 continue
             misses += 1
             if misses >= MATTER_MISSES:
