@@ -114,6 +114,7 @@ changes its input. The lights play under whatever he is watching.
 | --- | --- | --- |
 | The local network, a strip | A colour for each piece, 20 times a second | The picture, smooth |
 | The local network, a bulb | A colour 10 times a second | The picture, smooth |
+| Matter (the lamp bulbs) | A colour and a level about 3 times a second | The picture, softer, half a second behind |
 | Govee's cloud only | One call that starts the bulb's own scene | Smooth, by itself |
 | Govee's cloud only, no such scene | A colour about every 8 seconds | A slow drift |
 
@@ -131,12 +132,42 @@ switched off keeps its scene and would start moving again at the next plain
 "on". So when a show ends, a bulb that was off before it gets the colour it
 wore, and is then switched off.
 
-**The one way to the full picture on the lamps is Matter.** The bulb's
-settings page has a Matter entry: the bulb takes commands over the Wi-Fi with
-no cloud. Jarvis has no Matter code today. It needs a Matter controller on
-the Mini (python-matter-server is the usual one) and each bulb paired to it
-once with the code from that page. How many colour changes a second an H600B
-takes over Matter is not known.
+## The Matter link
+
+Matter is a standard that lets a controller on the same Wi-Fi command a light
+directly, with no cloud. It is the local way to these bulbs, built on
+2026-10-10 after Chris asked for "the same instant connection".
+
+- **The controller** is the Open Home Foundation's Matter server (the one
+  Home Assistant uses). It lives on the Mini in `~/apps/matter-server`, not
+  in this repo, and starts by itself (`com.chris.matter-server`). Only the
+  Mini can reach it (127.0.0.1:5580). Keep it that way: whatever reaches
+  that port commands every paired light.
+- **It runs as a child of Python** (`~/apps/matter-server/run.py`). macOS
+  lets a program talk on the Wi-Fi only with the "Local Network" permission.
+  Python has it, node started alone does not, and then every send fails
+  with "no route to host" and no bulb is ever found.
+- **Jarvis's side** is `homectl/matter.py`. A light command for a paired
+  bulb goes over Matter first and through Govee's cloud if the bulb does
+  not answer there.
+- **How fast it is, measured:** a bulb answers in about 0.4 seconds, and it
+  takes its colour and its level side by side. So a show gives a lamp bulb
+  about three changes a second, and the bulb fades between them. The TV
+  strip takes twenty a second, so the lamps are softer and about half a
+  second behind.
+- **One change at a time.** Sent ten a second without waiting, the bulb
+  stopped answering and only a restart of the Matter server brought it back
+  (`launchctl kickstart -k gui/$(id -u)/com.chris.matter-server`).
+
+**Pairing a bulb** (once for each bulb, `tools/matter_pair.py` on the Mini):
+
+1. Its number is on its Matter page in the Govee app (the bulb's page, the
+   gear, Matter). The number never changes.
+2. Switch the lamp off and on at its switch. For about 15 minutes after
+   that the bulb says on the Wi-Fi that it can be paired. Without this step
+   the pairing finds nothing.
+3. `tools/matter_pair.py --pair <number>`. It takes about 15 seconds. Which
+   lamp bulb it is, is read from the bulb's Wi-Fi address.
 
 The Arch lamp is cloud only too, so it plays Govee's scene like the lamp
 bulbs.

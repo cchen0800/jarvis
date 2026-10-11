@@ -239,6 +239,12 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   routes by the light, so call `cloud.control` and `cloud.state` as for any
   light. A test that stands in for `cloud.call` must stand in for
   `cloud._call_v2` too, or it calls Govee for real.
+- **The lamp bulbs have no LAN Control. Matter is their local link.** A
+  Matter server runs on the Mini outside this repo (`~/apps/matter-server`,
+  port 5580 on the Mini's own address only) and `homectl/matter.py` talks to
+  it. A bulb takes about three changes a second. Send a bulb one command at
+  a time and wait for its answer: sent faster, it stops answering until the
+  Matter server is restarted. `design/LAMPS.md`, "The Matter link".
 - **A light on Govee's cloud cannot be sent a picture.** A show starts the
   bulb's own moving scene instead (one call, then the bulb moves by itself),
   and gives it a steady colour when the show ends. Never fix it with faster
