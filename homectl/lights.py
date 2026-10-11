@@ -948,6 +948,11 @@ def snapshot(room: str | None = None) -> list[dict]:
                  "supports": target.get("supports", [])}
         if target.get("group"):
             entry["group"] = target["group"]
+        # A light the Mini reaches directly (the local network, or Matter)
+        # can follow a finger. One on Govee's cloud gets a change when the
+        # finger lifts: the cloud allows a light ten changes a minute.
+        if target["transport"] != "cloud" or target.get("matter"):
+            entry["local"] = True
         try:
             state = get_state(target["name"], room=target["room"])
         except Exception as e:

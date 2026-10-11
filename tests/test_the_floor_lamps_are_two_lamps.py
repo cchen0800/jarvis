@@ -153,6 +153,45 @@ class ALampWearsAGradientTests(_DarkRoom):
         self.assertEqual(room(LEFT)["Left lamp top"][2], (60, 240, 210))
 
 
+class ThePhonesLampControlsTests(unittest.TestCase):
+    """web/remote.js: the gradient tiles, both lamps as one row, and a light
+    that follows a finger when the Mini reaches it directly."""
+
+    def setUp(self) -> None:
+        self.js = (config.APP_DIR / "web" / "remote.js").read_text()
+        self.html = (config.APP_DIR / "web" / "remote.html").read_text()
+
+    def test_every_gradient_on_the_phone_is_three_neighbouring_colours(self) -> None:
+        import colorsys
+        import re
+        block = self.js[self.js.index("const GRADIENTS = ["):]
+        block = block[:block.index("];")]
+        found = re.findall(r"label: '(\w+)', stops: \['(\w{6})', '(\w{6})', '(\w{6})'\]", block)
+        self.assertGreaterEqual(len(found), 8)
+
+        def hue(code: str) -> float:
+            r, g, b = (int(code[i:i + 2], 16) / 255 for i in (0, 2, 4))
+            return colorsys.rgb_to_hsv(r, g, b)[0] * 360
+
+        for label, *stops in found:
+            steps = [(hue(b) - hue(a) + 180) % 360 - 180 for a, b in zip(stops, stops[1:])]
+            self.assertLessEqual(max(abs(x) for x in steps), 60, label)
+            self.assertGreaterEqual(steps[0] * steps[1], 0, f"{label}: the hue turns back on itself")
+
+    def test_the_page_has_the_gradients_and_both_bars(self) -> None:
+        for mark in ('id="gradients"', 'id="hue"', 'id="warmth"'):
+            self.assertIn(mark, self.html)
+        self.assertIn("gradient: g.stops", self.js, "one request sets a lamp's gradient")
+        self.assertIn("name: 'the lamps'", self.js, "both lamps are one row")
+
+    def test_a_light_the_mini_reaches_directly_says_so(self) -> None:
+        """Only such a light is sent changes while a finger drags."""
+        devmode.reset()
+        rows = {r["name"]: r for r in lights.snapshot(room=LIVING)}
+        self.assertTrue(rows["Left lamp top"]["local"])
+        self.assertIn("if (!l.local) return;", self.js)
+
+
 class ThePlugIsTheLampsPowerTests(_DarkRoom):
 
     def setUp(self) -> None:

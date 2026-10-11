@@ -521,8 +521,21 @@ body[data-face="ultra"] #pad-key, body[data-face="game"] #pad-key, body[data-fac
 .plug.on .icon { background: rgba(255, 255, 255, .55); }
 .plug .label { flex: 1; text-align: left; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plug .val { font-size: 14px; font-weight: 600; }
-.colour { display: flex; flex-direction: column; gap: 10px; }
-.swatches { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); justify-items: center; }
+.colour { display: flex; flex-direction: column; gap: 12px; }
+/* Gradients for a lamp: a tile is the lamp's shade, top to bottom. */
+.gradients { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.grad { --press: .95; position: relative; height: 72px; border-radius: 16px; overflow: hidden; display: flex; align-items: flex-end; padding: 0 8px 7px; text-align: left; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35); outline: 0 solid transparent; outline-offset: 2px; transition: transform var(--t-press) var(--ease-out), outline-color .2s ease; }
+.grad::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8, 10, 16, 0) 45%, rgba(8, 10, 16, .42)); }
+.grad .n { position: relative; font-size: 12.5px; font-weight: 600; color: #fff; text-shadow: 0 1px 5px rgba(0, 0, 0, .6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grad[aria-pressed="true"] { outline: 2px solid rgba(255, 255, 255, .92); }
+/* One bar for any colour and one for any white. The knob follows the finger. */
+.track { position: relative; height: 34px; border-radius: 17px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), inset 0 0 0 1px rgba(8, 10, 16, .12); touch-action: pan-y; cursor: ew-resize; outline: 0 solid transparent; outline-offset: 2px; }
+.track:focus-visible { outline: 2px solid rgba(255, 255, 255, .9); }
+.track.hue { background: linear-gradient(90deg, #ff2d2d, #ffb020, #f5f52d, #2dff6a, #1ee6e6, #2d7bff, #8a3cff, #ff3dc8, #ff2d2d); }
+.track.warmth { background: linear-gradient(90deg, #ffb46b, #ffd9a8, #fff3e4, #ffffff, #e3ecff); }
+.track .knob { position: absolute; top: 50%; left: var(--at, 50%); width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; background: var(--knob, transparent); border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); pointer-events: none; opacity: var(--shown, 0); transition: left .25s var(--ease-out), opacity .2s ease; }
+.track.dragging .knob { transition: none; transform: scale(1.12); }
+.swatches { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); justify-items: center; row-gap: 12px; }
 .swatch { position: relative; width: 44px; height: 44px; border-radius: 22px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4); --press: .88; }
 /* The picked ring grows in around the swatch. */
 .swatch::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3.5px rgba(16, 18, 26, .9); opacity: 0; transform: scale(.82); transition: opacity .2s ease, transform .3s var(--ease-out); pointer-events: none; }

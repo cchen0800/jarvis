@@ -95,10 +95,21 @@
   // LEDs. A white made of red, green and blue looks cold and blotchy.
   const SWATCHES = [
     {label: 'Warm white', hex: 'ffc27a', kelvin: 2700}, {label: 'Soft white', hex: 'ffe6c4', kelvin: 3500},
-    {label: 'Daylight', hex: 'eef3ff', kelvin: 5600}, {label: 'Coral', hex: 'f07a52'},
-    {label: 'Blue', hex: '6f9dff'}, {label: 'Violet', hex: 'b38cff'}];
+    {label: 'Daylight', hex: 'eef3ff', kelvin: 5600}, {label: 'Red', hex: 'ff2d2d'},
+    {label: 'Orange', hex: 'ff7a1e'}, {label: 'Amber', hex: 'ffb020'},
+    {label: 'Green', hex: '2dff6a'}, {label: 'Teal', hex: '1ee6c8'}, {label: 'Sky', hex: '1eb4ff'},
+    {label: 'Blue', hex: '3c5bff'}, {label: 'Violet', hex: '8a3cff'}, {label: 'Pink', hex: 'ff3d9a'}];
+  // A gradient for a floor lamp: its three bulbs, top to bottom. The three
+  // colours sit next to each other, so the shade reads as one gradient and
+  // not as three blocks.
+  const GRADIENTS = [
+    {label: 'Sunset', stops: ['ff3d8a', 'ff6a3c', 'ffb84a']}, {label: 'Ember', stops: ['ffae54', 'ff7a2e', 'ff4a1e']},
+    {label: 'Candle', stops: ['ffd9a8', 'ffbe7a', 'ffa04e']}, {label: 'Rose', stops: ['ffc8c0', 'ff86a6', 'ff3d7a']},
+    {label: 'Ocean', stops: ['3cf0d2', '1e9bff', '2a3cff']}, {label: 'Aurora', stops: ['3cff9a', '1ed2ff', '6a5cff']},
+    {label: 'Dusk', stops: ['2f7bff', '5a45ff', '9a30ff']}, {label: 'Berry', stops: ['8a3cff', 'dc32e6', 'ff2d7a']}];
   const SHORT = {'bedroom bulb': 'Bulb', 'chris light bars': 'Light bars', 'rgbic tv backlight': 'TV backlight',
-    'living room lamp': 'Arch lamp', 'living room tv light': 'TV light', 'living room ikea lamp': 'IKEA lamp'};
+    'living room lamp': 'Arch lamp', 'living room tv light': 'TV light', 'living room ikea lamp': 'IKEA lamp',
+    'the lamps': 'Both lamps'};
   const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];   // bit 0 is Monday
   const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   // Answers too plain to be worth a toast.
@@ -2792,7 +2803,17 @@
       if (!row) { row = {name: l.group, room: l.room, supports: l.supports, bulbs: []}; lamps.set(l.group, row); out.push(row); }
       row.bulbs.push(l);
     }
+    // Two lamps stand either side of the TV. One row sets both.
+    if (lamps.size > 1) {
+      const first = [...lamps.values()][0];
+      const pair = {name: 'the lamps', room: first.room, supports: first.supports, pair: true,
+        bulbs: [...lamps.values()].flatMap(row => row.bulbs)};
+      lamps.set(pair.name, pair);
+      out.unshift(pair);
+    }
     for (const row of lamps.values()) {
+      row.bulbs.sort((a, b) => place(a) - place(b));
+      row.local = row.bulbs.every(b => b.local);
       const up = row.bulbs.filter(b => b.reachable !== false), lit = up.filter(b => b.on);
       const first = lit[0] || up[0] || row.bulbs[0];
       row.reachable = up.length > 0;
@@ -2802,11 +2823,15 @@
       else if (first.color) row.color = first.color;
     }
     // The lamps first: they are most of the room's light.
-    return out.sort((a, b) => Boolean(b.bulbs) - Boolean(a.bulbs));
+    return out.sort((a, b) => Boolean(b.pair) - Boolean(a.pair) || Boolean(b.bulbs) - Boolean(a.bulbs));
   }
-  // The colour a row's bar wears: a lamp shows its bulbs side by side.
+  // Where a bulb sits in its lamp, from its name.
+  const place = b => Math.max(0, ['top', 'middle', 'bottom'].findIndex(w => new RegExp(w + '$', 'i').test(b.name)));
+  // One lamp's bulbs from top to bottom (the first lamp's, for both lamps).
+  const stack = l => { const g = (l.bulbs || [])[0]?.group; return (l.bulbs || []).filter(b => b.group === g); };
+  // The colour a row's bar wears: a lamp shows its bulbs as a gradient.
   const barColour = l => {
-    const lit = (l.bulbs || []).filter(b => b.on && b.reachable !== false);
+    const lit = stack(l).filter(b => b.on && b.reachable !== false);
     return lit.length > 1 ? `linear-gradient(90deg, ${lit.map(b => rgba(lightHex(b), 0.66)).join(', ')})` : rgba(lightHex(lit[0] || l), 0.66);
   };
   const hasLamps = () => here().rows.some(l => l.bulbs);
@@ -2849,6 +2874,46 @@
     if (r === room) { paintLights(); paintLooks(); }
     try {
       const out = await call('/set', {name: l.name, room: r.lights, strict: true, ...patch}, {timeout: 30000});
+      if (out.ok === false) say(failed(out, shortName(l.name) + ' did not answer.'), true);
+    } catch (e) { say(e.message, true); }
+    rereadSoon();
+  }
+  // While a finger drags: the newest value only, one request at a time, so
+  // the room is never sent more than it can take. A lamp bulb answers in
+  // about half a second (Matter), and that sets the pace.
+  const live = {busy: false, next: null};
+  function liveSet(l, patch) {
+    for (const t of [l, ...(l.bulbs || [])]) {
+      Object.assign(t, patch);
+      if (patch.color) delete t.color_temp;
+      if (patch.color_temp) delete t.color;
+    }
+    st[room.key].scene = null;
+    if (!l.local) return;                 // a light on Govee's cloud waits for the finger to lift
+    live.next = {name: l.name, lights: room.lights, patch};
+    if (live.busy) return;
+    live.busy = true;
+    (async () => {
+      while (live.next) {
+        const n = live.next; live.next = null;
+        try { await call('/set', {name: n.name, room: n.lights, strict: true, ...n.patch}, {timeout: 15000}); } catch { /* the lift sends it again */ }
+      }
+      live.busy = false;
+    })();
+  }
+  // The last value of a drag, sent after any live one still on its way.
+  async function settle(l, patch) {
+    live.next = null;
+    for (let i = 0; live.busy && i < 40; i++) await new Promise(r => setTimeout(r, 50));
+    return setLight(l, patch);
+  }
+  async function setGradient(l, g) {
+    const r = room;
+    for (const b of l.bulbs || []) { b.on = true; b.color = g.stops[Math.min(place(b), g.stops.length - 1)]; delete b.color_temp; }
+    st[r.key].scene = null;
+    if (r === room) { paintLights(); paintLooks(); }
+    try {
+      const out = await call('/set', {name: l.name, room: r.lights, strict: true, gradient: g.stops}, {timeout: 30000});
       if (out.ok === false) say(failed(out, shortName(l.name) + ' did not answer.'), true);
     } catch (e) { say(e.message, true); }
     rereadSoon();
@@ -2907,11 +2972,12 @@
       if (!moved) { moved = true; dragging = true; row.classList.add('dragging'); row.setPointerCapture?.(id); }
       v = Math.max(1, Math.min(100, Math.round(v0 + dx / row.clientWidth * 100)));
       draw(v);
+      liveSet(l, {on: true, brightness: v});
     });
     row.addEventListener('pointerup', e => {
       if (e.pointerId !== id) return;
       id = null; dragging = false; row.classList.remove('dragging');
-      if (moved) { haptic(); setLight(l, {on: true, brightness: v}); } else pick();
+      if (moved) { haptic(); settle(l, {on: true, brightness: v}); } else pick();
     });
     row.addEventListener('pointercancel', e => {
       if (e.pointerId !== id) return;
@@ -2952,38 +3018,118 @@
     paintSwatches();
     paintLookLine();
   }
+  // ---- colour: gradients for a lamp, a bar for any colour, a bar for any
+  // white, and a dozen colours one tap away.
+  const hexHue = hex => {
+    const n = parseInt(hex, 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+    const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+    if (!d) return null;
+    const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return (h * 60 + 360) % 360;
+  };
+  const hueHex = h => {
+    const f = n => { const k = (n + h / 60) % 6; return Math.round(255 * (1 - Math.max(0, Math.min(k, 4 - k, 1)))); };
+    return [f(5), f(3), f(1)].map(v => v.toString(16).padStart(2, '0')).join('');
+  };
+  // The hue bar's colours, in the order remote.css draws them.
+  const HUE_STOPS = [0, 37, 60, 137, 180, 218, 264, 316, 360];
+  const hueAt = f => { const x = f * (HUE_STOPS.length - 1), i = Math.min(HUE_STOPS.length - 2, Math.floor(x)); return HUE_STOPS[i] + (HUE_STOPS[i + 1] - HUE_STOPS[i]) * (x - i); };
+  const atHue = h => { for (let i = 0; i < HUE_STOPS.length - 1; i++) if (h <= HUE_STOPS[i + 1]) return (i + (h - HUE_STOPS[i]) / (HUE_STOPS[i + 1] - HUE_STOPS[i])) / (HUE_STOPS.length - 1); return 1; };
+  const K_MIN = 2700, K_MAX = 6500;
+  const wearing = l => { const one = stack(l); return one.length ? one.map(b => b.on && !b.color_temp ? (b.color || '').toLowerCase() : '') : null; };
+  const picked = () => here().rows.find(x => x.name === here().pick);
+
+  function track(node, read, patchOf) {
+    let id = null, f = 0;
+    const at = e => { const r = node.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
+    const show = () => { const p = patchOf(f); node.style.setProperty('--at', (f * 100) + '%'); node.style.setProperty('--shown', '1'); node.style.setProperty('--knob', '#' + (p.color || kelvinHex(p.color_temp))); return p; };
+    node.addEventListener('pointerdown', e => {
+      const l = picked();
+      if (!l || id !== null) return;
+      id = e.pointerId; dragging = true; node.classList.add('dragging');
+      try { node.setPointerCapture?.(id); } catch { /* a pointer that is already gone */ }
+      f = at(e); liveSet(l, {on: true, ...show()});
+    });
+    node.addEventListener('pointermove', e => {
+      const l = picked();
+      if (e.pointerId !== id || !l) return;
+      f = at(e); liveSet(l, {on: true, ...show()});
+    });
+    const end = (e, send) => {
+      if (e.pointerId !== id) return;
+      id = null; dragging = false; node.classList.remove('dragging');
+      const l = picked();
+      if (send && l) { haptic(); settle(l, {on: true, ...patchOf(f)}); } else paintSwatches();
+    };
+    node.addEventListener('pointerup', e => end(e, true));
+    node.addEventListener('pointercancel', e => end(e, false));
+    node.addEventListener('keydown', e => {
+      const d = {ArrowRight: 0.04, ArrowUp: 0.04, ArrowLeft: -0.04, ArrowDown: -0.04}[e.key], l = picked();
+      if (!d || !l) return;
+      e.preventDefault();
+      f = Math.max(0, Math.min(1, (read(l) ?? 0.5) + d));
+      setLight(l, {on: true, ...show()});
+    });
+    return l => {                       // put the knob where the light is
+      const now = l && l.on ? read(l) : null;
+      node.style.setProperty('--shown', now == null ? '0' : '1');
+      if (now == null) return;
+      f = now;
+      show();
+    };
+  }
+  const paintHue = track($('#hue'), l => { const w = wearing(l); if (w && new Set(w).size > 1) return null; const h = !l.color_temp && l.color ? hexHue(l.color) : null; return h == null ? null : atHue(h); },
+    f => ({color: hueHex(hueAt(f))}));
+  const paintWarmth = track($('#warmth'), l => l.color_temp ? (Math.max(K_MIN, Math.min(K_MAX, l.color_temp)) - K_MIN) / (K_MAX - K_MIN) : null,
+    f => ({color_temp: Math.round((K_MIN + f * (K_MAX - K_MIN)) / 100) * 100}));
+
   function paintSwatches() {
-    const s = here(), l = s.rows.find(x => x.name === s.pick);
+    const s = here(), l = picked();
     $('#colour').hidden = !l;
     if (!l) return;
-    const plug = isPlug(l);
-    $('#colour-line').textContent = 'Colour · ' + (plug && hasLamps() ? 'Lamp plug' : shortName(l.name));
+    const plug = isPlug(l), lamp = Boolean(l.bulbs), colour = !plug && canColour(l), white = !plug && canWhite(l);
+    $('#colour-line').textContent = (lamp ? 'Gradients and colour · ' : 'Colour · ') + (plug && hasLamps() ? 'Lamp plug' : shortName(l.name));
     $('#plug-note').hidden = !plug;
     // With colour bulbs in the lamps the plug is their power, not a light.
     $('#plug-note').textContent = hasLamps() ? 'This plug powers a floor lamp. Its bulbs answer only while it is on.'
       : 'This lamp sits on a smart plug. It turns on and off, and nothing else.';
-    $('#swatches').hidden = plug || !canColour(l) && !canWhite(l);
+    $('#gradients').hidden = !lamp || !colour;
+    $('#hue').hidden = !colour;
+    $('#warmth').hidden = !white;
+    $('#swatches').hidden = plug || !colour && !white;
     if (plug) return;
+    if (lamp && colour) {
+      const box = $('#gradients');
+      if (!box.children.length) {
+        refill(box, GRADIENTS.map(g => el('button', {type: 'button', class: 'grad', 'aria-label': g.label, data: {grad: g.label},
+          style: {'background-image': `linear-gradient(180deg, ${g.stops.map(c => '#' + c).join(', ')})`},
+          onclick: () => { const cur = picked(); if (cur?.bulbs) { haptic(); setGradient(cur, g); } }}, el('span', {class: 'n'}, g.label))));
+      }
+      const now = (wearing(l) || []).join();
+      for (const b of box.children) b.setAttribute('aria-pressed', String(GRADIENTS.find(g => g.label === b.dataset.grad).stops.join() === now));
+    }
+    if (!dragging) { paintHue(l); paintWarmth(l); }
     // The buttons stay put while only the pick changes, so the ring around
     // the picked colour can grow in (remote.css) instead of popping.
-    const list = SWATCHES.filter(w => w.kelvin ? canWhite(l) || canColour(l) : canColour(l));
+    const list = SWATCHES.filter(w => w.kelvin ? white || colour : colour);
     const box = $('#swatches'), key = list.map(w => w.hex).join();
     if (box.dataset.key !== key) {
       box.dataset.key = key;
       refill(box, list.map(w => el('button', {type: 'button', class: 'swatch', style: {background: '#' + w.hex},
         'aria-label': w.label, data: {hex: w.hex},
         onclick: () => {
-          const cur = here().rows.find(x => x.name === here().pick);
+          const cur = picked();
           if (!cur) return;
           haptic();
           setLight(cur, w.kelvin && canWhite(cur) ? {on: true, color_temp: w.kelvin} : {on: true, color: w.hex});
         }})));
     }
+    const one = new Set(wearing(l) || []).size <= 1;
     for (const b of box.children) {
       const w = list.find(x => x.hex === b.dataset.hex);
-      const picked = w && l.on && (w.kelvin ? Boolean(l.color_temp) && Math.abs(l.color_temp - w.kelvin) < 200
+      const on = w && l.on && one && (w.kelvin ? Boolean(l.color_temp) && Math.abs(l.color_temp - w.kelvin) < 200
         : !l.color_temp && (l.color || '').toLowerCase() === w.hex);
-      b.setAttribute('aria-pressed', String(Boolean(picked)));
+      b.setAttribute('aria-pressed', String(Boolean(on)));
     }
   }
   function paintLookLine() {

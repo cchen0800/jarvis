@@ -363,6 +363,10 @@
     <div id="light-list" class="light-list"></div>
     <div class="colour" id="colour">
       <span class="sub" id="colour-line">Colour</span>
+      <!-- A lamp's three bulbs, top to bottom, in neighbouring colours. -->
+      <div id="gradients" class="gradients" role="group" aria-label="Gradients" hidden></div>
+      <div id="hue" class="track hue" role="slider" tabindex="0" aria-label="Colour" aria-valuemin="0" aria-valuemax="360" hidden><i class="knob"></i></div>
+      <div id="warmth" class="track warmth" role="slider" tabindex="0" aria-label="White" aria-valuemin="2700" aria-valuemax="6500" hidden><i class="knob"></i></div>
       <div id="swatches" class="swatches" role="group" aria-label="Colour"></div>
       <p id="plug-note" class="note" hidden>This lamp sits on a smart plug. It turns on and off, and nothing else.</p>
     </div>
