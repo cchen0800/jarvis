@@ -73,6 +73,7 @@ MATTER_FADE_S = 0.4     # a Matter bulb fades to each new colour over this long
 MATTER_LEAD_S = 0.4     # and is sent the picture this far ahead: its answer takes that long
 MATTER_LEVEL_STEP = 3   # a change in level smaller than this is not worth a command
 MATTER_MISSES = 4       # this many commands with no answer, and the bulb goes back to the cloud
+MATTER_REST_S = 9.0     # the longest a bulb's last command is waited for when the show lets go
 SNAPSHOT_WAIT_S = 1.6
 DEFAULT_MIN, MIN_MIN, MAX_MIN = 120.0, 0.05, 480.0
 DEFAULT = "aurora"
@@ -630,7 +631,10 @@ class _Run:
         of the show lands on top of what comes next."""
         th = self.followers.pop(name, None)
         if th is not None and th is not threading.current_thread():
-            th.join(2.0)
+            # A bulb's answer can take two seconds. On the first real show
+            # (2026-10-10) a two second wait let a late level land after the
+            # room was put back, and two bulbs stayed at 66%.
+            th.join(MATTER_REST_S)
 
     def _scenes(self, members: list[dict]) -> None:
         """Start each cloud light's own moving scene for this show. A light
