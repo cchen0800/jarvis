@@ -393,6 +393,7 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 .island-map .me circle { fill: #b8f28c; stroke: #1d3a12; stroke-width: .5; }
 .island-map .me text { fill: #b8f28c; font: 700 3.4px -apple-system, system-ui, sans-serif; text-anchor: middle; }
 .island-ways { align-items: center; }
+.island-ways .key[hidden], .face-island.viewing .island-stick, .face-island.viewing #island-do { display: none; }
 .island-stick { flex: none; width: 104px; height: 104px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .08); border: .5px solid rgba(255, 255, 255, .18); touch-action: none; }
 .island-stick .knob { width: 44px; height: 44px; border-radius: 50%; background: var(--white, #fff); box-shadow: 0 4px 14px rgba(0, 0, 0, .3); pointer-events: none; transition: translate .16s var(--ease-out, ease-out); }
 .island-stick.held .knob { transition: none; }

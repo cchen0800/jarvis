@@ -222,13 +222,14 @@ const world = life.makeLife({seed: fixed ? 7 : 1 + Math.floor(Date.now() / 60000
 // The game: a message {island: {...}} puts each player's Smiski into the town
 // (game.js). For a check, ?island= in the address holds the same thing as JSON.
 // A look from the phone moves the camera from where it is (game.js
-// `lookFrom`); it goes back to its circle by itself (orbit.js `hold`).
+// `lookFrom`) and stays there (game.js `holdFor`: five minutes after a drag
+// or a pinch), then it goes back to its circle by itself (orbit.js `hold`).
 // A tap on the phone's map flies the camera to that place, and it comes
 // back to the circle by itself (orbit.js `fly`, close.js `PLACE`).
 // The stick walks your Smiski (game.js `steerWay`, life.js `steer`).
 let looked = null;
 const play = game.makeGame(world, {
-  look: l => view.set((looked ??= game.lookFrom(view.at))(l)),
+  look: l => view.set({...(looked ??= game.lookFrom(view.at))(l), hold: game.holdFor(l)}),
   weather: w => { fog.style.opacity = w === 'fog' ? 1 : 0; rain.className = 'sk-rain ' + (w === 'rain' || w === 'storm' ? w : ''); bow.classList.toggle('on', w === 'rainbow'); },
   arrival: a => land.userData.arrival(a),
   feast: f => { feast.style.opacity = f ? 1 : 0; feast.classList.toggle('last', !!f?.last); },

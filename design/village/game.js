@@ -55,6 +55,15 @@ export function lookFrom(at) {
   };
 }
 
+// How long the camera stays where a look put it, in seconds, before it goes
+// back to its circle. Chris, 2026-10-10: "a control mode where i can zoom in
+// and rotate around the island to view it just like on the website". A
+// drag or a pinch on the phone's pad is a view he chose, so it stays
+// VIEW_HOLD seconds. A look with no `drag` is a place (the phone's Reset):
+// the camera goes there and circles again after 8, as before.
+export const VIEW_HOLD = 300;
+export const holdFor = l => Number.isInteger(l?.drag) ? VIEW_HOLD : 8;
+
 // A push of the phone's stick as a way on the ground (T031). The stick says
 // `x` right and `y` down, each -1 to 1. Up is away from the camera, so
 // `ahead` is where the camera looks, flat on the ground, as [x, z]. Gives

@@ -1229,6 +1229,41 @@ async function gamesPad(browser, width, height) {
     await page.emulateMedia({colorScheme: scheme});
     await page.screenshot({path: join(SHOTS, `${tag}-island-${scheme}.png`)});
   }
+  // View (2026-10-10): the stick and Do go and the pad grows, the phone
+  // keeps the mode, and Reset sends one look
+  // that is a place (no drag), so the TV circles again.
+  const padPlay = await page.locator('#island-pad').boundingBox();
+  await page.tap('#island-mode');
+  await sleep(200);
+  const viewOn = await page.evaluate(() => ({on: document.querySelector('.face-island').classList.contains('viewing'), key: document.querySelector('#island-mode').textContent,
+    stick: document.querySelector('#island-stick').offsetParent !== null, reset: !document.querySelector('#island-reset').hidden, kept: localStorage.getItem('island-view')}));
+  const padView = await page.locator('#island-pad').boundingBox(), modeBox = await page.locator('#island-mode').boundingBox(), resetBox = await page.locator('#island-reset').boundingBox();
+  ok(viewOn.on && viewOn.key === 'Play' && !viewOn.stick && viewOn.reset && viewOn.kept === '1' && padView.height >= padPlay.height + 15,
+    'View takes the stick and Do away, the pad grows, and the phone keeps the mode', `${JSON.stringify(viewOn)}, pad ${Math.round(padPlay.height)} to ${Math.round(padView.height)} high`);
+  const inRow = b => b && b.x >= 0 && b.x + b.width <= width && b.height >= 44 - 0.5 && b.width >= 44 && b.y >= padView.y + padView.height;
+  ok(inRow(modeBox) && inRow(resetBox) && resetBox.x + resetBox.width < modeBox.x, 'Reset and Play sit under the pad, apart, and fit a thumb',
+    modeBox && resetBox && `reset ${Math.round(resetBox.x)}+${Math.round(resetBox.width)}, play ${Math.round(modeBox.x)}+${Math.round(modeBox.width)}`);
+  isl.length = 0;
+  page.on('request', onIsland);
+  {
+    const cx = padView.x + padView.width / 2, cy = padView.y + padView.height * 0.75;
+    await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx - 60, cy, {steps: 6}); await page.mouse.up();
+    await sleep(400);
+  }
+  const drags = isl.filter(i => i.a.look);
+  ok(drags.length >= 1 && Number.isInteger(drags.at(-1).a.look.drag) && drags.at(-1).a.look.turn > 10 && isl.at(-1).a.let_go === true,
+    'a drag in View turns the island, and let go follows', JSON.stringify(isl.slice(-2).map(i => i.a)));
+  isl.length = 0;
+  await page.tap('#island-reset');
+  await sleep(400);
+  ok(isl.length === 1 && isl[0].a.look && isl[0].a.look.zoom === 1 && isl[0].a.look.drag === undefined, 'Reset sends one look that is a place', JSON.stringify(isl.map(i => i.a)));
+  page.off('request', onIsland);
+  if (SHOTS) await page.screenshot({path: join(SHOTS, `${tag}-island-view.png`)});
+  await page.tap('#island-mode');
+  await sleep(200);
+  const viewOff = await page.evaluate(() => ({on: document.querySelector('.face-island').classList.contains('viewing'), key: document.querySelector('#island-mode').textContent,
+    stick: document.querySelector('#island-stick').offsetParent !== null, reset: !document.querySelector('#island-reset').hidden, kept: localStorage.getItem('island-view')}));
+  ok(!viewOff.on && viewOff.key === 'View' && viewOff.stick && !viewOff.reset && !viewOff.kept, 'Play brings the stick and Do back', JSON.stringify(viewOff));
   await page.tap('#island-today');
   await sleep(400);
   const sheet = await page.evaluate(() => ({open: !document.querySelector('#island-sheet').hidden, src: document.querySelector('#island-frame').getAttribute('src')}));

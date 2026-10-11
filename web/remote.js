@@ -2485,6 +2485,22 @@
     islandLetGo = true;
     islandSend();
   });
+  // View (Chris, 2026-10-10: "a control mode where i can zoom in and rotate
+  // around the island to view it just like on the website"). The stick and
+  // Do go, so the pad is taller. A drag turns the TV's view, two
+  // fingers zoom, a tap on a place flies there, and the TV keeps the view
+  // (game.js `holdFor`). Reset sends a look with no drag, which is a place:
+  // the TV goes back out and circles again. The phone remembers the mode.
+  const islandFace = $('.face-island'), islandMode = $('#island-mode'), islandReset = $('#island-reset');
+  function islandView(on) {
+    islandFace.classList.toggle('viewing', on);
+    islandMode.textContent = on ? 'Play' : 'View';
+    islandReset.hidden = !on;
+    try { localStorage.setItem('island-view', on ? '1' : ''); } catch {}
+  }
+  islandMode.addEventListener('click', () => { haptic(); islandView(!islandFace.classList.contains('viewing')); });
+  islandReset.addEventListener('click', () => { haptic(); send({type: 'island', look: {zoom: 1}}); });
+  { let was = ''; try { was = localStorage.getItem('island-view') || ''; } catch {} islandView(was === '1'); }
   // The stick (T031b): the thumb's place from the middle, -1 to 1 each way,
   // with y up as -1 (the door's `steer`). It shares the pad's beat, so a
   // drag and a push together still make at most one of each per gap. The

@@ -519,6 +519,22 @@ of one new type, in the closed list of `homectl/tvos.py`:
   before let go, so the camera circles again about 8 seconds after let go.
   Checked by `tools/remote_rpa.mjs --only games` (two fingers from 80 px
   apart to 240: zoom 3, the turn unchanged, then let go).
+- **View (built 2026-10-10, Chris: "a control mode where i can zoom in and
+  rotate around the island to view it just like on the website").** Two
+  parts. On the TV, the camera stays where a drag or a pinch put it for
+  five minutes (`VIEW_HOLD` and `holdFor` in `game.js`, passed to
+  `view.set` as `hold` in `theme.html`); before, it went back to its
+  circle after 8 seconds. A look with no `drag` is a place and still holds
+  8 seconds. On the phone, the island face has a View key in the row
+  (`#island-mode`): the stick and Do go, the pad is taller, and the key
+  reads Play. Reset (`#island-reset`, shown in View) sends
+  `{"type": "island", "look": {"zoom": 1}}`, a place, so the TV goes back
+  out and circles again. The phone keeps the mode (`localStorage`
+  `island-view`). The map stays on the pad in View: a tap on a place flies
+  there, which is the way to see one place close. No new key in either
+  door. Checked by `tests/test_island_view_mode.py` (the real `orbit.js`
+  holds the view 280 s and lets go by 400 s) and `tools/remote_rpa.mjs
+  --only games`.
 - **The slots (built, T073b).** `tvos.IslandDoor` on the room's machine
   keeps one slot each for `look`, `fly`, `steer` and `let_go`, not a queue.
   Each press takes the next counter `n` (one counter for all four). It sends
