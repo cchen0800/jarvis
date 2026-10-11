@@ -415,7 +415,7 @@ class OnTheRealNetworkTests(unittest.TestCase):
         with mock.patch.object(wallshow, "CLOUD_EACH_S", 0.2), mock.patch.object(wallshow, "CLOUD_GAP_S", 0.2):
             self.play("storm", 0.9)
         self.wire["scene"].assert_called_once_with("C", "H6008", "Thunderstorm")
-        self.wire["control"].assert_any_call("C", "H6008", "brightness", 100)
+        self.wire["apply"].assert_any_call(self.far, on=True, brightness=100)
         self.assertEqual(self.colours_sent(), [], "a colour would stop the scene")
 
     def test_every_show_names_a_scene_the_lamp_bulbs_have(self) -> None:

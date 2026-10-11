@@ -565,14 +565,17 @@ class _Run:
                 elif m["fast"] and not self.fake:
                     lan.turn(light["ip"], True)
                 elif not m["fast"]:
+                    # A bulb's own scene plays at the level the bulb has, so
+                    # the level is set first, the way the strip's is.
+                    level = {"brightness": 100} if SHOWS[self.name].get("scene") else {}
                     self.away.discard(m["name"])
-                    if lights.apply(light, on=True).get("offline"):
+                    if lights.apply(light, on=True, **level).get("offline"):
                         self.away.add(m["name"])
             except Exception:
                 pass
-        self._scenes(members, wake=True)
+        self._scenes(members)
 
-    def _scenes(self, members: list[dict], wake: bool = False) -> None:
+    def _scenes(self, members: list[dict]) -> None:
         """Start each cloud light's own moving scene for this show. A light
         is marked before its call is made, so the slow colours below never
         land on top of a scene that is about to start."""
@@ -585,17 +588,15 @@ class _Run:
                 self.scened.pop(name, None)
                 continue
             self.scened[name] = self.name
-            threading.Thread(target=self._scene, args=(m, self.name, want, wake),
+            threading.Thread(target=self._scene, args=(m, self.name, want),
                              daemon=True, name="wallshow-scene").start()
 
-    def _scene(self, member: dict, show: str, want: str, wake: bool) -> None:
+    def _scene(self, member: dict, show: str, want: str) -> None:
         name, light = member["name"], member["light"]
         ok = False
         try:
             if cloud.usage_today()["remaining"] >= CLOUD_FLOOR:
                 ok = cloud.scene(light["id"], light["model"], want).get("code") == 200
-                if ok and wake:
-                    cloud.control(light["id"], light["model"], "brightness", 100)
         except Exception:
             ok = False
         with self.mutex:
