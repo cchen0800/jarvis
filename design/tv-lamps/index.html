@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lamps on the living room TV: a design to try</title>
+    <!--
+      A design, not the real screen. Chris, 2026-10-10: "we need a whole
+      screen for the living room tv dedicated to full complete control over
+      all 6 [Govee bulbs] for the living room dual lamps, design that".
+
+      It wears the living room TV app's own styles (livingroom/public/style.css)
+      on the same 1920 x 1080 stage, and it moves the way that app moves: the
+      arrows go to the nearest button, OK presses it. Nothing here reaches a
+      light. The six bulbs are numbers on this page. Read README.md beside it.
+    -->
+    <link rel="stylesheet" href="../../livingroom/public/style.css" />
+    <style>
+      html,
+      body {
+        height: 100%;
+        overflow: hidden;
+      }
+      /* Every style of this screen starts with lm-, so none takes a name the
+         TV app already uses. */
+      .lm-heading {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        margin-top: 28px;
+      }
+      .lm-heading .eyebrow {
+        font-size: 16px;
+        margin-bottom: 10px;
+      }
+      .lm-heading h1 {
+        font-size: 72px;
+        line-height: 1;
+        letter-spacing: -0.04em;
+      }
+      .lm-heading .row {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+      }
+      .lm-heading .text-key {
+        margin-left: 18px;
+      }
+      .lm-main {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 640px minmax(0, 1fr);
+        gap: 40px;
+        margin-top: 32px;
+      }
+
+      /* ---- the picture: both lamps as they stand, the TV between them */
+      .lm-stage {
+        position: relative;
+        border-radius: 28px;
+        background: var(--fill);
+        border: 1px solid var(--line);
+        padding: 32px 36px 24px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .lm-room {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        align-items: stretch;
+        justify-content: space-between;
+        gap: 22px;
+        padding: 10px 10px 0;
+      }
+      .lm-lamp {
+        position: relative;
+        width: 172px;
+        display: flex;
+        flex-direction: column;
+      }
+      /* The light a lamp throws on the wall behind it. */
+      .lm-glow {
+        position: absolute;
+        inset: -40px -70px;
+        border-radius: 50%;
+        background: var(--wears);
+        filter: blur(64px);
+        opacity: var(--glow, 0);
+        pointer-events: none;
+        transition: opacity 500ms ease;
+      }
+      .lm-shade {
+        position: relative;
+        flex: 1;
+        border-radius: 58px;
+        background: var(--wears, var(--fill2));
+        box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.22);
+        display: flex;
+        flex-direction: column;
+      }
+      .lm-bulb {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        padding: 0;
+        background: transparent;
+        border: 0;
+        border-radius: 50px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        color: #fff;
+        text-shadow: 0 2px 12px rgb(0 0 0 / 0.55);
+      }
+      .lm-bulb:hover {
+        background: transparent;
+      }
+      .lm-bulb b {
+        font-size: 44px;
+        font-weight: 500;
+        letter-spacing: -0.03em;
+        line-height: 1;
+      }
+      .lm-bulb b small {
+        font-size: 20px;
+        margin-left: 2px;
+      }
+      .lm-bulb span {
+        font-size: 14px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        opacity: 0.86;
+      }
+      .lm-bulb.lm-off {
+        color: var(--ink3);
+        text-shadow: none;
+      }
+      /* Picked: a ring inside the bulb and a tick. Focus is the app's own
+         outline outside it, so both can show at once. */
+      .lm-bulb::after {
+        content: "";
+        position: absolute;
+        inset: 9px;
+        border-radius: 44px;
+        border: 4px solid transparent;
+        transition: border-color 160ms ease;
+      }
+      .lm-bulb[aria-pressed="true"]::after {
+        border-color: var(--ink);
+      }
+      .lm-bulb[aria-pressed="true"] {
+        background: transparent;
+      }
+      .lm-tick {
+        position: absolute;
+        top: 22px;
+        right: 22px;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: var(--ink);
+        color: var(--canvas);
+        font-size: 16px;
+        font-style: normal;
+        font-weight: 700;
+        line-height: 26px;
+        text-align: center;
+        text-shadow: none;
+        opacity: 0;
+        transform: scale(0.6);
+        transition:
+          opacity 160ms ease,
+          transform 160ms ease;
+      }
+      .lm-bulb[aria-pressed="true"] .lm-tick {
+        opacity: 1;
+        transform: none;
+      }
+      .lm-shade::after {
+        content: "";
+        position: absolute;
+        inset: -9px;
+        border-radius: 66px;
+        border: 4px solid transparent;
+        pointer-events: none;
+        transition: border-color 160ms ease;
+      }
+      .lm-shade.lm-whole::after {
+        border-color: var(--ink);
+      }
+      .lm-shade.lm-whole .lm-bulb::after {
+        border-color: transparent;
+      }
+      .lm-shade.lm-whole .lm-tick {
+        opacity: 0;
+      }
+      .lm-bulb:focus-visible {
+        outline: 4px solid var(--ink);
+        outline-offset: 5px;
+      }
+      .lm-tv {
+        flex: 1;
+        align-self: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        margin-top: -40px;
+      }
+      .lm-screen {
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        border-radius: 12px;
+        background: #050507;
+        border: 1px solid var(--line);
+        box-shadow: 0 0 60px var(--strip, transparent);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 15px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--ink3);
+      }
+      .lm-pick {
+        position: relative;
+        display: grid;
+        grid-template-columns: 172px minmax(0, 1fr) 172px;
+        gap: 22px;
+        margin-top: 20px;
+      }
+      .lm-pick button {
+        height: 56px;
+        border-radius: 14px;
+        font-size: 21px;
+      }
+      .lm-pick button[aria-pressed="true"] {
+        background: var(--ink);
+        color: var(--canvas);
+        border-color: var(--ink);
+      }
+
+      /* ---- the controls: each sets what is picked */
+      .lm-controls {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        min-width: 0;
+      }
+      .lm-what {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        padding: 16px 30px;
+        border-radius: 22px;
+        background: var(--fill);
+        border: 1px solid var(--line);
+      }
+      .lm-what strong {
+        display: block;
+        font-size: 34px;
+        font-weight: 500;
+        letter-spacing: -0.02em;
+      }
+      .lm-what small {
+        display: block;
+        font-size: 19px;
+        color: var(--ink2);
+        margin-top: 4px;
+      }
+      .lm-label {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-bottom: 10px;
+      }
+      .lm-label .eyebrow {
+        font-size: 15px;
+      }
+      .lm-label output {
+        font-size: 19px;
+        color: var(--ink2);
+      }
+      /* Brightness: ten steps, and a finer step at each end. */
+      .lm-level {
+        display: grid;
+        grid-template-columns: 64px repeat(10, minmax(0, 1fr)) 64px;
+        gap: 6px;
+      }
+      .lm-level button {
+        height: 54px;
+        padding: 0;
+        border-radius: 12px;
+        font-size: 18px;
+        color: var(--ink2);
+      }
+      .lm-level .lm-step {
+        font-size: 28px;
+        color: var(--ink);
+      }
+      .lm-level button.lm-lit {
+        background: var(--ink);
+        border-color: var(--ink);
+        color: var(--canvas);
+      }
+      /* Colour: across is the colour, down is how pale it is. */
+      .lm-colours {
+        display: grid;
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .lm-colours button {
+        position: relative;
+        height: 44px;
+        padding: 0;
+        border: 0;
+        border-radius: 12px;
+        background: var(--c);
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3);
+      }
+      .lm-colours button:hover {
+        background: var(--c);
+      }
+      .lm-colours button[aria-pressed="true"]::after,
+      .lm-whites button[aria-pressed="true"]::after {
+        content: "";
+        position: absolute;
+        inset: 6px;
+        border-radius: 8px;
+        border: 3px solid rgb(8 10 16 / 0.82);
+      }
+      .lm-whites {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .lm-whites button {
+        position: relative;
+        height: 54px;
+        padding: 0;
+        border: 0;
+        border-radius: 12px;
+        background: var(--c);
+        color: #1a1408;
+        font-size: 19px;
+        font-weight: 500;
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4);
+      }
+      .lm-whites button:hover {
+        background: var(--c);
+      }
+      .lm-grads {
+        display: grid;
+        grid-template-columns: repeat(8, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .lm-grads button {
+        position: relative;
+        height: 78px;
+        padding: 0 0 10px 12px;
+        border: 0;
+        border-radius: 16px;
+        background: var(--g);
+        display: flex;
+        align-items: flex-end;
+        font-size: 17px;
+        font-weight: 500;
+        color: #fff;
+        text-shadow: 0 1px 6px rgb(0 0 0 / 0.75);
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3);
+      }
+      .lm-grads button:hover {
+        background: var(--g);
+      }
+      .lm-grads button[aria-pressed="true"] {
+        box-shadow:
+          inset 0 0 0 4px var(--ink),
+          inset 0 0 0 7px rgb(8 10 16 / 0.6);
+      }
+      .lm-colours button:focus-visible,
+      .lm-whites button:focus-visible,
+      .lm-grads button:focus-visible,
+      .lm-level button:focus-visible {
+        outline: 4px solid var(--ink);
+        outline-offset: 4px;
+        z-index: 1;
+      }
+      .lm-foot {
+        margin-top: auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+      }
+      .lm-foot button {
+        height: 56px;
+        border-radius: 14px;
+        padding: 0 28px;
+        font-size: 21px;
+      }
+      .lm-foot p {
+        font-size: 19px;
+        color: var(--ink3);
+      }
+    </style>
+  </head>
+  <body data-view="tv">
+    <main id="tv-stage" class="tv-stage">
+      <section class="tv-page lm-page" data-panel="lamps">
+        <header class="tv-page-header">
+          <button class="text-key brand" aria-label="Back to apps">{ jarvis }</button>
+          <div class="small-clock"><span>9:41</span><small>PM</small></div>
+        </header>
+        <div class="lm-heading">
+          <div>
+            <p class="eyebrow">Living room</p>
+            <h1>Lamps</h1>
+          </div>
+          <div class="row">
+            <button data-all="on">All on</button><button data-all="off">All off</button
+            ><button class="text-key">Back to apps</button>
+          </div>
+        </div>
+        <div class="lm-main">
+          <div class="lm-stage">
+            <div class="lm-room" id="lm-room"></div>
+            <div class="lm-pick" id="lm-pick">
+              <button data-pick="Left lamp" aria-pressed="false">Left lamp</button>
+              <button data-pick="both" aria-pressed="false">Both lamps</button>
+              <button data-pick="Right lamp" aria-pressed="false">Right lamp</button>
+            </div>
+          </div>
+          <div class="lm-controls">
+            <div class="lm-what">
+              <div><strong id="lm-name"></strong><small id="lm-line"></small></div>
+              <button class="toggle" id="lm-power" aria-pressed="false" aria-label="Power">
+                <span class="toggle-track"></span>
+              </button>
+            </div>
+            <div>
+              <div class="lm-label"><span class="eyebrow">Brightness</span><output id="lm-level-now"></output></div>
+              <div class="lm-level" id="lm-level"></div>
+            </div>
+            <div>
+              <div class="lm-label"><span class="eyebrow">Colour</span></div>
+              <div class="lm-colours" id="lm-colours"></div>
+            </div>
+            <div>
+              <div class="lm-label"><span class="eyebrow">White</span></div>
+              <div class="lm-whites" id="lm-whites"></div>
+            </div>
+            <div>
+              <div class="lm-label"><span class="eyebrow">Gradients</span></div>
+              <div class="lm-grads" id="lm-grads"></div>
+            </div>
+            <div class="lm-foot">
+              <button id="lm-save">Save as look</button>
+              <p>OK picks a bulb. OK on another adds it.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script>
+      // The six bulbs. In the real screen these come from the Mini; here they
+      // are numbers on the page, so the design can be pressed and looked at.
+      const PLACES = ["Top", "Middle", "Bottom"];
+      const bulbs = ["Left lamp", "Right lamp"].flatMap((lamp) =>
+        PLACES.map((place, i) => ({ name: lamp + " " + place.toLowerCase(), lamp, place, i, on: true, level: 70 })),
+      );
+      const picked = new Set(bulbs.map((b) => b.name));
+      let whole = true;      // what is picked came from a lamp button, not from bulbs one by one
+      // Top to bottom. The bottom bulb is a plain white, the white of a light
+      // bulb, and the colour rises above it (Chris, 2026-10-10).
+      const GRADIENTS = [
+        ["Sunset", "ff3d7a", "ff9a5a"], ["Ember", "ff4a1e", "ff9a3c"], ["Candle", "ff9a45", "ffc27a"], ["Rose", "ff3d7a", "ffa0b4"],
+        ["Ocean", "1e5bff", "5cc8ff"], ["Aurora", "1eb4ff", "3cf0a8"], ["Dusk", "7a35ff", "6a8cff"], ["Berry", "c832e6", "ff7ac8"],
+      ];
+      const HUES = [0, 25, 45, 60, 90, 130, 165, 190, 215, 240, 275, 320];
+      const TINTS = [1, 0.6, 0.3];
+      const WHITES = [2700, 3000, 3500, 4000, 5000, 6500];
+      const $ = (s) => document.querySelector(s);
+      const hueHex = (h, sat) => {
+        const f = (n) => { const k = (n + h / 60) % 6; return 255 * (1 - Math.max(0, Math.min(k, 4 - k, 1))); };
+        return [f(5), f(3), f(1)].map((v) => Math.round(255 - sat * (255 - v)).toString(16).padStart(2, "0")).join("");
+      };
+      // How the screen draws a white: as a white.
+      const kHex = (k) => (k < 2900 ? "ffe0b8" : k < 3300 ? "ffe6c8" : k < 3800 ? "ffeed8" : k < 4500 ? "fff5e8" : k < 5800 ? "fbfaf4" : "eaf1ff");
+      const hex = (b) => (b.k ? kHex(b.k) : b.color);
+      const rgba = (h, a) => { const n = parseInt(h, 16); return `rgb(${n >> 16} ${(n >> 8) & 255} ${n & 255} / ${a})`; };
+      const tone = (b) => (b.on ? rgba(hex(b), 0.3 + (0.7 * b.level) / 100) : "rgb(255 252 225 / 0.06)");
+      const chosen = () => bulbs.filter((b) => picked.has(b.name));
+      const wear = (b, [, top, middle]) => { b.on = true; delete b.k; delete b.color; if (b.i === 2) b.k = 2700; else b.color = b.i ? middle : top; };
+      for (const b of bulbs) wear(b, GRADIENTS[6]);
+
+      function build() {
+        const lamp = (name) => `<div class="lm-lamp" data-lamp="${name}"><div class="lm-glow"></div><div class="lm-shade">${bulbs
+          .filter((b) => b.lamp === name)
+          .map((b) => `<button class="lm-bulb" data-bulb="${b.name}" aria-pressed="false"><b></b><span>${b.place}</span><i class="lm-tick">✓</i></button>`)
+          .join("")}</div></div>`;
+        $("#lm-room").innerHTML = lamp("Left lamp") + `<div class="lm-tv"><div class="lm-screen">TV</div></div>` + lamp("Right lamp");
+        $("#lm-level").innerHTML = `<button class="lm-step" data-by="-5" aria-label="Dimmer">−</button>${[10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+          .map((n) => `<button data-level="${n}">${n}</button>`).join("")}<button class="lm-step" data-by="5" aria-label="Brighter">+</button>`;
+        $("#lm-colours").innerHTML = TINTS.map((t) => HUES.map((h) => { const c = hueHex(h, t); return `<button data-color="${c}" style="--c:#${c}" aria-pressed="false" aria-label="Colour"></button>`; }).join("")).join("");
+        $("#lm-whites").innerHTML = WHITES.map((k) => `<button data-k="${k}" style="--c:#${kHex(k)}" aria-pressed="false">${k} K</button>`).join("");
+        $("#lm-grads").innerHTML = GRADIENTS.map(([name, top, middle], i) =>
+          `<button data-grad="${i}" style="--g:linear-gradient(180deg,#${top},#${middle},#${kHex(2700)})" aria-pressed="false">${name}</button>`).join("");
+      }
+
+      function paint() {
+        const now = chosen(), lit = now.filter((b) => b.on);
+        for (const node of document.querySelectorAll(".lm-lamp")) {
+          const mine = bulbs.filter((b) => b.lamp === node.dataset.lamp), on = mine.filter((b) => b.on);
+          node.style.setProperty("--wears", `linear-gradient(180deg, ${mine.map((b, i) => tone(b) + " " + Math.round(((i + 0.5) / 3) * 100) + "%").join(", ")})`);
+          node.style.setProperty("--glow", on.length ? String(0.16 + (0.3 * Math.max(...on.map((b) => b.level))) / 100) : "0");
+          node.querySelector(".lm-shade").classList.toggle("lm-whole", mine.every((b) => picked.has(b.name)));
+        }
+        for (const btn of document.querySelectorAll(".lm-bulb")) {
+          const b = bulbs.find((x) => x.name === btn.dataset.bulb);
+          btn.firstElementChild.innerHTML = b.on ? b.level + "<small>%</small>" : "Off";
+          btn.classList.toggle("lm-off", !b.on);
+          btn.setAttribute("aria-pressed", String(picked.has(b.name)));
+        }
+        const lamps = [...new Set(now.map((b) => b.lamp))], whole = (lamp) => bulbs.filter((b) => b.lamp === lamp).every((b) => picked.has(b.name));
+        const all = now.length === bulbs.length;
+        for (const btn of document.querySelectorAll("#lm-pick button"))
+          btn.setAttribute("aria-pressed", String(btn.dataset.pick === "both" ? all : !all && now.length === 3 && whole(btn.dataset.pick)));
+        $("#lm-name").textContent = !now.length ? "Nothing picked" : all ? "Both lamps" : now.length === 1 ? now[0].lamp + ", " + now[0].place.toLowerCase()
+          : now.length === 3 && lamps.length === 1 && whole(lamps[0]) ? lamps[0]
+          : now.length === 2 && now[0].i === now[1].i ? now[0].place + " bulbs" : now.length + " bulbs";
+        const counted = /^\d/.test($("#lm-name").textContent);
+        const level = lit.length ? Math.max(...lit.map((b) => b.level)) : 0;
+        $("#lm-line").textContent = !now.length ? "Press OK on a bulb"
+          : (counted ? "" : (now.length === 1 ? "1 bulb" : now.length + " bulbs") + " · ") + (lit.length ? level + "%" : "Off");
+        $("#lm-power").setAttribute("aria-pressed", String(lit.length > 0));
+        $("#lm-level-now").textContent = lit.length ? level + "%" : "Off";
+        for (const btn of document.querySelectorAll("#lm-level [data-level]")) btn.classList.toggle("lm-lit", Number(btn.dataset.level) <= level);
+        const same = (key) => lit.length > 0 && lit.every((b) => String(b[key]) === String(lit[0][key])) ? lit[0][key] : null;
+        for (const btn of document.querySelectorAll("#lm-colours button")) btn.setAttribute("aria-pressed", String(same("color") === btn.dataset.color));
+        for (const btn of document.querySelectorAll("#lm-whites button")) btn.setAttribute("aria-pressed", String(String(same("k")) === btn.dataset.k));
+        for (const btn of document.querySelectorAll("#lm-grads button")) {
+          const [, top, middle] = GRADIENTS[btn.dataset.grad];
+          btn.setAttribute("aria-pressed", String(lamps.length > 0 && lamps.every((lamp) => { const m = bulbs.filter((b) => b.lamp === lamp); return m.every((b) => b.on) && m[0].color === top && m[1].color === middle && m[2].k === 2700; })));
+        }
+      }
+
+      document.addEventListener("click", (e) => {
+        const btn = e.target.closest("button");
+        if (!btn) return;
+        const d = btn.dataset, now = chosen();
+        // The first OK on a bulb picks that bulb alone. OK on another adds
+        // it, and OK on a picked one lets it go. A lamp button starts over.
+        if (d.bulb) {
+          if (whole) { picked.clear(); picked.add(d.bulb); whole = false; }
+          else picked.has(d.bulb) ? picked.delete(d.bulb) : picked.add(d.bulb);
+        } else if (d.pick) { whole = true; picked.clear(); for (const b of bulbs) if (d.pick === "both" || b.lamp === d.pick) picked.add(b.name); }
+        else if (d.all) for (const b of bulbs) b.on = d.all === "on";
+        else if (btn.id === "lm-power") { const on = !now.some((b) => b.on); for (const b of now) b.on = on; }
+        else if (d.level) for (const b of now) { b.on = true; b.level = Number(d.level); }
+        else if (d.by) for (const b of now) { b.on = true; b.level = Math.max(1, Math.min(100, b.level + Number(d.by))); }
+        else if (d.color) for (const b of now) { b.on = true; b.color = d.color; delete b.k; }
+        else if (d.k) for (const b of now) { b.on = true; b.k = Number(d.k); delete b.color; }
+        // A gradient is for a whole lamp: every lamp with a bulb picked takes it.
+        else if (d.grad) for (const b of bulbs) if (now.some((x) => x.lamp === b.lamp)) wear(b, GRADIENTS[d.grad]);
+        paint();
+      });
+      // The TV app's own rule (livingroom/public/app.js): an arrow goes to
+      // the nearest button that way, and OK presses the one in focus.
+      addEventListener("keydown", (e) => {
+        if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
+        const buttons = [...document.querySelectorAll(".lm-page button")].filter((b) => !b.disabled && b.getClientRects().length);
+        const current = buttons.includes(document.activeElement) ? document.activeElement : null;
+        if (!current) { buttons[0].focus(); return; }
+        const pos = current.getBoundingClientRect(), cx = pos.x + pos.width / 2, cy = pos.y + pos.height / 2;
+        let best = null, score = Infinity;
+        for (const b of buttons) {
+          if (b === current) continue;
+          const r = b.getBoundingClientRect(), dx = r.x + r.width / 2 - cx, dy = r.y + r.height / 2 - cy;
+          const along = { ArrowRight: dx, ArrowLeft: -dx, ArrowDown: dy, ArrowUp: -dy }[e.key];
+          const across = ["ArrowLeft", "ArrowRight"].includes(e.key) ? Math.abs(dy) : Math.abs(dx);
+          if (along > 4 && along + across * 3 < score) { best = b; score = along + across * 3; }
+        }
+        (best || current).focus();
+        e.preventDefault();
+      });
+      const fit = () => $("#tv-stage").style.setProperty("--stage-scale", String(Math.min(innerWidth / 1920, innerHeight / 1080)));
+      addEventListener("resize", fit);
+      fit();
+      build();
+      paint();
+      document.querySelector('[data-pick="both"]').focus();
+    </script>
+  </body>
+</html>
