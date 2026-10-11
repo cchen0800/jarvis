@@ -172,9 +172,9 @@ class WhatHeSetsIsHisTests(_Wall):
         self.assertFalse(wallshow.showing())
         now = room()
         self.assertEqual([now[n][:3] for n in LEFT],
-                         [(True, (0x3c, 0x32, 0xff), 45), (True, (0xb0, 0x26, 0xff), 45),
-                          (True, (0xff, 0x2d, 0x95), 45)])
-        self.assertEqual(now[STRIP], (True, (0xb0, 0x26, 0xff), 60, 0))
+                         [(True, (0x2f, 0x7b, 0xff), 50), (True, (0x5a, 0x45, 0xff), 50),
+                          (True, (0x9a, 0x30, 0xff), 50)])
+        self.assertEqual(now[STRIP], (True, (0x7a, 0x35, 0xff), 60, 0))
 
     def test_another_show_fades_in_and_the_first_look_still_comes_back(self) -> None:
         wallshow.start("fire")
