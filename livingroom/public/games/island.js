@@ -2515,7 +2515,9 @@ const orbit = (() => {
 //   view.push(turn, tilt, zoom)   move it by hand: degrees round, degrees
 //                          down, and times closer (1 leaves it)
 //   view.set({turn, tilt, zoom})  send it somewhere (what a phone would send);
-//                          with `now: true` it is there at once (for a picture)
+//                          with `now: true` it is there at once (for a picture);
+//                          with `quick: true` it goes straight there in about
+//                          a tenth of a second (a drag on the phone's pad, QUICK)
 //   view.at                where the camera is now; view.goal where it is going
 // A hand or a phone never moves the camera itself. It moves the goal, and
 // the camera follows the goal each frame, speeding up and slowing down
@@ -2558,6 +2560,16 @@ const DEG = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // second each second round and down, and `zoom` (times closer, counted as a
 // power of e) a second each second. Lower is softer and slower.
 const EASE = {rate: 6, turn: 45, zoom: 0.6};
+// A drag or a pinch on the phone's pad (`set` with `quick`). Chris,
+// 2026-10-10: "the pinch and the view is not as snappy as it is in the web
+// browser". The glide above gains speed slowly: a quarter turn or a pinch
+// to 3 times took about 3 seconds. A look from the phone comes up to 20
+// times a second, so the camera goes from where it is to the newest look
+// in a straight line, in the time between the last two looks (held to
+// `least` and `most` seconds; `first` for the first look of a drag). A
+// finger at a steady speed gives a steady camera, one look behind, and
+// the camera stops where the finger stopped, with no slide after.
+const QUICK = {least: 0.04, most: 0.16, first: 0.07};
 // The game camera (`ride`): how far behind the Smiski it starts, in units on
 // a wide screen (a tall phone sees a narrower slice, so it stands further
 // back), how high over the feet it looks, its tilt to start with and the
@@ -2578,6 +2590,7 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
   const at = {turn, tilt, zoom}, goal = {turn, tilt, zoom}, speed = {turn: 0, tilt: 0, zoom: 0}, aim = new THREE.Vector3(), v = new THREE.Vector3();
   const points = extent().map(p => new THREE.Vector3(...p)), lens = Math.tan(ORBIT.lens * DEG / 2);
   let held = 0, flight = null, closeness = 0, pose = null;   // pose: the flight's last place
+  let quick = null, clock = 0, lastQuick = -9;   // quick: {from, t, span}, a look from the phone's pad on its way
   // While a flight is on, `at` says where the flight has the camera (so a
   // drag starts there, game.js `lookFrom`), and `rest` is the circle's own
   // place, which waits. `focus` is the place a hand turns the camera round.
@@ -2685,7 +2698,7 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
     // The circle's goal waits where the flight back ends.
     if (focus || riding) { rest = {turn: at.turn, tilt, zoom}; Object.assign(goal, rest); }
     else if (!flight) rest = {turn: at.turn, tilt: at.tilt, zoom: at.zoom};
-    focus = null; riding = null;
+    focus = null; riding = null; quick = null;
     flight = make(from);
   }
   // The circle's pose now, as close.js writes a pose.
@@ -2716,6 +2729,15 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
   // The camera follows its goal one frame, speeding up and slowing down
   // gently. Round the short way; the goal and the camera stay within a turn.
   function glide(dt) {
+    if (quick) {
+      quick.t += dt;
+      const f = quick.from, k = Math.min(1, quick.t / quick.span), round = ((goal.turn - f.turn) % 360 + 540) % 360 - 180;
+      at.turn = f.turn + round * k; at.tilt = f.tilt + (goal.tilt - f.tilt) * k;
+      at.zoom = Math.exp(Math.log(f.zoom) + (Math.log(goal.zoom) - Math.log(f.zoom)) * k);
+      speed.turn = speed.tilt = speed.zoom = 0;
+      if (at.turn > 360 || at.turn < 0) { const w = Math.floor(at.turn / 360) * 360; at.turn -= w; goal.turn -= w; f.turn -= w; }
+      return;
+    }
     const ahead = ((goal.turn - at.turn) % 360 + 540) % 360 - 180;
     let z;
     [at.turn, speed.turn] = follow(at.turn, speed.turn, at.turn + ahead, EASE.turn, dt);
@@ -2739,6 +2761,7 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
       camera.position.copy(from); camera.quaternion.copy(facing); camera.updateMatrixWorld();
     },
     step(dt) {
+      clock += dt;
       if (riding) {
         if (riding.idle < RIDE.idle) return rideStep(dt);
         start(from => makeBack(from));
@@ -2763,6 +2786,7 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
       }
       if (held > 0) held -= dt;
       else {
+        quick = null;
         goal.turn += spin * dt;
         const k = Math.min(1, dt * 0.8);
         goal.tilt += (tilt - goal.tilt) * k; goal.zoom += (zoom - goal.zoom) * k;
@@ -2774,7 +2798,7 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
     },
     push(dTurn, dTilt = 0, times = 1) {
       if (riding) { this.look(dTurn, dTilt); this.zoom(times); return; }
-      grab();
+      grab(); quick = null;
       // The hand moves the goal, and the camera glides after it, on the
       // circle and round a place it flew to alike.
       goal.turn += dTurn; goal.tilt = clamp(goal.tilt + dTilt, 8, 80); goal.zoom = clamp(goal.zoom * times, 0.7, 3.5);
@@ -2790,7 +2814,7 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
         riding.idle = 0;
         return;
       }
-      grab();
+      grab(); quick = null;
       goal.turn += dTurn; goal.tilt = clamp(goal.tilt + dTilt, 8, 80);
       at.turn = goal.turn; at.tilt = goal.tilt; speed.turn = speed.tilt = 0;
       held = 8;
@@ -2827,6 +2851,9 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
       if (Number.isFinite(o.tilt)) goal.tilt = clamp(o.tilt, 8, 80);
       if (Number.isFinite(o.zoom)) goal.zoom = clamp(o.zoom, 0.7, 3.5);
       held = o.hold ?? 8;
+      // A look from the phone's pad goes straight there (QUICK), not by the glide.
+      if (o.quick) { quick = {from: {...at}, t: 0, span: clock - lastQuick > 0.5 ? QUICK.first : clamp(clock - lastQuick, QUICK.least, QUICK.most)}; lastQuick = clock; }
+      else quick = null;
       // `now` puts the camera there at once, for a picture or a check.
       if (o.now) { Object.assign(at, goal); speed.turn = speed.tilt = speed.zoom = 0; focus ? turned() : place(); }
     },
@@ -2851,7 +2878,7 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
   };
 }
 
-return {EASE, RIDE, follow, makeOrbit};
+return {EASE, QUICK, RIDE, follow, makeOrbit};
 })();
 const town = (() => {
 // The Smiski island's shapes: a long island in a blue sea, made to be seen
@@ -8407,7 +8434,7 @@ const world = life.makeLife({seed: fixed ? 7 : 1 + Math.floor(Date.now() / 60000
 // The stick walks your Smiski (game.js `steerWay`, life.js `steer`).
 let looked = null;
 const play = game.makeGame(world, {
-  look: l => view.set({...(looked ??= game.lookFrom(view.at))(l), hold: game.holdFor(l)}),
+  look: l => view.set({...(looked ??= game.lookFrom(view.at))(l), hold: game.holdFor(l), quick: Number.isInteger(l.drag)}),
   weather: w => { fog.style.opacity = w === 'fog' ? 1 : 0; rain.className = 'sk-rain ' + (w === 'rain' || w === 'storm' ? w : ''); bow.classList.toggle('on', w === 'rainbow'); },
   arrival: a => land.userData.arrival(a),
   feast: f => { feast.style.opacity = f ? 1 : 0; feast.classList.toggle('last', !!f?.last); },

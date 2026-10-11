@@ -229,7 +229,7 @@ const world = life.makeLife({seed: fixed ? 7 : 1 + Math.floor(Date.now() / 60000
 // The stick walks your Smiski (game.js `steerWay`, life.js `steer`).
 let looked = null;
 const play = game.makeGame(world, {
-  look: l => view.set({...(looked ??= game.lookFrom(view.at))(l), hold: game.holdFor(l)}),
+  look: l => view.set({...(looked ??= game.lookFrom(view.at))(l), hold: game.holdFor(l), quick: Number.isInteger(l.drag)}),
   weather: w => { fog.style.opacity = w === 'fog' ? 1 : 0; rain.className = 'sk-rain ' + (w === 'rain' || w === 'storm' ? w : ''); bow.classList.toggle('on', w === 'rainbow'); },
   arrival: a => land.userData.arrival(a),
   feast: f => { feast.style.opacity = f ? 1 : 0; feast.classList.toggle('last', !!f?.last); },

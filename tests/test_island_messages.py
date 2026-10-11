@@ -59,18 +59,21 @@ def door() -> tuple[tvos.IslandDoor, list, Clock]:
 
 
 class TheDoor(unittest.TestCase):
-    def test_thirty_looks_in_a_second_send_ten_at_most_and_the_newest_last(self) -> None:
+    def test_sixty_looks_in_a_second_send_twenty_at_most_and_the_newest_last(self) -> None:
+        # 20 a second since 2026-10-10 (Chris: "raise the send rate to 20
+        # times a second"); it was 10.
+        self.assertEqual(tvos.IslandDoor.GAP, 0.05)
         d, sent, clock = door()
-        for i in range(30):
+        for i in range(60):
             d.put({"type": "island", "look": {"turn": float(i)}})
-            clock.go(1 / 30)
+            clock.go(1 / 60)
         clock.go(1)
-        self.assertLessEqual(len(sent), 11)       # the first at once, then one each 100 ms
-        self.assertGreaterEqual(len(sent), 5)
+        self.assertLessEqual(len(sent), 21)       # the first at once, then one each 50 ms
+        self.assertGreaterEqual(len(sent), 10)
         looks = [m["island"]["look"] for m in sent]
         ns = [x["n"] for x in looks]
         self.assertEqual(ns, sorted(set(ns)), "never an old one after a new one")
-        self.assertEqual(looks[-1]["turn"], 29.0, "the move that ends a drag always goes")
+        self.assertEqual(looks[-1]["turn"], 59.0, "the move that ends a drag always goes")
         gaps = [b - a for a, b in zip(d.sent_at, d.sent_at[1:])]
         self.assertTrue(all(g >= tvos.IslandDoor.GAP - 1e-9 for g in gaps), gaps)
 
@@ -272,10 +275,10 @@ class ThePage(unittest.TestCase):
 
 
 class ThePhone(unittest.TestCase):
-    def test_the_pad_sends_at_most_ten_a_second(self) -> None:
+    def test_the_pad_sends_at_most_twenty_a_second(self) -> None:
         js = (ROOT / "web" / "remote.js").read_text()
         gap = re.search(r"const ISLAND_GAP = (\d+);", js)
-        self.assertTrue(gap and int(gap.group(1)) >= 100, "one look each 100 ms at most")
+        self.assertTrue(gap and 50 < int(gap.group(1)) <= 60, "one look each 50 ms at most, and no slower than 60")
         self.assertIn("$('#island-pad')", js)
 
     def test_a_look_is_a_change_with_its_drag(self) -> None:

@@ -420,7 +420,7 @@ class IslandDoor:
     GAP seconds, and the last press always goes, so the move that ends a
     drag is never lost. `send` is one way: it waits for no answer."""
 
-    GAP = 0.1          # 10 messages a second at most
+    GAP = 0.05         # 20 messages a second at most (10 until 2026-10-10: Chris, "raise the send rate")
     WHO = "owner"      # whose Smiski the stick steers: the owner plays (HOW.md)
 
     def __init__(self, send: Callable[[dict], None], now: Callable[[], float] = time.monotonic,

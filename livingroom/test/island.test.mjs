@@ -54,6 +54,10 @@ test('its presses keep the bedroom rules', () => {
     assert.throws(() => validateAction({ type: 'island', ...bad }), undefined, JSON.stringify(bad).slice(0, 60));
 });
 
+test('the door sends 20 a second at most when nothing sets its gap', () => {
+  assert.equal(new IslandDoor(() => {}).gap, 50);
+});
+
 test('the door keeps the newest of each press and sends ten a second at most', () => {
   let clock = 0;
   const sent = [], timers = [];

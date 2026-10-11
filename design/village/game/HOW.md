@@ -535,6 +535,29 @@ of one new type, in the closed list of `homectl/tvos.py`:
   door. Checked by `tests/test_island_view_mode.py` (the real `orbit.js`
   holds the view 280 s and lets go by 400 s) and `tools/remote_rpa.mjs
   --only games`.
+- **A drag from the phone goes straight there (built 2026-10-10, Chris:
+  "the pinch and the view is not as snappy as it is in the web browser").**
+  The glide (`EASE`) gains speed slowly: one second into a quarter turn
+  with a pinch to 3 times, the camera was 70 degrees behind and at 1.3
+  times, and it needed 1.6 seconds more. `theme.html` now gives a look
+  with a `drag` to `view.set` with `quick: true`, and `orbit.js` (`QUICK`)
+  moves the camera in a straight line from where it is to that look, in
+  the time between the last two looks (0.05 to 0.16 s, 0.09 for the first
+  of a drag). Measured the same way: 6 degrees behind, at 2.8 times, there
+  0.07 s after the last look, every frame the same size of step, and no
+  slide after the finger stops. A look with no `drag`, the TV remote's
+  `push` and the way back to the circle keep the glide. What is left of
+  the delay is not the camera: how often the phone sends, how often the
+  room's door passes a message on, and the network.
+- **20 a second (built 2026-10-10, Chris: "raise the send rate to 20 times
+  a second").** Every "10 a second" and "100 ms" above is now 20 and 50:
+  `ISLAND_GAP` in `web/remote.js` is 55 ms, `IslandDoor.GAP` in
+  `homectl/tvos.py` is 0.05 s, and the P3's `IslandDoor` in
+  `livingroom/server.mjs` has `gap=50`. Looks, the stick and Do share it.
+  The phone sends one request at a time (`flush` in `web/remote.js`), so
+  through the public address, where a request takes 100 to 260 ms, the
+  rate is the network's and not this number. On the home Wi-Fi line
+  (Settings, Connection reads "Wi-Fi") the full 20 arrive.
 - **The slots (built, T073b).** `tvos.IslandDoor` on the room's machine
   keeps one slot each for `look`, `fly`, `steer` and `let_go`, not a queue.
   Each press takes the next counter `n` (one counter for all four). It sends

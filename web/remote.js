@@ -2472,7 +2472,9 @@
   // always goes. Let go follows the last look. A look is the change since
   // the drag began, with the drag's number (T030b), so the TV moves its
   // camera from where it was circling and never jumps.
-  const ISLAND_GAP = 110;   // a hair over 100 ms, so a late timer never makes 11 in a second
+  // 20 a second since 2026-10-10 (Chris: "raise the send rate to 20 times a
+  // second"): the TV's view follows the finger in half the time. It was 110.
+  const ISLAND_GAP = 55;   // a hair over 50 ms, so a late timer never makes 21 in a second
   let islandLook = {turn: 0, tilt: 0, zoom: 1}, islandDrag = 0;
   let islandHeld = null, islandLetGo = false, islandLast = 0, islandTimer = 0, islandGrip = null;
   let stickHeld = null;   // the newest push of the stick (T031b), sent with the next look's turn

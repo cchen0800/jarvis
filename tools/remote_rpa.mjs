@@ -1238,7 +1238,7 @@ async function gamesPad(browser, width, height) {
   const looks = isl.filter(x => x.a.look);
   const span = looks.length > 1 ? (looks.at(-1).t - looks[0].t) / 1000 : 0;
   const most = Math.max(0, ...looks.map(x => looks.filter(y => y.t >= x.t && y.t < x.t + 1000).length));
-  ok(looks.length >= 10 && most <= 10, 'a finger moving on the pad sends at most 10 looks a second', `${looks.length} looks in ${span.toFixed(1)} s, at most ${most} in one second`);
+  ok(looks.length >= 20 && most <= 20, 'a finger moving on the pad sends at most 20 looks a second, and more than 10', `${looks.length} looks in ${span.toFixed(1)} s, at most ${most} in one second`);
   ok(isl.length > 1 && isl.at(-1).a.let_go === true && isl.at(-2).a.look, 'lifting the finger sends the last look, then let go', JSON.stringify(isl.slice(-2).map(x => x.a)));
   // A look is a change since the drag began (T030b): the first one is small,
   // so the TV's camera starts from where it is, and one drag has one number.
@@ -1289,7 +1289,7 @@ async function gamesPad(browser, width, height) {
     const most = Math.max(0, ...steers.map(x => steers.filter(y => y.t >= x.t && y.t < x.t + 1000).length));
     ok(last && Math.abs(last.x - dx) < 0.15 && Math.abs(last.y - dy) < 0.15 && steers.every(s => Math.hypot(s.a.steer.x, s.a.steer.y) <= 1.01),
       `pushing the stick ${way} steers ${way}`, JSON.stringify(last));
-    ok(steers.length >= 3 && most <= 10, `the ${way} push sends at most 10 steers a second`, `${steers.length} steers, at most ${most} in one second`);
+    ok(steers.length >= 3 && most <= 20, `the ${way} push sends at most 20 steers a second`, `${steers.length} steers, at most ${most} in one second`);
     ok(isl.at(-1)?.a.let_go === true && isl.at(-2)?.a.steer && !isl.some(x => x.a.look || x.a.fly), `lifting the thumb after ${way} lets go, and the pad sends nothing`, JSON.stringify(isl.slice(-2).map(x => x.a)));
   }
   // The button beside the stick (T031c3): one real tap sends one press, and

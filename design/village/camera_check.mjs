@@ -8,6 +8,11 @@
 // before it. A move counts from where the camera is and what it looks at.
 // From still, the move before counts as the circle's own move in a frame,
 // so a camera may start as fast as it circles, and must speed up from there.
+// A drag and a pinch from the phone are the hand's own (Chris, 2026-10-10:
+// "not as snappy as it is in the web browser"): the camera starts and stops
+// with the finger, at once. There the bar is evenness: no frame of the drag
+// moves more than 3 times the drag's middle frame, so a look never shows as
+// a jump.
 // A find's flight must start and end slow: its first and last frames move
 // less than a tenth of its fastest one. A fly to a place on the map must do
 // the same, and take 0.8 to 2 seconds to get there and to come back.
@@ -42,8 +47,10 @@ run(66, 'drag', i => { if (i % 3 === 0 && i < 60) send({island: {look: {n: ++n, 
 run(30, 'held');
 // A pinch: two fingers bring it closer, 8% a look.
 run(36, 'pinch', i => { if (i % 3 === 0 && i < 30) send({island: {look: {n: ++n, drag: 8, turn: 0, tilt: 0, zoom: 1 + 0.08 * (i / 3 + 1)}}}); });
-// Let go: after 8 seconds the camera goes back to its own height and circle.
-run(330, 'let go');
+// Reset on the phone (a look with no drag): the camera glides back out, and
+// after 8 seconds it goes back to its own height and circle. A view from a
+// drag alone would stay five minutes (game.js VIEW_HOLD).
+run(330, 'let go', i => { if (i === 0) send({island: {look: {n: ++n, zoom: 1}}}); });
 run(720, 'find', i => { if (i === 0) send({island: {smiskis: [{id: 'p', body: 3, state: 'walk'}], find: {n: 1, who: 'p'}}}); });
 run(60, 'circle again');
 // A fly to five places on the phone's map, each tapped 3 seconds after the
@@ -55,11 +62,14 @@ run(60, 'circle at last');
 const sorted = film.slice(0, 60).map(f => f.move).sort((a, b) => a - b), floor = sorted[30];
 const faults = [];
 let worst = 0, at = '';
+const HAND = ['drag', 'pinch'], middle = {};
+for (const s of HAND) { const m = film.filter(f => f.scene === s && f.move > floor).map(f => f.move).sort((a, b) => a - b); middle[s] = m[m.length >> 1] || floor; }
 film.forEach((f, i) => {
   if (!i) return;
-  const r = f.move / Math.max(film[i - 1].move, floor);
+  // The frame after a hand let go slows from the hand's speed, which is no jump.
+  const r = HAND.includes(f.scene) ? f.move / middle[f.scene] : f.move / Math.max(film[i - 1].move, floor);
   if (r > worst) { worst = r; at = f.scene + ' frame ' + i; }
-  if (r > 3 && faults.length < 8) faults.push(f.scene + ': frame ' + i + ' moves ' + f.move.toFixed(3) + ', ' + r.toFixed(1) + ' times the one before');
+  if (r > 3 && faults.length < 8) faults.push(f.scene + ': frame ' + i + ' moves ' + f.move.toFixed(3) + ', ' + r.toFixed(1) + (HAND.includes(f.scene) ? ' times the middle frame of the ' + f.scene : ' times the one before'));
 });
 // The find's flight in and out: the frames from the circle to close, and back.
 const fs = film.filter(f => f.scene === 'find'), a = fs.findIndex(f => f.close === 1), b = fs.findLastIndex(f => f.close === 1);

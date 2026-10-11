@@ -103,10 +103,10 @@ export function validateIsland(action) {
 // One slot each for look, steer, fly, press and let go, not a queue: a new press
 // takes its slot. Each slot carries a counter `n`, so the page acts on a
 // slot only when its `n` is new. The page gets at most one message each
-// `gap` ms, and the last press always goes, so the move that ends a drag is
+// `gap` ms (50: 20 a second since 2026-10-10, as the bedroom's door), and the last press always goes, so the move that ends a drag is
 // never lost. `send` is one way: nothing waits for the page.
 export class IslandDoor {
-  constructor(send,{gap=100,now=Date.now,later=(fn,ms)=>setTimeout(fn,ms)}={}) {
+  constructor(send,{gap=50,now=Date.now,later=(fn,ms)=>setTimeout(fn,ms)}={}) {
     Object.assign(this,{send,gap,now,later,n:0,slots:{},saved:null,waiting:false,sentAt:null});
   }
   put(press) {
