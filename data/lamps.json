@@ -9,7 +9,7 @@
       "bulbs": [
         {"name": "Left lamp top", "y": 0.3, "device": "1B:EA:68:EE:8F:18:90:C4"},
         {"name": "Left lamp middle", "y": 0.8, "device": "88:B4:E0:72:A1:5B:58:8C"},
-        {"name": "Left lamp bottom", "y": 1.3, "device": null}
+        {"name": "Left lamp bottom", "y": 1.3, "device": "C1:39:E0:72:A1:5D:9D:84"}
       ]
     },
     {
@@ -19,7 +19,7 @@
       "bulbs": [
         {"name": "Right lamp top", "y": 0.3, "device": "91:AA:E0:72:A1:5D:9E:2C"},
         {"name": "Right lamp middle", "y": 0.8, "device": "EB:19:D4:05:92:C7:FE:68"},
-        {"name": "Right lamp bottom", "y": 1.3, "device": null}
+        {"name": "Right lamp bottom", "y": 1.3, "device": "72:19:E0:72:A1:5B:5D:C0"}
       ]
     }
   ]
