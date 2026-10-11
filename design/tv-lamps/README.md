@@ -4,6 +4,11 @@ Chris, 2026-10-10: "we need a whole screen for the living room tv dedicated to
 full complete control over all 6 [Govee bulbs] for the living room dual lamps,
 design that".
 
+**Built on 2026-10-11, in a different place.** Chris: "this should be in
+lights for the living room as an expanded menu". So the real one is a menu
+that the Lamps card opens on the TV's lights page, not a screen of its own.
+`design/LAMPS.md`, "The Lamps menu on the TV", says how it works now.
+
 This folder is the design. It is not the real screen, and nothing in it
 reaches a light. Open `index.html` in a browser and press it: the arrow keys
 move, Enter is OK. `both-lamps.png` and `top-bulbs.png` are two pictures of it.
@@ -47,8 +52,9 @@ held, so every control is a button. Nothing is dragged.
 - **The P3's last step is Chris's.** The copy into the P3's live folder is
   one command he runs (see the memory note on the P3).
 
-## Not decided
+## Decided (Chris, 2026-10-11: "yes yes and no")
 
-- Is 36 colours enough on the TV, with the phone's pad for any colour?
-- Does "Save as look" belong here, or only on the phone?
-- Do the light shows (Aurora and the rest) get a row on this screen?
+- 36 colours are enough on the TV. The phone's pad is for any colour.
+- "Save as look" belongs here.
+- The light shows get no row here.
+- No chip on the home row. The way in is the Lamps card on the lights page.

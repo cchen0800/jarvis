@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { Lights, lightNames, validateLight, validateLook, lightCommand } from '../lights.mjs';
+import { Lights, lightNames, lampBulbs, validateLight, validateGradient, validateLook, lightCommand } from '../lights.mjs';
 import { createApp } from '../server.mjs';
 
 test('lighting commands have a closed room and bounded controls',()=> {
@@ -63,4 +63,49 @@ test('looks are named, never described, and reach only the living room',async t=
   assert.equal((await (await fetch(base+'/api/lights',{headers:{Cookie:cookie}})).json()).scene,'living_room_movie');
   const status=await (await fetch(base+'/api/status',{headers:{Cookie:cookie}})).json();
   assert.ok(status.features.includes('looks'));
+});
+
+// The Lamps menu on the TV (Chris, 2026-10-11): the two floor lamps hold three
+// colour bulbs each, and the menu sets any of the six.
+test('the lamps take a closed list of names, colours and whites',()=> {
+  assert.deepEqual(validateLight({name:'lamp top',color:'ff3d7a'}),{name:'lamp top',color:'ff3d7a'});
+  assert.deepEqual(validateLight({names:['Left lamp top','Right lamp bottom'],on:false}),{names:['Left lamp top','Right lamp bottom'],on:false});
+  for(const body of [{names:[],on:true},{names:'Left lamp top',on:true},{names:['Left lamp top','Left lamp top'],on:true},{names:['Left lamp top','Bedroom bulb'],on:true},
+    {names:['Left lamp top',lightNames[0]],on:true},{names:['Left lamp top'],name:'all',on:true},{names:['Left lamp top']},{names:[...lampBulbs,'the lamps'],on:true},{name:'lamp side',on:true}])
+    assert.throws(()=>validateLight(body),JSON.stringify(body));
+  assert.deepEqual(validateGradient({name:'Left lamp',stops:['1E5BFF','5cc8ff','2700k']}),{name:'Left lamp',stops:['1e5bff','5cc8ff','2700k']});
+  for(const body of [{name:'Left lamp top',stops:['ff0000']},{name:'all',stops:['ff0000']},{name:'Left lamp',stops:[]},{name:'Left lamp',stops:Array(4).fill('ff0000')},
+    {name:'Left lamp',stops:['red']},{name:'Left lamp',stops:['99999k']},{name:'Left lamp',stops:[255]},{name:'Left lamp',stops:'ff0000'},{name:'Left lamp',stops:['ff0000'],room:'bedroom'},{name:'Left lamp'},null])
+    assert.throws(()=>validateGradient(body),JSON.stringify(body));
+});
+
+test('the Lamps menu reads six bulbs, sets a gradient and keeps the room as a look',async t=> {
+  const seen=[];
+  const bulb=name=>({name,group:name.replace(/ \w+$/,''),on:true,brightness:70,color:'7a35ff'});
+  const lights=new Lights({rpc:async body=>{seen.push(body);
+    if(body.action==='save')return {ok:true,message:'Saved as Lamps.',name:'living_room_lamps',label:'Lamps',lights:{private:1}};
+    if(body.action==='snapshot')return {ok:true,lights:[{name:lightNames[0],room:'living room',on:true}],lamps:[bulb('Left lamp top'),bulb('Bedroom bulb'),null,bulb('Right lamp bottom')]};
+    return {ok:true};}});
+  const app=createApp({browser:{status:async()=>({connected:false}),input:async()=>{}},lights});
+  app.server.listen(0,'127.0.0.1');await once(app.server,'listening');t.after(()=>{app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;let cookie='';
+  const post=(path,body,origin=base)=>fetch(base+path,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','X-Jarvis-Remote':'1',Cookie:cookie},body:JSON.stringify(body)});
+  assert.equal((await post('/api/lights/gradient',{name:'Left lamp',stops:['ff0000']})).status,401);
+  assert.equal((await post('/api/looks/save',{})).status,401);
+  const pair=await post('/api/pair',{pin:app.pairing.pin});cookie=pair.headers.get('set-cookie').split(';')[0];
+  const room=await (await fetch(base+'/api/lights',{headers:{Cookie:cookie}})).json();
+  assert.equal(room.lights.length,1);
+  assert.deepEqual(room.lamps.map(l=>l.name),['Left lamp top','Right lamp bottom']);
+  assert.equal((await post('/api/lights/set',{names:['Left lamp top','Right lamp bottom'],brightness:40})).status,200);
+  assert.deepEqual(seen.at(-1),{action:'set',names:['Left lamp top','Right lamp bottom'],brightness:40});
+  assert.equal((await post('/api/lights/set',{names:['Bedroom bulb'],on:false})).status,400);
+  assert.equal((await post('/api/lights/gradient',{name:'the lamps',stops:['1e5bff','5cc8ff','2700k']})).status,200);
+  assert.deepEqual(seen.at(-1),{action:'gradient',name:'the lamps',stops:['1e5bff','5cc8ff','2700k']});
+  assert.equal((await post('/api/lights/gradient',{name:'Bedroom bulb',stops:['ff0000']})).status,400);
+  assert.equal((await post('/api/lights/gradient',{name:'Left lamp',stops:['ff0000']},'https://evil.example')).status,403);
+  const saved=await (await post('/api/looks/save',{label:'ignored'})).json();
+  assert.deepEqual(saved,{ok:true,message:'Saved as Lamps.',name:'living_room_lamps'});
+  assert.deepEqual(seen.at(-1),{action:'save'});
+  const status=await (await fetch(base+'/api/status',{headers:{Cookie:cookie}})).json();
+  assert.ok(status.features.includes('lamps'));
 });

@@ -214,6 +214,50 @@ a full screen for the two floor lamps (`web/remote.js`, "the Lamps screen").
   its rainbow. `tools/remote_rpa.mjs` caught it before a push, and a test
   now holds the rule.
 
+## The Lamps menu on the TV
+
+The living room TV's lights page shows the two lamps as one card, first in
+the list. The card's button, "Every bulb", opens the Lamps menu over the
+list. Chris, 2026-10-11, on the design in `design/tv-lamps/`: "this should be
+in lights for the living room as an expanded menu". So it is not a screen of
+its own and it has no tile on the home row.
+
+- **Every control is a button.** A remote press cannot be held, so nothing is
+  dragged. Brightness is ten steps with a 5% step at each end. Colour is 36
+  buttons: across is the colour, down is how pale. White is six buttons.
+- **Picking.** The menu opens with both lamps picked. OK on a bulb picks that
+  bulb alone, OK on another adds it, OK on a picked one lets it go. Left
+  lamp, Both lamps and Right lamp start the picking over.
+- **A gradient is for a whole lamp.** Every lamp with a bulb picked takes it,
+  white at the bottom.
+- **Save as look** keeps the living room as it is now. The TV has no
+  keyboard, so the Mini names it: "Lamps", then "Lamps 2". The phone can
+  give it a better name. The look joins the row of looks on the lights page.
+- **No row of light shows.** He said no to one here. The shows stay on the
+  phone.
+- **Back closes the menu**, then leaves the lights page. The arrows stay in
+  the menu: at its edge a press stays where it is.
+- **The picture changes at once and the lamps follow.** A press travels from
+  the P3 to the Mini over a new ssh link, then to the bulb. Presses wait in
+  a line, one request at a time, and a newer value for the same bulbs takes
+  the place of one that has not left. That time is not measured on the real
+  P3 yet. If it is slow, the fix is one link kept open, not faster presses.
+- **The names it may send are a closed list**, held on both machines
+  (`livingroom/lights.mjs`, `livingroom/bridge/lights_bridge.py`): the six
+  bulbs, the two lamps, "the lamps", and "lamp top", "lamp middle", "lamp
+  bottom". Bulbs with no name in common go as a list, and the Mini's helper
+  sets them side by side.
+- **Its style names start with `lm-`**, for the reason the phone's start
+  with `lp-`.
+- **A push does not put it on the TV.** The Mini's helper is a file copied by
+  hand to `~/.local/lib/jarvis-livingroom/lights_bridge.py`, and the P3's
+  files are copied by Chris. Until both are done, the TV shows three lights
+  and no Lamps card. An old helper with new P3 files is safe: the page gets
+  no `lamps` list and draws no card.
+
+`livingroom/test/lamps-menu.test.mjs` presses the menu in a real Chrome with
+the remote's own keys and a pretend room.
+
 ## Effects on the lamps
 
 The Intercom's effects (confetti, fireworks, hearts, balloons, the sounds,
@@ -275,6 +319,9 @@ The simulated room has the six bulbs whether or not the Govee account does.
 - `homectl/lights.py`, "the lamps' power": the plug rules.
 - `homectl/scenes.py`: what each living room look does with the lamps.
 - `web/remote.js`, `rowsOf`, "the shows" and "the Lamps screen": the phone.
+- `livingroom/public/app.js`, "the lamps": the TV's Lamps menu. Its markup
+  is `#lamps-menu` in `tv.html`, and its styles are the `lm-` block in
+  `style.css`.
 - `web/room.html`: the simulated wall.
 - `tools/lamps_setup.py`: which bulb is where.
 - Tests: `tests/test_the_floor_lamps_are_two_lamps.py`,
@@ -283,9 +330,10 @@ The simulated room has the six bulbs whether or not the Govee account does.
 
 ## Not built
 
-- **The living room TV's own home page** (on the P3) still lists three lights.
-  It can switch the lamps with All on and All off and with the looks, and it
-  does not show them one by one.
+- **The living room TV's home row** (on the P3) still shows three light
+  chips. The lamps are on its lights page, as the Lamps card and its menu.
+- **One ssh link kept open** between the P3 and the Mini. Each light command
+  opens a new one today.
 - **Light sync into the lamps.** The animation on the TV reaches the strip.
   It could reach the lamps too, as two columns beside the screen.
 - **Things to judge by eye** now that real bulbs play: which Govee scene

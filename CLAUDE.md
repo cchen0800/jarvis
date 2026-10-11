@@ -253,6 +253,12 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   `homectl/fxlights.py` feeds each bulb one change at a time and deals a
   fast pattern out lamp by lamp. Keep it that way: a pattern sent to a bulb
   step by step is the flood that stops it answering.
+- **The living room TV has a Lamps menu, and a push does not deliver it.**
+  The lights page on the P3 shows the lamps as one card that opens every
+  bulb (`design/LAMPS.md`, "The Lamps menu on the TV"). It needs two copies
+  by hand: `livingroom/bridge/lights_bridge.py` to
+  `~/.local/lib/jarvis-livingroom/` on the Mini, and the P3's files, which
+  is Chris's step.
 - **Look at a show without the room.** `preview_start remote-preview`, then
   `/room-sim#living` draws the wall from what the lights were sent.
 - **A show is not a reason to touch the TV.** It moves lights only.

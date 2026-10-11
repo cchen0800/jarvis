@@ -2818,3 +2818,456 @@ html.jsb-typed .home-clock :is(.jsb-cell, .jsb-colon) {
 html.jsb-typed .home-clock .jsb-colon {
   padding: 0 0.03em;
 }
+
+/* ---------------------------------------------------------------------
+   The lamps. The two floor lamps beside the TV hold three colour bulbs
+   each. On the TV's lights page they are one card, and the card opens a
+   menu over the list: a picture of both lamps where each bulb is a button,
+   and a button for everything a bulb does (app.js, "the lamps").
+   Every style here starts with lm-, so none takes a name another screen
+   uses. design/tv-lamps/ is the design it came from.
+   --------------------------------------------------------------------- */
+/* Four cards across when the lamps have theirs. */
+.tv-page .light-list.lm-four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+}
+.tv-page .light-list.lm-four .light-card {
+  padding: 32px;
+}
+.tv-page .light-list.lm-four .light-swatches .eyebrow {
+  display: none;
+}
+.tv-page .light-list.lm-four .light-big {
+  font-size: 128px;
+}
+.lm-card .lm-mini {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 44px;
+  margin: 30px 0 26px;
+}
+.lm-card .lm-mini i {
+  width: 58px;
+  border-radius: 24px;
+  background: var(--wears, var(--fill2));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22);
+}
+.tv-page .lm-card .lm-open {
+  position: relative;
+  height: 64px;
+  border-radius: 14px;
+  font-size: 22px;
+}
+/* The menu is open: it has the page, and the list waits under it. */
+.tv-page.lm-opened > .page-heading,
+.tv-page.lm-opened > #light-status,
+.tv-page.lm-opened > #room-looks,
+.tv-page.lm-opened > #light-list,
+.tv-page.lm-opened > #lights-refresh {
+  display: none;
+}
+.lm-menu {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.lm-bulb.lm-away {
+  color: var(--bad);
+}
+
+.lm-bulb.lm-away b {
+  font-size: 30px;
+  letter-spacing: 0;
+}
+
+.lm-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-top: 28px;
+}
+.lm-heading .eyebrow {
+  font-size: 16px;
+  margin-bottom: 10px;
+}
+.lm-heading h1 {
+  font-size: 72px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+.lm-heading .row {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+.lm-heading .text-key {
+  margin-left: 18px;
+}
+.lm-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 640px minmax(0, 1fr);
+  gap: 40px;
+  margin-top: 32px;
+}
+
+/* ---- the picture: both lamps as they stand, the TV between them */
+.lm-stage {
+  position: relative;
+  border-radius: 28px;
+  background: var(--fill);
+  border: 1px solid var(--line);
+  padding: 32px 36px 24px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.lm-room {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 22px;
+  padding: 10px 10px 0;
+}
+.lm-lamp {
+  position: relative;
+  width: 172px;
+  display: flex;
+  flex-direction: column;
+}
+/* The light a lamp throws on the wall behind it. */
+.lm-glow {
+  position: absolute;
+  inset: -40px -70px;
+  border-radius: 50%;
+  background: var(--wears);
+  filter: blur(64px);
+  opacity: var(--glow, 0);
+  pointer-events: none;
+  transition: opacity 500ms ease;
+}
+.lm-shade {
+  position: relative;
+  flex: 1;
+  border-radius: 58px;
+  background: var(--wears, var(--fill2));
+  box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.22);
+  display: flex;
+  flex-direction: column;
+}
+.lm-bulb {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 50px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: #fff;
+  text-shadow: 0 2px 12px rgb(0 0 0 / 0.55);
+}
+.lm-bulb:hover {
+  background: transparent;
+}
+.lm-bulb b {
+  font-size: 44px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.lm-bulb b small {
+  font-size: 20px;
+  margin-left: 2px;
+}
+.lm-bulb span {
+  font-size: 14px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.86;
+}
+.lm-bulb.lm-off {
+  color: var(--ink3);
+  text-shadow: none;
+}
+/* Picked: a ring inside the bulb and a tick. Focus is the app's own
+   outline outside it, so both can show at once. */
+.lm-bulb::after {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border-radius: 44px;
+  border: 4px solid transparent;
+  transition: border-color 160ms ease;
+}
+.lm-bulb[aria-pressed="true"]::after {
+  border-color: var(--ink);
+}
+.lm-bulb[aria-pressed="true"] {
+  background: transparent;
+}
+.lm-tick {
+  position: absolute;
+  top: 22px;
+  right: 22px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--canvas);
+  font-size: 16px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 26px;
+  text-align: center;
+  text-shadow: none;
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
+}
+.lm-bulb[aria-pressed="true"] .lm-tick {
+  opacity: 1;
+  transform: none;
+}
+.lm-shade::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border-radius: 66px;
+  border: 4px solid transparent;
+  pointer-events: none;
+  transition: border-color 160ms ease;
+}
+.lm-shade.lm-whole::after {
+  border-color: var(--ink);
+}
+.lm-shade.lm-whole .lm-bulb::after {
+  border-color: transparent;
+}
+.lm-shade.lm-whole .lm-tick {
+  opacity: 0;
+}
+.lm-bulb:focus-visible {
+  outline: 4px solid var(--ink);
+  outline-offset: 5px;
+}
+.lm-tv {
+  flex: 1;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-top: -40px;
+}
+.lm-screen {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  background: #050507;
+  border: 1px solid var(--line);
+  box-shadow: 0 0 60px var(--strip, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink3);
+}
+.lm-pick {
+  position: relative;
+  display: grid;
+  grid-template-columns: 172px minmax(0, 1fr) 172px;
+  gap: 22px;
+  margin-top: 20px;
+}
+.lm-pick button {
+  height: 56px;
+  border-radius: 14px;
+  font-size: 21px;
+}
+.lm-pick button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--canvas);
+  border-color: var(--ink);
+}
+
+/* ---- the controls: each sets what is picked */
+.lm-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.lm-what {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 16px 30px;
+  border-radius: 22px;
+  background: var(--fill);
+  border: 1px solid var(--line);
+}
+.lm-what strong {
+  display: block;
+  font-size: 34px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+.lm-what small {
+  display: block;
+  font-size: 19px;
+  color: var(--ink2);
+  margin-top: 4px;
+}
+.lm-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 10px;
+}
+.lm-label .eyebrow {
+  font-size: 15px;
+}
+.lm-label output {
+  font-size: 19px;
+  color: var(--ink2);
+}
+/* Brightness: ten steps, and a finer step at each end. */
+.lm-level {
+  display: grid;
+  grid-template-columns: 64px repeat(10, minmax(0, 1fr)) 64px;
+  gap: 6px;
+}
+.lm-level button {
+  height: 54px;
+  padding: 0;
+  border-radius: 12px;
+  font-size: 18px;
+  color: var(--ink2);
+}
+.lm-level .lm-step {
+  font-size: 28px;
+  color: var(--ink);
+}
+.lm-level button.lm-lit {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--canvas);
+}
+/* Colour: across is the colour, down is how pale it is. */
+.lm-colours {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 8px;
+}
+.lm-colours button {
+  position: relative;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--c);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3);
+}
+.lm-colours button:hover {
+  background: var(--c);
+}
+.lm-colours button[aria-pressed="true"]::after,
+.lm-whites button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 8px;
+  border: 3px solid rgb(8 10 16 / 0.82);
+}
+.lm-whites {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+.lm-whites button {
+  position: relative;
+  height: 54px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--c);
+  color: #1a1408;
+  font-size: 19px;
+  font-weight: 500;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4);
+}
+.lm-whites button:hover {
+  background: var(--c);
+}
+.lm-grads {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 10px;
+}
+.lm-grads button {
+  position: relative;
+  height: 78px;
+  padding: 0 0 10px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--g);
+  display: flex;
+  align-items: flex-end;
+  font-size: 17px;
+  font-weight: 500;
+  color: #fff;
+  text-shadow: 0 1px 6px rgb(0 0 0 / 0.75);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3);
+}
+.lm-grads button:hover {
+  background: var(--g);
+}
+.lm-grads button[aria-pressed="true"] {
+  box-shadow:
+    inset 0 0 0 4px var(--ink),
+    inset 0 0 0 7px rgb(8 10 16 / 0.6);
+}
+.lm-colours button:focus-visible,
+.lm-whites button:focus-visible,
+.lm-grads button:focus-visible,
+.lm-level button:focus-visible {
+  outline: 4px solid var(--ink);
+  outline-offset: 4px;
+  z-index: 1;
+}
+.lm-foot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+.lm-foot button {
+  height: 56px;
+  border-radius: 14px;
+  padding: 0 28px;
+  font-size: 21px;
+}
+.lm-foot p {
+  font-size: 19px;
+  color: var(--ink3);
+}

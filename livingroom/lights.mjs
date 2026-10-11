@@ -4,11 +4,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export const lightNames=['Living room lamp','living room TV light','Living room ikea lamp'];
+// The two floor lamps beside the TV hold three colour bulbs each. The TV's
+// Lamps menu sets any of the six, a whole lamp, both lamps, or one place in
+// both ("lamp top"). The Mini's helper holds the same list (bridge/lights_bridge.py).
+export const lamps=['Left lamp','Right lamp'],lampPlaces=['top','middle','bottom'];
+export const lampBulbs=lamps.flatMap(lamp=>lampPlaces.map(place=>lamp+' '+place));
+export const lampNames=[...lampBulbs,...lamps,'the lamps',...lampPlaces.map(place=>'lamp '+place)];
 export function validateLight(body) {
   const invalid=()=>{throw Object.assign(new Error('Invalid living-room light control.'),{status:400});};
-  if(!body || typeof body!=='object' || Array.isArray(body) || Object.keys(body).some(k=>!['name','on','brightness','color','color_temp'].includes(k)))invalid();
-  const name=body.name ?? 'all';if(name!=='all' && !lightNames.includes(name))invalid();
-  const patch={name};
+  if(!body || typeof body!=='object' || Array.isArray(body) || Object.keys(body).some(k=>!['name','names','on','brightness','color','color_temp'].includes(k)))invalid();
+  // `names` is the Lamps menu's: bulbs picked one by one, set together.
+  const many=Object.hasOwn(body,'names');
+  if(many && (Object.hasOwn(body,'name') || !Array.isArray(body.names) || !body.names.length || body.names.length>lampBulbs.length || new Set(body.names).size!==body.names.length || body.names.some(n=>!lampNames.includes(n))))invalid();
+  const name=body.name ?? 'all';if(!many && name!=='all' && !lightNames.includes(name) && !lampNames.includes(name))invalid();
+  const patch=many?{names:[...body.names]}:{name};
   for(const key of ['on','brightness','color','color_temp'])if(Object.hasOwn(body,key))patch[key]=body[key];
   if(Object.keys(patch).length===1)invalid();
   if(Object.hasOwn(patch,'on') && typeof patch.on!=='boolean')invalid();
@@ -16,6 +25,13 @@ export function validateLight(body) {
   if(Object.hasOwn(patch,'color') && (typeof patch.color!=='string' || !/^[a-f0-9]{6}$/i.test(patch.color)))invalid();
   if(name===lightNames[2] && Object.keys(patch).some(k=>!['name','on'].includes(k)))throw Object.assign(new Error('The IKEA lamp’s plug only supports on/off.'),{status:400});
   return patch;
+}
+// A lamp's bulbs from top to bottom: a colour each, or a white ("2700k").
+export function validateGradient(body) {
+  if(!body || typeof body!=='object' || Array.isArray(body) || Object.keys(body).some(k=>!['name','stops'].includes(k)) || ![...lamps,'the lamps'].includes(body.name)
+    || !Array.isArray(body.stops) || !body.stops.length || body.stops.length>3 || body.stops.some(s=>typeof s!=='string' || !/^(?:[a-f0-9]{6}|[2-9]\d{3}k)$/i.test(s)))
+    throw Object.assign(new Error('Choose a lamp and its colours.'),{status:400});
+  return {name:body.name,stops:body.stops.map(s=>s.toLowerCase())};
 }
 // A look is named, never described: the Mini owns what each one does.
 export function validateLook(body) {
@@ -72,7 +88,9 @@ export class Lights {
   }
   async snapshot() {
     const r=await this.request({action:'snapshot'});if(!r.ok)throw new Error(r.error || 'Cannot read living-room lights.');
-    return {ok:true,scene:typeof r.scene==='string'?r.scene:null,lights:(r.lights || []).filter(l=>l.room==='living room' && lightNames.includes(l.name))};
+    return {ok:true,scene:typeof r.scene==='string'?r.scene:null,lights:(r.lights || []).filter(l=>l.room==='living room' && lightNames.includes(l.name)),
+      // The six lamp bulbs, in their own list: the home row keeps its three lights.
+      lamps:(Array.isArray(r.lamps)?r.lamps:[]).filter(l=>l && lampBulbs.includes(l.name))};
   }
   async looks() {
     const r=await this.request({action:'looks'});if(!r.ok)throw new Error(r.error || 'Cannot read the living-room looks.');
@@ -85,5 +103,14 @@ export class Lights {
   async set(body) {
     const patch=validateLight(body);const r=await this.request({action:'set',...patch});if(!r.ok)throw new Error(r.error || 'Light control failed. Refresh to check the room.');
     return {ok:true,message:'Light control accepted. Refreshing room state.'};
+  }
+  async gradient(body) {
+    const patch=validateGradient(body);const r=await this.request({action:'gradient',...patch});if(!r.ok)throw new Error(r.error || 'The gradient did not take. Refresh to check the room.');
+    return {ok:true,message:'Gradient accepted. Refreshing room state.'};
+  }
+  // The room as it is now, kept as a look. The Mini names it ("Lamps", "Lamps 2").
+  async save() {
+    const r=await this.request({action:'save'});if(!r.ok)throw new Error(r.error || 'The look was not saved.');
+    return {ok:true,message:typeof r.message==='string'?r.message.slice(0,80):'Saved.',name:typeof r.name==='string'?r.name:null};
   }
 }

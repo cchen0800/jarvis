@@ -779,6 +779,7 @@
       direction = Math.sign(order.indexOf(mode) - order.indexOf(previous)) || 1,
       seq = ++tabSeq;
     tab = mode;
+    if (mode !== "livingroom" && lampsOpen()) closeLamps(false);
     // A theme under Home draws only while Home is the page that shows.
     if (tv) saver?.pause?.(mode !== "apps");
     if (previous === mode || instant)
@@ -806,6 +807,8 @@
   );
 
   let lights = [],
+    // The six bulbs of the two floor lamps, top to bottom, left lamp first.
+    lampBulbs = [],
     loadingLights = false,
     changingLights = false;
   const roomVisible = () => tv || tab === "livingroom";
@@ -885,10 +888,12 @@
       document.activeElement.matches("input")
     )
       return;
-    const signature = JSON.stringify(
+    const signature = JSON.stringify([
       lights.map((l) => [l.name, l.supports || []]),
-    );
+      tv ? lampBulbs.map((b) => b.name) : [],
+    ]);
     if (list.dataset.signature === signature) {
+      paintLampsCard();
       for (const l of lights) {
         const card = [...list.children].find(
           (el) => el.dataset.light === l.name,
@@ -1064,6 +1069,11 @@
       }
       list.append(card);
     });
+    // The two floor lamps are one card, first in the list. It opens the
+    // Lamps menu ("the lamps", below).
+    if (tv && lampBulbs.length && $("#lamps-menu")) list.prepend(lampsCard());
+    list.classList.toggle("lm-four", list.children.length > 3);
+    paintLampsCard();
     // Cards and rows that arrive after their screen did rise in one by one.
     if (!segueRun || !tv) {
       rise([...list.children].filter((e) => e.getClientRects().length), 40);
@@ -1089,7 +1099,9 @@
     try {
       const r = await api("/api/lights");
       lights = r.lights;
+      lampBulbs = Array.isArray(r.lamps) ? r.lamps : [];
       renderLights();
+      paintLamps();
       if (tv) updateSaverData();
       loadLooks(r.scene);
       const text = lights.length
@@ -1186,6 +1198,406 @@
       setLight({ name: "all", on: b.dataset.lightAll === "on" }),
     ),
   );
+
+  // ------------------------------------------------------------ the lamps
+  // The two floor lamps beside the TV hold three colour bulbs each. Chris,
+  // 2026-10-11, on a design for a screen of their own: "this should be in
+  // lights for the living room as an expanded menu". So the lights page
+  // shows them as one card, and the card opens the Lamps menu over the list.
+  //
+  // The menu is a picture of both lamps, where each bulb is a button, and a
+  // button for everything a bulb does: power, brightness in ten steps, 36
+  // colours (across is the colour, down is how pale), six whites, the eight
+  // gradients, and Save as look. A remote press cannot be held, so nothing
+  // is dragged. It opens with both lamps picked. OK on a bulb picks that
+  // bulb alone, OK on another adds it, and a lamp button starts over.
+  //
+  // A press changes the picture at once and the lamps follow: each command
+  // crosses from this P3 to the Mini, which takes about a second. Presses
+  // wait in a line, and a newer value for the same bulbs takes the place of
+  // one that has not left yet.
+  const LM_PLACES = ["top", "middle", "bottom"],
+    // Top, middle, bottom. The bottom bulb is a plain white, the white of a
+    // light bulb, and the colour rises above it (Chris, 2026-10-10).
+    LM_GRADIENTS = [
+      ["Sunset", "ff3d7a", "ff9a5a"], ["Ember", "ff4a1e", "ff9a3c"],
+      ["Candle", "ff9a45", "ffc27a"], ["Rose", "ff3d7a", "ffa0b4"],
+      ["Ocean", "1e5bff", "5cc8ff"], ["Aurora", "1eb4ff", "3cf0a8"],
+      ["Dusk", "7a35ff", "6a8cff"], ["Berry", "c832e6", "ff7ac8"],
+    ],
+    LM_FOOT = 2700,
+    LM_HUES = [0, 25, 45, 60, 90, 130, 165, 190, 215, 240, 275, 320],
+    LM_TINTS = [1, 0.6, 0.3],
+    LM_WHITES = [2700, 3000, 3500, 4000, 5000, 6500],
+    lmPicked = new Set(),
+    lmQueue = [];
+  let lmWhole = true, // what is picked came from a lamp button, not bulb by bulb
+    lmBusy = false,
+    lmBuilt = "";
+  const lampsOpen = () => Boolean($("#lamps-menu")) && !$("#lamps-menu").hidden;
+  const lmHue = (h, sat) => {
+    const f = (n) => {
+      const k = (n + h / 60) % 6;
+      return 255 * (1 - Math.max(0, Math.min(k, 4 - k, 1)));
+    };
+    return [f(5), f(3), f(1)]
+      .map((v) => Math.round(255 - sat * (255 - v)).toString(16).padStart(2, "0"))
+      .join("");
+  };
+  // How the screen draws a white: as a white.
+  const lmWhite = (k) =>
+    k < 2900 ? "ffe0b8" : k < 3300 ? "ffe6c8" : k < 3800 ? "ffeed8" : k < 4500 ? "fff5e8" : k < 5800 ? "fbfaf4" : "eaf1ff";
+  const lmHex = (b) =>
+    b.color_temp ? lmWhite(b.color_temp) : /^[0-9a-f]{6}$/i.test(b.color || "") ? b.color : "ffc27a";
+  const lmRgba = (hex, a) => {
+    const n = parseInt(hex, 16);
+    return `rgb(${n >> 16} ${(n >> 8) & 255} ${n & 255} / ${a})`;
+  };
+  const lmLit = (b) => Boolean(b.on) && b.reachable !== false;
+  const lmTone = (b) =>
+    lmLit(b) ? lmRgba(lmHex(b), 0.3 + (0.7 * (b.brightness ?? 100)) / 100) : "rgb(255 252 225 / 0.06)";
+  const lmWears = (bulbs) =>
+    `linear-gradient(180deg, ${bulbs.map((b, i) => lmTone(b) + " " + Math.round(((i + 0.5) / bulbs.length) * 100) + "%").join(", ")})`;
+  const lmPlace = (b) => Math.max(0, LM_PLACES.findIndex((w) => b.name.toLowerCase().endsWith(" " + w)));
+  const lmLamps = () => [...new Set(lampBulbs.map((b) => b.group))];
+  const lmOf = (lamp) => lampBulbs.filter((b) => b.group === lamp);
+  const lmChosen = () => lampBulbs.filter((b) => lmPicked.has(b.name));
+  // A bulb reads back a colour a little off the one it was sent.
+  const lmNear = (a, b) => {
+    if (!/^[0-9a-f]{6}$/i.test(a || "") || !/^[0-9a-f]{6}$/i.test(b || "")) return false;
+    const x = parseInt(a, 16), y = parseInt(b, 16);
+    return [16, 8, 0].every((n) => Math.abs(((x >> n) & 255) - ((y >> n) & 255)) <= 24);
+  };
+  const lmHasGradient = (lamp, [, top, middle]) => {
+    const mine = lmOf(lamp);
+    return (
+      mine.length === 3 && mine.every(lmLit) && !mine[0].color_temp && lmNear(mine[0].color, top) &&
+      !mine[1].color_temp && lmNear(mine[1].color, middle) && Math.abs((mine[2].color_temp || 0) - LM_FOOT) <= 200
+    );
+  };
+  // The names the Mini knows for what is picked, as few as will do: both
+  // lamps, a whole lamp, one place in both lamps, then bulbs one by one.
+  function lmNames() {
+    const left = new Set(lmChosen().map((b) => b.name)), out = [], lamps = lmLamps();
+    if (!left.size) return null;
+    if (left.size === lampBulbs.length && lamps.length > 1) return ["the lamps"];
+    const take = (name, bulbs) => {
+      if (!bulbs.length || !bulbs.every((b) => left.has(b.name))) return;
+      out.push(name);
+      for (const b of bulbs) left.delete(b.name);
+    };
+    for (const lamp of lamps) take(lamp, lmOf(lamp));
+    if (lamps.length > 1)
+      for (const [i, place] of LM_PLACES.entries()) {
+        const pair = lampBulbs.filter((b) => lmPlace(b) === i);
+        if (pair.length === lamps.length) take("lamp " + place, pair);
+      }
+    return [...out, ...left];
+  }
+  async function lmRun() {
+    if (lmBusy) return;
+    lmBusy = true;
+    changingLights = true; // no reading of the room lands on the picture meanwhile
+    let said = "";
+    try {
+      while (lmQueue.length) {
+        const job = lmQueue.shift();
+        try {
+          const r = await api(job.path, job.body);
+          if (job.say) said = r.message || "";
+          if (job.then) job.then(r);
+        } catch (e) {
+          feedback(e.message, true);
+        }
+      }
+    } finally {
+      lmBusy = false;
+      changingLights = false;
+    }
+    if (said) feedback(said);
+    // The bulbs have a moment to report what they wear before it is read.
+    setTimeout(() => {
+      if (!lmBusy) loadLights();
+    }, 900);
+  }
+  function lmSend(path, body, extra = {}) {
+    const last = lmQueue.at(-1), key = JSON.stringify(body.names || body.name || "");
+    // A newer value for the same bulbs takes the place of one still waiting.
+    if (last && last.path === path && last.key === key && path === "/api/lights/set") Object.assign(last.body, body);
+    else lmQueue.push({ path, body, key, ...extra });
+    lmRun();
+  }
+  // One change to what is picked: the picture first, then the lamps.
+  function lmSet(patch, bulbs = lmChosen(), names = lmNames()) {
+    if (!bulbs.length || !names) return;
+    for (const b of bulbs) {
+      Object.assign(b, patch);
+      if (patch.color) delete b.color_temp;
+      if (patch.color_temp) delete b.color;
+    }
+    paintLamps();
+    paintLampsCard();
+    lmSend("/api/lights/set", names.length === 1 ? { name: names[0], ...patch } : { names, ...patch });
+  }
+  function lmGradient(index) {
+    // A gradient is for a whole lamp: every lamp with a bulb picked takes it.
+    const lamps = lmLamps().filter((lamp) => lmOf(lamp).some((b) => lmPicked.has(b.name)));
+    if (!lamps.length) return;
+    const [, top, middle] = LM_GRADIENTS[index];
+    for (const lamp of lamps)
+      for (const b of lmOf(lamp)) {
+        b.on = true;
+        delete b.color;
+        delete b.color_temp;
+        if (lmPlace(b) === 2) b.color_temp = LM_FOOT;
+        else b.color = lmPlace(b) ? middle : top;
+      }
+    paintLamps();
+    paintLampsCard();
+    const stops = [top, middle, LM_FOOT + "k"];
+    if (lamps.length === lmLamps().length && lamps.length > 1) lmSend("/api/lights/gradient", { name: "the lamps", stops });
+    else for (const lamp of lamps) lmSend("/api/lights/gradient", { name: lamp, stops });
+  }
+  const lmShort = (lamp) => lamp.replace(/\s*lamp$/i, "");
+  const lmButton = (className, data, text = "") => {
+    const b = document.createElement("button");
+    b.type = "button";
+    if (className) b.className = className;
+    Object.assign(b.dataset, data);
+    b.textContent = text;
+    return b;
+  };
+  function lmBuild() {
+    const lamps = lmLamps(), key = lampBulbs.map((b) => b.name).join("|");
+    if (key === lmBuilt) return;
+    lmBuilt = key;
+    const lampEl = (lamp) => {
+      const box = document.createElement("div"), glow = document.createElement("div"), shade = document.createElement("div");
+      box.className = "lm-lamp";
+      box.dataset.lamp = lamp;
+      glow.className = "lm-glow";
+      shade.className = "lm-shade";
+      for (const b of lmOf(lamp)) {
+        const btn = lmButton("lm-bulb", { bulb: b.name });
+        const big = document.createElement("b"), place = document.createElement("span"), tick = document.createElement("i");
+        place.textContent = LM_PLACES[lmPlace(b)];
+        tick.className = "lm-tick";
+        tick.textContent = "✓";
+        btn.append(big, place, tick);
+        btn.setAttribute("aria-pressed", "false");
+        shade.append(btn);
+      }
+      box.append(glow, shade);
+      return box;
+    };
+    const tvBox = document.createElement("div"), screen = document.createElement("div");
+    tvBox.className = "lm-tv";
+    screen.className = "lm-screen";
+    screen.textContent = "TV";
+    tvBox.append(screen);
+    const kids = lamps.map(lampEl);
+    if (kids.length === 2) kids.splice(1, 0, tvBox);
+    $("#lm-room").replaceChildren(...kids);
+    $("#lm-pick").replaceChildren(
+      ...(lamps.length === 2
+        ? [[lamps[0], lamps[0]], ["both", "Both lamps"], [lamps[1], lamps[1]]]
+        : lamps.map((lamp) => [lamp, lamp])
+      ).map(([pick, text]) => lmButton("", { pick }, text)),
+    );
+    $("#lm-level").replaceChildren(
+      Object.assign(lmButton("lm-step", { by: "-5" }, "−"), { ariaLabel: "Dimmer" }),
+      ...[10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((n) => lmButton("", { level: String(n) }, String(n))),
+      Object.assign(lmButton("lm-step", { by: "5" }, "+"), { ariaLabel: "Brighter" }),
+    );
+    $("#lm-colours").replaceChildren(
+      ...LM_TINTS.flatMap((tint) =>
+        LM_HUES.map((hue) => {
+          const c = lmHue(hue, tint), b = lmButton("", { color: c });
+          b.style.setProperty("--c", "#" + c);
+          b.setAttribute("aria-label", "Colour");
+          return b;
+        }),
+      ),
+    );
+    $("#lm-whites").replaceChildren(
+      ...LM_WHITES.map((k) => {
+        const b = lmButton("", { k: String(k) }, k + " K");
+        b.style.setProperty("--c", "#" + lmWhite(k));
+        return b;
+      }),
+    );
+    $("#lm-grads").replaceChildren(
+      ...LM_GRADIENTS.map(([name, top, middle], i) => {
+        const b = lmButton("", { grad: String(i) }, name);
+        b.style.setProperty("--g", `linear-gradient(180deg,#${top},#${middle},#${lmWhite(LM_FOOT)})`);
+        return b;
+      }),
+    );
+  }
+  function paintLamps() {
+    if (!lampsOpen()) return;
+    if (!lampBulbs.length) return closeLamps();
+    lmBuild();
+    for (const name of [...lmPicked]) if (!lampBulbs.some((b) => b.name === name)) lmPicked.delete(name);
+    const now = lmChosen(), lit = now.filter(lmLit), lamps = lmLamps();
+    const whole = (lamp) => lmOf(lamp).every((b) => lmPicked.has(b.name));
+    for (const node of $$("#lm-room .lm-lamp")) {
+      const mine = lmOf(node.dataset.lamp), on = mine.filter(lmLit);
+      node.style.setProperty("--wears", lmWears(mine));
+      node.style.setProperty("--glow", on.length ? String(0.16 + (0.3 * Math.max(...on.map((b) => b.brightness ?? 100))) / 100) : "0");
+      node.querySelector(".lm-shade").classList.toggle("lm-whole", mine.length > 0 && whole(node.dataset.lamp));
+    }
+    for (const btn of $$("#lm-room .lm-bulb")) {
+      const b = lampBulbs.find((x) => x.name === btn.dataset.bulb);
+      if (!b) continue;
+      const away = b.reachable === false, big = btn.firstElementChild;
+      const shown = away ? "Offline" : b.on ? String(b.brightness ?? 100) : "Off";
+      if (big.dataset.shown !== shown) {
+        big.dataset.shown = shown;
+        big.textContent = shown;
+        if (!away && b.on) {
+          const unit = document.createElement("small");
+          unit.textContent = "%";
+          big.append(unit);
+        }
+      }
+      btn.classList.toggle("lm-off", !away && !b.on);
+      btn.classList.toggle("lm-away", away);
+      btn.setAttribute("aria-pressed", String(lmPicked.has(b.name)));
+      btn.setAttribute("aria-label", b.name + ", " + (away ? "not answering" : b.on ? (b.brightness ?? 100) + "%" : "off"));
+    }
+    const all = now.length === lampBulbs.length;
+    for (const btn of $$("#lm-pick button"))
+      btn.setAttribute("aria-pressed", String(btn.dataset.pick === "both" ? all : !all && now.length === lmOf(btn.dataset.pick).length && whole(btn.dataset.pick)));
+    const one = now.length === 1 ? now[0] : null, picked = [...new Set(now.map((b) => b.group))];
+    const name = !now.length ? "Nothing picked"
+      : all && lamps.length > 1 ? "Both lamps"
+        : one ? one.group + ", " + LM_PLACES[lmPlace(one)]
+          : picked.length === 1 && whole(picked[0]) ? picked[0]
+            : now.length === 2 && lmPlace(now[0]) === lmPlace(now[1]) ? LM_PLACES[lmPlace(now[0])].replace(/^./, (c) => c.toUpperCase()) + " bulbs"
+              : now.length + " bulbs";
+    const level = lit.length ? Math.max(...lit.map((b) => b.brightness ?? 100)) : 0;
+    $("#lm-name").textContent = name;
+    $("#lm-line").textContent = !now.length ? "Press OK on a bulb"
+      : (/^\d/.test(name) ? "" : (now.length === 1 ? "1 bulb" : now.length + " bulbs") + " · ") + (lit.length ? level + "%" : "Off");
+    $("#lm-power").setAttribute("aria-pressed", String(lit.length > 0));
+    $("#lm-power").setAttribute("aria-label", lit.length ? "Turn off" : "Turn on");
+    $("#lm-level-now").textContent = !now.length ? "" : lit.length ? level + "%" : "Off";
+    for (const btn of $$("#lm-level [data-level]")) btn.classList.toggle("lm-lit", Number(btn.dataset.level) <= level);
+    // A colour or a white is marked when everything picked and lit wears it.
+    for (const btn of $$("#lm-colours button"))
+      btn.setAttribute("aria-pressed", String(lit.length > 0 && lit.every((b) => !b.color_temp && lmNear(b.color, btn.dataset.color))));
+    for (const btn of $$("#lm-whites button"))
+      btn.setAttribute("aria-pressed", String(lit.length > 0 && lit.every((b) => b.color_temp && Math.abs(b.color_temp - Number(btn.dataset.k)) <= 150)));
+    for (const btn of $$("#lm-grads button"))
+      btn.setAttribute("aria-pressed", String(picked.length > 0 && picked.every((lamp) => lmHasGradient(lamp, LM_GRADIENTS[btn.dataset.grad]))));
+  }
+  // The card in the list: both lamps small, the power for both, and the way in.
+  function lampsCard() {
+    const card = document.createElement("article");
+    card.className = "light-card lm-card";
+    card.dataset.lamps = "1";
+    const heading = document.createElement("div"), info = document.createElement("div"),
+      name = document.createElement("strong"), state = document.createElement("small");
+    heading.className = "light-heading";
+    name.textContent = "Lamps";
+    state.dataset.lmCardLine = "1";
+    info.append(name, state);
+    const power = lmButton("toggle", { lmCardPower: "1" }), track = document.createElement("span");
+    track.className = "toggle-track";
+    track.setAttribute("aria-hidden", "true");
+    power.append(track);
+    power.addEventListener("click", () => {
+      const on = !lampBulbs.some(lmLit);
+      lmSet({ on }, lampBulbs, lmLamps().length > 1 ? ["the lamps"] : lmLamps());
+    });
+    heading.append(info, power);
+    const mini = document.createElement("div");
+    mini.className = "lm-mini";
+    for (const lamp of lmLamps()) {
+      const i = document.createElement("i");
+      i.dataset.lamp = lamp;
+      mini.append(i);
+    }
+    const open = lmButton("lm-open primary", { lmOpen: "1" }, "Every bulb");
+    open.addEventListener("click", openLamps);
+    card.append(heading, mini, open);
+    return card;
+  }
+  function paintLampsCard() {
+    const card = $("#light-list .lm-card");
+    if (!card) return;
+    const lit = lampBulbs.filter(lmLit), up = lampBulbs.filter((b) => b.reachable !== false);
+    card.querySelector("[data-lm-card-line]").textContent = !up.length ? "Not answering"
+      : !lit.length ? "Off" : Math.max(...lit.map((b) => b.brightness ?? 100)) + "%";
+    const power = card.querySelector("[data-lm-card-power]");
+    power.setAttribute("aria-pressed", String(lit.length > 0));
+    power.setAttribute("aria-label", (lit.length ? "Turn off" : "Turn on") + " the lamps");
+    for (const i of card.querySelectorAll(".lm-mini i")) i.style.setProperty("--wears", lmWears(lmOf(i.dataset.lamp)));
+    const mid = lit[Math.floor(lit.length / 2)];
+    card.style.setProperty("--light-color", "#" + (mid ? lmHex(mid) : "ffa757"));
+    card.style.setProperty("--glow", lit.length ? String((Math.max(...lit.map((b) => b.brightness ?? 100)) / 100) * 0.35) : "0");
+  }
+  function openLamps() {
+    const menu = $("#lamps-menu");
+    if (!menu || !lampBulbs.length) return;
+    lmPicked.clear();
+    for (const b of lampBulbs) lmPicked.add(b.name);
+    lmWhole = true;
+    menu.hidden = false;
+    menu.closest(".tv-page").classList.add("lm-opened");
+    paintLamps();
+    ($('#lm-pick [data-pick="both"]') || $("#lm-pick button"))?.focus({ preventScroll: true });
+    rise([...$$("#lamps-menu .lm-stage, #lamps-menu .lm-controls > *")], 30);
+  }
+  function closeLamps(refocus = true) {
+    const menu = $("#lamps-menu");
+    if (!menu || menu.hidden) return;
+    menu.hidden = true;
+    menu.closest(".tv-page").classList.remove("lm-opened");
+    if (refocus) $("#light-list [data-lm-open]")?.focus({ preventScroll: true });
+  }
+  if (tv && $("#lamps-menu")) {
+    $("#lamps-menu").addEventListener("click", (e) => {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      const d = btn.dataset, now = lmChosen();
+      if (d.bulb) {
+        // The first OK on a bulb picks that bulb alone. OK on another adds
+        // it, and OK on a picked one lets it go. A lamp button starts over.
+        if (lmWhole) {
+          lmPicked.clear();
+          lmPicked.add(d.bulb);
+          lmWhole = false;
+        } else if (lmPicked.has(d.bulb)) lmPicked.delete(d.bulb);
+        else lmPicked.add(d.bulb);
+        paintLamps();
+      } else if (d.pick) {
+        lmWhole = true;
+        lmPicked.clear();
+        for (const b of lampBulbs) if (d.pick === "both" || b.group === d.pick) lmPicked.add(b.name);
+        paintLamps();
+      } else if (d.lmAll) lmSet({ on: d.lmAll === "on" }, lampBulbs, lmLamps().length > 1 ? ["the lamps"] : lmLamps());
+      else if (btn.id === "lm-power") lmSet({ on: !now.some(lmLit) });
+      else if (d.level) lmSet({ on: true, brightness: Number(d.level) });
+      else if (d.by) {
+        const lit = now.filter(lmLit), level = lit.length ? Math.max(...lit.map((b) => b.brightness ?? 100)) : 0;
+        lmSet({ on: true, brightness: Math.max(1, Math.min(100, level + Number(d.by))) });
+      } else if (d.color) lmSet({ on: true, color: d.color });
+      else if (d.k) lmSet({ on: true, color_temp: Number(d.k) });
+      else if (d.grad) lmGradient(Number(d.grad));
+      else if (btn.id === "lm-save")
+        lmSend("/api/looks/save", {}, {
+          say: true,
+          then: () => {
+            // The new look joins the row of looks on the lights page.
+            roomLooks = undefined;
+            $("#room-looks")?.replaceChildren();
+          },
+        });
+      else if (btn.id === "lm-close") closeLamps();
+    });
+  }
   $("#lights-refresh").addEventListener("click", loadLights);
   setInterval(() => {
     if (!document.hidden) loadLights();
@@ -1873,7 +2285,9 @@
     );
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        if (tab === "apps") sleepKept();
+        // Back closes the Lamps menu first, then leaves the lights page.
+        if (lampsOpen()) closeLamps();
+        else if (tab === "apps") sleepKept();
         else changeTab("apps");
         e.preventDefault();
         return;
@@ -1896,7 +2310,10 @@
       }
       if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key))
         return;
-      const scope = $(`[data-panel="${tab}"]`),
+      // The open Lamps menu keeps the arrows to itself: at its edge a press
+      // stays where it is and does not jump to the page behind it.
+      const inLamps = lampsOpen(),
+        scope = inLamps ? $("#lamps-menu") : $(`[data-panel="${tab}"]`),
         current = document.activeElement;
       if (current.matches("input,textarea")) return;
       const buttons = [...scope.querySelectorAll("button,input")].filter(
@@ -1927,7 +2344,7 @@
           score = along + across * 3;
         }
       }
-      (best || buttons[0]).focus();
+      (best || (inLamps && scope.contains(current) ? current : buttons[0])).focus();
       e.preventDefault();
     });
     display();

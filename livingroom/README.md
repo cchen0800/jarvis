@@ -299,6 +299,12 @@ are validated on both machines and every change forces `room: living room`
 and `strict: true`. Light settings are read back from `/room`; a control
 acknowledgement is displayed as accepted, not as proof the bulb changed.
 
+The lights page also holds the two floor lamps, as one card that opens the
+Lamps menu: every one of the six bulbs, brightness, colour, white, the
+gradients and "Save as look" (`../design/LAMPS.md`, "The Lamps menu on the
+TV"). It needs the helper below at the version in this folder: an older
+helper sends no `lamps` list, and the page then draws no Lamps card.
+
 The Mini helper lives at `~/.local/lib/jarvis-livingroom/lights_bridge.py` and
 uses the existing controller on localhost port 18130. The forced helper itself needs no daemon restart. Copy `bridge/lights_bridge.py` there, then run
 `Install-Lights.ps1` on the P3 with the Mini LAN address and its verified SSH

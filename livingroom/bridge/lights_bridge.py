@@ -21,11 +21,33 @@ PHOTO_STORIES = 5      # the screensaver's stories: three real, two Onion
 PHOTO_MAX = 30000      # the P3 reads at most 32 KB from this script
 LOOK = re.compile(r"[a-z0-9_]{1,40}")
 NAMES = frozenset(("Living room lamp", "living room TV light", "Living room ikea lamp"))
+# The two floor lamps beside the TV hold three colour bulbs each. The TV's
+# Lamps menu sets any of the six, a whole lamp, both lamps, or one place in
+# both lamps ("lamp top"). These are the only names it may send.
+LAMPS = ("Left lamp", "Right lamp")
+PLACES = ("top", "middle", "bottom")
+BULBS = tuple(f"{lamp} {place}" for lamp in LAMPS for place in PLACES)
+LAMP_NAMES = frozenset(BULBS) | frozenset(LAMPS) | {"the lamps"} | {"lamp " + place for place in PLACES}
+STOP = re.compile(r"[0-9a-fA-F]{6}|[2-9]\d{3}k")
 
 
 def validate(body):
-    if not isinstance(body, dict) or body.get("action") not in ("snapshot", "set", "ambient", "looks", "look", "photo"):
+    if not isinstance(body, dict) or body.get("action") not in (
+            "snapshot", "set", "ambient", "looks", "look", "photo", "gradient", "save"):
         raise ValueError("Unsupported light control")
+    if body["action"] == "save":
+        # The room as it is now, kept as a look. The name is made here.
+        if set(body) != {"action"}:
+            raise ValueError("Unsupported light control")
+        return None
+    if body["action"] == "gradient":
+        # A lamp's bulbs from top to bottom: colours, or a white ("2700k").
+        stops = body.get("stops")
+        if set(body) != {"action", "name", "stops"} or body["name"] not in (*LAMPS, "the lamps") \
+                or not isinstance(stops, list) or not 1 <= len(stops) <= 3 \
+                or not all(isinstance(stop, str) and STOP.fullmatch(stop) for stop in stops):
+            raise ValueError("Choose a lamp and its colours")
+        return {"name": body["name"], "gradient": [stop.lower() for stop in stops], "room": ROOM, "strict": True}
     if body["action"] == "photo":
         # One headline's picture, by its place in the list. A number only:
         # never an address, so the P3 cannot point the Mini anywhere.
@@ -42,10 +64,16 @@ def validate(body):
                 or not LOOK.fullmatch(body["name"]):
             raise ValueError("Choose a living-room look")
         return {"name": body["name"], "room": ROOM}
-    if set(body) - {"action", "name", "on", "brightness", "color", "color_temp"}:
+    if set(body) - {"action", "name", "names", "on", "brightness", "color", "color_temp"}:
         raise ValueError("Unsupported light control")
+    # `names` is the Lamps menu's: any of the six bulbs, picked one by one.
+    names = body.get("names")
+    if names is not None:
+        if "name" in body or not isinstance(names, list) or not 1 <= len(names) <= len(BULBS) \
+                or not all(isinstance(n, str) and n in LAMP_NAMES for n in names) or len(set(names)) != len(names):
+            raise ValueError("Choose a lamp bulb")
     name = body.get("name", "all")
-    if name != "all" and name not in NAMES:
+    if names is None and name != "all" and name not in NAMES and name not in LAMP_NAMES:
         raise ValueError("Choose a living-room light")
     patch = {k: body[k] for k in ("on", "brightness", "color", "color_temp") if k in body}
     if not patch:
@@ -60,6 +88,8 @@ def validate(body):
             raise ValueError("Invalid light colour")
     if name == "Living room ikea lamp" and set(patch) != {"on"}:
         raise ValueError("The IKEA lamp's plug only supports on/off")
+    if names is not None:
+        return dict(patch, names=list(names), room=ROOM, strict=True)
     return dict(patch, name=name, room=ROOM, strict=True)
 
 
@@ -122,6 +152,31 @@ def handle(body, call, fetch=None):
         result = call("/scenes?room=living%20room&guest=1", None)
         return {"ok": True, "looks": [{k: str(look[k])[:160] for k in ("name", "label", "desc") if k in look}
                 for look in (result if isinstance(result, list) else [])]}
+    if body["action"] == "save":
+        # "Lamps", then "Lamps 2", "Lamps 3": the first name no look has. The
+        # TV has no keyboard, and the phone can give the look a better name.
+        taken = {str(look.get("label", "")).lower() for look in (call("/scenes?room=living%20room&guest=1", None) or [])
+                 if isinstance(look, dict)}
+        label = next(label for label in ["Lamps"] + [f"Lamps {n}" for n in range(2, 60)] if label.lower() not in taken)
+        result = call("/presets/capture", {"label": label, "room": ROOM})
+        if not isinstance(result, dict) or not result.get("name"):
+            return {"ok": False, "error": "The look was not saved."}
+        return {"ok": True, "message": "Saved as " + label + ".", "name": str(result["name"])[:60], "label": label}
+    if body["action"] == "gradient":
+        result = call("/set", patch)
+        if not result.get("ok"):
+            return {"ok": False, "error": "One or more bulbs did not take the gradient. Refresh to check the room."}
+        return {"ok": True, "message": "Gradient accepted. Refreshing room state."}
+    if patch is not None and "names" in patch:
+        # One call for each name, side by side: a bulb takes about half a
+        # second, and six one after another is a slow wave down the lamps.
+        from concurrent.futures import ThreadPoolExecutor
+        rest = {k: v for k, v in patch.items() if k != "names"}
+        with ThreadPoolExecutor(max_workers=len(patch["names"])) as pool:
+            results = list(pool.map(lambda n: call("/set", dict(rest, name=n)), patch["names"]))
+        if not all(isinstance(r, dict) and r.get("ok") for r in results):
+            return {"ok": False, "error": "One or more bulbs did not accept the setting. Refresh to check the room."}
+        return {"ok": True, "message": "Light control accepted. Refreshing room state."}
     if patch is not None:
         result = call("/set", patch)
         if not result.get("ok"):
@@ -129,9 +184,15 @@ def handle(body, call, fetch=None):
             return {"ok": False, "error": "One or more lights did not accept the setting. Refresh to check the room."}
         return {"ok": True, "message": "Light control accepted. Refreshing room state."}
     result = call("/room?room=living%20room&guest=1", None)
+    seen = [light for light in result.get("lights", []) if isinstance(light, dict) and light.get("room") == ROOM]
+    # The six lamp bulbs ride beside the room's lights, in their own list and
+    # in their own order, so the TV's home row still shows three lights.
+    by_name = {light.get("name"): light for light in seen}
     return {"ok": True, "scene": result.get("scene"), "lights": [{k: light[k] for k in
             ("name", "room", "supports", "reachable", "on", "brightness", "color", "color_temp") if k in light}
-            for light in result.get("lights", []) if light.get("room") == ROOM and light.get("name") in NAMES]}
+            for light in seen if light.get("name") in NAMES],
+            "lamps": [{k: by_name[name][k] for k in ("name", "group", "reachable", "on", "brightness", "color", "color_temp")
+                       if k in by_name[name]} for name in BULBS if name in by_name]}
 
 
 def ambient(call):

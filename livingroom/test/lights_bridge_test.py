@@ -44,7 +44,93 @@ class ScopedBridge(unittest.TestCase):
             "screen": "private", "lights": [
                 {"name": "Bedroom bulb", "room": "bedroom", "on": True},
                 {"name": "Living room lamp", "room": "living room", "on": True, "id": "private"}]})
-        self.assertEqual(result, {"ok": True, "scene": None, "lights": [{"name": "Living room lamp", "room": "living room", "on": True}]})
+        self.assertEqual(result, {"ok": True, "scene": None, "lamps": [],
+                                  "lights": [{"name": "Living room lamp", "room": "living room", "on": True}]})
+
+    # The Lamps menu on the TV (Chris, 2026-10-11): the two floor lamps hold
+    # three colour bulbs each, and the menu sets any of the six.
+
+    def test_the_six_lamp_bulbs_ride_in_a_list_of_their_own(self):
+        bulb = lambda name, **more: dict({"name": name, "room": "living room", "group": name.rsplit(" ", 1)[0],
+                                          "on": True, "brightness": 70, "id": "private", "matter": {"node": 3}}, **more)
+        result = bridge.handle({"action": "snapshot"}, lambda path, body: {"lights": [
+            bulb("Right lamp bottom", color_temp=2700), bulb("Left lamp top", color="7a35ff"),
+            {"name": "Left lamp middle", "room": "bedroom", "on": True},
+            {"name": "Living room lamp", "room": "living room", "on": True}]})
+        self.assertEqual([light["name"] for light in result["lights"]], ["Living room lamp"],
+                         "the home row still shows the room's three lights, not nine")
+        self.assertEqual(result["lamps"], [
+            {"name": "Left lamp top", "group": "Left lamp", "on": True, "brightness": 70, "color": "7a35ff"},
+            {"name": "Right lamp bottom", "group": "Right lamp", "on": True, "brightness": 70, "color_temp": 2700}])
+        self.assertNotIn("private", json.dumps(result))
+
+    def test_a_lamp_name_is_one_of_a_closed_list(self):
+        self.assertEqual(bridge.validate({"action": "set", "name": "lamp top", "color": "FF3D7A"}),
+                         {"color": "FF3D7A", "name": "lamp top", "room": "living room", "strict": True})
+        self.assertEqual(bridge.validate({"action": "set", "names": ["Left lamp top", "Right lamp bottom"], "on": False}),
+                         {"on": False, "names": ["Left lamp top", "Right lamp bottom"], "room": "living room", "strict": True})
+        for body in ({"action": "set", "names": [], "on": True},
+                     {"action": "set", "names": "Left lamp top", "on": True},
+                     {"action": "set", "names": ["Left lamp top", "Left lamp top"], "on": True},
+                     {"action": "set", "names": ["Left lamp top", "Bedroom bulb"], "on": True},
+                     {"action": "set", "names": ["Left lamp top", "Living room lamp"], "on": True},
+                     {"action": "set", "names": [["Left lamp top"]], "on": True},
+                     {"action": "set", "names": ["Left lamp top"], "name": "all", "on": True},
+                     {"action": "set", "names": ["Left lamp top"]},
+                     {"action": "set", "names": ["Left lamp top"], "room": "bedroom", "on": True},
+                     {"action": "set", "name": "lamp side", "on": True}):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                bridge.validate(body)
+
+    def test_bulbs_picked_one_by_one_are_set_side_by_side(self):
+        seen = []
+        def call(path, body):
+            seen.append((path, body))
+            return {"ok": body["name"] != "Right lamp top"}
+        picked = ["Left lamp top", "Right lamp bottom"]
+        self.assertTrue(bridge.handle({"action": "set", "names": picked, "brightness": 40}, call)["ok"])
+        self.assertEqual(sorted(seen, key=lambda s: s[1]["name"]), [
+            ("/set", {"brightness": 40, "name": name, "room": "living room", "strict": True}) for name in picked])
+        self.assertFalse(bridge.handle({"action": "set", "names": ["Left lamp top", "Right lamp top"], "on": True}, call)["ok"],
+                         "one bulb that says no is not a yes")
+
+    def test_a_gradient_is_for_a_lamp_and_only_colours_or_whites(self):
+        seen = []
+        def call(path, body):
+            seen.append((path, body))
+            return {"ok": True}
+        self.assertTrue(bridge.handle({"action": "gradient", "name": "the lamps", "stops": ["1E5BFF", "5cc8ff", "2700k"]}, call)["ok"])
+        self.assertEqual(seen, [("/set", {"name": "the lamps", "gradient": ["1e5bff", "5cc8ff", "2700k"],
+                                          "room": "living room", "strict": True})])
+        for body in ({"action": "gradient", "name": "Left lamp top", "stops": ["ff0000"]},
+                     {"action": "gradient", "name": "all", "stops": ["ff0000"]},
+                     {"action": "gradient", "name": "Left lamp", "stops": []},
+                     {"action": "gradient", "name": "Left lamp", "stops": ["ff0000"] * 4},
+                     {"action": "gradient", "name": "Left lamp", "stops": ["red"]},
+                     {"action": "gradient", "name": "Left lamp", "stops": ["99999k"]},
+                     {"action": "gradient", "name": "Left lamp", "stops": [255]},
+                     {"action": "gradient", "name": "Left lamp", "stops": "ff0000"},
+                     {"action": "gradient", "name": "Left lamp", "stops": ["ff0000"], "room": "bedroom"},
+                     {"action": "gradient", "name": "Left lamp"}):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                bridge.validate(body)
+
+    def test_save_keeps_the_living_room_under_the_first_free_name(self):
+        seen = []
+        def call(path, body):
+            seen.append((path, body))
+            if body is None:
+                return [{"name": "living_room_movie", "label": "Movie"}, {"name": "living_room_lamps", "label": "lamps"},
+                        {"name": "living_room_lamps_2", "label": "Lamps 2"}]
+            return {"name": "living_room_lamps_3", "label": body["label"], "lights": {"private": 1}}
+        self.assertEqual(bridge.handle({"action": "save"}, call),
+                         {"ok": True, "message": "Saved as Lamps 3.", "name": "living_room_lamps_3", "label": "Lamps 3"})
+        self.assertEqual(seen[-1], ("/presets/capture", {"label": "Lamps 3", "room": "living room"}))
+        self.assertFalse(bridge.handle({"action": "save"}, lambda path, body: [] if body is None else {"error": "no"})["ok"])
+        for body in ({"action": "save", "label": "Bedtime"}, {"action": "save", "room": "bedroom"},
+                     {"action": "save", "name": "night"}):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                bridge.validate(body)
 
     def test_ambient_uses_fixed_read_paths_and_discards_private_fields(self):
         seen = []

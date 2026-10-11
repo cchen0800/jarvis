@@ -32,7 +32,7 @@ const opts = option('--opts', null);
 const binary = process.env.JARVIS_TEST_BROWSER || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
-export async function stage() {
+export async function stage({ lights: room } = {}) {
   if (!existsSync(binary)) throw new Error('Chrome was not found at ' + binary);
   const profile = mkdtempSync(join(tmpdir(), 'jarvis-games-'));
   const probe = net.createServer();
@@ -42,7 +42,8 @@ export async function stage() {
   await new Promise(done => probe.close(done));
   const browser = new Browser({ home: '', profile, port: cdpPort, headless: true, binary });
   // No light and no picture service is real here: the game needs neither.
-  const lights = { snapshot: async () => ({ ok: true, lights: [] }), set: async () => ({ ok: true }), looks: async () => ({ ok: true, looks: [] }), look: async () => ({ ok: true }) };
+  // A test of the lights page hands in a pretend room of its own.
+  const lights = room || { snapshot: async () => ({ ok: true, lights: [] }), set: async () => ({ ok: true }), looks: async () => ({ ok: true, looks: [] }), look: async () => ({ ok: true }) };
   const ambient = { snapshot: async () => ({ available: false }) };
   const app = createApp({ browser, lights, ambient, pairing: new Pairing() });
   app.server.listen(0, '127.0.0.1');

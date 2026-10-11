@@ -7,7 +7,7 @@ import { hostname, networkInterfaces } from 'node:os';
 import { isIPv4, isIPv6 } from 'node:net';
 import { catalog, groups, command, searchUrl } from './catalog.mjs';
 import { Browser, keys } from './browser.mjs';
-import { Lights, lightCommand, validateLight } from './lights.mjs';
+import { Lights, lightCommand, validateLight, validateGradient } from './lights.mjs';
 import { Ambient } from './ambient.mjs';
 import { LightSyncLauncher, MODES as LIGHTSYNC_MODES } from './lightsync.mjs';
 
@@ -666,7 +666,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         const state=await enqueue(()=>browser.status());
         // What this room can do, so the shared remote shows only real controls.
-        const features=['pairing','lights','looks','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(browser.volumeHasLevel?['volume_level']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[]),...(browser.selected && browser.media?['feed']:[]),...(existsSync(join(ROOT,'public','games','game.html'))?['games']:[]),...(browser.island && existsSync(join(ROOT,'public','games','island.html'))?['island']:[])];
+        const features=['pairing','lights','looks','lamps','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(browser.volumeHasLevel?['volume_level']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[]),...(browser.selected && browser.media?['feed']:[]),...(existsSync(join(ROOT,'public','games','game.html'))?['games']:[]),...(browser.island && existsSync(join(ROOT,'public','games','island.html'))?['island']:[])];
         const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
         const game=state.connected && state.url?gameAt(state.url,server.address().port):null;
         const atHome=state.connected && browser.home && state.url===browser.home;
@@ -701,6 +701,11 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
           const patch=validateLight(body);return respond(200,await lightWork(()=>lights.set(patch)));
         }
         if(path==='/api/looks/apply') return respond(200,await lightWork(()=>lights.look(body)));
+        // The Lamps menu on the TV: a gradient for a lamp, and the room kept as a look.
+        if(path==='/api/lights/gradient') {
+          const patch=validateGradient(body);return respond(200,await lightWork(()=>lights.gradient(patch)));
+        }
+        if(path==='/api/looks/save') return respond(200,await lightWork(()=>lights.save()));
         if(path==='/api/actions') {
           if(!Array.isArray(body?.actions) || !body.actions.length || body.actions.length>32) return respond(400,{error:'Send 1–32 controls.'});
           const actions=body.actions.map(validateAction); // Validate ALL before any side effect.

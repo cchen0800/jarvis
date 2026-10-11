@@ -97,6 +97,58 @@
         <button class="text-key refresh-key" id="lights-refresh">
           Refresh room
         </button>
+        <!-- The two floor lamps, every bulb: a card in the list above opens
+             this over the list, and Back closes it. A remote press cannot be
+             held, so every control is a button. app.js, "the lamps". -->
+        <div id="lamps-menu" class="lm-menu" hidden>
+          <div class="lm-heading">
+            <div>
+              <p class="eyebrow">Living room</p>
+              <h1>Lamps</h1>
+            </div>
+            <div class="row">
+              <button data-lm-all="on">All on</button
+              ><button data-lm-all="off">All off</button
+              ><button class="text-key" id="lm-close">Back to lights</button>
+            </div>
+          </div>
+          <div class="lm-main">
+            <div class="lm-stage">
+              <div class="lm-room" id="lm-room"></div>
+              <div class="lm-pick" id="lm-pick"></div>
+            </div>
+            <div class="lm-controls">
+              <div class="lm-what">
+                <div><strong id="lm-name"></strong><small id="lm-line"></small></div>
+                <button class="toggle" id="lm-power" aria-pressed="false" aria-label="Power">
+                  <span class="toggle-track" aria-hidden="true"></span>
+                </button>
+              </div>
+              <div>
+                <div class="lm-label">
+                  <span class="eyebrow">Brightness</span><output id="lm-level-now"></output>
+                </div>
+                <div class="lm-level" id="lm-level"></div>
+              </div>
+              <div>
+                <div class="lm-label"><span class="eyebrow">Colour</span></div>
+                <div class="lm-colours" id="lm-colours"></div>
+              </div>
+              <div>
+                <div class="lm-label"><span class="eyebrow">White</span></div>
+                <div class="lm-whites" id="lm-whites"></div>
+              </div>
+              <div>
+                <div class="lm-label"><span class="eyebrow">Gradients</span></div>
+                <div class="lm-grads" id="lm-grads"></div>
+              </div>
+              <div class="lm-foot">
+                <button id="lm-save">Save as look</button>
+                <p>OK picks a bulb. OK on another adds it.</p>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
       <section data-panel="more" hidden class="tv-page more-page">
         <div class="ambient-glow azure"></div>
