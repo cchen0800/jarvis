@@ -75,6 +75,12 @@ TRUST_UP, TRUST_DOWN = 1, 1
 AWAY_PIER, AWAY_HIDE, AWAY_FERRY = 1, 3, 7     # days away: waits at the pier, hides, leaves on the ferry
 EVENTS = ("dream", "visitor", "weather", "mischief", "town")
 WEATHERS = ("sun", "rain", "fog", "storm", "rainbow")
+# Chris, 2026-10-10: "remove the rain from the game". No day is wet: a night
+# picks from these, and sun has the days that rain and a storm had. A saved
+# island whose day was wet reads as sun. The TV page can still draw rain;
+# the rules never ask for it.
+DRY = ("sun", "sun", "sun", "fog", "rainbow")
+WET = ("rain", "storm")
 MISCHIEF = ("hat", "doormat", "scarf", "bucket")
 TOWN = ("stall", "arrival", "lanterns")
 STALLS_MAX = 8
@@ -159,6 +165,11 @@ class Refused(ValueError):
 
 
 # ------------------------------------------------------------ time
+
+def dry(weather: str) -> str:
+    """The day's weather with no rain in it: a wet day of an old save is sun."""
+    return "sun" if weather in WET else weather
+
 
 def play_date(now: dt.datetime) -> str:
     """The play date of `now`: a day starts at 03:00."""
@@ -615,7 +626,7 @@ def _event(isl: dict, player: str, p: dict, date: str) -> dict:
         met = sorted(p["hearts"]) or [plan_day(p["day"])["with"]]
         return {"kind": "visitor", "who": r.choice(met)}
     if kind == "weather":
-        return {"kind": "weather", "weather": isl["weather"]}
+        return {"kind": "weather", "weather": dry(isl["weather"])}
     if kind == "mischief":
         return {"kind": "mischief", "what": r.choice(MISCHIEF)}
     what = r.choice(TOWN)
@@ -750,7 +761,7 @@ def catch_up(isl: dict, now: dt.datetime) -> int:
     for n in range(1, nights + 1):
         date = last + dt.timedelta(days=n)
         ended = (date - dt.timedelta(days=1)).isoformat()
-        isl["weather"] = rng(isl, "island", 0, f"weather:{date}").choice(WEATHERS)
+        isl["weather"] = rng(isl, "island", 0, f"weather:{date}").choice(DRY)
         came = [player for player, p in isl["players"].items()
                 if p["date"] == ended and (p["today"] or {}).get("day") == p["day"] and (p["today"] or {}).get("pep")]
         for player, p in isl["players"].items():
@@ -1049,7 +1060,7 @@ def tv(isl: dict, now: dt.datetime) -> dict:
         smiskis.append({"id": player, "name": p["name"], "body": p["body"], "house": p["house"],
                         "wear": list(p["wear"]), "state": p["state"], "to": p["where"]})
     _together(isl, smiskis)
-    out = {"v": VERSION, "smiskis": smiskis, "named": named(isl), "weather": isl["weather"],
+    out = {"v": VERSION, "smiskis": smiskis, "named": named(isl), "weather": dry(isl["weather"]),
            "hill": hill(isl), "feast": feast(isl), "arrival": bool(isl["town"]["arrival"])}
     w = weekend(isl)
     if w:

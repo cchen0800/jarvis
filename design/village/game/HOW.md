@@ -1211,8 +1211,11 @@ else, so a caller never has to. `catch_up` answers how many nights ran.
 - **Which nights:** one for each play date from the day after `night` up to
   `play_date(now)`. A night runs for a player only if the player's `date`
   is the play date it closes, or older.
-- **Each night, island wide:** `weather` is rolled from `WEATHERS` with
-  `rng(isl, "island", 0, "weather:<date>")`.
+- **Each night, island wide:** `weather` is rolled from `DRY` (sun three
+  times in five, fog, rainbow) with `rng(isl, "island", 0, "weather:<date>")`.
+  No day is wet: Chris, 2026-10-10, "remove the rain from the game". A save
+  from a wet day reads as sun (`dry()`), in the TV message and in the
+  night's news. `WEATHERS` still lists every word the TV page can draw.
 - **Each night, per player** (`_night`): timers that ended by 03:00 end,
   needs fall to 03:00, and a walk still going ends (it walks home).
 - **A care day** means `step` is `care` at the night: `away` 0, `trust` +
