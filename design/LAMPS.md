@@ -180,6 +180,33 @@ directly, with no cloud. It is the local way to these bulbs, built on
 The Arch lamp is cloud only too, so it plays Govee's scene like the lamp
 bulbs.
 
+## Effects on the lamps
+
+The Intercom's effects (confetti, fireworks, hearts, balloons, the sounds,
+the chime of a message) play a short light pattern in the room, on the same
+beat as the TV (`homectl/fxlights.py`). Since 2026-10-10 the lamp bulbs play
+it too, over the Matter link.
+
+A pattern is a list of hits: a colour at full brightness, then a fall to a
+glow. A fast light takes every hit and five steps of each fall. A lamp bulb
+cannot. One change takes it about 0.4 seconds, so:
+
+- **Each bulb has a feeder of its own.** It sends one change, waits for the
+  answer, then sends the next. A bulb that falls behind skips to the newest
+  hit.
+- **Hits closer than 0.3 seconds are one hit.** A firework's white flash and
+  its colour 0.09 seconds later reach a bulb as one hit, in the colour.
+- **A fast pattern is dealt out lamp by lamp.** In confetti the left lamp
+  takes one hit and the right lamp the next, so the room flashes on every
+  beat and each bulb has time to fade.
+- **The bulb fades by itself.** After a hit the bulb is sent one change: go
+  to a glow over this many seconds.
+- **A lamp is one colour at a time.** Its three bulbs take the same hits.
+- **The room is put back after every bulb has answered.** A change that
+  lands after the old look is back would stay.
+
+The Arch lamp is on Govee's cloud only, so it does not play in an effect.
+
 ## The plug
 
 One floor lamp is on the TP-Link smart plug ("Living room ikea lamp"). The
@@ -210,13 +237,15 @@ The simulated room has the six bulbs whether or not the Govee account does.
 - `data/lamps.json`: the two lamps, the six bulbs, where each sits, each id.
 - `homectl/lamps.py`: reads that file. "Left lamp" means three bulbs.
 - `homectl/wallshow.py`: the shows and the runner.
+- `homectl/fxlights.py`: the effects' light patterns, and a bulb's feeder.
 - `homectl/lights.py`, "the lamps' power": the plug rules.
 - `homectl/scenes.py`: what each living room look does with the lamps.
 - `web/remote.js`, `rowsOf` and "the shows": the phone.
 - `web/room.html`: the simulated wall.
 - `tools/lamps_setup.py`: which bulb is where.
 - Tests: `tests/test_the_floor_lamps_are_two_lamps.py`,
-  `tests/test_the_living_room_wall_puts_on_a_show.py`.
+  `tests/test_the_living_room_wall_puts_on_a_show.py`,
+  `tests/test_an_effect_plays_on_the_lamps.py`.
 
 ## Not built
 

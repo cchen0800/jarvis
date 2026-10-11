@@ -249,6 +249,10 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   bulb's own moving scene instead (one call, then the bulb moves by itself),
   and gives it a steady colour when the show ends. Never fix it with faster
   cloud calls: Govee stops answering after ten a minute for a light.
+- **An effect (fireworks, confetti) plays on the lamps too.**
+  `homectl/fxlights.py` feeds each bulb one change at a time and deals a
+  fast pattern out lamp by lamp. Keep it that way: a pattern sent to a bulb
+  step by step is the flood that stops it answering.
 - **Look at a show without the room.** `preview_start remote-preview`, then
   `/room-sim#living` draws the wall from what the lights were sent.
 - **A show is not a reason to touch the TV.** It moves lights only.

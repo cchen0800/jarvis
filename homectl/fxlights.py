@@ -13,10 +13,16 @@ The rules every borrower of the lights keeps:
 
 - The room is remembered first and put back after (express._snapshot and
   _restore), and a light Chris set by hand in the middle stays his.
-- Only lights on the local network play. A cloud light takes a second per
-  change, and Govee stops answering a light that gets many changes in a
+- Only lights the Mini reaches directly play. A cloud light takes a second
+  per change, and Govee stops answering a light that gets many changes in a
   minute (the living room lamp did, 2026-10-03). Such a light is never
   touched here.
+- A floor lamp bulb plays over Matter (homectl/matter.py), and it is slow:
+  one change takes it about 0.4 seconds, and a bulb sent the next change
+  before it answered stops answering at all. So a bulb has a feeder of its
+  own that sends one change and waits. Hits too close for a bulb are made
+  one hit, fast patterns are dealt out lamp by lamp, and a bulb that falls
+  behind skips to the newest hit. The bulb fades itself after a hit.
 - A light that does not answer in half a second is left out: a light that
   cannot be read cannot be put back.
 - One pattern per room at a time, and none while a light show or light sync
@@ -29,12 +35,18 @@ from __future__ import annotations
 import threading
 import time
 
-from . import config, devmode, express, lan, lights, lightshow, wallshow
+from . import config, devmode, express, lan, lights, lightshow, matter, wallshow
 
 ROOM = {"bedroom": config.DEFAULT_ROOM, "living": config.LIVING_ROOM}
 FLOOR = 14             # where a hit falls to, in percent
 FALL_STEPS = 5
 SNAPSHOT_WAIT_S = 0.5
+BULB_STEP_S = 0.45     # a lamp bulb answers one change in about 0.4 s
+BULB_MERGE_S = 0.3     # hits closer than this are one hit to a bulb
+BULB_SPLIT_S = 0.7     # hits closer than this are dealt out lamp by lamp
+BULB_LEAD_S = 0.15     # a bulb is sent its hit this much early
+BULB_MISSES = 2        # unanswered changes before a bulb is left alone
+BULB_REST_S = 3.0      # how long the end waits for the bulbs' last answers
 
 LOUD = ("ff2d55", "ffd60a", "1a8ed2", "30d158", "bf5af2", "ff9f0a", "64d2ff", "ff375f")
 BALLOONS = ("ff5f6d", "ffc371", "47c9af", "5b8def", "c86dd7")
@@ -79,11 +91,18 @@ STOP_WAIT_S = 4.0      # how long a stop waits for the lights to be put back
 
 
 def targets(room: str) -> list[dict]:
-    """The lights of this room that can keep up: on the local network, or
-    any light at all in the simulator."""
+    """The lights of this room that can keep up: on the local network,
+    paired over Matter, or any light at all in the simulator."""
     fake = devmode.faking("lights")
     return [t for t in lights.inventory(room=ROOM[room])
-            if t.get("driver") != "kasa" and (fake or t.get("transport") == "lan")]
+            if t.get("driver") != "kasa"
+            and (fake or t.get("transport") == "lan" or _bulb(t, fake))]
+
+
+def _bulb(target: dict, fake: bool) -> bool:
+    """A light the Mini reaches over Matter only: a floor lamp bulb."""
+    node = target.get("matter")
+    return bool(node) and not fake and target.get("transport") != "lan" and node.get("available", True)
 
 
 def _snapshot(names: list[str]) -> dict:
@@ -158,9 +177,82 @@ def timeline(pattern: list[tuple[float, str, int, float]]) -> list[tuple[float, 
     return steps
 
 
+def bulb_hits(pattern: list[tuple[float, str, int, float]]) -> list[tuple[float, str, int, float]]:
+    """A pattern as a lamp bulb can play it. Hits closer than a bulb can
+    take become one hit: it keeps the first one's time, the last one's
+    colour and fall, and the brightest level. A firework's white flash and
+    its colour 0.09 seconds later are one hit, in the colour."""
+    out: list[tuple[float, str, int, float]] = []
+    for at, colour, level, fall in sorted(pattern):
+        if out and at - out[-1][0] < BULB_MERGE_S:
+            out[-1] = (out[-1][0], colour, max(out[-1][2], level), fall)
+        else:
+            out.append((at, colour, level, fall))
+    return out
+
+
+def deal(hits: list, lamps: list[str]) -> dict[str, list]:
+    """Which hits each lamp plays. A slow pattern goes to every lamp whole.
+    A fast one is dealt out, one hit to each lamp in turn, so the room
+    flashes on every beat and each bulb has time to fade between its own."""
+    gaps = [b[0] - a[0] for a, b in zip(hits, hits[1:])]
+    if len(lamps) < 2 or not gaps or min(gaps) >= BULB_SPLIT_S:
+        return {lamp: list(hits) for lamp in lamps}
+    return {lamp: hits[i::len(lamps)] for i, lamp in enumerate(lamps)}
+
+
+def _follow(target: dict, hits: list, t0: float, saved: dict, halt: threading.Event) -> None:
+    """Feed one lamp bulb its hits: one change, then its answer, then the
+    next. The bulb sets the pace, so it is never sent more than it can take."""
+    node, misses, i = target["matter"], 0, 0
+    try:
+        while i < len(hits):
+            # A bulb that fell behind plays the newest hit that is due.
+            while i + 1 < len(hits) and t0 + hits[i + 1][0] - BULB_LEAD_S <= time.time():
+                i += 1
+            at, colour, level, fall = hits[i]
+            if halt.wait(max(0.0, t0 + at - BULB_LEAD_S - time.time())):
+                return
+            if _his(target, saved):
+                return
+            answered = matter.both(node, lights.parse_colour(colour), level)
+            i += 1
+            # The fall: one change, and the bulb fades by itself. Only when
+            # there is time for its answer before the bulb's next hit.
+            free = (t0 + hits[i][0] - BULB_LEAD_S - time.time()) if i < len(hits) else fall + BULB_STEP_S
+            if answered and free >= BULB_STEP_S and not halt.is_set():
+                answered = matter.brightness(node, max(1, min(level, FLOOR)),
+                                             fade_s=max(0.1, min(fall, free - BULB_STEP_S + 0.1)))
+                if i >= len(hits):
+                    halt.wait(max(0.0, t0 + at + fall - time.time()))     # the last fade plays out
+            misses = 0 if answered else misses + 1
+            if misses >= BULB_MISSES:
+                return       # it stopped answering: more changes would only pile up
+    except Exception:
+        pass
+    finally:
+        # A light he set by hand in the middle is his: send his look once more.
+        if _his(target, saved):
+            _give_back(target)
+
+
+def _put_back(saved: dict) -> None:
+    """Each light back to its look, side by side: a lamp bulb takes half a
+    second, and six of them one after another is a slow wave down the room."""
+    jobs = [threading.Thread(target=express._restore, args=({name: look},), daemon=True)
+            for name, look in saved.items()]
+    for job in jobs:
+        job.start()
+    for job in jobs:
+        job.join(10)
+
+
 def _run(room: str, chosen: list[dict], saved: dict, steps: list, fake: bool,
-         halt: threading.Event | None = None) -> None:
+         halt: threading.Event | None = None, pattern: list | None = None) -> None:
     halt = halt or threading.Event()
+    bulbs = [t for t in chosen if _bulb(t, fake)] if pattern else []
+    chosen = [t for t in chosen if not any(t is b for b in bulbs)]
+    feeders: list[threading.Thread] = []
     try:
         for t in chosen:
             if t.get("transport") == "lan" and not fake:
@@ -169,6 +261,13 @@ def _run(room: str, chosen: list[dict], saved: dict, steps: list, fake: bool,
                 except Exception:
                     pass
         t0 = time.time()
+        if bulbs:
+            lamp = lambda t: t.get("group") or t["name"]     # noqa: E731
+            dealt = deal(bulb_hits(pattern), sorted({lamp(t) for t in bulbs}))
+            feeders = [threading.Thread(target=_follow, args=(t, dealt[lamp(t)], t0, saved, halt),
+                                        daemon=True, name=f"fx-bulb-{t['name']}") for t in bulbs]
+            for f in feeders:
+                f.start()
         mine = list(chosen)
         for at, colour, level in steps:
             wait = t0 + at - time.time()
@@ -186,8 +285,20 @@ def _run(room: str, chosen: list[dict], saved: dict, steps: list, fake: bool,
         # One he set during the last step is seen only here.
         for t in [t for t in mine if _his(t, saved)]:
             _give_back(t)
+        # The bulbs' last fade ends a little after the fast lights' last step.
+        for f in feeders:
+            f.join(max(0.0, t0 + (steps[-1][0] if steps else 0.0) + BULB_STEP_S - time.time()))
     finally:
-        express._restore(saved)
+        if feeders:
+            # No change of the pattern may land on top of the look put back:
+            # wait for each bulb's answer first.
+            halt.set()
+            end = time.time() + BULB_REST_S
+            for f in feeders:
+                f.join(max(0.0, end - time.time()))
+            _put_back(saved)
+        else:
+            express._restore(saved)
         with _lock:
             if _busy.get(room) is threading.current_thread():
                 _busy.pop(room, None)
@@ -226,13 +337,13 @@ def prepare(room: str, name: str):
     if not chosen:
         with _lock:
             _busy.pop(room, None)
-        return no("no light in this room is on the local network")
+        return no("no light in this room answers the Mini directly")
     steps = timeline(pattern)
     read_at = time.time()
 
     def start() -> dict:
         halt = threading.Event()
-        thread = threading.Thread(target=_run, args=(room, chosen, saved, steps, fake, halt),
+        thread = threading.Thread(target=_run, args=(room, chosen, saved, steps, fake, halt, pattern),
                                   daemon=True, name=f"fx-lights-{room}")
         with _lock:
             # Stop was pressed after the room was read and before this: the
