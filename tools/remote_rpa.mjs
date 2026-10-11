@@ -272,6 +272,29 @@ async function slideVolume(page, touch, dy, {lift = true} = {}) {
   return {shownIn, before, during, x, y: y - dy};
 }
 const volumeUp = page => page.evaluate(() => !document.querySelector('#vol-pop').hidden);
+// Where a level sits on the slider's track: the page's own table (VOL_CURVE),
+// read from its code so the two cannot drift. 0 to 30 has most of the track.
+const VOL_CURVE = JSON.parse(readFileSync(join(ROOT, 'web/remote.js'), 'utf8').match(/const VOL_CURVE = (\[\[.*?\]\]);/)[1].replace(/ \./g, ' 0.'));
+function volAlong(x, from, to) {
+  const last = VOL_CURVE.length - 1;
+  x = Math.max(VOL_CURVE[0][from], Math.min(VOL_CURVE[last][from], x));
+  for (let i = 1; i <= last; i++) {
+    const a = VOL_CURVE[i - 1], b = VOL_CURVE[i];
+    if (x <= b[from]) return a[to] + (x - a[from]) / (b[from] - a[from]) * (b[to] - a[to]);
+  }
+  return VOL_CURVE[last][to];
+}
+// The level a slide of `px` ends on, from `level`, on the 184 px track.
+const slidTo = (level, px) => Math.round(volAlong(volAlong(level, 0, 1) + px / 184, 1, 0));
+// One touch on plus or minus, held for `ms`.
+async function pressVolume(page, touch, id, ms = 60) {
+  const b = await page.locator(id).boundingBox();
+  await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: b.x + b.width / 2, y: b.y + b.height / 2}]});
+  await sleep(ms);
+  await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  return Number(await page.locator('#vol-num').textContent());
+}
 // One touch on a part of the page that is no button, so it presses nothing.
 async function tapBlank(page) {
   const at = await page.evaluate(() => {
@@ -414,11 +437,11 @@ async function phoneRoom(browser, room, path, dark = false) {
     ok(await page.locator('#dock [data-key="volume_up"], #dock [data-key="volume_down"]').count() === 0, 'the dock has no plus or minus');
     const had = await tvLevel();
     let from = posts.length;
-    // 46 px is a quarter of the track: 25 of 100.
+    // 46 px, less the 6 px a finger may wander: 40 px of the 184 px track.
     const up = await slideVolume(page, touch, 46);
     ok(up.shownIn < 250, 'the slider is up as the finger lands on the volume key', `${up.shownIn} ms`);
     ok(Number(up.before) === had, 'it opens on the TV\'s own level', `phone ${up.before}, TV ${had}`);
-    const want = had + Math.round((46 - 6) / 184 * 100);
+    const want = slidTo(had, 46 - 6);
     ok(Math.abs(Number(up.during) - want) <= 1, 'a slide moves the level by how far the finger went', `${up.before} to ${up.during}, wanted ${want}`);
     await shot('0-volume');
     let t0 = Date.now(), now = had;
@@ -438,6 +461,25 @@ async function phoneRoom(browser, room, path, dark = false) {
     t0 = Date.now();
     while (Date.now() - t0 < 3000 && (now = await tvLevel()) !== down) await sleep(40);
     ok(now === down, 'and the TV follows down', `TV ${now}, phone ${down}`);
+    // The track is not even: 0 to 30 has almost three quarters of it, so
+    // the levels a room is used at are easy to hit.
+    ok(slidTo(0, 132) === 30 && slidTo(10, 44) === 20 && slidTo(30, 52) === 100,
+      'up to 30 a level is about 4.4 px of slide', `132 px from 0 ends on ${slidTo(0, 132)}, 44 px from 10 on ${slidTo(10, 44)}, 52 px from 30 on ${slidTo(30, 52)}`);
+    // Plus and minus on the slider: one level a press, and no slide.
+    const b = await page.locator('#vol-pop').boundingBox(), vw = page.viewportSize();
+    ok(b.y >= 0 && b.y + b.height <= vw.height && b.x >= 0 && b.x + b.width <= vw.width, 'the slider with plus and minus fits on the screen',
+      `${Math.round(b.y)} to ${Math.round(b.y + b.height)} of ${vw.height} px`);
+    const one = await pressVolume(page, touch, '#vol-more');
+    const two = await pressVolume(page, touch, '#vol-more');
+    ok(one === down + 1 && two === down + 2, 'plus moves the level up by one a press', `${down}, ${one}, ${two}`);
+    const less = await pressVolume(page, touch, '#vol-less');
+    ok(less === down + 1, 'minus moves it down by one', `${two} to ${less}`);
+    t0 = Date.now();
+    while (Date.now() - t0 < 3000 && (now = await tvLevel()) !== less) await sleep(40);
+    ok(now === less, 'and the TV ends on that level', `TV ${now}, phone ${less}`);
+    const held = await pressVolume(page, touch, '#vol-more', 1100);
+    ok(held >= less + 4 && held <= less + 8, 'a held plus goes on, about seven levels a second', `${less} to ${held} in 1.1 s`);
+    ok(await volumeUp(page), 'the slider stays up while plus and minus are used');
     // A touch anywhere else puts it away.
     await tapBlank(page);
     await sleep(300);
@@ -467,6 +509,11 @@ async function phoneRoom(browser, room, path, dark = false) {
       await sleep(600);
       const pressed = (posts.slice(from).join(' ').match(/volume_up/g) || []).length;
       ok(pressed === 4 && keys.during === '', 'with no number for the volume, a slide presses the key: 4 for 56 px', `${pressed} presses, shown "${keys.during}"`);
+      from = posts.length;
+      await pressVolume(page, touch, '#vol-less');
+      await sleep(600);
+      const lowered = (posts.slice(from).join(' ').match(/volume_down/g) || []).length;
+      ok(lowered === 1, 'and minus presses the key once', `${lowered} presses`);
       await tapBlank(page);
       keysOnly = false;
       await sleep(3400);

@@ -472,10 +472,13 @@
 <div id="credit" class="credit" hidden><strong id="credit-title"></strong><span id="credit-line"></span><span id="credit-tv" class="tv-line"></span></div>
 <!-- The volume slider. It opens over the dock's volume key the moment the
      key is touched, and the same touch can slide it. A slide moves the level
-     by how far the finger travels: it never jumps to where the finger is. -->
+     by how far the finger travels: it never jumps to where the finger is.
+     Plus and minus move it one level, and go on while they are held. -->
 <div id="vol-pop" class="vol-pop" hidden>
   <span class="vol-num" id="vol-num" aria-hidden="true"></span>
+  <button type="button" class="vol-step" id="vol-more" aria-label="Volume up"><svg class="ic s20" aria-hidden="true"><use href="#i-plus"/></svg></button>
   <div class="vol-track" id="vol-track" role="slider" tabindex="-1" aria-label="Volume" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="vol-fill" id="vol-fill"></i></div>
+  <button type="button" class="vol-step" id="vol-less" aria-label="Volume down"><svg class="ic s20" aria-hidden="true"><use href="#i-minus"/></svg></button>
   <button type="button" class="vol-mute" id="vol-mute" aria-label="Mute"><svg class="ic s22" aria-hidden="true"><use href="#i-mute"/></svg></button>
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden><span class="glass"><svg class="ic s16 heavy accent" aria-hidden="true"><use href="#i-check"/></svg><span id="toast-text"></span></span></div>

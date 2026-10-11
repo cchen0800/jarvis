@@ -462,6 +462,9 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 /* A TV whose volume only moves a step at a time has no level to show: the
    slider is then a thumb in the middle that follows the finger. */
 .vol-pop.steps .vol-fill { background: rgba(255, 255, 255, .5); }
+/* Plus over the track and minus under it: one level a press. */
+.vol-step { flex: none; width: 52px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center; color: var(--ink); background: rgba(255, 255, 255, .1); touch-action: none; }
+.vol-step:active, .vol-step.is-pressed { background: rgba(255, 255, 255, .26); }
 .vol-mute { width: 52px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: var(--ink); background: rgba(255, 255, 255, .1); }
 .vol-mute[aria-pressed="true"] { background: var(--white); color: var(--dark); }
 

@@ -1298,6 +1298,11 @@
   // ends where the thumb stopped and never works through the ones between.
   // Where the room has only the keys, the slide presses them: one press for
   // every 14 px of travel.
+  //
+  // The track is not even. A room is listened to between 0 and 30, so those
+  // levels get almost three quarters of the track (4.4 px a level), and the
+  // loud end that is hardly used gets what is left. Plus and minus on the
+  // slider move one level a press.
   const volKey = $('#vol-key'), volPop = $('#vol-pop'), volTrack = $('#vol-track');
   const VOL_TRAVEL = 184;       // px of travel for the whole range: the track's height
   const VOL_SLACK = 6;          // px a finger may wander before it is a slide
@@ -1306,6 +1311,20 @@
   const VOL_FRESH_MS = 10000;   // a level older than this is asked again before it is changed
   const VOL_WAIT_MS = 1200;     // the longest a slide waits for that answer
   const VOL_LINGER_MS = 2600;   // how long the slider stays up after the last touch
+  // Where a level sits on the track: [level out of 100, share of the track from the bottom].
+  const VOL_CURVE = [[0, 0], [30, .72], [50, .86], [100, 1]];
+  // Read the curve one way or the other: 0 is the level, 1 is the share.
+  function volAlong(x, from, to) {
+    const last = VOL_CURVE.length - 1;
+    x = Math.max(VOL_CURVE[0][from], Math.min(VOL_CURVE[last][from], x));
+    for (let i = 1; i <= last; i++) {
+      const a = VOL_CURVE[i - 1], b = VOL_CURVE[i];
+      if (x <= b[from]) return a[to] + (x - a[from]) / (b[from] - a[from]) * (b[to] - a[to]);
+    }
+    return VOL_CURVE[last][to];
+  }
+  const volShare = (level, max) => volAlong(level / max * 100, 0, 1);
+  const volLevelAt = (share, max) => volAlong(share, 1, 0) / 100 * max;
   const volUi = {open: false, touch: null, timer: 0, held: 0};
   const volOf = r => st[r.key].vol || (st[r.key].vol = {level: null, max: 100, at: 0, muted: null,
     setAt: 0, want: null, flying: false, reading: null, unsure: false, was: null, doubt: 0});
@@ -1319,7 +1338,7 @@
     const v = vol(), numbered = volHasLevel(), t = volUi.touch;
     volPop.classList.toggle('steps', !numbered);
     // With no number the fill is a thumb in the middle that follows the finger.
-    const share = numbered ? (v.level == null ? 0 : v.level / v.max)
+    const share = numbered ? (v.level == null ? 0 : volShare(v.level, v.max))
       : Math.max(.06, Math.min(1, .5 + (t ? t.steps : 0) * .04));
     $('#vol-fill').style.transform = `scaleY(${share.toFixed(3)})`;
     $('#vol-num').textContent = numbered && v.level != null ? String(v.level) : '';
@@ -1425,10 +1444,11 @@
       volRead(r);
     } finally { v.flying = false; if (v.want != null && !v.unsure) volPump(r); }
   }
-  // A slide, as a level: where the level was when the finger landed, plus
-  // the travel since.
+  // A slide, as a level: the place on the track of the level the finger
+  // landed on, plus the travel since.
   function volSlide(t) {
-    if (t.base != null) volTarget(t.base + t.dy / VOL_TRAVEL * vol().max);
+    const max = vol().max;
+    if (t.base != null) volTarget(volLevelAt(volShare(t.base, max) + t.dy / VOL_TRAVEL, max));
   }
   // A slide, as key presses, for a room with no number.
   function volSteps(t) {
@@ -1528,10 +1548,17 @@
     volTarget(v.level + by);
     return true;
   }
+  // Plus and minus: one level, or one press of the key where the room has no number.
+  function volNudge(by) {
+    volLinger();
+    if (!volBump(by)) send({type: 'key', key: by > 0 ? 'volume_up' : 'volume_down'});
+  }
+  onPress($('#vol-more'), () => volNudge(1), true);
+  onPress($('#vol-less'), () => volNudge(-1), true);
   tapsOnDown.add(volKey);
   if (BUZZ) arm(volKey);
   volKey.addEventListener('pointerdown', e => { haptic(); volDown(e, true); });
-  volPop.addEventListener('pointerdown', e => { if (!e.target.closest('#vol-mute')) volDown(e, false); });
+  volPop.addEventListener('pointerdown', e => { if (!e.target.closest('#vol-mute, .vol-step')) volDown(e, false); });
   for (const n of [volKey, volPop]) {
     n.addEventListener('pointermove', volMove);
     for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) n.addEventListener(t, volUp);

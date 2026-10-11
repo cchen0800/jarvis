@@ -320,14 +320,36 @@ class ThePhonePageTests(unittest.TestCase):
         self.page = (ROOT / "web" / "remote.html").read_text()
         self.code = (ROOT / "web" / "remote.js").read_text()
 
-    def test_one_volume_key_and_no_plus_or_minus(self) -> None:
+    def test_one_volume_key_on_the_dock_and_plus_and_minus_on_the_slider(self) -> None:
         dock = self.page[self.page.index('id="dock"'):]
         dock = dock[:dock.index("</section>")]
         self.assertIn('id="vol-key"', dock)
         self.assertNotIn('data-key="volume_up"', self.page)
         self.assertNotIn('data-key="volume_down"', self.page)
-        for part in ('id="vol-pop"', 'id="vol-track"', 'role="slider"', 'id="vol-mute"'):
-            self.assertIn(part, self.page)
+        pop = self.page[self.page.index('id="vol-pop"'):]
+        pop = pop[:pop.index("</div>\n<div")]
+        for part in ('id="vol-track"', 'role="slider"', 'id="vol-mute"', 'id="vol-more"', 'id="vol-less"'):
+            self.assertIn(part, pop)
+        self.assertNotIn("vol-more", dock)
+        # Plus sits over the track and minus under it.
+        self.assertLess(pop.index('id="vol-more"'), pop.index('id="vol-track"'))
+        self.assertLess(pop.index('id="vol-track"'), pop.index('id="vol-less"'))
+
+    def test_plus_and_minus_do_not_start_a_slide(self) -> None:
+        self.assertIn("closest('#vol-mute, .vol-step')", self.code)
+        self.assertIn("onPress($('#vol-more'), () => volNudge(1), true)", self.code)
+        self.assertIn("onPress($('#vol-less'), () => volNudge(-1), true)", self.code)
+
+    def test_the_levels_up_to_30_get_most_of_the_track(self) -> None:
+        import json, re
+        knots = json.loads(re.search(r"const VOL_CURVE = (\[\[.*?\]\]);", self.code).group(1).replace(" .", " 0."))
+        self.assertEqual(knots[0], [0, 0])
+        self.assertEqual(knots[-1], [100, 1])
+        for a, b in zip(knots, knots[1:]):
+            self.assertLess(a[0], b[0])
+            self.assertLess(a[1], b[1])
+        share = dict(map(tuple, knots))
+        self.assertGreaterEqual(share[30], 0.7)
 
     def test_the_slider_sits_outside_the_glass(self) -> None:
         # A blurred panel is the box a fixed element is placed in, so a
