@@ -32,8 +32,10 @@ for "really vivid and cool light animations".
   has none. Chris is to look for the switch (a bulb's page, the gear).
 - **Each bulb has 63 moving scenes built in**, and one call starts one. That
   is how a lamp animates without the local network.
-- **Two of the six were off the Wi-Fi** that evening: the app's "Govee Smart
-  Bulb 4" and one of its two "Govee Smart Bulb 3".
+- **Two of the six were off the Wi-Fi** that evening: the bottom bulb of
+  each lamp (the app's "Govee Smart Bulb 4" and one of its two "Govee Smart
+  Bulb 3"). They shine warm white and take no command. The other four have
+  their ids in `data/lamps.json`, from Chris's photo of the six colours.
 
 ## Setting the bulbs up
 
@@ -41,8 +43,8 @@ for "really vivid and cool light animations".
 2. Look for **LAN Control** in a bulb's settings and switch it on if it is
    there.
 3. `tools/lamps_setup.py` lights each bulb its own colour: red, yellow,
-   green, cyan, blue, magenta. It needs no deploy: it talks to Govee from
-   any machine that has the key.
+   green, cyan, blue, magenta. Run it on the Mini: the laptop has no Govee
+   key.
 4. Chris says which colour is where, each lamp from top to bottom. A bulb
    that did not light is "dark".
 5. `tools/lamps_setup.py --seen "red dark green, cyan magenta dark"` writes

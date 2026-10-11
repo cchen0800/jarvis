@@ -103,7 +103,14 @@ class TwoLampsOfThreeTests(_DarkRoom):
     def test_the_file_and_the_rooms_agree(self) -> None:
         self.assertEqual([b["name"] for b in lamps.bulbs()], LEFT + RIGHT)
         self.assertTrue(all(config.room_of(b["name"]) == LIVING for b in lamps.bulbs()))
-        self.assertFalse(lamps.placed(), "no bulb has an id until tools/lamps_setup.py writes one")
+        # tools/lamps_setup.py writes a bulb's id once Chris has said where
+        # the bulb is. No two places hold one bulb, and each id names its place.
+        ids = [b["device"] for b in lamps.bulbs() if b["device"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(lamps.placed(), len(ids) == 6)
+        for b in lamps.bulbs():
+            if b["device"]:
+                self.assertEqual(config.DEVICE_NAMES[b["device"].upper()], b["name"])
 
 
 class ThePlugIsTheLampsPowerTests(_DarkRoom):
@@ -229,9 +236,10 @@ class WhichBulbIsWhereTests(unittest.TestCase):
             self.tool.write(self.tool.place(found, "red green blue, yellow cyan magenta"))
         before, after = json.loads(config.LAMPS_FILE.read_text()), json.loads(copy.read_text())
         self.assertEqual(after["lamps"][1]["bulbs"][2]["device"], "06:AA:BB:CC:DD:EE:FF:00")
-        for lamp in after["lamps"]:
-            for bulb in lamp["bulbs"]:
-                bulb["device"] = None
+        for found in (before, after):
+            for lamp in found["lamps"]:
+                for bulb in lamp["bulbs"]:
+                    bulb["device"] = None
         self.assertEqual(before, after)
 
 

@@ -25,7 +25,9 @@ from tests import support  # must precede actuator imports  # noqa: F401
 from homectl import cloud, config, lights
 
 CMDS = ["turn", "brightness", "color", "colorTem"]
-STRIP, ARCH, BULB = "2B:BA:CC:AC:81:C6:53:40", "0B:76:D4:13:68:47:CC:2E", "1B:EA:68:EE:8F:18:90:C4"
+# The bulb's id is a pretend one: a real bulb's id has a place in
+# data/lamps.json, and that place would give it a lamp's name here.
+STRIP, ARCH, BULB = "2B:BA:CC:AC:81:C6:53:40", "0B:76:D4:13:68:47:CC:2E", "AA:00:68:EE:8F:18:90:C4"
 OLD = [{"deviceName": "RGBIC TV Backlight", "model": "H6168", "device": STRIP, "supportCmds": CMDS},
        {"deviceName": "Living room lamp", "model": "H6008", "device": ARCH, "supportCmds": CMDS}]
 
