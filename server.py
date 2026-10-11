@@ -58,6 +58,7 @@ from homectl import feeder
 from homectl import livingtv
 from homectl import devices
 from homectl import rtc
+from homectl import lampthemes
 from homectl import remote_scenes
 from homectl import fx as fx_mod
 from homectl import island as island_mod, island_store, island_live, island_town, island_friends as island_friends_mod
@@ -239,6 +240,8 @@ REMOTE_PATHS = frozenset({
     "/feeder", "/feeder/history",
     "/fx", "/fx/stop", "/intercom",   # to the living room TV only
     "/wallshow", "/wallshow/stop",    # a light show on the living room wall
+    # Themes for the two floor lamps. They hold living room bulbs only.
+    "/lamps/themes", "/lamps/themes/save", "/lamps/themes/apply", "/lamps/themes/delete",
     "/photo",                 # a wallpaper's colours; the photo hosts only
     "/rtc/offer", "/rtc/status",      # the Wi-Fi line, living room presses only
 })
@@ -7180,6 +7183,8 @@ ROUTES = {
                         refresh=q.get("refresh") == "1",
                         room=q.get("room", config.EVERYWHERE)),
         "/scenes":   lambda q, b: scenes.list_scenes(q.get("room")),
+        # What the two floor lamps wore, kept by name (homectl/lampthemes.py).
+        "/lamps/themes": lambda q, b: {"themes": lampthemes.all_themes(), "names": list(lampthemes.NAMES)},
         "/whoami":   lambda q, b: whoami(q.get("role")),
         "/speakers": lambda q, b: speech.speakers(),
         "/airmusic": lambda q, b: airmusic.status(),
@@ -7281,6 +7286,9 @@ ROUTES = {
         "/lightshow/stop": lambda q, b: lightshow.stop(),
         "/wallshow": lambda q, b: _wallshow(b),
         "/wallshow/stop": lambda q, b: wallshow.stop(b.get("room")),
+        "/lamps/themes/save": lambda q, b: lampthemes.save(b.get("label") or b.get("name") or ""),
+        "/lamps/themes/apply": lambda q, b: lampthemes.apply(b.get("name") or ""),
+        "/lamps/themes/delete": lambda q, b: lampthemes.delete(b.get("name") or ""),
         "/echo":     lambda q, b: _echo_action(b),
         "/attention/start": lambda q, b: attention.start(b.get("reason", "")),
         "/attention/stop":  lambda q, b: attention.stop(),

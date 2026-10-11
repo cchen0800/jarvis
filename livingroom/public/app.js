@@ -809,6 +809,9 @@
   let lights = [],
     // The six bulbs of the two floor lamps, top to bottom, left lamp first.
     lampBulbs = [],
+    // The lamps' saved themes, and the names the TV may save one under.
+    lampThemes = [],
+    lampThemeNames = [],
     loadingLights = false,
     changingLights = false;
   const roomVisible = () => tv || tab === "livingroom";
@@ -1100,6 +1103,8 @@
       const r = await api("/api/lights");
       lights = r.lights;
       lampBulbs = Array.isArray(r.lamps) ? r.lamps : [];
+      lampThemes = Array.isArray(r.themes) ? r.themes : [];
+      lampThemeNames = Array.isArray(r.themeNames) ? r.themeNames : [];
       renderLights();
       paintLamps();
       if (tv) updateSaverData();
@@ -1235,6 +1240,8 @@
     lmBusy = false,
     lmBuilt = "";
   const lampsOpen = () => Boolean($("#lamps-menu")) && !$("#lamps-menu").hidden;
+  // The list of names for a theme is open over the controls.
+  const lmNaming = () => lampsOpen() && !$("#lm-names").hidden;
   const lmHue = (h, sat) => {
     const f = (n) => {
       const k = (n + h / 60) % 6;
@@ -1491,6 +1498,92 @@
       btn.setAttribute("aria-pressed", String(lit.length > 0 && lit.every((b) => b.color_temp && Math.abs(b.color_temp - Number(btn.dataset.k)) <= 150)));
     for (const btn of $$("#lm-grads button"))
       btn.setAttribute("aria-pressed", String(picked.length > 0 && picked.every((lamp) => lmHasGradient(lamp, LM_GRADIENTS[btn.dataset.grad]))));
+    paintMine();
+  }
+  // Mine: a theme is what the six bulbs wore, kept by name (Chris,
+  // 2026-10-11: "add the ability to save presets as themes too"). A theme
+  // is the two lamps only. One press puts it on. The last button saves what
+  // the lamps wear now, under a name from a short list.
+  const lmSame = (b, e) =>
+    !e || (e.on === false ? !lmLit(b)
+      : lmLit(b) && (e.color_temp ? Math.abs((b.color_temp || 0) - e.color_temp) <= 200 : !b.color_temp && lmNear(b.color, e.color))
+        && Math.abs((b.brightness ?? 100) - (e.brightness ?? 100)) <= 4);
+  const lmWearsTheme = (theme) => lampBulbs.length > 0 && lampBulbs.every((b) => lmSame(b, theme.bulbs[b.name]));
+  function paintMine() {
+    const row = $("#lm-mine");
+    if (!row) return;
+    const key = JSON.stringify(lampThemes);
+    if (row.dataset.key !== key) {
+      const held = document.activeElement?.dataset?.theme, add = document.activeElement?.dataset?.lmAdd;
+      row.dataset.key = key;
+      row.replaceChildren(
+        ...lampThemes.map((theme) => {
+          const b = lmButton("", { theme: theme.name }, theme.label);
+          // Left half the left lamp, right half the right lamp, top to bottom.
+          const half = (lamp, side) => {
+            const stops = lmOf(lamp).map((bulb) => theme.bulbs[bulb.name]).map((e) => (!e || e.on === false ? "#2a2c33" : "#" + lmHex(e)));
+            return `linear-gradient(180deg, ${(stops.length ? stops : ["#2a2c33"]).concat(stops.length < 2 ? stops : []).join(", ")}) ${side} / 50.5% 100% no-repeat`;
+          };
+          const lamps = lmLamps();
+          b.style.setProperty("--g", lamps.length > 1 ? half(lamps[0], "left") + ", " + half(lamps[1], "right") : half(lamps[0], "left").replace("50.5%", "100%"));
+          return b;
+        }),
+        lmButton("lm-add", { lmAdd: "1" }, lampThemes.length ? "+ Save" : "+ Save theme"),
+      );
+      // The row was drawn again: the press keeps its place.
+      (held ? row.querySelector(`[data-theme="${held}"]`) : add ? row.querySelector("[data-lm-add]") : null)?.focus({ preventScroll: true });
+    }
+    for (const btn of row.querySelectorAll("[data-theme]")) {
+      const theme = lampThemes.find((t) => t.name === btn.dataset.theme);
+      btn.setAttribute("aria-pressed", String(Boolean(theme) && lmWearsTheme(theme)));
+    }
+  }
+  function openNames() {
+    const taken = new Set(lampThemes.map((t) => t.label.toLowerCase()));
+    $("#lm-name-list").replaceChildren(
+      ...lampThemeNames.map((name) => {
+        const b = lmButton("", { name }, name);
+        if (taken.has(name.toLowerCase())) {
+          const note = document.createElement("small");
+          note.textContent = "Replace";
+          b.append(note);
+        }
+        return b;
+      }),
+    );
+    $("#lm-names").hidden = false;
+    // The first name no theme has yet, so OK twice saves a new one.
+    ($$("#lm-name-list button").find((b) => !b.querySelector("small")) || $("#lm-name-list button"))?.focus({ preventScroll: true });
+  }
+  function closeNames(refocus = true) {
+    if (!$("#lm-names") || $("#lm-names").hidden) return;
+    $("#lm-names").hidden = true;
+    if (refocus) $("#lm-mine [data-lm-add]")?.focus({ preventScroll: true });
+  }
+  function lmWear(name) {
+    const theme = lampThemes.find((t) => t.name === name);
+    if (!theme) return;
+    for (const b of lampBulbs) {
+      const e = theme.bulbs[b.name];
+      if (!e) continue;
+      delete b.color;
+      delete b.color_temp;
+      Object.assign(b, e.on === false ? { on: false } : { on: true, ...e });
+    }
+    paintLamps();
+    paintLampsCard();
+    lmSend("/api/lamps/theme", { name });
+  }
+  function lmKeep(label) {
+    closeNames();
+    if (!lampBulbs.some(lmLit)) return feedback("The lamps are off. Turn them on, then save.", true);
+    // The row shows it at once. The Mini's own list takes its place when the room is read again.
+    const bulbs = Object.fromEntries(lampBulbs.filter((b) => b.reachable !== false).map((b) =>
+      [b.name, lmLit(b) ? { on: true, brightness: b.brightness ?? 100, ...(b.color_temp ? { color_temp: b.color_temp } : { color: lmHex(b) }) } : { on: false }]));
+    const name = label.toLowerCase(), theme = { name, label, bulbs };
+    lampThemes = lampThemes.some((t) => t.name === name) ? lampThemes.map((t) => (t.name === name ? theme : t)) : [...lampThemes, theme];
+    paintMine();
+    lmSend("/api/lamps/theme/save", { label }, { say: true });
   }
   // The card in the list: both lamps small, the power for both, and the way in.
   function lampsCard() {
@@ -1555,6 +1648,7 @@
     if (!menu || menu.hidden) return;
     menu.hidden = true;
     menu.closest(".tv-page").classList.remove("lm-opened");
+    closeNames(false);
     if (refocus) $("#light-list [data-lm-open]")?.focus({ preventScroll: true });
   }
   if (tv && $("#lamps-menu")) {
@@ -1562,7 +1656,11 @@
       const btn = e.target.closest("button");
       if (!btn) return;
       const d = btn.dataset, now = lmChosen();
-      if (d.bulb) {
+      if (d.theme) lmWear(d.theme);
+      else if (d.lmAdd) openNames();
+      else if (d.name) lmKeep(d.name);
+      else if (btn.id === "lm-names-close") closeNames();
+      else if (d.bulb) {
         // The first OK on a bulb picks that bulb alone. OK on another adds
         // it, and OK on a picked one lets it go. A lamp button starts over.
         if (lmWhole) {
@@ -2286,7 +2384,8 @@
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         // Back closes the Lamps menu first, then leaves the lights page.
-        if (lampsOpen()) closeLamps();
+        if (lmNaming()) closeNames();
+        else if (lampsOpen()) closeLamps();
         else if (tab === "apps") sleepKept();
         else changeTab("apps");
         e.preventDefault();
@@ -2313,7 +2412,7 @@
       // The open Lamps menu keeps the arrows to itself: at its edge a press
       // stays where it is and does not jump to the page behind it.
       const inLamps = lampsOpen(),
-        scope = inLamps ? $("#lamps-menu") : $(`[data-panel="${tab}"]`),
+        scope = lmNaming() ? $("#lm-names") : inLamps ? $("#lamps-menu") : $(`[data-panel="${tab}"]`),
         current = document.activeElement;
       if (current.matches("input,textarea")) return;
       const buttons = [...scope.querySelectorAll("button,input")].filter(

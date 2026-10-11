@@ -17,16 +17,18 @@ const binary = process.env.JARVIS_TEST_BROWSER || (process.platform === 'win32' 
 function pretendRoom() {
   const room = lightNames.map((name, i) => ({ name, room: 'living room', supports: i === 2 ? ['turn'] : ['turn', 'brightness', 'color', 'colorTem'], reachable: true, on: true, brightness: 70, ...(i === 2 ? {} : { color: 'ff8a3c' }) }));
   const bulbs = lamps.flatMap(lamp => lampPlaces.map((place, i) => ({ name: lamp + ' ' + place, group: lamp, reachable: true, on: true, brightness: 70, ...(i === 2 ? { color_temp: 2700 } : { color: i ? '6a8cff' : '7a35ff' }) })));
-  const looks = [{ name: 'living_room_movie', label: 'Movie' }];
+  const looks = [{ name: 'living_room_movie', label: 'Movie' }], themes = [];
   const seen = [];
   const members = n => n === 'the lamps' ? bulbs : n.startsWith('lamp ') ? bulbs.filter(b => b.name.endsWith(n.slice(4))) : bulbs.filter(b => b.name === n || b.group === n);
   const put = (light, patch) => { Object.assign(light, patch); if (patch.color) delete light.color_temp; if (patch.color_temp) delete light.color; };
   const rpc = async body => {
-    if (body.action === 'snapshot') return { ok: true, scene: null, lights: room, lamps: bulbs };
+    if (body.action === 'snapshot') return { ok: true, scene: null, lights: room, lamps: bulbs, themes };
     if (body.action === 'looks') return { ok: true, looks };
     seen.push(body);
     if (body.action === 'save') { looks.push({ name: 'living_room_lamps', label: 'Lamps' }); return { ok: true, message: 'Saved as Lamps.', name: 'living_room_lamps' }; }
     if (body.action === 'gradient') for (const b of members(body.name)) { const stop = body.stops[lampPlaces.findIndex(place => b.name.endsWith(place))]; put(b, { on: true, ...(/k$/.test(stop) ? { color_temp: parseInt(stop, 10) } : { color: stop }) }); }
+    if (body.action === 'theme_save') themes.push({ name: body.label.toLowerCase(), label: body.label, bulbs: Object.fromEntries(bulbs.map(b => [b.name, { on: true, brightness: b.brightness, ...(b.color_temp ? { color_temp: b.color_temp } : { color: b.color }) }])) });
+    if (body.action === 'theme') for (const b of bulbs) put(b, themes.find(t => t.name === body.name).bulbs[b.name]);
     if (body.action === 'set') { const { action, name, names, ...patch } = body; for (const b of names ? names.flatMap(members) : members(name)) put(b, patch); }
     return { ok: true };
   };
@@ -72,7 +74,7 @@ test('real browser: the lamps are a card on the lights page, and the card opens 
   assert.equal(await tv.read('document.querySelector("#light-list").getClientRects().length'), 0, 'the list is under the menu, not beside it');
   // Every control is a button on the screen: a press cannot be held or dragged.
   assert.equal(await tv.read('document.querySelectorAll("#lamps-menu input").length'), 0);
-  assert.equal(await tv.read('[...document.querySelectorAll("#lamps-menu button")].every(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= 1920 && r.bottom <= 1080; })'), true);
+  assert.equal(await tv.read('[...document.querySelectorAll("#lamps-menu button")].filter(b => b.getClientRects().length).every(b => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= 1920 && r.bottom <= 1080; })'), true);
 
   // The arrows stay in the menu: at its edge a press stays where it is.
   await key('left');
@@ -123,6 +125,33 @@ test('real browser: the lamps are a card on the lights page, and the card opens 
   assert.ok(fast.length <= 2, 'five presses are not five requests');
   assert.equal(fast.at(-1).brightness, bulbs[0].brightness);
   assert.equal(await text('#lm-level-now'), bulbs[0].brightness + '%');
+
+  // Mine: what the lamps wear now is kept as a theme, under a name from a
+  // short list, because the TV has no keyboard. OK twice saves a new one.
+  await focus('#lm-mine [data-lm-add]');
+  await key('enter');
+  assert.equal(await at(), 'Cozy');
+  assert.equal(await tv.read('document.querySelectorAll("#lm-name-list button").length'), 8);
+  await key('right', 'right', 'right', 'right', 'right');
+  assert.equal(await at(), 'Party', 'the arrows stay in the list of names');
+  await key('back');
+  assert.equal(await tv.read('document.querySelector("#lm-names").hidden'), true);
+  assert.equal(await tv.read('document.querySelector("#lamps-menu").hidden'), false, 'Back closes the list of names, not the menu');
+  await key('enter', 'enter');
+  assert.deepEqual(await sent(1), [{ action: 'theme_save', label: 'Cozy' }]);
+  await tv.until('document.querySelector(\'#lm-mine [data-theme="cozy"]\')?.getAttribute("aria-pressed") === "true"');
+  // The lamps change, and one press on the theme puts it back.
+  await focus('#lm-colours button');
+  await key('enter');
+  await sent(1);
+  assert.equal(await tv.read('document.querySelector(\'#lm-mine [data-theme="cozy"]\').getAttribute("aria-pressed")'), 'false');
+  const kept = bulbs.map(b => b.color || b.color_temp);
+  await tv.until('document.querySelector(\'#lm-mine [data-theme="cozy"]\')');
+  await focus('#lm-mine [data-theme="cozy"]');
+  await key('enter');
+  assert.deepEqual(await sent(1), [{ action: 'theme', name: 'cozy' }]);
+  assert.notDeepEqual(bulbs.map(b => b.color || b.color_temp), kept);
+  await tv.until('document.querySelector(\'#lm-mine [data-theme="cozy"]\')?.getAttribute("aria-pressed") === "true"');
 
   // The room as it is now, kept as a look. It joins the looks on the lights page.
   await focus('#lm-save');

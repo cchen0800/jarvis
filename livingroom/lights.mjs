@@ -33,6 +33,16 @@ export function validateGradient(body) {
     throw Object.assign(new Error('Choose a lamp and its colours.'),{status:400});
   return {name:body.name,stops:body.stops.map(s=>s.toLowerCase())};
 }
+// A theme is what the six lamp bulbs wore, kept by name. The TV has no
+// keyboard, so it saves under one of these names (the Mini holds the same list).
+export const themeNames=['Cozy','Focus','Night','Party','Movie','Morning','Dinner','Chill'];
+export function validateTheme(body,saving=false) {
+  const bad=()=>{throw Object.assign(new Error(saving?'Choose a name for the theme.':'Choose a lamp theme.'),{status:400});};
+  if(!body || typeof body!=='object' || Array.isArray(body))bad();
+  if(saving) {if(Object.keys(body).some(k=>k!=='label') || !themeNames.includes(body.label))bad();return {label:body.label};}
+  if(Object.keys(body).some(k=>k!=='name') || typeof body.name!=='string' || !/^[a-z0-9_]{1,40}$/.test(body.name))bad();
+  return {name:body.name};
+}
 // A look is named, never described: the Mini owns what each one does.
 export function validateLook(body) {
   if(!body || typeof body!=='object' || Array.isArray(body) || Object.keys(body).some(k=>k!=='name') || typeof body.name!=='string' || !/^[a-z0-9_]{1,40}$/.test(body.name))
@@ -90,7 +100,11 @@ export class Lights {
     const r=await this.request({action:'snapshot'});if(!r.ok)throw new Error(r.error || 'Cannot read living-room lights.');
     return {ok:true,scene:typeof r.scene==='string'?r.scene:null,lights:(r.lights || []).filter(l=>l.room==='living room' && lightNames.includes(l.name)),
       // The six lamp bulbs, in their own list: the home row keeps its three lights.
-      lamps:(Array.isArray(r.lamps)?r.lamps:[]).filter(l=>l && lampBulbs.includes(l.name))};
+      lamps:(Array.isArray(r.lamps)?r.lamps:[]).filter(l=>l && lampBulbs.includes(l.name)),
+      // The lamps' saved themes: a name, a label and what each bulb wore.
+      themes:(Array.isArray(r.themes)?r.themes:[]).filter(t=>t && /^[a-z0-9_]{1,40}$/.test(t.name) && t.bulbs && typeof t.bulbs==='object').slice(0,12)
+        .map(t=>({name:t.name,label:String(t.label || t.name).slice(0,20),bulbs:Object.fromEntries(Object.entries(t.bulbs).filter(([n])=>lampBulbs.includes(n)))})),
+      themeNames};
   }
   async looks() {
     const r=await this.request({action:'looks'});if(!r.ok)throw new Error(r.error || 'Cannot read the living-room looks.');
@@ -107,6 +121,14 @@ export class Lights {
   async gradient(body) {
     const patch=validateGradient(body);const r=await this.request({action:'gradient',...patch});if(!r.ok)throw new Error(r.error || 'The gradient did not take. Refresh to check the room.');
     return {ok:true,message:'Gradient accepted. Refreshing room state.'};
+  }
+  async theme(body) {
+    const r=await this.request({action:'theme',...validateTheme(body)});if(!r.ok)throw new Error(r.error || 'The theme did not take. Refresh to check the room.');
+    return {ok:true,message:typeof r.message==='string'?r.message.slice(0,80):'Theme is on.'};
+  }
+  async saveTheme(body) {
+    const r=await this.request({action:'theme_save',...validateTheme(body,true)});if(!r.ok)throw new Error(r.error || 'The theme was not saved.');
+    return {ok:true,message:typeof r.message==='string'?r.message.slice(0,80):'Saved.'};
   }
   // The room as it is now, kept as a look. The Mini names it ("Lamps", "Lamps 2").
   async save() {

@@ -109,6 +109,7 @@
             <div class="row">
               <button data-lm-all="on">All on</button
               ><button data-lm-all="off">All off</button
+              ><button id="lm-save">Save as look</button
               ><button class="text-key" id="lm-close">Back to lights</button>
             </div>
           </div>
@@ -142,9 +143,14 @@
                 <div class="lm-label"><span class="eyebrow">Gradients</span></div>
                 <div class="lm-grads" id="lm-grads"></div>
               </div>
-              <div class="lm-foot">
-                <button id="lm-save">Save as look</button>
-                <p>OK picks a bulb. OK on another adds it.</p>
+              <div>
+                <div class="lm-label"><span class="eyebrow">Mine</span></div>
+                <div class="lm-mine" id="lm-mine"></div>
+              </div>
+              <div class="lm-names" id="lm-names" hidden>
+                <strong>Save theme</strong>
+                <div class="lm-name-list" id="lm-name-list"></div>
+                <button class="text-key" id="lm-names-close">Cancel</button>
               </div>
             </div>
           </div>

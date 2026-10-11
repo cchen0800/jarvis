@@ -470,7 +470,13 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 body[data-face="ultra"] #pad-key, body[data-face="game"] #pad-key, body[data-face="island"] #pad-key, body[data-face="off"] #pad-key, body[data-face="screensaver"] #pad-key { opacity: .35; pointer-events: none; }
 
 /* ---------------------------------------------------------------- Lights */
-.looks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+/* Looks and shows are one row each, and the row slides sideways (Chris,
+   2026-10-11, picked this over two tabs and over shows that fold shut). The
+   row runs to the card's edges so the next tile shows there is more. */
+.looks, .shows { display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; scroll-snap-type: x proximity; margin: 0 -16px; padding: 8px 16px; scroll-padding: 0 16px; }
+.looks::-webkit-scrollbar, .shows::-webkit-scrollbar { display: none; }
+.looks > *, .shows > * { flex: 0 0 104px; scroll-snap-align: start; }
+.looks { margin-top: -8px; margin-bottom: -8px; }
 .look-wrap { position: relative; }
 .look { width: 100%; height: 78px; padding: 10px 10px 9px; border-radius: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; text-align: left; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); transition: transform var(--t-press) var(--ease-out), background-color .2s ease, border-color .2s ease, opacity .2s ease; }
 .look[aria-pressed="true"] { background: rgba(255, 255, 255, .22); border-color: var(--accent); }
@@ -486,7 +492,7 @@ body[data-face="ultra"] #pad-key, body[data-face="game"] #pad-key, body[data-fac
 /* A show's tile is the show's own colours. The one that is playing drifts,
    wears a white ring and shows a stop mark. */
 .shows-block { display: flex; flex-direction: column; gap: 10px; }
-.shows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.shows { margin-top: -8px; margin-bottom: -8px; }
 .show { --press: .96; position: relative; height: 58px; border-radius: 16px; overflow: hidden; display: flex; align-items: flex-end; padding: 0 10px 8px; text-align: left; background-size: 220% 100%; background-position: 0 50%; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3); outline: 0 solid transparent; outline-offset: 2px; transition: transform var(--t-press) var(--ease-out), opacity .2s ease, outline-color .2s ease; }
 .show::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8, 10, 16, 0) 30%, rgba(8, 10, 16, .5)); }
 .show .n { position: relative; font-size: 14px; font-weight: 600; letter-spacing: -.01em; color: #fff; text-shadow: 0 1px 6px rgba(0, 0, 0, .55); }
@@ -501,7 +507,7 @@ body[data-face="ultra"] #pad-key, body[data-face="game"] #pad-key, body[data-fac
 
 .light-list { display: flex; flex-direction: column; gap: 8px; }
 .bar-light { position: relative; height: 56px; border-radius: 18px; overflow: hidden; background: rgba(255, 255, 255, .10); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); outline: 0 solid transparent; outline-offset: 2px; }
-.bar-light.picked { outline: 2px solid rgba(255, 255, 255, .9); }
+
 /* The fill is full width and scaled, so a level change never relays out.
    It is bold enough to read as a level, the way Control Center's are. */
 .bar-light .fill { position: absolute; top: 0; left: 0; bottom: 0; right: 0; transform-origin: left center; transform: scaleX(0); transition: transform .32s var(--ease-out); }
@@ -516,12 +522,20 @@ body[data-face="ultra"] #pad-key, body[data-face="game"] #pad-key, body[data-fac
 .bar-light.quiet .val { color: var(--bad); }
 .plug { width: 100%; height: 56px; border-radius: 18px; padding: 0 16px 0 6px; display: flex; align-items: center; gap: 12px; background: rgba(255, 255, 255, .10); color: rgba(255, 255, 255, .75); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); outline: 0 solid transparent; outline-offset: 2px; transition: transform var(--t-press) var(--ease-out), background-color .2s ease; }
 .plug.on { background: rgba(255, 194, 122, .86); color: #2a1606; }
-.plug.picked { outline: 2px solid rgba(255, 255, 255, .9); }
+
 .plug .icon { width: 44px; height: 44px; border-radius: 14px; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .28); }
 .plug.on .icon { background: rgba(255, 255, 255, .55); }
 .plug .label { flex: 1; text-align: left; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plug .val { font-size: 14px; font-weight: 600; }
-.colour { display: flex; flex-direction: column; gap: 12px; }
+.sheet.colour .head { margin: 0; }
+/* The themes he saved for the lamps, and the names one can take. */
+.lp-edit { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .82); padding: 4px 6px; margin: -4px -6px; }
+.lp-mine .lp-add { background: transparent; border: 1px dashed rgba(255, 255, 255, .38); box-shadow: none; align-items: center; justify-content: center; padding: 0; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .82); }
+.lp-mine .lp-add::before { content: none; }
+.lp-mine.lp-dropping .grad:not(.lp-add)::after { content: "×"; position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border-radius: 11px; background: #ff8f7a; color: #1a0a08; font-size: 16px; font-weight: 700; line-height: 22px; text-align: center; }
+.lp-names { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.lp-names button { height: 40px; border-radius: 12px; font-size: 13px; font-weight: 600; background: rgba(255, 255, 255, .10); border: 1px solid rgba(255, 255, 255, .14); }
+.lp-names button[aria-pressed="true"] { background: var(--white); color: var(--dark); border-color: var(--white); }
 /* Gradients for a lamp: a tile is the lamp's shade, top to bottom. */
 .gradients { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .grad { --press: .95; position: relative; height: 72px; border-radius: 16px; overflow: hidden; display: flex; align-items: flex-end; padding: 0 8px 7px; text-align: left; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35); outline: 0 solid transparent; outline-offset: 2px; transition: transform var(--t-press) var(--ease-out), outline-color .2s ease; }

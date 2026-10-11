@@ -259,6 +259,10 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   by hand: `livingroom/bridge/lights_bridge.py` to
   `~/.local/lib/jarvis-livingroom/` on the Mini, and the P3's files, which
   is Chris's step.
+- **A lamp theme is not a look.** A theme is the six bulbs only, saved from
+  the Lamps menu under a name (`homectl/lampthemes.py`,
+  `var/lamp_themes.json`). A look is the whole room. Do not fold one into
+  the other: Chris chose "the two lamps only".
 - **Look at a show without the room.** `preview_start remote-preview`, then
   `/room-sim#living` draws the wall from what the lights were sent.
 - **A show is not a reason to touch the TV.** It moves lights only.

@@ -7,7 +7,7 @@ import { hostname, networkInterfaces } from 'node:os';
 import { isIPv4, isIPv6 } from 'node:net';
 import { catalog, groups, command, searchUrl } from './catalog.mjs';
 import { Browser, keys } from './browser.mjs';
-import { Lights, lightCommand, validateLight, validateGradient } from './lights.mjs';
+import { Lights, lightCommand, validateLight, validateGradient, validateTheme } from './lights.mjs';
 import { Ambient } from './ambient.mjs';
 import { LightSyncLauncher, MODES as LIGHTSYNC_MODES } from './lightsync.mjs';
 
@@ -706,6 +706,13 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
           const patch=validateGradient(body);return respond(200,await lightWork(()=>lights.gradient(patch)));
         }
         if(path==='/api/looks/save') return respond(200,await lightWork(()=>lights.save()));
+        // A theme is the two lamps only: put one on, or keep what they wear now.
+        if(path==='/api/lamps/theme') {
+          const patch=validateTheme(body);return respond(200,await lightWork(()=>lights.theme(patch)));
+        }
+        if(path==='/api/lamps/theme/save') {
+          const patch=validateTheme(body,true);return respond(200,await lightWork(()=>lights.saveTheme(patch)));
+        }
         if(path==='/api/actions') {
           if(!Array.isArray(body?.actions) || !body.actions.length || body.actions.length>32) return respond(400,{error:'Send 1–32 controls.'});
           const actions=body.actions.map(validateAction); // Validate ALL before any side effect.

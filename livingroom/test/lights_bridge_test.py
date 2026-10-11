@@ -44,7 +44,8 @@ class ScopedBridge(unittest.TestCase):
             "screen": "private", "lights": [
                 {"name": "Bedroom bulb", "room": "bedroom", "on": True},
                 {"name": "Living room lamp", "room": "living room", "on": True, "id": "private"}]})
-        self.assertEqual(result, {"ok": True, "scene": None, "lamps": [],
+        self.assertEqual(result.pop("theme_names"), list(bridge.THEME_NAMES))
+        self.assertEqual(result, {"ok": True, "scene": None, "lamps": [], "themes": [],
                                   "lights": [{"name": "Living room lamp", "room": "living room", "on": True}]})
 
     # The Lamps menu on the TV (Chris, 2026-10-11): the two floor lamps hold
@@ -114,6 +115,38 @@ class ScopedBridge(unittest.TestCase):
                      {"action": "gradient", "name": "Left lamp"}):
             with self.subTest(body=body), self.assertRaises(ValueError):
                 bridge.validate(body)
+
+    def test_a_theme_is_named_from_a_short_list_and_put_on_by_name(self):
+        seen = []
+        def call(path, body):
+            seen.append((path, body))
+            return {"ok": True, "label": "Night", "themes": [{"private": 1}]}
+        self.assertEqual(bridge.handle({"action": "theme_save", "label": "Night"}, call), {"ok": True, "message": "Saved as Night."})
+        self.assertEqual(bridge.handle({"action": "theme", "name": "night"}, call), {"ok": True, "message": "Night is on."})
+        self.assertEqual(seen, [("/lamps/themes/save", {"label": "Night"}), ("/lamps/themes/apply", {"name": "night"})])
+        def refuses(path, body):
+            raise RuntimeError("private diagnostic")
+        said = bridge.handle({"action": "theme_save", "label": "Night"}, refuses)
+        self.assertFalse(said["ok"])
+        self.assertNotIn("private", json.dumps(said))
+        for body in ({"action": "theme_save", "label": "Bedtime"}, {"action": "theme_save", "label": "night"},
+                     {"action": "theme_save"}, {"action": "theme_save", "label": "Night", "room": "bedroom"},
+                     {"action": "theme", "name": "../night"}, {"action": "theme", "name": 3}, {"action": "theme"},
+                     {"action": "theme", "name": "night", "room": "bedroom"}):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                bridge.validate(body)
+
+    def test_the_saved_themes_ride_with_the_room(self):
+        def call(path, body):
+            if path == "/lamps/themes":
+                return {"themes": [{"name": "night", "label": "Night", "updated_at": 5, "bulbs": {
+                    "Left lamp top": {"on": True, "brightness": 40, "color": "1e5bff", "id": "private"},
+                    "Bedroom bulb": {"on": True}}}, {"name": "Bad Name", "bulbs": {}}, "junk"], "names": ["x"]}
+            return {"lights": []}
+        result = bridge.handle({"action": "snapshot"}, call)
+        self.assertEqual(result["themes"], [{"name": "night", "label": "Night",
+                                             "bulbs": {"Left lamp top": {"on": True, "brightness": 40, "color": "1e5bff"}}}])
+        self.assertNotIn("private", json.dumps(result))
 
     def test_save_keeps_the_living_room_under_the_first_free_name(self):
         seen = []

@@ -368,15 +368,6 @@
       <svg class="ic s18" aria-hidden="true"><use href="#i-right"/></svg>
     </button>
     <div id="light-list" class="light-list"></div>
-    <div class="colour" id="colour">
-      <span class="sub" id="colour-line">Colour</span>
-      <!-- A lamp's three bulbs, top to bottom, in neighbouring colours. -->
-      <div id="gradients" class="gradients" role="group" aria-label="Gradients" hidden></div>
-      <div id="hue" class="track hue" role="slider" tabindex="0" aria-label="Colour" aria-valuemin="0" aria-valuemax="360" hidden><i class="knob"></i></div>
-      <div id="warmth" class="track warmth" role="slider" tabindex="0" aria-label="White" aria-valuemin="2700" aria-valuemax="6500" hidden><i class="knob"></i></div>
-      <div id="swatches" class="swatches" role="group" aria-label="Colour"></div>
-      <p id="plug-note" class="note" hidden>This lamp sits on a smart plug. It turns on and off, and nothing else.</p>
-    </div>
     <p id="lights-note" class="note" role="status"></p>
   </section>
 
@@ -533,6 +524,8 @@
     <div id="lamps-warmth" class="track warmth" role="slider" tabindex="0" aria-label="White" aria-valuemin="2700" aria-valuemax="6500"><i class="knob"></i></div>
     <div class="lp-label"><span class="sub">Gradients</span></div>
     <div id="lamps-grads" class="gradients" role="group" aria-label="Gradients"></div>
+    <div class="lp-label"><span class="sub">Mine</span><button type="button" class="lp-edit" id="lamps-mine-edit" aria-pressed="false" hidden>Edit</button></div>
+    <div id="lamps-mine" class="gradients lp-mine" role="group" aria-label="Saved themes"></div>
   </div>
 </dialog>
 
@@ -595,6 +588,34 @@
   </form>
 </dialog>
 
+<!-- One light's colour. A tap on a light in the Lights tab opens it, so the
+     tab itself holds no colour controls (Chris, 2026-10-11: the tab was "way
+     too crowded"). -->
+<dialog id="colour" class="glass sheet colour" aria-labelledby="colour-line">
+  <div class="head">
+    <div class="titles"><h2 id="colour-line">Colour</h2></div>
+    <button type="button" class="pill" data-close>Done</button>
+  </div>
+  <!-- A lamp's three bulbs, top to bottom, in neighbouring colours. -->
+  <div id="gradients" class="gradients" role="group" aria-label="Gradients" hidden></div>
+  <div id="hue" class="track hue" role="slider" tabindex="0" aria-label="Colour" aria-valuemin="0" aria-valuemax="360" hidden><i class="knob"></i></div>
+  <div id="warmth" class="track warmth" role="slider" tabindex="0" aria-label="White" aria-valuemin="2700" aria-valuemax="6500" hidden><i class="knob"></i></div>
+  <div id="swatches" class="swatches" role="group" aria-label="Colour"></div>
+  <p id="plug-note" class="note" hidden>This lamp sits on a smart plug. It turns on and off, and nothing else.</p>
+</dialog>
+<!-- A name for a lamp theme: one of the TV's short list, or his own. -->
+<dialog id="lamps-name" class="glass look-dialog" aria-labelledby="lamps-name-title">
+  <form method="dialog" id="lamps-name-form">
+    <h3 id="lamps-name-title">Save theme</h3>
+    <div id="lamps-name-list" class="lp-names" role="group" aria-label="Name"></div>
+    <label class="sr-only" for="lamps-name-own">Name</label>
+    <input id="lamps-name-own" maxlength="20" autocomplete="off" placeholder="Reading">
+    <div class="two-buttons">
+      <button type="button" class="pill big" id="lamps-name-cancel">Cancel</button>
+      <button type="submit" class="pill big white" id="lamps-name-save">Save</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="look-dialog" class="glass look-dialog" aria-labelledby="look-dialog-title">
   <form method="dialog" id="look-form">
     <h3 id="look-dialog-title">Save this look</h3>

@@ -3254,20 +3254,102 @@ html.jsb-typed .home-clock .jsb-colon {
   outline-offset: 4px;
   z-index: 1;
 }
-.lm-foot {
-  margin-top: auto;
+/* Mine: the themes he saved, each drawn in what the two lamps wore, and
+   the button that saves what they wear now. */
+.lm-controls {
+  position: relative;
+}
+.lm-mine {
   display: flex;
+  gap: 10px;
+}
+.lm-mine button {
+  flex: 0 1 128px;
+  min-width: 0;
+  position: relative;
+  height: 64px;
+  padding: 0 0 8px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--g);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 17px;
+  font-weight: 500;
+  color: #fff;
+  text-shadow: 0 1px 6px rgb(0 0 0 / 0.75);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3);
+}
+.lm-mine button:hover {
+  background: var(--g);
+}
+.lm-mine button[aria-pressed="true"] {
+  box-shadow:
+    inset 0 0 0 4px var(--ink),
+    inset 0 0 0 7px rgb(8 10 16 / 0.6);
+}
+.tv-page .lm-mine .lm-add {
+  flex: 0 0 128px;
+  padding: 0;
+  justify-content: center;
   align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-}
-.lm-foot button {
-  height: 56px;
-  border-radius: 14px;
-  padding: 0 28px;
-  font-size: 21px;
-}
-.lm-foot p {
+  background: var(--fill);
+  border: 1px dashed var(--line2, var(--line));
+  color: var(--ink);
+  text-shadow: none;
+  box-shadow: none;
   font-size: 19px;
+}
+.lm-mine button:focus-visible {
+  outline: 4px solid var(--ink);
+  outline-offset: 4px;
+  z-index: 1;
+}
+/* The names a theme can take. The TV has no keyboard, so it is a list. It
+   covers the controls while it is open. */
+.lm-names {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: 24px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  padding: 40px 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.lm-names[hidden] {
+  display: none;
+}
+.lm-names strong {
+  font-size: 40px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+.lm-name-list {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.lm-name-list button {
+  height: auto;
+  border-radius: 20px;
+  font-size: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.lm-name-list small {
+  font-size: 16px;
   color: var(--ink3);
+}
+.lm-names > .text-key {
+  align-self: flex-start;
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { Lights, lightNames, lampBulbs, validateLight, validateGradient, validateLook, lightCommand } from '../lights.mjs';
+import { Lights, lightNames, lampBulbs, themeNames, validateLight, validateGradient, validateTheme, validateLook, lightCommand } from '../lights.mjs';
 import { createApp } from '../server.mjs';
 
 test('lighting commands have a closed room and bounded controls',()=> {
@@ -108,4 +108,34 @@ test('the Lamps menu reads six bulbs, sets a gradient and keeps the room as a lo
   assert.deepEqual(seen.at(-1),{action:'save'});
   const status=await (await fetch(base+'/api/status',{headers:{Cookie:cookie}})).json();
   assert.ok(status.features.includes('lamps'));
+});
+
+// A theme is what the six lamp bulbs wore, kept by name (Chris, 2026-10-11:
+// "add the ability to save presets as themes too"). The TV has no keyboard,
+// so it saves under a name from a short list.
+test('a lamp theme is saved under a listed name and put on by name',async t=> {
+  assert.deepEqual(validateTheme({name:'night'}),{name:'night'});
+  assert.deepEqual(validateTheme({label:'Night'},true),{label:'Night'});
+  for(const body of [{name:'Night'},{name:'../night'},{name:3},{name:'night',room:'bedroom'},{},null])assert.throws(()=>validateTheme(body),JSON.stringify(body));
+  for(const body of [{label:'Bedtime'},{label:'night'},{label:'Night',room:'bedroom'},{name:'night'},{},null])assert.throws(()=>validateTheme(body,true),JSON.stringify(body));
+  const seen=[];
+  const lights=new Lights({rpc:async body=>{seen.push(body);
+    if(body.action==='snapshot')return {ok:true,lights:[],lamps:[],themes:[{name:'night',label:'Night',bulbs:{'Left lamp top':{on:true,color:'1e5bff'},'Bedroom bulb':{on:true}}},{name:'Bad Name',bulbs:{}},null]};
+    return {ok:true,message:body.action==='theme'?'Night is on.':'Saved as Night.',themes:[{private:1}]};}});
+  const app=createApp({browser:{status:async()=>({connected:false}),input:async()=>{}},lights});
+  app.server.listen(0,'127.0.0.1');await once(app.server,'listening');t.after(()=>{app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;let cookie='';
+  const post=(path,body,origin=base)=>fetch(base+path,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','X-Jarvis-Remote':'1',Cookie:cookie},body:JSON.stringify(body)});
+  assert.equal((await post('/api/lamps/theme',{name:'night'})).status,401);
+  assert.equal((await post('/api/lamps/theme/save',{label:'Night'})).status,401);
+  const pair=await post('/api/pair',{pin:app.pairing.pin});cookie=pair.headers.get('set-cookie').split(';')[0];
+  const room=await (await fetch(base+'/api/lights',{headers:{Cookie:cookie}})).json();
+  assert.deepEqual(room.themes,[{name:'night',label:'Night',bulbs:{'Left lamp top':{on:true,color:'1e5bff'}}}]);
+  assert.deepEqual(room.themeNames,themeNames);
+  assert.deepEqual(await (await post('/api/lamps/theme',{name:'night'})).json(),{ok:true,message:'Night is on.'});
+  assert.deepEqual(seen.at(-1),{action:'theme',name:'night'});
+  assert.deepEqual(await (await post('/api/lamps/theme/save',{label:'Night'})).json(),{ok:true,message:'Saved as Night.'});
+  assert.deepEqual(seen.at(-1),{action:'theme_save',label:'Night'});
+  assert.equal((await post('/api/lamps/theme/save',{label:'Bedtime'})).status,400);
+  assert.equal((await post('/api/lamps/theme',{name:'night'},'https://evil.example')).status,403);
 });

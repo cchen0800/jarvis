@@ -29,12 +29,24 @@ PLACES = ("top", "middle", "bottom")
 BULBS = tuple(f"{lamp} {place}" for lamp in LAMPS for place in PLACES)
 LAMP_NAMES = frozenset(BULBS) | frozenset(LAMPS) | {"the lamps"} | {"lamp " + place for place in PLACES}
 STOP = re.compile(r"[0-9a-fA-F]{6}|[2-9]\d{3}k")
+# A theme is what the six bulbs wore, kept by name. The TV has no keyboard,
+# so it saves under one of these names and no other (homectl/lampthemes.py
+# holds the same list).
+THEME_NAMES = ("Cozy", "Focus", "Night", "Party", "Movie", "Morning", "Dinner", "Chill")
 
 
 def validate(body):
     if not isinstance(body, dict) or body.get("action") not in (
-            "snapshot", "set", "ambient", "looks", "look", "photo", "gradient", "save"):
+            "snapshot", "set", "ambient", "looks", "look", "photo", "gradient", "save", "theme", "theme_save"):
         raise ValueError("Unsupported light control")
+    if body["action"] == "theme":
+        if set(body) != {"action", "name"} or not isinstance(body["name"], str) or not LOOK.fullmatch(body["name"]):
+            raise ValueError("Choose a lamp theme")
+        return {"name": body["name"]}
+    if body["action"] == "theme_save":
+        if set(body) != {"action", "label"} or body["label"] not in THEME_NAMES:
+            raise ValueError("Choose a name for the theme")
+        return {"label": body["label"]}
     if body["action"] == "save":
         # The room as it is now, kept as a look. The name is made here.
         if set(body) != {"action"}:
@@ -152,6 +164,17 @@ def handle(body, call, fetch=None):
         result = call("/scenes?room=living%20room&guest=1", None)
         return {"ok": True, "looks": [{k: str(look[k])[:160] for k in ("name", "label", "desc") if k in look}
                 for look in (result if isinstance(result, list) else [])]}
+    if body["action"] in ("theme", "theme_save"):
+        saving = body["action"] == "theme_save"
+        try:
+            result = call("/lamps/themes/save" if saving else "/lamps/themes/apply", patch)
+        except Exception:
+            result = None
+        if not isinstance(result, dict) or not result.get("ok"):
+            return {"ok": False, "error": "The theme was not saved. Are the lamps on?" if saving
+                    else "One or more bulbs did not take the theme. Refresh to check the room."}
+        label = str(result.get("label") or "")[:20]
+        return {"ok": True, "message": ("Saved as " + label + ".") if saving else (label + " is on.")}
     if body["action"] == "save":
         # "Lamps", then "Lamps 2", "Lamps 3": the first name no look has. The
         # TV has no keyboard, and the phone can give the look a better name.
@@ -188,7 +211,20 @@ def handle(body, call, fetch=None):
     # The six lamp bulbs ride beside the room's lights, in their own list and
     # in their own order, so the TV's home row still shows three lights.
     by_name = {light.get("name"): light for light in seen}
-    return {"ok": True, "scene": result.get("scene"), "lights": [{k: light[k] for k in
+    # The lamps' saved themes ride along, so the menu needs no second link.
+    try:
+        kept = call("/lamps/themes", None)
+    except Exception:
+        kept = {}
+    themes = []
+    for theme in (kept.get("themes") if isinstance(kept, dict) else None) or []:
+        if not isinstance(theme, dict) or not LOOK.fullmatch(str(theme.get("name", ""))) or not isinstance(theme.get("bulbs"), dict):
+            continue
+        themes.append({"name": theme["name"], "label": str(theme.get("label") or theme["name"])[:20],
+                       "bulbs": {name: {k: entry[k] for k in ("on", "brightness", "color", "color_temp") if k in entry}
+                                 for name, entry in theme["bulbs"].items() if name in BULBS and isinstance(entry, dict)}})
+    return {"ok": True, "themes": themes[:12], "theme_names": list(THEME_NAMES),
+            "scene": result.get("scene"), "lights": [{k: light[k] for k in
             ("name", "room", "supports", "reachable", "on", "brightness", "color", "color_temp") if k in light}
             for light in seen if light.get("name") in NAMES],
             "lamps": [{k: by_name[name][k] for k in ("name", "group", "reachable", "on", "brightness", "color", "color_temp")

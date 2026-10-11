@@ -674,9 +674,44 @@ async function phoneRoom(browser, room, path, dark = false) {
     now = await lampsOf();
     ok(now['Left lamp top'] === 'off' && now['Right lamp top'] === 'off' && now['Left lamp bottom'] !== 'off', 'the power button switches what is picked', JSON.stringify(now));
     await shot('7-lamps');
+    // Mine: what the lamps wear is kept as a theme under a name, one tap
+    // puts it back, and Edit turns a tap into a delete.
+    await page.evaluate(async () => { const kept = await fetch('/lamps/themes').then(r => r.json()); if ((kept.themes || []).some(t => t.name === 'dinner')) await fetch('/lamps/themes/delete', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: 'dinner'})}); });
+    await tap('#lamps-grads [data-grad="Ember"]');
+    await sleep(1200);
+    await tap('#lamps-mine [data-add]');
+    await sleep(500);
+    ok(await page.evaluate(() => document.querySelector('#lamps-name').open && document.querySelectorAll('#lamps-name-list button').length === 8), 'Save asks for a name from a short list');
+    await tap('#lamps-name-list button:nth-child(7)');
+    await tap('#lamps-name-save');
+    await sleep(1500);
+    ok(await page.evaluate(() => document.querySelector('#lamps-mine [data-theme="dinner"]')?.getAttribute('aria-pressed') === 'true'), 'the theme joins the Mine row, marked as on');
+    await tap('#lamps-grads [data-grad="Ocean"]');
+    await sleep(1200);
+    await tap('#lamps-mine [data-theme="dinner"]');
+    await sleep(1500);
+    now = await lampsOf();
+    ok(now['Left lamp top'] === 'ff4a1e' && now['Right lamp middle'] === 'ff9a3c' && now['Left lamp bottom'] === '2700k', 'a tap on a theme puts it back on both lamps', JSON.stringify(now));
+    await shot('7-lamps-mine');
+    await tap('#lamps-mine-edit');
+    await tap('#lamps-mine [data-theme="dinner"]');
+    await sleep(900);
+    ok(await page.evaluate(() => !document.querySelector('#lamps-mine [data-theme]') && Boolean(document.querySelector('#lamps-mine [data-add]'))), 'Edit, then a tap, deletes the theme');
     await tap('#lamps-done');
     await sleep(500);
     ok(!(await page.evaluate(() => document.querySelector('#lamps').open)), 'Done closes the Lamps screen');
+    // The Lights tab is one screen: looks and shows are a row each, the lamps
+    // are the card and not rows as well, and a light's colour is behind a tap.
+    const tabFits = await page.evaluate(() => { const c = document.querySelector('.panel.card:not([hidden])'); return {tall: c.scrollHeight - c.clientHeight, rows: [...document.querySelectorAll('#light-list [data-light]')].map(n => n.dataset.light),
+      oneRow: ['#looks', '#shows'].every(q => new Set([...document.querySelector(q).children].map(n => Math.round(n.getBoundingClientRect().top))).size === 1), colour: document.querySelector('#colour').open}; });
+    ok(tabFits.tall <= 1 && tabFits.oneRow && !tabFits.colour && !tabFits.rows.some(n => /lamp (top|middle|bottom)$|^(Left|Right) lamp$|^the lamps$/.test(n)), 'the Lights tab fits one screen, with no row for a lamp', JSON.stringify(tabFits));
+    await page.tap('#light-list .bar-light', {position: {x: 200, y: 28}});
+    await sleep(600);
+    ok(await page.evaluate(() => document.querySelector('#colour').open && document.querySelector('#colour-line').textContent.length > 0), 'a tap on a light opens its colour');
+    await shot('7-colour');
+    await tap('#colour [data-close]');
+    await sleep(500);
+    ok(!(await page.evaluate(() => document.querySelector('#colour').open)), 'Done closes the colour sheet');
   }
   await tap('[data-tab="tv"]');
 

@@ -230,6 +230,7 @@ its own and it has no tile on the home row.
   lamp, Both lamps and Right lamp start the picking over.
 - **A gradient is for a whole lamp.** Every lamp with a bulb picked takes it,
   white at the bottom.
+- **Mine** is the row of saved themes ("Themes for the lamps", below).
 - **Save as look** keeps the living room as it is now. The TV has no
   keyboard, so the Mini names it: "Lamps", then "Lamps 2". The phone can
   give it a better name. The look joins the row of looks on the lights page.
@@ -257,6 +258,50 @@ its own and it has no tile on the home row.
 
 `livingroom/test/lamps-menu.test.mjs` presses the menu in a real Chrome with
 the remote's own keys and a pretend room.
+
+## Themes for the lamps
+
+Chris, 2026-10-11: "add the ability to save presets as themes too". A theme
+is what the six bulbs wear, kept by name (`homectl/lampthemes.py`).
+
+- **A theme holds the two lamps only.** His choice. Putting one on leaves the
+  TV strip, the Arch lamp and the plug as they are. A look sets the whole
+  room, and "Save as look" still does that.
+- **The Mine row.** It is under the gradients in the TV's Lamps menu and on
+  the phone's Lamps screen. A tile is drawn in what the two lamps wore, left
+  half the left lamp. One press puts the theme on. The last tile saves what
+  the lamps wear now.
+- **A name from a short list.** The TV has no keyboard, so Save shows eight
+  names: Cozy, Focus, Night, Party, Movie, Morning, Dinner, Chill. A name
+  that is taken says "Replace". The phone shows the same names and a field
+  for his own.
+- **Delete is on the phone.** Edit on the Mine row turns a tap into a delete.
+  The TV does not delete. Rename is not built: save under the new name and
+  delete the old one.
+- **Twelve at most.** The row on the TV holds that many.
+- **Lamps that are off are not saved.** A bulb that does not answer is left
+  out of the theme, never written down as off.
+- **Where they are kept.** `var/lamp_themes.json` on the Mini. `var/` is not
+  in git, so a push does not carry them. A dev run writes
+  `var/lamp_themes.dev.json`.
+- **The TV reads them with the room.** The Mini's helper sends the themes in
+  the same answer as the lights, so the menu opens no second link.
+
+## The phone's Lights tab is one screen
+
+He called the tab "way too crowded" (2026-10-11) and picked layout A from
+three wireframes.
+
+- **Looks are one row and shows are one row.** Each slides sideways.
+- **The lamps are the Lamps card.** They are not rows in the list as well.
+- **A light's colour is behind a tap.** A tap on a row opens a sheet with its
+  colour bar, white bar and swatches. A slide on the row is still brightness,
+  and the bulb button is still power.
+- **The sheet opens on the click, not when the finger lifts.** Opened on the
+  lift, the sheet took that same tap's click on its shade and closed at once.
+  A mouse did not show it. `tools/remote_rpa.mjs` taps with a finger and did.
+- **The list waits while a finger is on a row.** The rows are drawn again on
+  every read of the room, and a row swapped under a finger loses the tap.
 
 ## Effects on the lamps
 
@@ -314,6 +359,7 @@ The simulated room has the six bulbs whether or not the Govee account does.
 
 - `data/lamps.json`: the two lamps, the six bulbs, where each sits, each id.
 - `homectl/lamps.py`: reads that file. "Left lamp" means three bulbs.
+- `homectl/lampthemes.py`: the lamps' saved themes.
 - `homectl/wallshow.py`: the shows and the runner.
 - `homectl/fxlights.py`: the effects' light patterns, and a bulb's feeder.
 - `homectl/lights.py`, "the lamps' power": the plug rules.
@@ -326,7 +372,8 @@ The simulated room has the six bulbs whether or not the Govee account does.
 - `tools/lamps_setup.py`: which bulb is where.
 - Tests: `tests/test_the_floor_lamps_are_two_lamps.py`,
   `tests/test_the_living_room_wall_puts_on_a_show.py`,
-  `tests/test_an_effect_plays_on_the_lamps.py`.
+  `tests/test_an_effect_plays_on_the_lamps.py`,
+  `tests/test_the_lamps_keep_themes.py`.
 
 ## Not built
 

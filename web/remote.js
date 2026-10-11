@@ -2947,7 +2947,11 @@
     rereadSoon();
   });
 
-  let dragging = false;
+  // A finger is on a row. The rows are drawn again on every read of the room,
+  // and a row swapped under a finger loses the tap, so the list waits.
+  let dragging = false, rowHeld = false, rowsStale = false;
+  // The tap's click comes after the finger lifts, so the redraw waits for it too.
+  const rowFree = () => { rowHeld = false; if (rowsStale) setTimeout(() => { if (!rowHeld && rowsStale) { rowsStale = false; paintLights(); } }, 300); };
   function lightRow(l) {
     const s = here(), plug = isPlug(l), on = Boolean(l.on), quiet = l.reachable === false;
     const name = plug && hasLamps() ? 'Lamp plug' : shortName(l.name), picked = s.pick === l.name;
@@ -2978,7 +2982,7 @@
     };
     row.addEventListener('pointerdown', e => {
       if (e.target.closest('.bulb') || id !== null) return;
-      id = e.pointerId; x0 = e.clientX; v0 = v = level; moved = false;
+      id = e.pointerId; x0 = e.clientX; v0 = v = level; moved = false; rowHeld = true;
     });
     row.addEventListener('pointermove', e => {
       if (e.pointerId !== id) return;
@@ -2992,14 +2996,24 @@
     row.addEventListener('pointerup', e => {
       if (e.pointerId !== id) return;
       id = null; dragging = false; row.classList.remove('dragging');
-      if (moved) { haptic(); sendLast(l, {on: true, brightness: v}); } else pick();
+      if (moved) { haptic(); sendLast(l, {on: true, brightness: v}); }
+      rowFree();
+    });
+    // A tap opens the light's colour. It waits for the click: a sheet opened
+    // when the finger lifts takes that same tap's click on its shade, and
+    // closes again at once.
+    row.addEventListener('click', e => {
+      if (moved || e.target.closest('.bulb')) return;
+      haptic(); pick(); openSheet($('#colour'));
     });
     row.addEventListener('pointercancel', e => {
       if (e.pointerId !== id) return;
       id = null; dragging = false; row.classList.remove('dragging');
       if (moved) draw(level);     // slides back, by the CSS transition
+      rowFree();
     });
     row.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { pick(); openSheet($('#colour')); return; }
       const d = {ArrowRight: 10, ArrowUp: 10, ArrowLeft: -10, ArrowDown: -10}[e.key];
       if (!d) return;
       e.preventDefault();
@@ -3019,11 +3033,16 @@
     // bar moving, not as the row being swapped.
     const box = $('#light-list');
     const levels = new Map([...box.children].map(r => [r.dataset.light, r.dataset.level]));
-    refill(box, list.map(lightRow));
-    for (const r of box.children) {
-      const was = levels.get(r.dataset.light), now = r.dataset.level;
-      if (was == null || now == null || was === now) continue;
-      play(r.querySelector('.fill'), [{transform: `scaleX(${was / 100})`}, {transform: `scaleX(${now / 100})`}], {duration: 380});
+    // The two floor lamps are the Lamps card, which opens every bulb. They
+    // are not rows here as well.
+    if (rowHeld) rowsStale = true;
+    else {
+      refill(box, list.filter(l => !l.bulbs).map(lightRow));
+      for (const r of box.children) {
+        const was = levels.get(r.dataset.light), now = r.dataset.level;
+        if (was == null || now == null || was === now) continue;
+        play(r.querySelector('.fill'), [{transform: `scaleX(${was / 100})`}, {transform: `scaleX(${now / 100})`}], {duration: 380});
+      }
     }
     const anyOn = list.some(l => l.on);
     $('#all-lights').textContent = anyOn ? 'All off' : 'All on';
@@ -3034,6 +3053,7 @@
     paintLookLine();
     paintLampsCard();
     paintLamps();
+    if (lampsBox.open) lpPaintMine();
   }
   // ---- colour: gradients for a lamp, a bar for any colour, a bar for any
   // white, and a dozen colours one tap away.
@@ -3114,10 +3134,9 @@
 
   function paintSwatches() {
     const s = here(), l = picked();
-    $('#colour').hidden = !l;
-    if (!l) return;
+    if (!l) { closeSheet($('#colour')); return; }
     const plug = isPlug(l), lamp = Boolean(l.bulbs), colour = !plug && canColour(l), white = !plug && canWhite(l);
-    $('#colour-line').textContent = (lamp ? 'Gradients and colour · ' : 'Colour · ') + (plug && hasLamps() ? 'Lamp plug' : shortName(l.name));
+    $('#colour-line').textContent = plug && hasLamps() ? 'Lamp plug' : shortName(l.name);
     $('#plug-note').hidden = !plug;
     // With colour bulbs in the lamps the plug is their power, not a light.
     $('#plug-note').textContent = hasLamps() ? 'This plug powers a floor lamp. Its bulbs answer only while it is on.'
@@ -3366,9 +3385,91 @@
   })));
   for (const b of $$('#lamps-part button')) b.addEventListener('click', () => { haptic(); lp.part = b.dataset.part; paintLamps(); });
   $('#lamps-power').addEventListener('click', () => { const t = lpTarget(); if (t) { haptic(); setLight(t, {on: !t.on}); } });
+  // ---- Mine: a theme is what the six bulbs wore, kept by name (Chris,
+  // 2026-10-11: "add the ability to save presets as themes too"). It holds
+  // the two lamps only. A tap puts one on. Edit turns a tap into a delete.
+  // The TV's Lamps menu shows the same row (homectl/lampthemes.py).
+  let lpThemes = [], lpNames = [], lpDropping = false;
+  const lpNameBox = $('#lamps-name');
+  const lpEntryHex = e => !e || e.on === false ? '2a2c33' : e.color_temp ? kelvinHex(e.color_temp) : e.color || 'ffc27a';
+  const lpWearsTheme = t => {
+    const bulbs = here().lights.filter(l => l.group);
+    return bulbs.length > 0 && bulbs.every(b => {
+      const e = t.bulbs[b.name];
+      if (!e) return true;
+      if (e.on === false) return !b.on;
+      return Boolean(b.on) && Math.abs((b.brightness ?? 100) - (e.brightness ?? 100)) <= 4
+        && sameStop(e.color_temp ? e.color_temp + 'k' : e.color, b.color_temp ? b.color_temp + 'k' : (b.color || ''));
+    });
+  };
+  async function lpLoadThemes() {
+    try { const out = await call('/lamps/themes'); lpThemes = out.themes || []; lpNames = out.names || []; } catch { /* the row keeps what it had */ }
+    lpPaintMine();
+  }
+  function lpPaintMine() {
+    const lamps = lpLamps();
+    if (!lpThemes.length) lpDropping = false;
+    $('#lamps-mine-edit').hidden = !lpThemes.length;
+    $('#lamps-mine-edit').textContent = lpDropping ? 'Done' : 'Edit';
+    $('#lamps-mine-edit').setAttribute('aria-pressed', String(lpDropping));
+    $('#lamps-mine').classList.toggle('lp-dropping', lpDropping);
+    refill($('#lamps-mine'), [...lpThemes.map(t => {
+      // Left half the left lamp, right half the right lamp, top to bottom.
+      const half = (lamp, side) => `linear-gradient(180deg, ${stack(lamp).map(b => '#' + lpEntryHex(t.bulbs[b.name])).concat('#' + lpEntryHex(t.bulbs[stack(lamp).at(-1)?.name])).join(', ')}) ${side} / 50.5% 100% no-repeat`;
+      return el('button', {type: 'button', class: 'grad', 'aria-label': (lpDropping ? 'Delete ' : '') + t.label, 'aria-pressed': String(!lpDropping && lpWearsTheme(t)), data: {theme: t.name},
+        style: {'background': lamps.length > 1 ? half(lamps[0], 'left') + ', ' + half(lamps[1], 'right') : half(lamps[0], 'left').replace('50.5%', '100%')},
+        onclick: () => { haptic(); if (lpDropping) lpDropTheme(t); else lpWearTheme(t); }}, el('span', {class: 'n'}, t.label));
+    }), lpDropping ? null : el('button', {type: 'button', class: 'grad lp-add', data: {add: '1'}, onclick: () => { haptic(); lpAskName(); }}, '+ Save')].filter(Boolean));
+  }
+  async function lpWearTheme(t) {
+    for (const b of here().lights.filter(l => l.group)) {
+      const e = t.bulbs[b.name];
+      if (!e) continue;
+      delete b.color; delete b.color_temp;
+      Object.assign(b, e.on === false ? {on: false} : {on: true, ...e});
+    }
+    here().scene = null;
+    paintLights(); paintLooks();
+    try {
+      const out = await call('/lamps/themes/apply', {name: t.name}, {timeout: 30000});
+      if (out.ok === false) lampsSaid(failed(out, 'Not every bulb answered.'), true);
+    } catch (e) { lampsSaid(e.message, true); }
+    rereadSoon();
+  }
+  async function lpDropTheme(t) {
+    lpThemes = lpThemes.filter(x => x.name !== t.name);
+    lpPaintMine();
+    try { lpThemes = (await call('/lamps/themes/delete', {name: t.name})).themes || lpThemes; } catch (e) { lampsSaid(e.message, true); await lpLoadThemes(); }
+    lpPaintMine();
+  }
+  function lpAskName() {
+    const taken = new Set(lpThemes.map(t => t.label.toLowerCase()));
+    const own = $('#lamps-name-own');
+    own.value = '';
+    refill($('#lamps-name-list'), lpNames.map(n => el('button', {type: 'button', 'aria-pressed': 'false', 'aria-label': n + (taken.has(n.toLowerCase()) ? ', replaces the one saved' : ''),
+      onclick: e => { haptic(); own.value = n; for (const b of $('#lamps-name-list').children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); }}, n)));
+    openSheet(lpNameBox);
+  }
+  $('#lamps-name-own').addEventListener('input', () => { for (const b of $('#lamps-name-list').children) b.setAttribute('aria-pressed', String(b.textContent === $('#lamps-name-own').value)); });
+  $('#lamps-name-cancel').addEventListener('click', () => closeSheet(lpNameBox));
+  lpNameBox.addEventListener('cancel', e => { e.preventDefault(); closeSheet(lpNameBox); });
+  $('#lamps-name-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const label = $('#lamps-name-own').value.trim();
+    if (!label) { $('#lamps-name-own').focus(); return; }
+    closeSheet(lpNameBox);
+    try {
+      const out = await call('/lamps/themes/save', {label}, {timeout: 30000});
+      lpThemes = out.themes || lpThemes;
+      lampsSaid(out.message || 'Saved.');
+    } catch (err) { lampsSaid(err.message, true); }
+    lpPaintMine();
+  });
+  $('#lamps-mine-edit').addEventListener('click', () => { haptic(); lpDropping = !lpDropping; lpPaintMine(); });
   function openLamps() {
     if (!lpLamps().length) return;
-    lp.lamp = 'both'; lp.part = 'all';
+    lp.lamp = 'both'; lp.part = 'all'; lpDropping = false;
+    lpLoadThemes();
     $('#lamps-note').hidden = true;
     openSheet(lampsBox);
     lampsBox.focus({preventScroll: true});
@@ -4322,7 +4423,7 @@
     a.onfinish = shut;
     try { d._shade = d.animate([{opacity: 1}, {opacity: 0}], {duration: 160, fill: 'forwards', pseudoElement: '::backdrop'}); } catch { /* older Safari */ }
   }
-  for (const d of [sceneSheet, $('#tv-sheet')]) {
+  for (const d of [sceneSheet, $('#tv-sheet'), $('#colour')]) {
     d.addEventListener('cancel', e => { e.preventDefault(); closeSheet(d); });
     // A tap on the shade around the sheet closes it.
     d.addEventListener('click', e => {
