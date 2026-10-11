@@ -113,6 +113,46 @@ class TwoLampsOfThreeTests(_DarkRoom):
                 self.assertEqual(config.DEVICE_NAMES[b["device"].upper()], b["name"])
 
 
+class ALampWearsAGradientTests(_DarkRoom):
+    """One command gives a lamp a gradient: its bulbs from top to bottom."""
+
+    def test_three_colours_go_to_the_three_bulbs_top_to_bottom(self) -> None:
+        out = lights.set_gradient("Left lamp", ["ff0000", "00ff00", "0000ff"], room=LIVING, strict=True, brightness=60)
+        self.assertTrue(out["ok"])
+        self.assertEqual([room(LEFT)[n] for n in LEFT],
+                         [(True, 60, (255, 0, 0)), (True, 60, (0, 255, 0)), (True, 60, (0, 0, 255))])
+        self.assertTrue(all(not on for on, *_ in room(RIGHT).values()), "the other lamp is left alone")
+
+    def test_two_colours_put_their_mix_in_the_middle(self) -> None:
+        lights.set_gradient("Right lamp", ["ff0000", "0000ff"], room=LIVING)
+        self.assertEqual([room(RIGHT)[n][2] for n in RIGHT], [(255, 0, 0), (128, 0, 128), (0, 0, 255)])
+
+    def test_the_lamps_wear_the_same_gradient(self) -> None:
+        lights.set_gradient("the lamps", ["ffae54", "ff7a2e", "ff4a1e"], room=LIVING)
+        self.assertEqual([room(LEFT)[n][2] for n in LEFT], [room(RIGHT)[n][2] for n in RIGHT])
+        self.assertEqual(len({room(LEFT)[n][2] for n in LEFT}), 3)
+
+    def test_the_level_stays_when_none_is_given(self) -> None:
+        lights.set_light("Left lamp", room=LIVING, on=True, brightness=33)
+        lights.set_gradient("Left lamp", ["ff0000", "0000ff"], room=LIVING)
+        self.assertEqual({room(LEFT)[n][1] for n in LEFT}, {33})
+
+    def test_each_bulb_is_his_from_then_on(self) -> None:
+        lights.set_gradient("Left lamp", ["ff0000", "0000ff"], room=LIVING)
+        self.assertEqual(lights.claimed_look("Left lamp bottom"), {"on": True, "color": "0000ff"})
+
+    def test_a_light_that_is_no_lamp_is_refused(self) -> None:
+        out = lights.set_gradient("Living room lamp", ["ff0000"], room=LIVING, strict=True)
+        self.assertFalse(out["ok"])
+
+    def test_the_phones_set_route_takes_a_gradient(self) -> None:
+        import server
+        out = server.ROUTES["POST"]["/set"]({}, {"name": "the lamps", "room": LIVING, "strict": True,
+                                                 "gradient": ["3cf0d2", "1e9bff", "2a3cff"]})
+        self.assertTrue(out["ok"])
+        self.assertEqual(room(LEFT)["Left lamp top"][2], (60, 240, 210))
+
+
 class ThePlugIsTheLampsPowerTests(_DarkRoom):
 
     def setUp(self) -> None:

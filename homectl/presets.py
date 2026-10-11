@@ -29,7 +29,7 @@ import urllib.request
 from . import config, firetv, lights
 
 STORE = config.APP_DIR / "var" / "presets.json"
-STORE_VERSION = 4
+STORE_VERSION = 5
 FIELDS = ("on", "brightness", "color", "color_temp")
 MIN_KELVIN, MAX_KELVIN = 2000, 9000
 
@@ -156,6 +156,30 @@ def _migrate(data: dict) -> dict:
             for key, entry in seeded["lights"].items():
                 if key.lower() in lamp_keys and key.lower() not in have:
                     body[key] = entry
+    if int(data.get("version") or 1) < 5:
+        # v5: the lamps wear gradients (scenes.BEFORE_GRADIENTS says why).
+        # A light in a builtin living room look moves only if it still holds
+        # exactly what the look gave it before: a change of his stays.
+        from . import scenes
+        fresh = {p["name"]: p for p in _seeded(_living_room_scenes())}
+        for preset in data["presets"]:
+            seeded, before = fresh.get(preset.get("name")), scenes.BEFORE_GRADIENTS.get(preset.get("name"))
+            if not seeded or not before or not preset.get("builtin"):
+                continue
+            body = preset.setdefault("lights", {})
+            held = {key.lower(): key for key in body}
+            if any(held.get(key.lower()) is None or body[held[key.lower()]] != entry
+                   for key, entry in before.items() if key in scenes.LAMP_KEYS):
+                continue            # he changed what a lamp does in this look
+            for key, entry in before.items():
+                if key in scenes.LAMP_KEYS:
+                    body.pop(held[key.lower()], None)
+                elif body.get(held.get(key.lower(), "")) == entry:
+                    body[held[key.lower()]] = seeded["lights"][key]
+            for key, entry in seeded["lights"].items():
+                if key in scenes.LAMP_KEYS:
+                    body[key] = entry
+            preset["desc"] = seeded.get("desc", preset.get("desc"))
     data["version"] = STORE_VERSION
     return data
 

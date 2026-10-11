@@ -633,33 +633,42 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
 
 def _apply_matter(light: dict, on, brightness, color, color_temp) -> dict | None:
     """One change over Matter, the local way to a bulb with no LAN Control.
-    None when the bulb did not take it, so the caller can use the cloud."""
-    node, applied = light["matter"], []
+    None when the bulb did not take it, so the caller can use the cloud.
+
+    The parts of one change go out side by side: a bulb answers a colour and
+    a level together in the time it takes to answer one (about 0.4 s)."""
+    node = light["matter"]
     turning_on = on is True or (on is None and (brightness is not None or color or color_temp))
-    try:
-        if turning_on:
-            if not matter.turn(node, True):
-                return None
-            applied.append("on")
+    jobs: list[tuple[str, object]] = []
+    if on is False:
+        jobs.append(("off", lambda: matter.turn(node, False)))
+    else:
         if brightness is not None:
             b = max(1, min(100, int(brightness)))
-            if not matter.brightness(node, b):
-                return None
-            applied.append(f"brightness={b}")
+            jobs.append((f"brightness={b}", lambda: matter.brightness(node, b)))    # switches it on too
+        elif turning_on:
+            jobs.append(("on", lambda: matter.turn(node, True)))
         if color:
-            if not matter.color(node, *parse_colour(color)):
-                return None
-            applied.append(f"color={color}")
-        if color_temp is not None:
-            if not matter.color_temp(node, int(color_temp)):
-                return None
-            applied.append(f"{color_temp}K")
-        if on is False:
-            if not matter.turn(node, False):
-                return None
-            applied.append("off")
-    except Exception:
+            rgb = parse_colour(color)
+            jobs.append((f"color={color}", lambda: matter.color(node, *rgb)))
+        elif color_temp is not None:
+            jobs.append((f"{color_temp}K", lambda: matter.color_temp(node, int(color_temp))))
+    took: dict[str, bool] = {}
+
+    def run(label: str, send) -> None:
+        try:
+            took[label] = bool(send())
+        except Exception:
+            took[label] = False
+
+    threads = [threading.Thread(target=run, args=job, daemon=True) for job in jobs]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join(8)
+    if len(took) != len(jobs) or not all(took.values()):
         return None
+    applied = (["on"] if turning_on and brightness is not None else []) + [label for label, _ in jobs]
     return {"light": light["name"], "via": "matter", "applied": applied, "errors": [], "ok": True}
 
 
@@ -785,6 +794,52 @@ def set_light(name: str | None, claim_look: bool = True,
         out["observed"] = observed
     if woke:
         again_soon([(t, kw) for t in picked if t.get("group")])
+        out["note"] = LAMPS_WAKING
+    return out
+
+
+def set_gradient(name: str, colours: list[str], room: str | None = None, strict: bool = False,
+                 brightness: int | None = None) -> dict:
+    """Give a floor lamp a gradient: its bulbs from top to bottom take the
+    colours from first to last, spread evenly, so two colours on three bulbs
+    put their mix in the middle. "the lamps" gives every lamp the same.
+
+    A lamp's bulbs shine through one shade, so neighbouring colours read as
+    one gradient. This is the one command for it: the bulbs are set side by
+    side and each is marked as set by hand, like any light command."""
+    stops = [parse_colour(c) for c in colours if str(c).strip()]
+    if not stops:
+        return {"ok": False, "error": "A gradient needs at least one colour."}
+    picked = _lamp(name, config.resolve_room(room), strict)
+    if not picked:
+        return {"ok": False, "error": f"{name} is not a floor lamp, so it cannot take a gradient."}
+    where = {b["name"]: b for b in lamps.bulbs()}
+    by_lamp: dict[str, list[dict]] = {}
+    for bulb in picked:
+        by_lamp.setdefault(bulb["group"], []).append(bulb)
+    looks: list[tuple[dict, dict]] = []
+    for bulbs in by_lamp.values():
+        every = sorted((b for b in where.values() if b["lamp"] == bulbs[0]["group"]), key=lambda b: b["y"])
+        for bulb in bulbs:
+            place = next((i for i, b in enumerate(every) if b["name"] == bulb["name"]), 0)
+            at = place / (len(every) - 1) * (len(stops) - 1) if len(every) > 1 else 0.0
+            lo = min(int(at), len(stops) - 1)
+            hi, f = min(lo + 1, len(stops) - 1), at - lo
+            rgb = tuple(round(stops[lo][i] + (stops[hi][i] - stops[lo][i]) * f) for i in range(3))
+            kw = {"on": True, "color": "%02x%02x%02x" % rgb}
+            if brightness is not None:
+                kw["brightness"] = max(1, min(100, int(brightness)))
+            looks.append((bulb, kw))
+    woke = power_lamps(picked[0]["room"])
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=len(looks)) as pool:
+        results = list(pool.map(lambda pair: apply(pair[0], **pair[1]), looks))
+    for bulb, kw in looks:
+        claim([bulb["name"]], look=kw)
+    config.update_state(last_manual_at=time.time())
+    out = {"ok": all(r["ok"] for r in results), "results": results}
+    if woke:
+        again_soon(looks)
         out["note"] = LAMPS_WAKING
     return out
 

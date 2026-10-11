@@ -69,6 +69,37 @@ _LAMP, _STRIP, _IKEA = "Living room lamp", "living room TV light", "Living room 
 _LEFT, _RIGHT = "Left lamp", "Right lamp"
 _TOP, _MIDDLE, _BOTTOM = "lamp top", "lamp middle", "lamp bottom"
 LAMP_KEYS = (_LEFT, _RIGHT, _TOP, _MIDDLE, _BOTTOM)
+# A lamp is a tall white shade with three bulbs behind it, so the light of one
+# bulb runs into the next. Three neighbouring colours read as one gradient up
+# the shade. Three unrelated colours read as three blocks, and Chris called
+# that look dumb (2026-10-10). So a look gives the three bulbs colours that
+# sit next to each other, both lamps the same, and the strip and the Arch
+# lamp a colour from the same family.
+def _gradient(top: str, middle: str, bottom: str, brightness: int) -> dict:
+    return {_TOP: {"on": True, "brightness": brightness, "color": top},
+            _MIDDLE: {"on": True, "brightness": brightness, "color": middle},
+            _BOTTOM: {"on": True, "brightness": brightness, "color": bottom}}
+
+
+# What the lamps, the strip and the Arch lamp wore in the looks before the
+# gradients, so a store that still holds exactly these can be moved on
+# (presets._migrate, version 5).
+BEFORE_GRADIENTS = {
+    "living_room_hangout": {_LEFT: {"on": True, "brightness": 65, "color_temp": 2700},
+                            _RIGHT: {"on": True, "brightness": 65, "color_temp": 2700}},
+    "living_room_chill": {_LEFT: {"on": True, "brightness": 22, "color_temp": 2200},
+                          _RIGHT: {"on": True, "brightness": 22, "color_temp": 2200}},
+    "living_room_game": {_STRIP: {"on": True, "brightness": 60, "color": "b026ff"},
+                         _TOP: {"on": True, "brightness": 45, "color": "3c32ff"},
+                         _MIDDLE: {"on": True, "brightness": 45, "color": "b026ff"},
+                         _BOTTOM: {"on": True, "brightness": 45, "color": "ff2d95"}},
+    "living_room_party": {_LAMP: {"on": True, "brightness": 80, "color": "ff2d95"},
+                          _STRIP: {"on": True, "brightness": 80, "color": "00c8ff"},
+                          _TOP: {"on": True, "brightness": 85, "color": "ff2d95"},
+                          _MIDDLE: {"on": True, "brightness": 85, "color": "00c8ff"},
+                          _BOTTOM: {"on": True, "brightness": 85, "color": "b026ff"}},
+}
+
 LIVING_ROOM_SCENES: dict[str, dict] = {
     "living_room_movie": {
         "label": "Movie",
@@ -79,41 +110,35 @@ LIVING_ROOM_SCENES: dict[str, dict] = {
     },
     "living_room_hangout": {
         "label": "Hangout",
-        "desc": "warm and bright enough to talk, for having people over",
+        "desc": "warm and bright enough to talk, the lamps soft white fading to amber",
         "lights": {_LAMP: {"on": True, "brightness": 70, "color_temp": 2700},
                    _STRIP: {"on": True, "brightness": 45, "color": "ff8a3c"},
                    _IKEA: {"on": True},
-                   _LEFT: {"on": True, "brightness": 65, "color_temp": 2700},
-                   _RIGHT: {"on": True, "brightness": 65, "color_temp": 2700}},
+                   **_gradient("ffd9a8", "ffbe7a", "ffa04e", 70)},
     },
     "living_room_chill": {
         "label": "Chill",
-        "desc": "low warm light for winding down on the couch",
+        "desc": "low and warm, the lamps amber fading to ember",
         "lights": {_LAMP: {"on": True, "brightness": 25, "color_temp": 2200},
                    _STRIP: {"on": True, "brightness": 15, "color": "ff6a2a"},
                    _IKEA: {"on": False},
-                   _LEFT: {"on": True, "brightness": 22, "color_temp": 2200},
-                   _RIGHT: {"on": True, "brightness": 22, "color_temp": 2200}},
+                   **_gradient("ffae54", "ff7a2e", "ff4a1e", 28)},
     },
     "living_room_game": {
         "label": "Game",
-        "desc": "vivid purple behind the TV, the lamp barely on",
-        "lights": {_STRIP: {"on": True, "brightness": 60, "color": "b026ff"},
+        "desc": "the lamps blue fading to violet, violet behind the TV",
+        "lights": {_STRIP: {"on": True, "brightness": 60, "color": "7a35ff"},
                    _LAMP: {"on": True, "brightness": 12, "color_temp": 2700},
                    _IKEA: {"on": False},
-                   _TOP: {"on": True, "brightness": 45, "color": "3c32ff"},
-                   _MIDDLE: {"on": True, "brightness": 45, "color": "b026ff"},
-                   _BOTTOM: {"on": True, "brightness": 45, "color": "ff2d95"}},
+                   **_gradient("2f7bff", "5a45ff", "9a30ff", 50)},
     },
     "living_room_party": {
         "label": "Party",
-        "desc": "pink lamp and blue TV light, colourful and loud",
-        "lights": {_LAMP: {"on": True, "brightness": 80, "color": "ff2d95"},
-                   _STRIP: {"on": True, "brightness": 80, "color": "00c8ff"},
+        "desc": "the lamps violet fading to hot pink, everything bright",
+        "lights": {_LAMP: {"on": True, "brightness": 80, "color": "ff3d9a"},
+                   _STRIP: {"on": True, "brightness": 80, "color": "c83cff"},
                    _IKEA: {"on": True},
-                   _TOP: {"on": True, "brightness": 85, "color": "ff2d95"},
-                   _MIDDLE: {"on": True, "brightness": 85, "color": "00c8ff"},
-                   _BOTTOM: {"on": True, "brightness": 85, "color": "b026ff"}},
+                   **_gradient("8a3cff", "dc32e6", "ff2d7a", 90)},
     },
     "living_room_bright": {
         "label": "Bright",

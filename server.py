@@ -7253,7 +7253,12 @@ ROUTES = {
         "/island/act": lambda q, b: _island(q, b),
         "/island/at": lambda q, b: _island_at(q, b),
         "/island-friends": lambda q, b: _island_friends(b),
-        "/set":      lambda q, b: lights.set_light(
+        # A gradient is for a floor lamp: its bulbs from top to bottom.
+        "/set":      lambda q, b: lights.set_gradient(
+                        b.get("name", "the lamps"), list(b["gradient"])[:8], room=b.get("room"),
+                        strict=bool(b.get("strict")), brightness=b.get("brightness"))
+                     if isinstance(b.get("gradient"), (list, tuple)) and b.get("gradient")
+                     else lights.set_light(
                         b.get("name", "all"), on=b.get("on"),
                         brightness=b.get("brightness"), color=b.get("color"),
                         color_temp=b.get("color_temp"),

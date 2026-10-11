@@ -40,7 +40,7 @@ class TheLocalWayFirstTests(unittest.TestCase):
     def test_a_change_goes_over_matter_and_spends_no_cloud_call(self) -> None:
         got = lights.apply(BULB, on=True, brightness=40, color="ff0000")
         self.assertEqual((got["ok"], got["via"], got["applied"]), (True, "matter", ["on", "brightness=40", "color=ff0000"]))
-        self.wire["turn"].assert_called_once_with(NODE, True)
+        self.wire["turn"].assert_not_called()       # a level switches the bulb on by itself
         self.wire["level"].assert_called_once_with(NODE, 40)
         self.wire["colour"].assert_called_once_with(NODE, 255, 0, 0)
         self.wire["control"].assert_not_called()
@@ -52,8 +52,12 @@ class TheLocalWayFirstTests(unittest.TestCase):
         lights.apply(BULB, on=False)
         self.wire["turn"].assert_called_with(NODE, False)
 
+    def test_on_alone_is_one_command(self) -> None:
+        self.assertEqual(lights.apply(BULB, on=True)["applied"], ["on"])
+        self.wire["turn"].assert_called_once_with(NODE, True)
+
     def test_a_bulb_that_does_not_answer_there_gets_it_through_the_cloud(self) -> None:
-        self.wire["turn"].return_value = False
+        self.wire["level"].return_value = False
         got = lights.apply(BULB, on=True, brightness=40)
         self.assertEqual((got["ok"], got["via"]), (True, "cloud"))
         self.assertEqual([c.args[2] for c in self.wire["control"].call_args_list], ["turn", "brightness"])
