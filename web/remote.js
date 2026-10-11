@@ -2902,7 +2902,7 @@
     })();
   }
   // The last value of a drag, sent after any live one still on its way.
-  async function settle(l, patch) {
+  async function sendLast(l, patch) {
     live.next = null;
     for (let i = 0; live.busy && i < 40; i++) await new Promise(r => setTimeout(r, 50));
     return setLight(l, patch);
@@ -2977,7 +2977,7 @@
     row.addEventListener('pointerup', e => {
       if (e.pointerId !== id) return;
       id = null; dragging = false; row.classList.remove('dragging');
-      if (moved) { haptic(); settle(l, {on: true, brightness: v}); } else pick();
+      if (moved) { haptic(); sendLast(l, {on: true, brightness: v}); } else pick();
     });
     row.addEventListener('pointercancel', e => {
       if (e.pointerId !== id) return;
@@ -3059,7 +3059,7 @@
       if (e.pointerId !== id) return;
       id = null; dragging = false; node.classList.remove('dragging');
       const l = picked();
-      if (send && l) { haptic(); settle(l, {on: true, ...patchOf(f)}); } else paintSwatches();
+      if (send && l) { haptic(); sendLast(l, {on: true, ...patchOf(f)}); } else paintSwatches();
     };
     node.addEventListener('pointerup', e => end(e, true));
     node.addEventListener('pointercancel', e => end(e, false));

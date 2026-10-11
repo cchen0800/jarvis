@@ -757,6 +757,11 @@ def set_light(name: str | None, claim_look: bool = True,
     not name. claim_look=False marks this as a hand-back rather than a
     command: express._restore passes it so putting a borrowed look back does
     not read as Chris choosing that look."""
+    # A command that asks for nothing changes nothing, and it must not count
+    # as Chris choosing a look: on 2026-10-10 a fault in the phone page sent
+    # one on every tab press, and each wiped what the room's lights wore.
+    if all(v is None for v in kw.values()):
+        return {"ok": False, "error": "Nothing to set: say on, a brightness or a colour."}
     picked = targets(name, keep, room=room, strict=strict)
     woke = False
     if len(picked) > 1 and _turns_off(kw):

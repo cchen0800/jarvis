@@ -161,6 +161,17 @@ class ThePhonesLampControlsTests(unittest.TestCase):
         self.js = (config.APP_DIR / "web" / "remote.js").read_text()
         self.html = (config.APP_DIR / "web" / "remote.html").read_text()
 
+    def test_no_two_functions_of_the_page_share_a_name(self) -> None:
+        """On 2026-10-10 a new `settle` for the lights took the place of the
+        `settle` that shows and hides a tab. The later one wins with no
+        error, so no tab opened, and each tab press sent a light command."""
+        import re
+        from collections import Counter
+        names = re.findall(r"^  (?:async )?function ([A-Za-z_$][\w$]*)", self.js, re.M)
+        names += re.findall(r"^  (?:const|let) ([A-Za-z_$][\w$]*)", self.js, re.M)
+        self.assertGreater(len(names), 300)
+        self.assertEqual([n for n, count in Counter(names).items() if count > 1], [])
+
     def test_every_gradient_on_the_phone_is_three_neighbouring_colours(self) -> None:
         import colorsys
         import re
@@ -239,6 +250,16 @@ class ThePlugIsTheLampsPowerTests(_DarkRoom):
             time.sleep(0.7)
         self.assertEqual(room(LEFT)["Left lamp top"][1], 9)
         self.assertEqual(room(LEFT)["Left lamp middle"][1], 60)
+
+    def test_a_command_that_asks_for_nothing_leaves_the_room_as_it_is(self) -> None:
+        lights.set_light("Left lamp", room=LIVING, on=True, brightness=40, color="ff0000")
+        lights.set_light(PLUG, room=LIVING, on=False)
+        wore, at = lights.claimed_look("Left lamp top"), lights.claimed_at("Left lamp top")
+        out = lights.set_light("all", room=LIVING, strict=True)
+        self.assertFalse(out["ok"])
+        self.assertEqual(lights.claimed_look("Left lamp top"), wore)
+        self.assertEqual(lights.claimed_at("Left lamp top"), at)
+        self.assertFalse(self.plug(), "and it does not switch the lamps' power on")
 
     def test_a_room_that_was_reset_is_not_sent_the_old_look(self) -> None:
         """The second send waits 8 seconds. On 2026-10-10 one left by an
