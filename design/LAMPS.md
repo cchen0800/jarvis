@@ -26,10 +26,11 @@ for "really vivid and cool light animations".
   account's lights. Jarvis read the old one, and the H600B is only on the
   newer one. `homectl/cloud.py` now reads both, and sends a command for such
   a light through the newer API.
-- **None answers on the local network.** The Mini asked four of them
-  directly and got no answer, while the bedroom bulb answered the same
-  question. So "LAN Control" is off for them in the Govee app, or this model
-  has none. Chris is to look for the switch (a bulb's page, the gear).
+- **The H600B has no LAN Control.** Chris's screenshot of a bulb's settings
+  page in the Govee app (firmware 1.00.11, hardware 4.01.01) shows Device
+  Safety, Wi-Fi Settings and Matter, and no LAN switch. The Mini's own
+  questions to the bulbs got no answer either. So Govee's cloud is the only
+  way Jarvis has to these bulbs today.
 - **Each bulb has 63 moving scenes built in**, and one call starts one. That
   is how a lamp animates without the local network.
 - **Two of the six were off the Wi-Fi** that evening: the bottom bulb of
@@ -130,9 +131,12 @@ switched off keeps its scene and would start moving again at the next plain
 "on". So when a show ends, a bulb that was off before it gets the colour it
 wore, and is then switched off.
 
-**If the H600B has no LAN Control**, the one way to the full picture on the
-lamps is Matter: the bulb speaks it over the Wi-Fi with no cloud. Jarvis has
-no Matter code today, so that is a new driver.
+**The one way to the full picture on the lamps is Matter.** The bulb's
+settings page has a Matter entry: the bulb takes commands over the Wi-Fi with
+no cloud. Jarvis has no Matter code today. It needs a Matter controller on
+the Mini (python-matter-server is the usual one) and each bulb paired to it
+once with the code from that page. How many colour changes a second an H600B
+takes over Matter is not known.
 
 The Arch lamp is cloud only too, so it plays Govee's scene like the lamp
 bulbs.
