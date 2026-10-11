@@ -22,6 +22,11 @@ How fast each light can follow:
 - A strip on the local network takes a colour per piece twenty times a second
   (homectl/strip.py, the "razer" stream).
 - A bulb on the local network takes ten colours a second.
+- A bulb paired over Matter (homectl/matter.py) takes a colour and a level
+  about three times a second and fades between them by itself. It follows
+  the picture, a little softer and about half a second behind. The six lamp
+  bulbs are such lights since 2026-10-10. A bulb is sent one change at a
+  time and the next only after it answers: sent faster, it stops answering.
 - A light that only answers through Govee's cloud cannot be sent a picture:
   Govee stops answering a light that gets more than ten changes a minute,
   and every cloud call comes out of the day's 10,000. Such a light plays its
@@ -53,7 +58,7 @@ import math
 import threading
 import time
 
-from . import cloud, config, devmode, express, lamps, lan, lights, strip
+from . import cloud, config, devmode, express, lamps, lan, lights, matter, strip
 
 TICK_S = 0.05           # a strip frame every tick: 20 a second
 BULB_EVERY = 2          # a bulb takes every second tick: 10 a second
@@ -64,6 +69,10 @@ CROSS_S = 2.0           # one show fades into the next
 CLOUD_EACH_S = 8.0      # one cloud light gets a new colour at most this often
 CLOUD_GAP_S = 1.5       # and all the cloud lights together, one call per this
 CLOUD_FLOOR = 1500      # cloud calls left today below which a show spends no more
+MATTER_FADE_S = 0.4     # a Matter bulb fades to each new colour over this long
+MATTER_LEAD_S = 0.4     # and is sent the picture this far ahead: its answer takes that long
+MATTER_LEVEL_STEP = 3   # a change in level smaller than this is not worth a command
+MATTER_MISSES = 4       # this many commands with no answer, and the bulb goes back to the cloud
 SNAPSHOT_WAIT_S = 1.6
 DEFAULT_MIN, MIN_MIN, MAX_MIN = 120.0, 0.05, 480.0
 DEFAULT = "aurora"
@@ -369,6 +378,7 @@ def cast(room: str) -> list[dict]:
                         "points": strip.segment_points(lay)})
         else:
             out.append({"light": light, "name": light["name"], "fast": fast,
+                        "matter": None if fast else light.get("matter"),
                         "point": lamps.point(light["name"]) or CENTRE})
     return out
 
@@ -526,6 +536,7 @@ class _Run:
         self.leave: set[str] = set()            # lights a stop must not put back
         self.sent: dict[str, tuple] = {}
         self.scened: dict[str, str] = {}        # a cloud light, and the show whose scene it plays
+        self.followers: dict[str, threading.Thread] = {}    # a Matter bulb, and the thread that feeds it
         self.away: set[str] = set()             # cloud lights Govee says are off the Wi-Fi
         self.began = self.switched = time.time()
         self.until = self.began + seconds
@@ -564,6 +575,11 @@ class _Run:
                         strip.begin(light["ip"])
                 elif m["fast"] and not self.fake:
                     lan.turn(light["ip"], True)
+                elif m.get("matter"):
+                    th = threading.Thread(target=self._follow, args=(m,), daemon=True,
+                                          name="wallshow-matter")
+                    self.followers[m["name"]] = th
+                    th.start()
                 elif not m["fast"]:
                     # A bulb's own scene plays at the level the bulb has, so
                     # the level is set first, the way the strip's is.
@@ -575,6 +591,47 @@ class _Run:
                 pass
         self._scenes(members)
 
+    def _follow(self, member: dict) -> None:
+        """Feed one Matter bulb the picture: its colour and level together,
+        then wait for its answer, then the newest colour again. The bulb sets
+        the pace, so it is never sent more than it can take."""
+        node, name = member["matter"], member["name"]
+        last_rgb, last_level, misses = None, None, 0
+        if not matter.turn(node, True):
+            misses = 1
+        while not self.halt.is_set():
+            with self.mutex:
+                if not any(m is member for m in self.live):
+                    return
+            now = time.time()
+            rgb, level = _split(self._colour(*member["point"], now - self.began + MATTER_LEAD_S, now))
+            rgb = rgb or last_rgb or (255, 255, 255)
+            new_rgb = rgb if rgb != last_rgb else None
+            new_level = level if last_level is None or abs(level - last_level) >= MATTER_LEVEL_STEP else None
+            if new_rgb is None and new_level is None:
+                self.halt.wait(0.1)
+                continue
+            if matter.both(node, new_rgb, new_level, fade_s=MATTER_FADE_S):
+                misses = 0
+                last_rgb = new_rgb or last_rgb
+                last_level = new_level if new_level is not None else last_level
+                continue
+            misses += 1
+            if misses >= MATTER_MISSES:
+                # The bulb stopped answering here. Govee's cloud still
+                # reaches it, so it plays its own scene like a cloud light.
+                member["matter"] = None
+                self._scenes([member])
+                return
+            self.halt.wait(0.5)
+
+    def _rest(self, name: str) -> None:
+        """Wait for a Matter bulb's last command to be answered, so nothing
+        of the show lands on top of what comes next."""
+        th = self.followers.pop(name, None)
+        if th is not None and th is not threading.current_thread():
+            th.join(2.0)
+
     def _scenes(self, members: list[dict]) -> None:
         """Start each cloud light's own moving scene for this show. A light
         is marked before its call is made, so the slow colours below never
@@ -582,7 +639,7 @@ class _Run:
         want = SHOWS[self.name].get("scene")
         for m in members:
             name = m["name"]
-            if m["fast"] or name in self.away or m["light"].get("driver") != "govee":
+            if m["fast"] or m.get("matter") or name in self.away or m["light"].get("driver") != "govee":
                 continue
             if not want:
                 self.scened.pop(name, None)
@@ -617,6 +674,7 @@ class _Run:
         that names none (a brightness) gets the colour from before the show."""
         name, light = member["name"], member["light"]
         self.yielded.add(name)
+        self._rest(name)
         if "points" in member:
             if self.fake:
                 devmode.end_segments([name])
@@ -716,7 +774,8 @@ class _Run:
                             self.sent[name] = (rgb, level, now)
                 if sim:
                     devmode.show_frame(sim)
-                slow = [m for m in live if not m["fast"] and m["name"] not in self.away
+                slow = [m for m in live if not m["fast"] and not m.get("matter")
+                        and m["name"] not in self.away
                         and self.scened.get(m["name"]) != self.name]
                 if slow and now >= slow_at:
                     slow_at = now + max(CLOUD_GAP_S, CLOUD_EACH_S / len(slow))
@@ -756,6 +815,8 @@ class _Run:
         with self.mutex:
             live, saved = list(self.live), dict(self.saved)
             self.live = []
+        for name in list(self.followers):
+            self._rest(name)
         for m in live:
             if "points" in m:
                 try:
@@ -857,7 +918,7 @@ def status(room: str | None = None) -> dict:
     out["own"] = [m["name"] for m in members if m["name"] in own]
     out["away"] = [m["name"] for m in members if m["name"] in away]
     out["slow"] = [m["name"] for m in members
-                   if not m["fast"] and m["name"] not in own | away]
+                   if not m["fast"] and not m.get("matter") and m["name"] not in own | away]
     if out["own"]:
         out["scene"] = SHOWS[run.name].get("scene")
     return out

@@ -290,9 +290,9 @@ class ThePicturesTests(unittest.TestCase):
                     self.assertLessEqual(len(in_a_second), 3, (name, x, y, i * step))
 
 
-class OnTheRealNetworkTests(unittest.TestCase):
-    """What a real strip, a real bulb and a cloud light are sent. The
-    simulator skips all of it, so the wires here are pretend ones."""
+class _Wires(unittest.TestCase):
+    """Pretend wires to a real strip, a real bulb and a cloud light. The
+    simulator skips all of it."""
 
     def setUp(self) -> None:
         wallshow.stop()
@@ -339,6 +339,9 @@ class OnTheRealNetworkTests(unittest.TestCase):
         time.sleep(seconds)
         wallshow.stop()
         return run
+
+class OnTheRealNetworkTests(_Wires):
+    """What a real strip, a real bulb and a cloud light are sent."""
 
     def test_the_strip_streams_a_colour_for_each_piece(self) -> None:
         self.play("rainbow", 0.6)
@@ -482,6 +485,115 @@ class OnTheRealNetworkTests(unittest.TestCase):
         with mock.patch.object(wallshow, "_still") as still:
             wallshow.stop(leave=[ARCH])
         self.assertEqual([c.args[0] for c in still.call_args_list], [ARCH])
+
+
+class ABulbPairedOverMatterTests(_Wires):
+    """The lamp bulbs have no LAN Control. Paired over Matter they take the
+    picture, one change at a time: the next only after the bulb answers."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.node = {"node": 4, "endpoint": 1, "available": True}
+        self.lamp = {"name": LEFT[1], "ip": None, "transport": "cloud", "id": "M", "model": "H600B",
+                     "room": LIVING, "driver": "govee", "matter": self.node}
+        member = {"light": self.lamp, "name": LEFT[1], "fast": False, "matter": self.node, "point": (-0.5, 0.8)}
+        self.wire["cast"].side_effect = lambda room: [dict(member)]
+        self.sent: list = []
+        self.answers = True
+        self.busy = 0
+        self.most_at_once = 0
+
+        def both(node, rgb, pct, fade_s=0.0):
+            self.busy += 1
+            self.most_at_once = max(self.most_at_once, self.busy)
+            time.sleep(0.05)                    # the bulb takes its time to answer
+            self.busy -= 1
+            self.sent.append((rgb, pct, fade_s))
+            return self.answers
+
+        for key, attr, kw in (("m_turn", "turn", {"return_value": True}), ("m_both", "both", {"side_effect": both})):
+            p = mock.patch.object(wallshow.matter, attr, **kw)
+            self.wire[key] = p.start()
+            self.addCleanup(p.stop)
+
+    def test_it_takes_the_picture_and_never_the_cloud(self) -> None:
+        self.play("rainbow", 0.9)
+        self.wire["m_turn"].assert_called_once_with(self.node, True)
+        self.assertGreater(len(self.sent), 4)
+        colours = [rgb for rgb, _, _ in self.sent if rgb]
+        self.assertGreater(len(set(colours)), 2, "the colour moves")
+        self.assertTrue(all(max(rgb) == 255 for rgb in colours), "the brightness is the level's job")
+        self.assertTrue(all(fade == wallshow.MATTER_FADE_S for _, _, fade in self.sent), "the bulb fades between")
+        self.wire["scene"].assert_not_called()
+        self.wire["control"].assert_not_called()
+        self.wire["apply"].assert_not_called()
+
+    def test_it_is_sent_one_change_at_a_time(self) -> None:
+        """Sent faster than it answers, the real bulb stopped answering at
+        all (2026-10-10, 10 a second)."""
+        self.play("party", 0.9)
+        self.assertEqual(self.most_at_once, 1)
+        self.assertLess(len(self.sent), 20)
+
+    def test_nothing_is_sent_while_nothing_changes(self) -> None:
+        still = {"fn": lambda x, y, t: (1.0, 0.0, 0.0), "label": "Still", "colours": ("ff0000",) * 3}
+        with mock.patch.dict(wallshow.SHOWS, {"still": still}):
+            self.play("still", 0.7)
+        self.assertEqual(self.sent, [((255, 0, 0), 100, wallshow.MATTER_FADE_S)])
+
+    def test_the_status_does_not_call_it_slow(self) -> None:
+        run = wallshow._Run(LIVING, "ocean", 60.0)
+        run.fake = False
+        with wallshow._lock:
+            wallshow._runs[LIVING] = run
+        run.thread.start()
+        try:
+            time.sleep(0.3)
+            got = wallshow.status()
+            self.assertEqual((got["slow"], got["own"], got["away"]), ([], [], []))
+        finally:
+            wallshow.stop()
+
+    def test_a_bulb_that_stops_answering_plays_govees_scene_through_the_cloud(self) -> None:
+        self.answers = False
+        self.wire["scene"].return_value = {"code": 200}
+        with mock.patch.object(wallshow, "MATTER_MISSES", 2), \
+                mock.patch.object(wallshow._Run, "_follow", autospec=True,
+                                  side_effect=lambda run, m: _no_wait_follow(run, m)):
+            run = wallshow._Run(LIVING, "aurora", 60.0)
+            run.fake = False
+            with wallshow._lock:
+                wallshow._runs[LIVING] = run
+            run.thread.start()
+            time.sleep(0.8)
+            own = wallshow.status()["own"]
+            wallshow.stop()
+        self.assertEqual(own, [LEFT[1]])
+        self.wire["scene"].assert_called_once_with("M", "H600B", "Aurora")
+
+    def test_his_own_colour_waits_for_the_shows_last_command(self) -> None:
+        run = wallshow._Run(LIVING, "ocean", 60.0)
+        run.fake = False
+        with wallshow._lock:
+            wallshow._runs[LIVING] = run
+        run.thread.start()
+        time.sleep(0.4)
+        lights.claim([LEFT[1]], look={"on": True, "color": "ff0000"})
+        time.sleep(0.6)
+        count = len(self.sent)
+        time.sleep(0.3)
+        wallshow.stop()
+        self.assertEqual(len(self.sent), count, "the show sends this bulb nothing more")
+        self.wire["apply"].assert_any_call(mock.ANY, on=True, color="ff0000")
+
+
+_REAL_FOLLOW = wallshow._Run._follow
+
+
+def _no_wait_follow(run, member):
+    """The real follower, with its half second between tries cut short."""
+    with mock.patch.object(run.halt, "wait", side_effect=lambda s=0: time.sleep(0.01)):
+        _REAL_FOLLOW(run, member)
 
 
 class AfterASceneTests(unittest.TestCase):

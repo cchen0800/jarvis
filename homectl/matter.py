@@ -56,7 +56,7 @@ _nodes_at = 0.0
 def enabled() -> bool:
     """Off in the dev profile and when settings say so: a test never talks
     to the real controller."""
-    if devmode.faking("lights"):
+    if devmode.PROFILE == "dev" or devmode.faking("lights"):
         return False
     return str(config.ENV.get("MATTER", "on")).lower() not in ("off", "0", "no", "false")
 
@@ -268,6 +268,49 @@ def color_temp(node: dict, kelvin: int, fade_s: float = 0.0, wait: bool = True) 
     return _ok(_command(node, COLOUR, "MoveToColorTemperature",
                         {"colorTemperatureMireds": mireds, "transitionTime": round(fade_s * 10),
                          "optionsMask": 0, "optionsOverride": 0}, wait))
+
+
+def both(node: dict, rgb: tuple[int, int, int] | None, pct: int | None, fade_s: float = 0.0) -> bool:
+    """A colour and a level at the same moment. A bulb takes the two side by
+    side in the time it takes one (about 0.4 s for the H600B), so a light
+    show sends them together. Each call waits for the bulb's answer: a bulb
+    that is sent commands faster than it answers stops answering at all."""
+    done: dict[str, bool] = {}
+    jobs = []
+    if rgb is not None:
+        jobs.append(threading.Thread(target=lambda: done.update(c=color(node, *rgb, fade_s=fade_s)), daemon=True))
+    if pct is not None:
+        jobs.append(threading.Thread(target=lambda: done.update(l=brightness(node, pct, fade_s=fade_s)), daemon=True))
+    for job in jobs:
+        job.start()
+    for job in jobs:
+        job.join(8)
+    return len(done) == len(jobs) and all(done.values())
+
+
+def state(node: dict) -> dict | None:
+    """What the bulb last reported: {"on", "brightness", and "color" or
+    "colorTemInKelvin"}. None when the server does not answer."""
+    got = ask("get_node", {"node_id": node["node"]}, timeout=4.0)
+    attrs = (got.get("result") or {}).get("attributes") if isinstance(got.get("result"), dict) else None
+    if not attrs:
+        return None
+    ep = node["endpoint"]
+
+    def at(cluster: int, attribute: int):
+        return attrs.get(f"{ep}/{cluster}/{attribute}")
+
+    out: dict = {"on": bool(at(ON_OFF, 0))}
+    level = at(LEVEL, 0)
+    if isinstance(level, int):
+        out["brightness"] = max(1, min(100, round(level / 2.54)))
+    mode, mireds = at(COLOUR, 8), at(COLOUR, 7)
+    if mode == 2 and isinstance(mireds, int) and mireds > 0:
+        out["colorTemInKelvin"] = round(1_000_000 / mireds / 100) * 100
+    elif mode == 0 and isinstance(at(COLOUR, 0), int) and isinstance(at(COLOUR, 1), int):
+        r, g, b = colorsys.hsv_to_rgb(at(COLOUR, 0) / 254, at(COLOUR, 1) / 254, 1.0)
+        out["color"] = {"r": round(r * 255), "g": round(g * 255), "b": round(b * 255)}
+    return out
 
 
 def pair(code: str, timeout: float = 120.0) -> dict:

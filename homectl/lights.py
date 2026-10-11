@@ -13,7 +13,7 @@ import re
 import threading
 import time
 
-from . import cloud, config, devmode, kasa, lamps, lan
+from . import cloud, config, devmode, kasa, lamps, lan, matter
 
 # The room's own colours, tuned for these bulbs. They win over the CSS name of
 # the same word on purpose: CSS yellow is 255,255,0, which reads sickly green
@@ -325,7 +325,7 @@ def inventory(refresh: bool = False, room: str | None = None) -> list[dict]:
             if config.light_hidden(d["deviceName"]):
                 continue
             lan_info = on_lan.get(d["device"])
-            out.append({
+            item = {
                 "name": d["deviceName"],
                 "id": d["device"],
                 "model": d["model"],
@@ -333,7 +333,15 @@ def inventory(refresh: bool = False, room: str | None = None) -> list[dict]:
                 "ip": lan_info["ip"] if lan_info else None,
                 "supports": d.get("supportCmds", []),
                 "driver": "govee",
-            })
+            }
+            # A light with no LAN Control that is paired over Matter
+            # (homectl/matter.py) is still a "cloud" light to code that only
+            # knows two ways to a light. apply() and get_state() take the
+            # local way first when "matter" is here.
+            node = None if lan_info else matter.node_for(d["device"])
+            if node:
+                item["matter"] = node
+            out.append(item)
         out.extend(_plug_entries())
     for item in out:
         item.setdefault("driver", "govee")
@@ -562,6 +570,12 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
     use_lan = light["transport"] == "lan"
     applied, errors = [], []
 
+    if not use_lan and light.get("matter"):
+        done = _apply_matter(light, on, brightness, color, color_temp)
+        if done is not None:
+            return done
+        # The bulb did not answer over Matter. Govee's cloud is still a way.
+
     if not use_lan:
         # Govee accepts commands for offline lights and returns Success, so check
         # first rather than reporting a change that never happened.
@@ -615,6 +629,38 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
 
     return {"light": light["name"], "via": light["transport"],
             "applied": applied, "errors": errors, "ok": not errors}
+
+
+def _apply_matter(light: dict, on, brightness, color, color_temp) -> dict | None:
+    """One change over Matter, the local way to a bulb with no LAN Control.
+    None when the bulb did not take it, so the caller can use the cloud."""
+    node, applied = light["matter"], []
+    turning_on = on is True or (on is None and (brightness is not None or color or color_temp))
+    try:
+        if turning_on:
+            if not matter.turn(node, True):
+                return None
+            applied.append("on")
+        if brightness is not None:
+            b = max(1, min(100, int(brightness)))
+            if not matter.brightness(node, b):
+                return None
+            applied.append(f"brightness={b}")
+        if color:
+            if not matter.color(node, *parse_colour(color)):
+                return None
+            applied.append(f"color={color}")
+        if color_temp is not None:
+            if not matter.color_temp(node, int(color_temp)):
+                return None
+            applied.append(f"{color_temp}K")
+        if on is False:
+            if not matter.turn(node, False):
+                return None
+            applied.append("off")
+    except Exception:
+        return None
+    return {"light": light["name"], "via": "matter", "applied": applied, "errors": [], "ok": True}
 
 
 def _apply_plug(light: dict, on: bool | None = None,
@@ -895,6 +941,11 @@ def get_state(name: str, room: str | None = None) -> dict:
                 out["color"] = colour
             return out
         # Fall through to cloud if the device did not answer.
+
+    if light.get("matter"):
+        st = matter.state(light["matter"])
+        if st is not None:
+            return dict(st, name=light["name"], transport="matter", reachable=True, online=True)
 
     res = cloud.state(light["id"], light["model"])
     if res.get("code") != 200:

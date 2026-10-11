@@ -15,8 +15,8 @@ Run this on the Mini: the Matter server is there, and so is the Govee key.
 
     .venv/bin/python tools/matter_pair.py --speed "Left lamp top"
         This moves a real light, so run it when Chris asked. It sends the
-        bulb a turn of the colour wheel at 2, 5, 10 and 20 colours a second
-        and prints how many the server took and how long an answer takes.
+        bulb a turn of the colour wheel, one change at a time, and prints
+        how long the bulb takes to answer. It leaves the bulb warm white.
 """
 from __future__ import annotations
 
@@ -62,26 +62,23 @@ def speed(name: str) -> int:
     if node is None:
         print(f"{name} is not paired over Matter.")
         return 1
-    began = time.time()
-    print("on:", matter.turn(node, True), " level 100:", matter.brightness(node, 100),
-          f" ({(time.time() - began) * 1000:.0f} ms for both answers)")
-    for rate in (2, 5, 10, 20):
-        gap, sent, late = 1.0 / rate, 0, 0
-        start = time.time()
-        for i in range(rate * 4):                    # four seconds, one turn of the wheel
-            r, g, b = (round(c * 255) for c in colorsys.hsv_to_rgb(i / (rate * 4), 1.0, 1.0))
-            if matter.color(node, r, g, b, fade_s=gap, wait=False):
-                sent += 1
-            wait = start + (i + 1) * gap - time.time()
-            if wait < 0:
-                late += 1
-            time.sleep(max(0.0, wait))
-        t0 = time.time()
-        ok = matter.color(node, 255, 255, 255, wait=True)
-        print(f"  {rate:>2} a second: {sent} sent, {late} late, then one answer in "
-              f"{(time.time() - t0) * 1000:.0f} ms ({'ok' if ok else 'FAILED'})")
-        time.sleep(1.0)
+    # One change at a time, the next after the answer. Never faster: on
+    # 2026-10-10 ten a second with no wait stopped the bulb answering at all.
+    took = []
+    for i in range(24):
+        r, g, b = (round(c * 255) for c in colorsys.hsv_to_rgb(i / 24, 1.0, 1.0))
+        began = time.time()
+        ok = matter.both(node, (r, g, b), 40 + (i % 4) * 20, fade_s=0.4)
+        took.append(time.time() - began)
+        if not ok:
+            print(f"  change {i + 1} got no answer after {took[-1]:.1f} s")
+            break
+    took.sort()
+    print(f"  {len(took)} changes of colour and level: half were answered within "
+          f"{took[len(took) // 2] * 1000:.0f} ms, the slowest took {took[-1] * 1000:.0f} ms, "
+          f"so about {len(took) / sum(took):.1f} changes a second")
     matter.color_temp(node, 2700)
+    matter.brightness(node, 100)
     return 0
 
 
