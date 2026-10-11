@@ -18,7 +18,10 @@ the lamps (or one photo) says it, and then writes the answer down.
         Step 2, in the checkout the change is made in. The colours seen in
         the left lamp from top to bottom, a comma, then the right lamp from
         top to bottom. It writes each bulb's Govee id into data/lamps.json.
-        Commit that file; a push puts it on the Mini.
+        Commit that file; a push puts it on the Mini. A bulb that did not
+        light (it is off the Wi-Fi) is "dark": "red dark green, ...". Its
+        place stays empty until it is lit and step 2 is run again, unless it
+        is the only one, when its place is known.
 
     .venv/bin/python tools/lamps_setup.py --white
         Afterwards: every bulb warm white.
@@ -68,20 +71,30 @@ def painted(rows: list[dict]) -> list[tuple[dict, str, tuple[int, int, int]]]:
     return [(row, *COLOURS[i]) for i, row in enumerate(rows[:len(COLOURS)])]
 
 
+DARK = ("dark", "off", "none", "unlit")
+
+
 def place(rows: list[dict], seen: str) -> dict[str, str]:
     """{bulb name: Govee id} from the colours seen: the left lamp top to
-    bottom, a comma, the right lamp top to bottom."""
+    bottom, a comma, the right lamp top to bottom. "dark" is a bulb that
+    did not light."""
     by_colour = {word: row["device"] for row, word, _ in painted(rows)}
     words = [w for w in seen.replace(",", " ").lower().split() if w]
     slots = [b["name"] for b in lamps.bulbs()]
     if len(words) != len(slots):
         raise ValueError(f"{len(slots)} colours are needed, one for each bulb, and {len(words)} were given.")
-    if len(set(words)) != len(words):
+    lit = [w for w in words if w not in DARK]
+    if len(set(lit)) != len(lit):
         raise ValueError("A colour was given twice.")
-    unknown = [w for w in words if w not in by_colour]
+    unknown = [w for w in lit if w not in by_colour]
     if unknown:
         raise ValueError(f"No bulb was lit {', '.join(unknown)}. The colours are: {', '.join(by_colour)}.")
-    return {slot: by_colour[word] for slot, word in zip(slots, words)}
+    placed = {slot: by_colour[word] for slot, word in zip(slots, words) if word not in DARK}
+    empty = [slot for slot, word in zip(slots, words) if word in DARK]
+    spare = [device for word, device in by_colour.items() if word not in lit]
+    if len(empty) == 1 and len(spare) == 1:
+        placed[empty[0]] = spare[0]         # one place and one bulb are left
+    return placed
 
 
 def write(placed: dict[str, str]) -> None:
@@ -106,7 +119,9 @@ def send(row: dict, ip: str | None, rgb: tuple[int, int, int] | None, kelvin: in
         else:
             lan.color_temp(ip, kelvin or 2700)
         return "local network"
-    cloud.control(row["device"], row["model"], "turn", "on")
+    first = cloud.control(row["device"], row["model"], "turn", "on")
+    if first.get("code") != 200 and first.get("message") != "Success":
+        return f"NOT LIT: {first.get('message', 'Govee said no')}"
     cloud.control(row["device"], row["model"], "brightness", 100)
     if rgb:
         cloud.control(row["device"], row["model"], "color", {"r": rgb[0], "g": rgb[1], "b": rgb[2]})
@@ -137,8 +152,8 @@ def main() -> int:
             print(e)
             return 1
         write(placed)
-        for name, device in placed.items():
-            print(f"  {name:<18} {device}")
+        for bulb in lamps.bulbs():
+            print(f"  {bulb['name']:<18} {placed.get(bulb['name'], 'not known yet (dark)')}")
         print(f"\nWritten to {config.LAMPS_FILE.relative_to(ROOT)}. Commit it; a push puts it on the Mini.")
         return 0
 

@@ -62,43 +62,17 @@ def call(path: str, method: str = "GET", body: dict | None = None) -> dict:
             return {"error": f"HTTP {e.code}", "message": detail[:300]}
 
 
-def devices(refresh: bool = False) -> list[dict]:
-    """Device inventory, cached for an hour. The cache holds what Govee said;
-    what comes back is Jarvis's reading of it (config.own_devices)."""
-    cache = config.CACHE_FILE
-    if not refresh and cache.exists():
-        try:
-            blob = json.loads(cache.read_text())
-            if time.time() - blob.get("fetched", 0) < 3600:
-                return config.own_devices(blob["devices"])
-        except (ValueError, KeyError):
-            pass
-    res = call("/devices")
-    found = res.get("data", {}).get("devices", [])
-    if found:
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(json.dumps({"fetched": time.time(), "devices": found}))
-    return config.own_devices(found)
-
-
-def state(device: str, model: str) -> dict:
-    q = urllib.parse.urlencode({"device": device, "model": model})
-    return call(f"/devices/state?{q}")
-
-
-def control(device: str, model: str, name: str, value) -> dict:
-    return call("/devices/control", "PUT",
-                {"device": device, "model": model, "cmd": {"name": name, "value": value}})
-
-
-# Segments are only in Govee's newer API. Same key, same daily budget.
+# Govee's newer API: segments, scenes, and the models the old API does not
+# list. Same key, same daily budget.
 V2 = "https://openapi.api.govee.com/router/api/v1"
 
 
-def _call_v2(path: str, body: dict) -> dict:
+def _call_v2(path: str, body: dict | None) -> dict:
+    """POST a body, or GET when there is none."""
     _budget_check_and_count()
-    req = urllib.request.Request(f"{V2}{path}", data=json.dumps(body).encode(),
-                                 method="POST")
+    req = urllib.request.Request(f"{V2}{path}",
+                                 data=None if body is None else json.dumps(body).encode(),
+                                 method="GET" if body is None else "POST")
     req.add_header("Govee-API-Key", config.api_key())
     req.add_header("Content-Type", "application/json")
     try:
@@ -129,3 +103,201 @@ def segment_colours(device: str, model: str,
                 "instance": "segmentedColorRgb",
                 "value": {"segment": segs, "rgb": (r << 16) | (g << 8) | b}}}}))
     return out
+
+
+def devices(refresh: bool = False) -> list[dict]:
+    """Device inventory, cached for an hour. The cache holds what Govee said;
+    what comes back is Jarvis's reading of it (config.own_devices).
+
+    Govee has two lists. The old one is the one every light here was read
+    from. A newer model (the H600B bulbs in the living room lamps) is only on
+    the newer list, so its lights are added from there, in the old list's
+    shape and marked "newer"."""
+    cache = config.CACHE_FILE
+    kept: dict = {}
+    if cache.exists():
+        try:
+            kept = json.loads(cache.read_text())
+            # A cache from before the newer list was read has no "newer"
+            # key. It is read again, or the lamps wait an hour to appear.
+            if (not refresh and "newer" in kept
+                    and time.time() - kept.get("fetched", 0) < 3600):
+                _note_newer(kept.get("newer") or [])
+                return config.own_devices(kept["devices"] + (kept.get("newer") or []))
+        except (ValueError, KeyError, TypeError):
+            kept = {}
+    res = call("/devices")
+    found = res.get("data", {}).get("devices", [])
+    newer = _newer_lights({str(d.get("device", "")).upper() for d in found})
+    if newer is None:
+        # The newer list did not answer. Keep the lights it gave last time:
+        # a bulb must not leave the room because of one failed call.
+        newer = kept.get("newer") or []
+    if found:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({"fetched": time.time(), "devices": found, "newer": newer}))
+    _note_newer(newer)
+    return config.own_devices(found + newer)
+
+
+# Which lights only the newer API knows: device id (upper case) -> model.
+_newer: dict[str, str] = {}
+_newer_read = False
+
+
+def _note_newer(rows: list[dict]) -> None:
+    global _newer_read
+    _newer.clear()
+    _newer.update({str(r.get("device", "")).upper(): r.get("model", "") for r in rows})
+    _newer_read = True
+
+
+def is_newer(device: str) -> bool:
+    """True for a light that only Govee's newer API can reach."""
+    global _newer_read
+    if not _newer_read:
+        _newer_read = True
+        try:
+            _note_newer(json.loads(config.CACHE_FILE.read_text()).get("newer") or [])
+        except (OSError, ValueError, AttributeError):
+            pass
+    return str(device).upper() in _newer
+
+
+def _newer_lights(known: set[str]) -> list[dict] | None:
+    """The lights on the newer list that the old list lacks, or None when
+    the newer list did not answer."""
+    res = _call_v2("/user/devices", None)
+    rows = res.get("data")
+    if not isinstance(rows, list):
+        return None
+    out = []
+    for row in rows:
+        device = str(row.get("device", ""))
+        if row.get("type") != "devices.types.light" or device.upper() in known:
+            continue
+        can = {c.get("instance") for c in row.get("capabilities") or []}
+        out.append({"device": device, "model": row.get("sku", ""),
+                    "deviceName": row.get("deviceName", ""),
+                    "controllable": True, "retrievable": True, "newer": True,
+                    "supportCmds": [cmd for cmd, need in _OLD_WORDS if need in can]})
+    return out
+
+
+# The old API's word for a command, and the newer API's name for the same.
+_OLD_WORDS = (("turn", "powerSwitch"), ("brightness", "brightness"),
+              ("color", "colorRgb"), ("colorTem", "colorTemperatureK"))
+_NEWER_KINDS = {"powerSwitch": "devices.capabilities.on_off",
+                "brightness": "devices.capabilities.range",
+                "colorRgb": "devices.capabilities.color_setting",
+                "colorTemperatureK": "devices.capabilities.color_setting",
+                "lightScene": "devices.capabilities.dynamic_scene"}
+
+
+def _newer_control(device: str, model: str, instance: str, value) -> dict:
+    """One command through the newer API, answered the way the old API
+    answers: {"code": 200, "message": "Success"} or the reason it failed."""
+    res = _call_v2("/device/control", {
+        "requestId": f"{instance}-{int(time.time() * 1000)}",
+        "payload": {"sku": model, "device": device, "capability": {
+            "type": _NEWER_KINDS[instance], "instance": instance, "value": value}}})
+    if res.get("code") == 200:
+        return {"code": 200, "message": "Success"}
+    return {"code": res.get("code") or res.get("status") or 0,
+            "message": res.get("msg") or res.get("message") or "failed"}
+
+
+def _newer_state(device: str, model: str) -> dict:
+    res = _call_v2("/device/state", {"requestId": f"state-{int(time.time() * 1000)}",
+                                     "payload": {"sku": model, "device": device}})
+    caps = (res.get("payload") or {}).get("capabilities")
+    if res.get("code") != 200 or not isinstance(caps, list):
+        return {"code": res.get("code") or res.get("status") or 0,
+                "message": res.get("msg") or res.get("message") or "unreachable"}
+    got = {c.get("instance"): (c.get("state") or {}).get("value") for c in caps}
+    props: list[dict] = [{"online": bool(got.get("online"))},
+                         {"powerState": "on" if got.get("powerSwitch") == 1 else "off"}]
+    if isinstance(got.get("brightness"), int):
+        props.append({"brightness": got["brightness"]})
+    kelvin, rgb = got.get("colorTemperatureK"), got.get("colorRgb")
+    if isinstance(kelvin, int) and kelvin > 0:
+        props.append({"colorTemInKelvin": kelvin})
+    elif isinstance(rgb, int):
+        props.append({"color": {"r": (rgb >> 16) & 255, "g": (rgb >> 8) & 255, "b": rgb & 255}})
+    return {"code": 200, "message": "Success",
+            "data": {"device": device, "model": model, "properties": props}}
+
+
+def state(device: str, model: str) -> dict:
+    if is_newer(device):
+        return _newer_state(device, model)
+    q = urllib.parse.urlencode({"device": device, "model": model})
+    return call(f"/devices/state?{q}")
+
+
+def control(device: str, model: str, name: str, value) -> dict:
+    if is_newer(device):
+        if name == "turn":
+            return _newer_control(device, model, "powerSwitch", 1 if value == "on" else 0)
+        if name == "brightness":
+            return _newer_control(device, model, "brightness", int(value))
+        if name == "color":
+            return _newer_control(device, model, "colorRgb",
+                                  (int(value["r"]) << 16) | (int(value["g"]) << 8) | int(value["b"]))
+        if name == "colorTem":
+            return _newer_control(device, model, "colorTemperatureK", int(value))
+        return {"code": 400, "message": f"{name} is not a command for this light"}
+    return call("/devices/control", "PUT",
+                {"device": device, "model": model, "cmd": {"name": name, "value": value}})
+
+
+# A light's own moving scenes ("Aurora", "Fire"): the bulb plays one by
+# itself after a single call. Every Govee light has them on the newer API,
+# also a light that is on the old list. The list is the same for every light
+# of one model, so it is read once a week for each model.
+SCENES_FILE = config.APP_DIR / "var" / "scenes.cache.json"
+SCENES_KEEP_S = 7 * 86400
+_scenes: dict[str, dict] = {}
+
+
+def scenes(device: str, model: str) -> dict[str, dict]:
+    """{scene name in lower case: the value that starts it} for this model.
+    Empty when Govee did not answer or the model has none."""
+    if model in _scenes:
+        return _scenes[model]
+    try:
+        kept = json.loads(SCENES_FILE.read_text())
+    except (OSError, ValueError):
+        kept = {}
+    row = kept.get(model) if isinstance(kept, dict) else None
+    if isinstance(row, dict) and time.time() - row.get("at", 0) < SCENES_KEEP_S:
+        _scenes[model] = row.get("scenes") or {}
+        return _scenes[model]
+    res = _call_v2("/device/scenes", {"requestId": f"scenes-{int(time.time() * 1000)}",
+                                      "payload": {"sku": model, "device": device}})
+    if res.get("code") != 200:
+        return {}               # no answer: ask again next time
+    found: dict[str, dict] = {}
+    for cap in (res.get("payload") or {}).get("capabilities") or []:
+        if cap.get("instance") != "lightScene":
+            continue
+        for option in (cap.get("parameters") or {}).get("options") or []:
+            if option.get("name") and option.get("value") is not None:
+                found[str(option["name"]).lower()] = option["value"]
+    _scenes[model] = found
+    try:
+        kept = kept if isinstance(kept, dict) else {}
+        kept[model] = {"at": time.time(), "scenes": found}
+        SCENES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SCENES_FILE.write_text(json.dumps(kept))
+    except OSError:
+        pass
+    return found
+
+
+def scene(device: str, model: str, name: str) -> dict:
+    """Start one of the light's own moving scenes by its name."""
+    value = scenes(device, model).get(str(name).lower())
+    if value is None:
+        return {"code": 404, "message": f"this light has no scene named {name}"}
+    return _newer_control(device, model, "lightScene", value)

@@ -297,9 +297,12 @@ class OnTheRealNetworkTests(unittest.TestCase):
     def setUp(self) -> None:
         wallshow.stop()
         lights.clear_claims()
-        self.strip = {"name": STRIP, "ip": "192.0.2.5", "transport": "lan", "id": "S", "model": "H6168", "room": LIVING}
-        self.bulb = {"name": LEFT[0], "ip": "192.0.2.6", "transport": "lan", "id": "B", "model": "H600B", "room": LIVING}
-        self.far = {"name": ARCH, "ip": None, "transport": "cloud", "id": "C", "model": "H6008", "room": LIVING}
+        self.strip = {"name": STRIP, "ip": "192.0.2.5", "transport": "lan", "id": "S", "model": "H6168",
+                      "room": LIVING, "driver": "govee"}
+        self.bulb = {"name": LEFT[0], "ip": "192.0.2.6", "transport": "lan", "id": "B", "model": "H600B",
+                     "room": LIVING, "driver": "govee"}
+        self.far = {"name": ARCH, "ip": None, "transport": "cloud", "id": "C", "model": "H6008",
+                    "room": LIVING, "driver": "govee"}
         members = [{"light": self.strip, "name": STRIP, "fast": True, "points": [(i / 14, -0.03) for i in range(15)]},
                    {"light": self.bulb, "name": LEFT[0], "fast": True, "point": (-0.5, 0.3)},
                    {"light": self.far, "name": ARCH, "fast": False, "point": (0.5, 0.5)}]
@@ -315,6 +318,8 @@ class OnTheRealNetworkTests(unittest.TestCase):
                 ("begin", strip, "begin", {}), ("frame", strip, "frame", {}), ("end", strip, "end", {}),
                 ("turn", lan, "turn", {}), ("color", lan, "color", {}), ("brightness", lan, "brightness", {}),
                 ("control", cloud, "control", {"return_value": {"code": 200}}),
+                # This light's model has no scene of the show's name, until a test says it has.
+                ("scene", cloud, "scene", {"return_value": {"code": 404}}),
                 ("usage", cloud, "usage_today", {"return_value": {"remaining": 5000}})):
             p = mock.patch.object(target, attr, **kw)
             self.wire[key] = p.start()
@@ -360,7 +365,7 @@ class OnTheRealNetworkTests(unittest.TestCase):
         self.assertEqual(self.wire["color"].call_count, 1)
         self.assertEqual(self.wire["brightness"].call_count, 1)
 
-    def test_a_cloud_light_gets_a_colour_now_and_then_and_never_a_stream(self) -> None:
+    def test_a_cloud_light_with_no_scene_gets_a_colour_now_and_then_and_never_a_stream(self) -> None:
         with mock.patch.object(wallshow, "CLOUD_EACH_S", 0.3), mock.patch.object(wallshow, "CLOUD_GAP_S", 0.3):
             self.play("rainbow", 1.0)
         time.sleep(0.1)
@@ -395,9 +400,132 @@ class OnTheRealNetworkTests(unittest.TestCase):
         run.fake = False
         run.thread.start()
         try:
+            time.sleep(0.2)
             self.assertEqual(wallshow.status()["slow"], [ARCH])
+            self.assertEqual(wallshow.status()["own"], [])
         finally:
             wallshow.stop()
+
+    # -- a cloud bulb plays its own moving scene (the six lamp bulbs, 2026-10-10)
+    def colours_sent(self) -> list:
+        return [c for c in self.wire["control"].call_args_list if c.args[2] == "color"]
+
+    def test_a_cloud_light_plays_its_own_scene_of_the_show(self) -> None:
+        self.wire["scene"].return_value = {"code": 200}
+        with mock.patch.object(wallshow, "CLOUD_EACH_S", 0.2), mock.patch.object(wallshow, "CLOUD_GAP_S", 0.2):
+            self.play("storm", 0.9)
+        self.wire["scene"].assert_called_once_with("C", "H6008", "Thunderstorm")
+        self.wire["control"].assert_any_call("C", "H6008", "brightness", 100)
+        self.assertEqual(self.colours_sent(), [], "a colour would stop the scene")
+
+    def test_every_show_names_a_scene_the_lamp_bulbs_have(self) -> None:
+        """The H600B's own list, read from Govee on 2026-10-10."""
+        has = {"aurora", "sunset glow", "river", "desert", "technology", "rainbow", "fire",
+               "thunderstorm", "dance party", "party", "candlelight", "karst cave", "dusk"}
+        for name, spec in wallshow.SHOWS.items():
+            self.assertIn(spec["scene"].lower(), has, name)
+
+    def test_another_show_starts_the_other_scene(self) -> None:
+        self.wire["scene"].return_value = {"code": 200}
+        run = wallshow._Run(LIVING, "aurora", 60.0)
+        run.fake = False
+        with wallshow._lock:
+            wallshow._runs[LIVING] = run
+        run.thread.start()
+        time.sleep(0.4)
+        wallshow.start("fire", LIVING)
+        time.sleep(0.4)
+        try:
+            self.assertEqual([c.args[2] for c in self.wire["scene"].call_args_list], ["Aurora", "Fire"])
+            got = wallshow.status()
+            self.assertEqual((got["own"], got["scene"], got["slow"]), ([ARCH], "Fire", []))
+        finally:
+            wallshow.stop()
+
+    def test_a_bulb_that_is_off_the_wifi_is_sent_nothing_more(self) -> None:
+        self.wire["scene"].return_value = {"code": 200}
+        self.wire["apply"].return_value = {"ok": False, "offline": True}
+        run = wallshow._Run(LIVING, "aurora", 60.0)
+        run.fake = False
+        with wallshow._lock:
+            wallshow._runs[LIVING] = run
+        with mock.patch.object(wallshow, "CLOUD_EACH_S", 0.2), mock.patch.object(wallshow, "CLOUD_GAP_S", 0.2):
+            run.thread.start()
+            time.sleep(0.7)
+            away = wallshow.status()["away"]
+            wallshow.stop()
+        self.assertEqual(away, [ARCH])
+        self.wire["scene"].assert_not_called()
+        self.wire["control"].assert_not_called()
+
+    def test_his_brightness_alone_must_not_leave_the_bulb_moving(self) -> None:
+        self.wire["scene"].return_value = {"code": 200}
+        run = wallshow._Run(LIVING, "ocean", 60.0)
+        run.fake = False
+        with wallshow._lock:
+            wallshow._runs[LIVING] = run
+        run.thread.start()
+        time.sleep(0.4)
+        lights.claim([ARCH], look={"on": True, "brightness": 30})
+        time.sleep(0.5)
+        wallshow.stop()
+        self.wire["apply"].assert_any_call(self.far, on=True, brightness=30, color="255,170,90")
+
+    def test_a_look_that_follows_the_show_does_not_inherit_the_scene(self) -> None:
+        self.wire["scene"].return_value = {"code": 200}
+        run = wallshow._Run(LIVING, "ocean", 60.0)
+        run.fake = False
+        with wallshow._lock:
+            wallshow._runs[LIVING] = run
+        run.thread.start()
+        time.sleep(0.4)
+        with mock.patch.object(wallshow, "_still") as still:
+            wallshow.stop(leave=[ARCH])
+        self.assertEqual([c.args[0] for c in still.call_args_list], [ARCH])
+
+
+class AfterASceneTests(unittest.TestCase):
+    """A bulb that is only switched off keeps its scene and would start
+    moving again at the next plain "on". So it gets one steady colour first."""
+
+    def setUp(self) -> None:
+        lights.clear_claims()
+        self.far = {"name": ARCH, "ip": None, "transport": "cloud", "id": "C", "model": "H6008",
+                    "room": LIVING, "driver": "govee"}
+        self.wire = {}
+        for key, target, attr, kw in (
+                ("resolve", lights, "resolve", {"return_value": self.far}),
+                ("faking", devmode, "faking", {"return_value": False}),
+                ("control", cloud, "control", {"return_value": {"code": 200}}),
+                ("restore", wallshow.express, "_restore", {})):
+            p = mock.patch.object(target, attr, **kw)
+            self.wire[key] = p.start()
+            self.addCleanup(p.stop)
+
+    def test_a_bulb_that_was_off_gets_a_steady_white_and_then_goes_off(self) -> None:
+        look = {"reachable": True, "on": False, "_scene": True, "_claimed_at": 0.0}
+        wallshow._back(ARCH, look)
+        self.wire["control"].assert_called_once_with("C", "H6008", "colorTem", 2700)
+        self.wire["restore"].assert_called_once_with({ARCH: look})
+
+    def test_it_gets_the_colour_it_wore_before(self) -> None:
+        look = {"reachable": True, "on": False, "_scene": True, "_claimed_at": 0.0,
+                "color": {"r": 10, "g": 20, "b": 30}}
+        wallshow._back(ARCH, look)
+        self.wire["control"].assert_called_once_with("C", "H6008", "color", {"r": 10, "g": 20, "b": 30})
+
+    def test_a_bulb_that_was_on_is_put_back_and_needs_no_more(self) -> None:
+        look = {"reachable": True, "on": True, "brightness": 40, "_scene": True, "_claimed_at": 0.0,
+                "colorTemInKelvin": 2700}
+        wallshow._back(ARCH, look)
+        self.wire["control"].assert_not_called()
+        self.wire["restore"].assert_called_once()
+
+    def test_a_bulb_he_set_since_is_his(self) -> None:
+        look = {"reachable": True, "on": False, "_scene": True, "_claimed_at": 0.0}
+        lights.claim([ARCH], look={"on": True})
+        wallshow._back(ARCH, look)
+        self.wire["control"].assert_not_called()
 
 
 class ThroughTheServerTests(_Wall):

@@ -3002,12 +3002,20 @@
         onclick: () => runShow(w, tile)}, el('span', {class: 'n'}, w.label), el('i', {class: 'stop'}));
       return tile;
     }));
-    // A light that answers only through Govee's cloud takes a colour every
-    // few seconds while the others move. Say which, and the way to fix it.
-    const slow = on ? (s.shows.slow || []).map(shortName) : [];
-    $('#shows-note').hidden = !slow.length && !(on && s.shows.note);
-    $('#shows-note').textContent = on && s.shows.note ? s.shows.note
-      : slow.length ? slow.join(', ') + (slow.length > 1 ? ' follow' : ' follows') + ' slowly. LAN Control in the Govee app makes a light keep up.' : '';
+    // A light that answers only through Govee's cloud cannot take the
+    // picture. It plays its own scene of the same name, or takes a colour
+    // every few seconds. A bulb that is off the Wi-Fi plays nothing. Say
+    // which, with a lamp's bulbs named as the lamp.
+    const told = (key, bulbs) => on ? [...new Set((s.shows[key] || []).map(n =>
+      (!bulbs && (s.lights || []).find(l => l.name === n)?.group) || shortName(n)))] : [];
+    const own = told('own'), slow = told('slow'), away = told('away', true);
+    const lines = [];
+    if (on && s.shows.note) lines.push(s.shows.note);
+    if (own.length) lines.push(own.join(', ') + (own.length > 1 ? ' play' : ' plays') + ' Govee\u2019s ' + (s.shows.scene || 'scene') + ' by ' + (own.length > 1 ? 'themselves.' : 'itself.'));
+    if (slow.length) lines.push(slow.join(', ') + (slow.length > 1 ? ' follow' : ' follows') + ' slowly.');
+    if (away.length) lines.push(away.join(', ') + (away.length > 1 ? ' are' : ' is') + ' off the Wi-Fi.');
+    $('#shows-note').hidden = !lines.length;
+    $('#shows-note').textContent = lines.join(' ');
   }
   async function runShow(w, tile) {
     haptic();

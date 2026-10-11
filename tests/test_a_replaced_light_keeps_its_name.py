@@ -42,6 +42,7 @@ class AReplacedLightKeepsItsNameTests(unittest.TestCase):
         for p in (patch.object(config, "CACHE_FILE", Path(folder.name) / "devices.json"),
                   patch.object(lights.devmode, "faking", return_value=False),
                   patch.object(cloud, "call", return_value={"data": {"devices": ACCOUNT}}),
+                  patch.object(cloud, "_call_v2", return_value={"code": 200, "data": []}),
                   patch.object(lights.lan, "discover", return_value=ON_LAN)):
             p.start()
             self.addCleanup(p.stop)

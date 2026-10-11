@@ -200,6 +200,18 @@ class WhichBulbIsWhereTests(unittest.TestCase):
         self.assertEqual(placed["Left lamp bottom"][:2], "05")
         self.assertEqual(placed["Right lamp top"][:2], "02")
 
+    def test_a_bulb_that_did_not_light_is_dark_and_keeps_its_place_empty(self) -> None:
+        """2026-10-10: two of the six were off the Wi-Fi on the first evening."""
+        found = self.tool.candidates(self.account, "H600B")
+        placed = self.tool.place(found, "red dark green, cyan magenta dark")
+        self.assertEqual(sorted(placed), ["Left lamp bottom", "Left lamp top", "Right lamp middle", "Right lamp top"])
+        self.assertEqual(placed["Right lamp middle"][:2], "06")
+
+    def test_one_dark_bulb_can_only_be_the_one_that_is_left(self) -> None:
+        found = self.tool.candidates(self.account, "H600B")
+        placed = self.tool.place(found, "red yellow green, cyan dark magenta")
+        self.assertEqual(placed["Right lamp middle"][:2], "05", "blue was the colour nobody saw")
+
     def test_a_wrong_answer_is_refused(self) -> None:
         found = self.tool.candidates(self.account, "H600B")
         for seen in ("red green blue", "red red blue yellow cyan magenta",

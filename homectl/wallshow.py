@@ -22,10 +22,16 @@ How fast each light can follow:
 - A strip on the local network takes a colour per piece twenty times a second
   (homectl/strip.py, the "razer" stream).
 - A bulb on the local network takes ten colours a second.
-- A light that only answers through Govee's cloud takes one colour every
-  eight seconds or so, because Govee stops answering a light that gets more
-  than ten changes a minute, and every cloud call comes out of the day's
-  10,000. Such a light drifts while the others move. The status names it.
+- A light that only answers through Govee's cloud cannot be sent a picture:
+  Govee stops answering a light that gets more than ten changes a minute,
+  and every cloud call comes out of the day's 10,000. Such a light plays its
+  own moving scene instead (every Govee bulb has "Aurora", "Fire" and sixty
+  more built in). One call starts it and the bulb then moves by itself. Each
+  bulb moves alone, so the lamps wear the show's colours and motion and are
+  not one picture with the strip. The six lamp bulbs (H600B) are such
+  lights: on 2026-10-10 none of them answered on the local network.
+- A cloud light whose model has no scene for the show takes one colour of
+  the picture every eight seconds or so. It drifts. The status names it.
 
 The rules every borrower of the lights keeps (lightshow.py, fxlights.py):
 
@@ -266,16 +272,29 @@ def party(x: float, y: float, t: float) -> RGB:
 
 
 # name -> the picture, the name on the phone's tile, and the tile's colours.
+# "scene" is the name of the Govee scene a cloud bulb plays for the show (see
+# the top of this file). The names are Govee's, read from the H600B's own
+# list on 2026-10-10. They were picked by name: nobody has yet looked at
+# Lava next to "Desert" or Neon next to "Technology" and said they match.
 SHOWS: dict[str, dict] = {
-    "aurora":  {"fn": aurora,  "label": "Aurora",  "colours": ("00ff5a", "00d2ff", "b428ff")},
-    "sunset":  {"fn": sunset,  "label": "Sunset",  "colours": ("7a1cff", "ff2a50", "ffa814")},
-    "ocean":   {"fn": ocean,   "label": "Ocean",   "colours": ("0018ff", "00a0ff", "3cffc8")},
-    "lava":    {"fn": lava,    "label": "Lava",    "colours": ("dc0a00", "ff6e00", "ffc31e")},
-    "neon":    {"fn": neon,    "label": "Neon",    "colours": ("ff0a96", "3c32ff", "00ffdc")},
-    "rainbow": {"fn": rainbow, "label": "Rainbow", "colours": ("ff0000", "00ff00", "0000ff")},
-    "fire":    {"fn": fire,    "label": "Fire",    "colours": ("e61400", "ff8c0a", "ffc83c")},
-    "storm":   {"fn": storm,   "label": "Storm",   "colours": ("0f0f96", "6420ff", "d2dcff")},
-    "party":   {"fn": party,   "label": "Party",   "colours": ("ff0050", "ffdc00", "00f0ff")},
+    "aurora":  {"fn": aurora,  "label": "Aurora",  "colours": ("00ff5a", "00d2ff", "b428ff"),
+                "scene": "Aurora"},
+    "sunset":  {"fn": sunset,  "label": "Sunset",  "colours": ("7a1cff", "ff2a50", "ffa814"),
+                "scene": "Sunset Glow"},
+    "ocean":   {"fn": ocean,   "label": "Ocean",   "colours": ("0018ff", "00a0ff", "3cffc8"),
+                "scene": "River"},
+    "lava":    {"fn": lava,    "label": "Lava",    "colours": ("dc0a00", "ff6e00", "ffc31e"),
+                "scene": "Desert"},
+    "neon":    {"fn": neon,    "label": "Neon",    "colours": ("ff0a96", "3c32ff", "00ffdc"),
+                "scene": "Technology"},
+    "rainbow": {"fn": rainbow, "label": "Rainbow", "colours": ("ff0000", "00ff00", "0000ff"),
+                "scene": "Rainbow"},
+    "fire":    {"fn": fire,    "label": "Fire",    "colours": ("e61400", "ff8c0a", "ffc83c"),
+                "scene": "Fire"},
+    "storm":   {"fn": storm,   "label": "Storm",   "colours": ("0f0f96", "6420ff", "d2dcff"),
+                "scene": "Thunderstorm"},
+    "party":   {"fn": party,   "label": "Party",   "colours": ("ff0050", "ffdc00", "00f0ff"),
+                "scene": "Dance Party"},
 }
 
 
@@ -394,10 +413,45 @@ def _snapshot(names: list[str]) -> dict:
     return dict(saved)
 
 
+def _plain(look: dict | None) -> dict:
+    """The steady colour in a saved look, as a command: what a bulb wears
+    in place of a moving scene."""
+    look = look or {}
+    colour = look.get("color") if isinstance(look.get("color"), dict) else None
+    if colour and any(colour.get(ch) for ch in ("r", "g", "b")):
+        return {"color": f"{colour.get('r', 0)},{colour.get('g', 0)},{colour.get('b', 0)}"}
+    return {"color_temp": look.get("colorTemInKelvin") or 2700}
+
+
+def _still(name: str, look: dict | None) -> None:
+    """End a bulb's own moving scene with one steady colour. A bulb that is
+    only switched off keeps its scene, and the next plain "on" would start
+    it moving again."""
+    plain = _plain(look)
+    try:
+        light = lights.resolve(name, room=config.EVERYWHERE)
+        if devmode.faking("lights") or light.get("transport") != "cloud":
+            lights.apply(light, **plain)
+        elif "color" in plain:
+            r, g, b = lights.parse_colour(plain["color"])
+            cloud.control(light["id"], light["model"], "color", {"r": r, "g": g, "b": b})
+        else:
+            cloud.control(light["id"], light["model"], "colorTem", int(plain["color_temp"]))
+    except Exception:
+        pass
+
+
+def _back(name: str, look: dict) -> None:
+    mine = lights.claimed_at(name) <= look.get("_claimed_at", 0.0)
+    if look.get("_scene") and not look.get("on") and look.get("reachable") and mine:
+        _still(name, look)
+    express._restore({name: look})
+
+
 def _restore(saved: dict) -> None:
     """Put every light back at once. A light he set since is skipped by
     express._restore itself."""
-    threads = [threading.Thread(target=express._restore, args=({name: look},), daemon=True)
+    threads = [threading.Thread(target=_back, args=(name, look), daemon=True)
                for name, look in saved.items()]
     for th in threads:
         th.start()
@@ -471,6 +525,8 @@ class _Run:
         self.yielded: set[str] = set()
         self.leave: set[str] = set()            # lights a stop must not put back
         self.sent: dict[str, tuple] = {}
+        self.scened: dict[str, str] = {}        # a cloud light, and the show whose scene it plays
+        self.away: set[str] = set()             # cloud lights Govee says are off the Wi-Fi
         self.began = self.switched = time.time()
         self.until = self.began + seconds
         self.frames = 0
@@ -509,14 +565,55 @@ class _Run:
                 elif m["fast"] and not self.fake:
                     lan.turn(light["ip"], True)
                 elif not m["fast"]:
-                    lights.apply(light, on=True)
+                    self.away.discard(m["name"])
+                    if lights.apply(light, on=True).get("offline"):
+                        self.away.add(m["name"])
             except Exception:
                 pass
+        self._scenes(members, wake=True)
 
-    def _let_go(self, member: dict) -> None:
+    def _scenes(self, members: list[dict], wake: bool = False) -> None:
+        """Start each cloud light's own moving scene for this show. A light
+        is marked before its call is made, so the slow colours below never
+        land on top of a scene that is about to start."""
+        want = SHOWS[self.name].get("scene")
+        for m in members:
+            name = m["name"]
+            if m["fast"] or name in self.away or m["light"].get("driver") != "govee":
+                continue
+            if not want:
+                self.scened.pop(name, None)
+                continue
+            self.scened[name] = self.name
+            threading.Thread(target=self._scene, args=(m, self.name, want, wake),
+                             daemon=True, name="wallshow-scene").start()
+
+    def _scene(self, member: dict, show: str, want: str, wake: bool) -> None:
+        name, light = member["name"], member["light"]
+        ok = False
+        try:
+            if cloud.usage_today()["remaining"] >= CLOUD_FLOOR:
+                ok = cloud.scene(light["id"], light["model"], want).get("code") == 200
+                if ok and wake:
+                    cloud.control(light["id"], light["model"], "brightness", 100)
+        except Exception:
+            ok = False
+        with self.mutex:
+            if not ok:
+                # No such scene for this model, or Govee said no: the light
+                # takes the picture's colour slowly instead.
+                if self.scened.get(name) == show:
+                    self.scened.pop(name, None)
+            elif name in self.saved and not self.saved[name].get("_scene"):
+                self.saved[name]["_scene"] = True
+                _remember(self.room, self.saved)
+
+    def _let_go(self, member: dict, before: dict | None = None) -> None:
         """He set this light by hand: it leaves the show wearing what he
         asked for. A frame can land on top of his command in the moment
-        between the two, so what he asked for is sent once more."""
+        between the two, so what he asked for is sent once more. A bulb in
+        its own scene keeps moving unless it is given a colour, so a change
+        that names none (a brightness) gets the colour from before the show."""
         name, light = member["name"], member["light"]
         self.yielded.add(name)
         if "points" in member:
@@ -524,7 +621,10 @@ class _Run:
                 devmode.end_segments([name])
             else:
                 strip.end(light["ip"])
-        look = lights.claimed_look(name)
+        look = dict(lights.claimed_look(name) or {})
+        if (self.scened.pop(name, None) and look.get("on") is not False
+                and not (look.get("color") or look.get("color_temp"))):
+            look.update(_plain(before))
         if look:
             try:
                 lights.apply(light, **look)
@@ -535,28 +635,31 @@ class _Run:
         with self.mutex:
             taken = [m for m in self.live
                      if lights.claimed_at(m["name"]) > self.stamp.get(m["name"], 0.0)]
+            before = {}
             for m in taken:
                 self.live.remove(m)
-                self.saved.pop(m["name"], None)
+                before[m["name"]] = self.saved.pop(m["name"], None)
             if taken:
                 _remember(self.room, self.saved)
         for m in taken:
-            self._let_go(m)
+            self._let_go(m, before.get(m["name"]))
 
     def switch(self, name: str, seconds: float) -> None:
         """Another show, without stopping: the old picture fades into the
         new one, and a light he had taken back joins in again."""
-        with self.mutex:
-            back = [m for m in self.cast if m["name"] in self.yielded]
-        if back:
-            self._take(back)
         now = time.time()
         with self.mutex:
+            back = [m for m in self.cast if m["name"] in self.yielded]
+            staying = list(self.live)
             self.was, self.fn, self.name = self.fn, SHOWS[name]["fn"], name
             self.switched, self.until = now, now + seconds
-            for m in back:
-                self.yielded.discard(m["name"])
-                self.live.append(m)
+        self._scenes(staying)
+        if back:
+            self._take(back)
+            with self.mutex:
+                for m in back:
+                    self.yielded.discard(m["name"])
+                    self.live.append(m)
 
     # -- the picture
     def _colour(self, x: float, y: float, t: float, now: float) -> RGB:
@@ -612,7 +715,8 @@ class _Run:
                             self.sent[name] = (rgb, level, now)
                 if sim:
                     devmode.show_frame(sim)
-                slow = [m for m in live if not m["fast"]]
+                slow = [m for m in live if not m["fast"] and m["name"] not in self.away
+                        and self.scened.get(m["name"]) != self.name]
                 if slow and now >= slow_at:
                     slow_at = now + max(CLOUD_GAP_S, CLOUD_EACH_S / len(slow))
                     self._cloud(slow[slow_i % len(slow)], t, now)
@@ -660,8 +764,16 @@ class _Run:
                         strip.end(m["light"]["ip"])
                 except Exception:
                     pass
+        playing = {m["name"] for m in live}
         for name in self.leave:
-            saved.pop(name, None)
+            look = saved.pop(name, None)
+            if name in self.scened and name in playing:
+                _still(name, look)
+        # A bulb that did not answer when the show began has no look to go
+        # back to. It must still stop moving.
+        for m in live:
+            if m["name"] in self.scened and m["name"] not in saved and m["name"] not in self.leave:
+                _still(m["name"], None)
         _restore(saved)
         _remember(self.room, None)
         with _lock:
@@ -739,7 +851,14 @@ def status(room: str | None = None) -> dict:
         except Exception:
             members = []
     out["lights"] = [m["name"] for m in members]
-    out["slow"] = [m["name"] for m in members if not m["fast"]]
+    own = set(run.scened) if out["running"] else set()
+    away = set(run.away) if out["running"] else set()
+    out["own"] = [m["name"] for m in members if m["name"] in own]
+    out["away"] = [m["name"] for m in members if m["name"] in away]
+    out["slow"] = [m["name"] for m in members
+                   if not m["fast"] and m["name"] not in own | away]
+    if out["own"]:
+        out["scene"] = SHOWS[run.name].get("scene")
     return out
 
 
