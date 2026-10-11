@@ -207,6 +207,30 @@ class ThePhonesLampControlsTests(unittest.TestCase):
         self.assertIsNone(state["Left lamp middle"]["kelvin"])
         self.assertEqual(state["Left lamp bottom"]["kelvin"], 2700)
 
+    def test_the_lamps_have_a_screen_of_their_own(self) -> None:
+        """Chris, 2026-10-10: "make a whole custom screen for the controls of
+        the two light bars". The screen is a dialog with a picture of both
+        lamps, two rows that pick, and a control for each thing a bulb does."""
+        for mark in ('<dialog id="lamps"', 'id="open-lamps"', 'id="lamps-stage"', 'id="lamps-which"', 'id="lamps-part"',
+                     'id="lamps-power"', 'id="lamps-bright"', 'id="lamps-pad"', 'id="lamps-warmth"', 'id="lamps-grads"'):
+            self.assertIn(mark, self.html)
+        for part in ('data-part="all"', 'data-part="0"', 'data-part="1"', 'data-part="2"'):
+            self.assertIn(part, self.html)
+        # One name for each thing that can be picked, so a drag is one request.
+        self.assertIn("'the lamps'", self.js)
+        self.assertIn("'lamp ' + PARTS[Number(lp.part)]", self.js)
+        css = (config.APP_DIR / "web" / "remote.css").read_text()
+        self.assertIn(".lp-scroll > * { flex: none; }", css, "a column that scrolls would squeeze the controls flat")
+        # Every style of the screen has a name of its own. On 2026-10-10 its
+        # colour pad was first named "pad", the TV touchpad's name, and the
+        # touchpad took the colour pad's size and rainbow.
+        import re
+        screen = self.html[self.html.index('<dialog id="lamps"'):]
+        screen = screen[:screen.index("</dialog>")]
+        shared = {"pill", "ic", "s20", "bold", "note", "seg", "sub", "track", "warmth", "gradients", "fill", "knob"}
+        for name in {c for found in re.findall(r'class="([^"]+)"', screen) for c in found.split()} - shared:
+            self.assertTrue(name == "lamps" or name.startswith("lp-"), f"{name}: a style of the Lamps screen starts with lp-")
+
     def test_the_page_has_the_gradients_and_both_bars(self) -> None:
         for mark in ('id="gradients"', 'id="hue"', 'id="warmth"'):
             self.assertIn(mark, self.html)
@@ -278,6 +302,18 @@ class ThePlugIsTheLampsPowerTests(_DarkRoom):
         self.assertEqual(lights.claimed_look("Left lamp top"), wore)
         self.assertEqual(lights.claimed_at("Left lamp top"), at)
         self.assertFalse(self.plug(), "and it does not switch the lamps' power on")
+
+    def test_one_place_in_both_lamps_has_a_name(self) -> None:
+        """The phone's Lamps screen sets "the top bulbs" with one request."""
+        self.assertEqual(lamps.members("lamp top"), ["Left lamp top", "Right lamp top"])
+        self.assertEqual(lamps.members("lamp bottom", LIVING), ["Left lamp bottom", "Right lamp bottom"])
+        self.assertEqual(lamps.members("lamp top", config.DEFAULT_ROOM), [], "no lamp stands in the bedroom")
+        lights.set_light("the lamps", room=LIVING, on=True, brightness=60, color="ff0000")
+        out = lights.set_light("lamp middle", room=LIVING, strict=True, on=True, brightness=33, color="00ff00")
+        self.assertTrue(out["ok"])
+        now = room(LEFT + RIGHT)
+        self.assertEqual({n: now[n][1] for n in now}, {"Left lamp top": 60, "Left lamp middle": 33, "Left lamp bottom": 60,
+                                                        "Right lamp top": 60, "Right lamp middle": 33, "Right lamp bottom": 60})
 
     def test_a_room_that_was_reset_is_not_sent_the_old_look(self) -> None:
         """The second send waits 8 seconds. On 2026-10-10 one left by an

@@ -642,6 +642,42 @@ async function phoneRoom(browser, room, path, dark = false) {
     const wider = await page.evaluate(() => { const c = document.querySelector('.panel.card:not([hidden])'); return c ? c.scrollWidth - c.clientWidth : -1; });
     ok(wider === 0, `nothing on the ${tab} card is wider than the card`, wider < 0 ? 'no card came up' : `${wider} px wider`);
   }
+
+  // 16. The living room's two floor lamps have a screen of their own: a
+  // picture of both lamps, a bulb picked by a tap, and a pad for any colour.
+  if (room === 'living') {
+    const lampsOf = async () => (await page.evaluate(() => fetch('/room?room=living%20room').then(r => r.json()))).lights
+      .filter(l => l.group).reduce((all, l) => ({...all, [l.name]: !l.on ? 'off' : l.color_temp ? l.color_temp + 'k' : l.color}), {});
+    await tap('[data-tab="lights"]');
+    await sleep(700);
+    await tap('#open-lamps');
+    await sleep(600);
+    ok(await page.evaluate(() => document.querySelector('#lamps').open), 'the Lamps card opens the Lamps screen');
+    const wide = await page.evaluate(() => [...document.querySelectorAll('#lamps *')].filter(n => n.getBoundingClientRect().right > innerWidth + 1).length);
+    ok(wide === 0, 'nothing on the Lamps screen is wider than the phone', `${wide} parts`);
+    await tap('#lamps-grads [data-grad="Ocean"]');
+    await sleep(1200);
+    let now = await lampsOf();
+    ok(now['Left lamp top'] === '1e5bff' && now['Right lamp bottom'] === '2700k', 'a gradient sets both lamps, white at the bottom', JSON.stringify(now));
+    await tap('#lamps-stage .lp-lamp:first-child .lp-bulb:first-child');
+    const picked = await page.evaluate(() => [...document.querySelectorAll('#lamps .lp-bulb[aria-pressed="true"]')].map(b => b.dataset.bulb).join());
+    ok(picked === 'Left lamp top,Right lamp top', 'a tap on a bulb picks that bulb in both lamps', picked);
+    await page.locator('#lamps-pad').scrollIntoViewIfNeeded();
+    const pad = await page.locator('#lamps-pad').boundingBox();
+    await page.touchscreen.tap(pad.x + pad.width / 3, pad.y + pad.height * 0.1);      // a green
+    await sleep(1400);
+    now = await lampsOf();
+    ok(now['Left lamp top'] !== '1e5bff' && now['Left lamp top'] === now['Right lamp top'] && now['Left lamp middle'] === '5cc8ff',
+      'a touch on the colour pad sets the picked bulbs and no others', JSON.stringify(now));
+    await tap('#lamps-power');
+    await sleep(1200);
+    now = await lampsOf();
+    ok(now['Left lamp top'] === 'off' && now['Right lamp top'] === 'off' && now['Left lamp bottom'] !== 'off', 'the power button switches what is picked', JSON.stringify(now));
+    await shot('7-lamps');
+    await tap('#lamps-done');
+    await sleep(500);
+    ok(!(await page.evaluate(() => document.querySelector('#lamps').open)), 'Done closes the Lamps screen');
+  }
   await tap('[data-tab="tv"]');
 
   ok(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));

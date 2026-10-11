@@ -360,6 +360,13 @@
       <div id="shows" class="shows" role="group" aria-label="Shows"></div>
       <p id="shows-note" class="note" role="status" hidden></p>
     </div>
+    <!-- The two floor lamps have a screen of their own (the Lamps dialog
+         below): every bulb, any colour, any white. This card opens it. -->
+    <button type="button" class="lamps-card" id="open-lamps" hidden>
+      <span class="lc-pic" id="lamps-card-pic" aria-hidden="true"></span>
+      <span class="lc-text"><b>Lamps</b><span class="sub" id="lamps-card-line">Each bulb</span></span>
+      <svg class="ic s18" aria-hidden="true"><use href="#i-right"/></svg>
+    </button>
     <div id="light-list" class="light-list"></div>
     <div class="colour" id="colour">
       <span class="sub" id="colour-line">Colour</span>
@@ -499,6 +506,36 @@
 
 <!-- Themes: every screensaver, big. Favorite one, delete one, use one.
      Full screen on a phone; on a laptop the grid with the open theme beside it. -->
+<!-- Lamps: the two floor lamps beside the TV, drawn as they stand. Tap a
+     bulb in the picture, or pick with the two rows under it, then set what
+     is picked: on and off, brightness, any colour, any white, a gradient. -->
+<dialog id="lamps" class="lamps" aria-labelledby="lamps-title" tabindex="-1">
+  <div class="lp-head">
+    <h2 id="lamps-title">Lamps</h2>
+    <button type="button" class="lp-power" id="lamps-power" aria-pressed="false" aria-label="Turn on"><svg class="ic s20 bold" aria-hidden="true"><use href="#i-power"/></svg></button>
+    <button type="button" class="pill" id="lamps-done">Done</button>
+  </div>
+  <p id="lamps-note" class="note lp-note" role="status" hidden></p>
+  <!-- The picture and the two pickers stay in view; the controls scroll. -->
+  <div class="lp-top">
+    <div class="lp-stage" id="lamps-stage" role="group" aria-label="Bulbs"></div>
+    <div class="seg" id="lamps-which" role="group" aria-label="Lamp"></div>
+    <div class="seg" id="lamps-part" role="group" aria-label="Bulb">
+      <button type="button" data-part="all" aria-pressed="true">All</button><button type="button" data-part="0" aria-pressed="false">Top</button><button type="button" data-part="1" aria-pressed="false">Middle</button><button type="button" data-part="2" aria-pressed="false">Bottom</button>
+    </div>
+  </div>
+  <div class="lp-scroll">
+    <div class="lp-label"><span class="sub">Brightness</span><span class="sub" id="lamps-level"></span></div>
+    <div id="lamps-bright" class="track lp-level" role="slider" tabindex="0" aria-label="Brightness" aria-valuemin="1" aria-valuemax="100"><i class="fill"></i><i class="knob"></i></div>
+    <div class="lp-label"><span class="sub">Colour</span></div>
+    <div id="lamps-pad" class="lp-pad" role="slider" tabindex="0" aria-label="Colour" aria-valuemin="0" aria-valuemax="360"><i class="knob"></i></div>
+    <div class="lp-label"><span class="sub">White</span></div>
+    <div id="lamps-warmth" class="track warmth" role="slider" tabindex="0" aria-label="White" aria-valuemin="2700" aria-valuemax="6500"><i class="knob"></i></div>
+    <div class="lp-label"><span class="sub">Gradients</span></div>
+    <div id="lamps-grads" class="gradients" role="group" aria-label="Gradients"></div>
+  </div>
+</dialog>
+
 <dialog id="gallery" class="gallery" aria-labelledby="gallery-title" tabindex="-1" autofocus>
   <div class="g-head">
     <h2 id="gallery-title">Themes</h2>

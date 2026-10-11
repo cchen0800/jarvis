@@ -54,13 +54,28 @@ def lamp_of(name: str) -> str | None:
     return None
 
 
+# One place in every lamp: "lamp top" is the top bulb of each lamp. The
+# looks use the same three names for what a place wears (scenes._TOP), and
+# the phone's Lamps screen sends them to set a place in both lamps at once.
+PLACES = ("top", "middle", "bottom")
+
+
 def members(word: str, room: str | None = None) -> list[str]:
-    """The bulbs a word names: one lamp's three, or all six for "the lamps".
+    """The bulbs a word names: one lamp's three, all six for "the lamps", or
+    one place in every lamp for "lamp top", "lamp middle" and "lamp bottom".
     Empty when the word names no lamp (in this room, when one is given)."""
     want = _norm(word)
     here = bulbs(room)
     if want in {_norm(w) for w in _BOTH_WORDS}:
         return [b["name"] for b in here]
+    for i, place in enumerate(PLACES):
+        if want in (_norm("lamp " + place), _norm("lamps " + place), _norm("the lamp " + place + "s")):
+            out = []
+            for lamp in lamps():
+                stack = sorted((b for b in here if b["lamp"] == lamp["name"]), key=lambda b: b["y"])
+                if len(stack) == len(PLACES):
+                    out.append(stack[i]["name"])
+            return out
     for lamp in lamps():
         if want in (_norm(lamp["name"]), _norm("the " + lamp["name"])):
             return [b["name"] for b in here if b["lamp"] == lamp["name"]]

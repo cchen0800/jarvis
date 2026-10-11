@@ -529,6 +529,60 @@ body[data-face="ultra"] #pad-key, body[data-face="game"] #pad-key, body[data-fac
 .grad::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8, 10, 16, 0) 68%, rgba(8, 10, 16, .26)); }
 .grad .n { position: relative; font-size: 12.5px; font-weight: 600; color: #fff; text-shadow: 0 1px 4px rgba(0, 0, 0, .75), 0 0 10px rgba(0, 0, 0, .35); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .grad[aria-pressed="true"] { outline: 2px solid rgba(255, 255, 255, .92); }
+/* The card on the Lights tab that opens the Lamps screen: both lamps drawn
+   small, in what they wear now. */
+.lamps-card { --press: .98; display: flex; align-items: center; gap: 12px; width: 100%; height: 64px; padding: 0 14px 0 10px; border-radius: 18px; background: rgba(255, 255, 255, .10); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); text-align: left; transition: transform var(--t-press) var(--ease-out); }
+.lamps-card .lc-pic { flex: none; display: flex; gap: 6px; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 14px; background: rgba(0, 0, 0, .28); }
+.lamps-card .lc-pic i { width: 11px; height: 34px; border-radius: 6px; background: rgba(255, 255, 255, .16); }
+.lamps-card .lc-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.lamps-card b { font-size: 15px; font-weight: 600; }
+.lamps-card .ic { flex: none; color: var(--ink-3); }
+
+/* The Lamps screen. */
+.lamps { width: 100vw; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; color: var(--ink); overflow: hidden;
+  background: rgba(10, 12, 18, .84); -webkit-backdrop-filter: blur(30px) saturate(1.2); backdrop-filter: blur(30px) saturate(1.2); }
+.lamps[open] { display: flex; flex-direction: column; animation: sheet-in .28s var(--ease-out); }
+.lamps:focus { outline: none; }
+.lamps::backdrop { background: rgba(4, 6, 10, .5); }
+.lamps[open]::backdrop { animation: fade .28s var(--ease-out); }
+.lp-head { flex: none; display: flex; align-items: center; gap: 10px; width: 100%; max-width: 560px; margin: 0 auto; padding: calc(var(--top) + 4px) 16px 10px; }
+.lp-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -.02em; }
+.lp-power { --press: .9; flex: none; width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; background: var(--fill); color: var(--ink-2); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18); transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease; }
+.lp-power[aria-pressed="true"] { background: var(--white); color: var(--dark); }
+.lp-note { flex: none; width: 100%; max-width: 560px; margin: 0 auto; padding: 0 18px 6px; }
+.lp-top { flex: none; display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 560px; margin: 0 auto; padding: 0 16px 10px; }
+.lp-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 560px; margin: 0 auto; padding: 2px 16px calc(var(--bottom) + 20px); border-top: .5px solid var(--line); }
+/* The controls keep their height: a column that scrolls would squeeze them. */
+.lp-scroll > * { flex: none; }
+.lp-label { display: flex; justify-content: space-between; align-items: baseline; margin: 4px 2px -4px; }
+/* The picture: two lamps as they stand, the TV between them. A lamp is one
+   shade lit by three bulbs, so its colours run into each other. */
+.lp-stage { flex: none; display: flex; align-items: flex-end; justify-content: center; gap: 14px; padding: 6px 0 2px; }
+.lp-tv { flex: 1; max-width: 150px; align-self: center; margin-bottom: 20px; aspect-ratio: 16 / 9; border-radius: 10px; background: rgba(0, 0, 0, .34); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.lp-lamp { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.lp-shade { position: relative; width: 88px; height: 204px; border-radius: 30px; background: var(--wears, rgba(255, 255, 255, .08)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 0 44px var(--glow, transparent); display: flex; flex-direction: column; transition: box-shadow .3s ease; }
+.lp-shade::after { content: ""; position: absolute; inset: 0; border-radius: inherit; outline: 3px solid transparent; outline-offset: 3px; pointer-events: none; transition: outline-color .2s ease; }
+.lp-shade.whole::after { outline-color: rgba(255, 255, 255, .95); }
+.lp-bulb { --press: .96; position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: #fff; text-shadow: 0 1px 6px rgba(0, 0, 0, .55); transition: transform var(--t-press) var(--ease-out); }
+.lp-bulb::after { content: ""; position: absolute; inset: 5px; border-radius: 24px; border: 3px solid transparent; transition: border-color .2s ease; }
+.lp-bulb[aria-pressed="true"]::after { border-color: rgba(255, 255, 255, .95); }
+.lp-shade.whole .lp-bulb::after { border-color: transparent; }
+.lp-bulb.off { color: var(--ink-3); text-shadow: none; }
+.lp-bulb.away { color: var(--bad); }
+.lp-name { font-size: 12px; font-weight: 600; color: var(--ink-3); }
+/* Brightness: a bar that fills, in the colour of what is picked. */
+.track.lp-level { height: 44px; border-radius: 22px; background: rgba(255, 255, 255, .10); overflow: hidden; }
+.track.lp-level .fill { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(var(--f, 0)); background: var(--wears, rgba(255, 255, 255, .5)); border-radius: inherit; transition: transform .25s var(--ease-out); }
+.track.lp-level.dragging .fill { transition: none; }
+.track.lp-level .knob { display: none; }
+/* Colour: across is the colour, down is how pale it is. */
+.lp-pad { position: relative; flex: none; height: 168px; border-radius: 20px; touch-action: none; cursor: crosshair; outline: 0 solid transparent; outline-offset: 2px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .9)), linear-gradient(90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), inset 0 0 0 1px rgba(8, 10, 16, .12); }
+.lp-pad:focus-visible { outline: 2px solid rgba(255, 255, 255, .9); }
+.lp-pad .knob { position: absolute; left: var(--x, 50%); top: var(--y, 50%); width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; background: var(--knob, transparent); border: 3px solid #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .45); pointer-events: none; opacity: var(--shown, 0); transition: left .25s var(--ease-out), top .25s var(--ease-out), opacity .2s ease; }
+.lp-pad.dragging .knob { transition: none; transform: scale(1.15); }
+
 /* One bar for any colour and one for any white. The knob follows the finger. */
 .track { position: relative; height: 34px; border-radius: 17px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), inset 0 0 0 1px rgba(8, 10, 16, .12); touch-action: pan-y; cursor: ew-resize; outline: 0 solid transparent; outline-offset: 2px; }
 .track:focus-visible { outline: 2px solid rgba(255, 255, 255, .9); }

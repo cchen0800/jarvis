@@ -323,6 +323,7 @@
     const t = $('#toast'), up = !t.hidden && !t._leaving;
     $('#toast-text').textContent = text;
     t.classList.toggle('bad', bad);
+    lampsSaid(text, bad);
     t.querySelector('use').setAttribute('href', bad ? '#i-x' : '#i-check');
     reveal(t, true, 'rise');
     // Already up: the words change in place instead of the toast jumping.
@@ -3031,6 +3032,8 @@
     $('#lights-note').classList.toggle('bad', Boolean(s.lightsErr));
     paintSwatches();
     paintLookLine();
+    paintLampsCard();
+    paintLamps();
   }
   // ---- colour: gradients for a lamp, a bar for any colour, a bar for any
   // white, and a dozen colours one tap away.
@@ -3053,6 +3056,17 @@
   // A white reads as its warmth to the nearest 100, as a gradient's stop does.
   const wearing = l => { const one = stack(l); return one.length ? one.map(b => !b.on ? '' : b.color_temp ? Math.round(b.color_temp / 100) * 100 + 'k' : (b.color || '').toLowerCase()) : null; };
   const picked = () => here().rows.find(x => x.name === here().pick);
+  // A bulb reads back a colour a little off the one it was sent, so a
+  // gradient is "on" when each bulb is close to its stop.
+  const sameStop = (stop, worn) => {
+    if (!worn || Boolean(stopK(stop)) !== Boolean(stopK(worn))) return false;
+    if (stopK(stop)) return Math.abs(stopK(stop) - stopK(worn)) <= 200;
+    const a = parseInt(stop, 16), b = parseInt(worn, 16);
+    return [16, 8, 0].every(n => Math.abs(((a >> n) & 255) - ((b >> n) & 255)) <= 24);
+  };
+  const hasGradient = (l, g) => { const now = wearing(l) || []; return g.stops.length === now.length && g.stops.every((stop, i) => sameStop(stop, now[i])); };
+  const gradTile = (g, pick) => el('button', {type: 'button', class: 'grad', 'aria-label': g.label, 'aria-pressed': 'false', data: {grad: g.label},
+    style: {'background-image': `linear-gradient(180deg, ${g.stops.map(c => '#' + stopHex(c)).join(', ')})`}, onclick: pick}, el('span', {class: 'n'}, g.label));
 
   function track(node, read, patchOf) {
     let id = null, f = 0;
@@ -3115,24 +3129,8 @@
     if (plug) return;
     if (lamp && colour) {
       const box = $('#gradients');
-      if (!box.children.length) {
-        refill(box, GRADIENTS.map(g => el('button', {type: 'button', class: 'grad', 'aria-label': g.label, data: {grad: g.label},
-          style: {'background-image': `linear-gradient(180deg, ${g.stops.map(c => '#' + stopHex(c)).join(', ')})`},
-          onclick: () => { const cur = picked(); if (cur?.bulbs) { haptic(); setGradient(cur, g); } }}, el('span', {class: 'n'}, g.label))));
-      }
-      // A bulb reads back a colour a little off the one it was sent, so a
-      // gradient is "on" when each bulb is close to its stop.
-      const now = wearing(l) || [];
-      const sameStop = (stop, worn) => {
-        if (!worn || Boolean(stopK(stop)) !== Boolean(stopK(worn))) return false;
-        if (stopK(stop)) return Math.abs(stopK(stop) - stopK(worn)) <= 200;
-        const a = parseInt(stop, 16), b = parseInt(worn, 16);
-        return [16, 8, 0].every(n => Math.abs(((a >> n) & 255) - ((b >> n) & 255)) <= 24);
-      };
-      for (const b of box.children) {
-        const stops = GRADIENTS.find(g => g.label === b.dataset.grad).stops;
-        b.setAttribute('aria-pressed', String(stops.length === now.length && stops.every((stop, i) => sameStop(stop, now[i]))));
-      }
+      if (!box.children.length) refill(box, GRADIENTS.map(g => gradTile(g, () => { const cur = picked(); if (cur?.bulbs) { haptic(); setGradient(cur, g); } })));
+      for (const b of box.children) b.setAttribute('aria-pressed', String(hasGradient(l, GRADIENTS.find(g => g.label === b.dataset.grad))));
     }
     if (!dragging) { paintHue(l); paintWarmth(l); }
     // The buttons stay put while only the pick changes, so the ring around
@@ -3165,6 +3163,222 @@
     $('#look-line').textContent = !s.lightsRead ? 'Reading the room…'
       : [showOn(s) ? s.shows.label : look ? look.label || look.name : 'No look', lights].filter(Boolean).join(' · ');
   }
+
+  // ------------------------------------------------------ the Lamps screen
+  // The two floor lamps on a screen of their own (Chris, 2026-10-10: "make a
+  // whole custom screen for the controls of the two light bars"). The picture
+  // shows each lamp as it stands, its three bulbs in what they wear. A tap on
+  // a bulb picks it; the two rows under the picture pick the same way. Then
+  // one move sets what is picked: on and off, brightness, any colour (across
+  // is the colour, down is how pale), any white, or a gradient.
+  //
+  // Both lamps are picked at first, so one move keeps them alike. A change
+  // goes to the Mini under one name it knows ("the lamps", "Left lamp",
+  // "lamp top", "Left lamp top"), so a drag is one request at a time.
+  const lampsBox = $('#lamps');
+  const lp = {lamp: 'both', part: 'all', key: ''};
+  const PARTS = ['top', 'middle', 'bottom'];
+  // The lamps as the light list holds them, left to right as they stand.
+  const lpLamps = () => here().rows.filter(l => l.bulbs && !l.pair);
+  const lpScope = () => lpLamps().filter(l => lp.lamp === 'both' || l.name === lp.lamp);
+  const lpBulbs = () => lpScope().flatMap(l => l.bulbs.filter(b => lp.part === 'all' || place(b) === Number(lp.part)));
+  // How the picture draws a bulb: a white is drawn as a white.
+  const lpHex = b => b.color_temp ? (b.color_temp < 4000 ? 'ffe6c4' : b.color_temp < 5500 ? 'fff6ea' : 'eaf1ff') : b.color || 'ffc27a';
+  const lpLit = b => b.on && b.reachable !== false;
+  const lpTone = b => lpLit(b) ? rgba(lpHex(b), 0.3 + 0.7 * (b.brightness ?? 100) / 100) : 'rgba(255, 255, 255, .07)';
+  // How vivid a colour is, from 0 (white) to 1, and a colour made paler.
+  const satOf = hex => { const n = parseInt(hex, 16), c = [(n >> 16) & 255, (n >> 8) & 255, n & 255], max = Math.max(...c); return max ? (max - Math.min(...c)) / max : 0; };
+  const tintHex = (hex, sat) => { const n = parseInt(hex, 16); return [16, 8, 0].map(k => Math.round(255 - sat * (255 - ((n >> k) & 255))).toString(16).padStart(2, '0')).join(''); };
+
+  // What a change is sent to: one name the Mini knows, and the bulbs it means.
+  function lpTarget() {
+    const lamps = lpLamps(), bulbs = lpBulbs();
+    if (!bulbs.length) return null;
+    const one = lp.lamp === 'both' && lamps.length > 1 ? null : lamps.find(l => l.name === lp.lamp) || lamps[0];
+    const name = lp.part === 'all' ? (one ? one.name : 'the lamps') : one ? bulbs[0].name : 'lamp ' + PARTS[Number(lp.part)];
+    const lit = bulbs.filter(lpLit), first = lit[0] || bulbs[0];
+    return {name, room: first.room, supports: first.supports, bulbs, local: bulbs.every(b => b.local),
+      on: lit.length > 0, brightness: lit.length ? Math.max(...lit.map(b => b.brightness || 0)) : first.brightness};
+  }
+  // A tap on a bulb in the picture. With both lamps picked it picks that
+  // bulb in both; a second tap on it picks the whole lamp again.
+  function lpPick(lamp, part) {
+    if (lp.lamp !== 'both' && lp.lamp !== lamp) { lp.lamp = lamp; lp.part = part; }
+    else lp.part = String(lp.part) === String(part) ? 'all' : part;
+    paintLamps();
+  }
+  // A toast is drawn under a full screen sheet, so a bad one is said here
+  // too. This can run before the lines above have: it reads the page only.
+  function lampsSaid(text, bad) {
+    const note = $('#lamps-note');
+    if (!bad || !note || !$('#lamps').open) return;
+    note.textContent = text; note.classList.add('bad'); note.hidden = false;
+    clearTimeout(note._timer);
+    note._timer = setTimeout(() => { note.hidden = true; }, 4200);
+  }
+
+  // The card on the Lights tab: both lamps small, in what they wear.
+  function paintLampsCard() {
+    const lamps = lpLamps(), card = $('#open-lamps');
+    card.hidden = !lamps.length;
+    if (!lamps.length) { if (lampsBox.open) closeLamps(); return; }
+    const all = lamps.flatMap(l => l.bulbs), lit = all.filter(lpLit);
+    $('#lamps-card-pic').replaceChildren(...lamps.map(l => el('i', {style: {background: `linear-gradient(180deg, ${l.bulbs.map(lpTone).join(', ')})`}})));
+    $('#lamps-card-line').textContent = !all.some(b => b.reachable !== false) ? 'Not answering'
+      : !lit.length ? 'Off' : Math.max(...lit.map(b => b.brightness || 0)) + '%';
+  }
+
+  function paintLamps() {
+    if (!lampsBox.open) return;
+    const lamps = lpLamps(), stage = $('#lamps-stage');
+    if (lp.lamp !== 'both' && !lamps.some(l => l.name === lp.lamp)) lp.lamp = 'both';
+    const short = l => shortName(l.name).replace(/\s*lamp$/i, '');
+    const key = lamps.map(l => l.name + ':' + l.bulbs.map(b => b.name).join()).join('|');
+    if (key !== lp.key) {
+      lp.key = key;
+      const kids = lamps.map(l => el('div', {class: 'lp-lamp', data: {lamp: l.name}},
+        el('div', {class: 'lp-shade'}, ...l.bulbs.map(b => el('button', {type: 'button', class: 'lp-bulb', data: {bulb: b.name},
+          onclick: () => { haptic(); lpPick(l.name, String(place(b))); }}))),
+        el('span', {class: 'lp-name'}, short(l))));
+      if (kids.length === 2) kids.splice(1, 0, el('div', {class: 'lp-tv', 'aria-hidden': 'true'}, 'TV'));
+      stage.replaceChildren(...kids);
+      // The row keeps its sliding highlight (glideSeg): only the buttons go.
+      const which = $('#lamps-which');
+      for (const b of which.querySelectorAll('button')) b.remove();
+      which.append(...[['both', 'Both'], ...lamps.map(l => [l.name, short(l)])].map(([k, text]) =>
+        el('button', {type: 'button', 'aria-pressed': 'false', data: {lamp: k}, onclick: () => { haptic(); lp.lamp = k; paintLamps(); }}, text)));
+      which.hidden = lamps.length < 2;
+    }
+    const chosen = new Set(lpBulbs().map(b => b.name));
+    for (const node of stage.querySelectorAll('.lp-lamp')) {
+      const l = lamps.find(x => x.name === node.dataset.lamp);
+      if (!l) continue;
+      const shade = node.firstElementChild, lit = l.bulbs.filter(lpLit), n = l.bulbs.length;
+      shade.style.setProperty('--wears', `linear-gradient(180deg, ${l.bulbs.map((b, i) => lpTone(b) + ' ' + Math.round((i + 0.5) / n * 100) + '%').join(', ')})`);
+      shade.style.setProperty('--glow', lit.length ? rgba(lpHex(lit[Math.floor(lit.length / 2)]), 0.3) : 'transparent');
+      shade.classList.toggle('whole', l.bulbs.every(b => chosen.has(b.name)));
+      for (const btn of shade.children) {
+        const b = l.bulbs.find(x => x.name === btn.dataset.bulb);
+        if (!b) continue;
+        const away = b.reachable === false, level = (b.brightness ?? 100) + '%';
+        btn.textContent = away ? '!' : b.on ? level : 'Off';
+        btn.className = 'lp-bulb' + (away ? ' away' : b.on ? '' : ' off');
+        btn.setAttribute('aria-pressed', String(chosen.has(b.name)));
+        btn.setAttribute('aria-label', b.name + ', ' + (away ? 'not answering' : b.on ? level : 'off'));
+      }
+    }
+    for (const b of $$('#lamps-which button')) b.setAttribute('aria-pressed', String(b.dataset.lamp === lp.lamp));
+    for (const b of $$('#lamps-part button')) b.setAttribute('aria-pressed', String(b.dataset.part === String(lp.part)));
+    const t = lpTarget(), power = $('#lamps-power');
+    power.disabled = !t;
+    power.setAttribute('aria-pressed', String(Boolean(t?.on)));
+    power.setAttribute('aria-label', t?.on ? 'Turn off' : 'Turn on');
+    if (dragging) return;                // a knob is under a finger
+    const lit = t ? t.bulbs.filter(lpLit) : [], level = lit.length ? t.brightness ?? 100 : 0;
+    const bright = $('#lamps-bright');
+    $('#lamps-level').textContent = !t ? '' : lit.length ? level + '%' : 'Off';
+    bright.style.setProperty('--f', String(level / 100));
+    // The bar wears what one lamp wears: two lamps alike would draw it twice.
+    const stackLit = lit.filter(b => b.group === lit[0].group);
+    bright.style.setProperty('--wears', stackLit.length > 1 ? `linear-gradient(90deg, ${stackLit.map(b => rgba(lpHex(b), 0.8)).join(', ')})` : rgba(lpHex(lit[0] || {}), 0.8));
+    bright.setAttribute('aria-valuenow', String(level));
+    // A knob shows only when everything picked wears the one colour.
+    const worn = new Set(lit.map(b => b.color_temp ? b.color_temp + 'k' : (b.color || '').toLowerCase()));
+    const one = worn.size === 1 ? lit[0] : null;
+    const pad = $('#lamps-pad'), hue = one && !one.color_temp && one.color ? hexHue(one.color) : null;
+    pad.style.setProperty('--shown', hue == null ? '0' : '1');
+    if (hue != null) {
+      pad.style.setProperty('--x', (hue / 360 * 100) + '%');
+      pad.style.setProperty('--y', Math.max(0, Math.min(100, (1 - satOf(one.color)) / 0.9 * 100)) + '%');
+      pad.style.setProperty('--knob', '#' + one.color);
+    }
+    const warmth = $('#lamps-warmth'), k = one && one.color_temp ? Math.max(K_MIN, Math.min(K_MAX, one.color_temp)) : null;
+    warmth.style.setProperty('--shown', k == null ? '0' : '1');
+    if (k != null) { warmth.style.setProperty('--at', ((k - K_MIN) / (K_MAX - K_MIN) * 100) + '%'); warmth.style.setProperty('--knob', '#' + kelvinHex(k)); }
+    const scope = lpScope();
+    for (const b of $('#lamps-grads').children) {
+      const g = GRADIENTS.find(x => x.label === b.dataset.grad);
+      b.setAttribute('aria-pressed', String(scope.length > 0 && scope.every(l => hasGradient(l, g))));
+    }
+  }
+
+  // One finger on a control. `read(fx, fy)` turns where the finger is into a
+  // change and moves the knob. While the finger moves the lamps follow it,
+  // one request at a time; the lift sends the last value. A bar waits for a
+  // sideways move or a tap before it sends, so a thumb that only scrolls
+  // the screen past it changes nothing.
+  function lpDragger(node, read, {atOnce = false, step} = {}) {
+    let id = null, t = null, x0 = 0, live2 = false;
+    const at = e => { const r = node.getBoundingClientRect(); return [Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))]; };
+    const go = e => { const patch = {on: true, ...read(...at(e))}; liveSet(t, patch); paintLamps(); };
+    const begin = () => { live2 = true; dragging = true; node.classList.add('dragging'); };
+    node.addEventListener('pointerdown', e => {
+      if (id !== null || !(t = lpTarget())) return;
+      id = e.pointerId; x0 = e.clientX; live2 = false;
+      try { node.setPointerCapture?.(id); } catch { /* a pointer that is already gone */ }
+      if (atOnce) { begin(); go(e); }
+    });
+    node.addEventListener('pointermove', e => {
+      if (e.pointerId !== id) return;
+      if (!live2 && Math.abs(e.clientX - x0) < 6) return;
+      if (!live2) begin();
+      go(e);
+    });
+    const end = (e, send) => {
+      if (e.pointerId !== id) return;
+      id = null; dragging = false; node.classList.remove('dragging');
+      if (send) { haptic(); sendLast(t, {on: true, ...read(...at(e))}); } else paintLamps();
+    };
+    node.addEventListener('pointerup', e => end(e, true));
+    node.addEventListener('pointercancel', e => end(e, false));
+    node.addEventListener('keydown', e => {
+      const now = lpTarget(), patch = now && step ? step(e.key, now) : null;
+      if (!patch) return;
+      e.preventDefault();
+      setLight(now, {on: true, ...patch});
+    });
+  }
+  lpDragger($('#lamps-bright'), fx => {
+    const v = Math.max(1, Math.round(fx * 100));
+    $('#lamps-bright').style.setProperty('--f', String(v / 100));
+    $('#lamps-level').textContent = v + '%';
+    return {brightness: v};
+  }, {step: (key, t) => { const d = {ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5}[key]; return d ? {brightness: Math.max(1, Math.min(100, (t.on ? t.brightness || 0 : 0) + d))} : null; }});
+  lpDragger($('#lamps-pad'), (fx, fy) => {
+    const color = tintHex(hueHex(fx * 360), 1 - 0.9 * fy), pad = $('#lamps-pad');
+    pad.style.setProperty('--x', (fx * 100) + '%'); pad.style.setProperty('--y', (fy * 100) + '%');
+    pad.style.setProperty('--knob', '#' + color); pad.style.setProperty('--shown', '1');
+    $('#lamps-warmth').style.setProperty('--shown', '0');
+    return {color};
+  }, {atOnce: true});
+  lpDragger($('#lamps-warmth'), fx => {
+    const k = Math.round((K_MIN + fx * (K_MAX - K_MIN)) / 100) * 100, bar = $('#lamps-warmth');
+    bar.style.setProperty('--at', (fx * 100) + '%'); bar.style.setProperty('--knob', '#' + kelvinHex(k)); bar.style.setProperty('--shown', '1');
+    $('#lamps-pad').style.setProperty('--shown', '0');
+    return {color_temp: k};
+  }, {step: (key, t) => { const d = {ArrowRight: 200, ArrowUp: 200, ArrowLeft: -200, ArrowDown: -200}[key], b = t.bulbs.find(lpLit) || t.bulbs[0]; return d ? {color_temp: Math.max(K_MIN, Math.min(K_MAX, (b.color_temp || 3500) + d))} : null; }});
+  refill($('#lamps-grads'), GRADIENTS.map(g => gradTile(g, () => {
+    // A gradient is for a whole lamp: the lamps picked take it top to bottom.
+    const lamps = lpLamps(), row = lp.lamp === 'both' && lamps.length > 1 ? here().rows.find(l => l.pair) : lamps.find(l => l.name === lp.lamp) || lamps[0];
+    if (!row) return;
+    haptic(); lp.part = 'all';
+    setGradient(row, g);
+  })));
+  for (const b of $$('#lamps-part button')) b.addEventListener('click', () => { haptic(); lp.part = b.dataset.part; paintLamps(); });
+  $('#lamps-power').addEventListener('click', () => { const t = lpTarget(); if (t) { haptic(); setLight(t, {on: !t.on}); } });
+  function openLamps() {
+    if (!lpLamps().length) return;
+    lp.lamp = 'both'; lp.part = 'all';
+    $('#lamps-note').hidden = true;
+    openSheet(lampsBox);
+    lampsBox.focus({preventScroll: true});
+    paintLamps();
+    loadLights();
+  }
+  function closeLamps() { closeSheet(lampsBox); }
+  $('#open-lamps').addEventListener('click', () => { haptic(); openLamps(); });
+  $('#lamps-done').addEventListener('click', closeLamps);
+  lampsBox.addEventListener('cancel', e => { e.preventDefault(); closeLamps(); });
 
   // ---------------------------------------------------------- the shows
   // A light show: the lamps and the strip behind the TV play one moving

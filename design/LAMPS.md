@@ -30,6 +30,9 @@ for "really vivid and cool light animations".
   reaches the bulbs directly over Matter. `lights.set_gradient` is the one
   call behind a gradient tile. A tile's last stop is `2700k`, a white: the
   bulb that lands on it is set to its own white light, not a colour mix.
+- **A screen of their own.** Chris, 2026-10-10: "make a whole custom screen
+  for the controls of the two light bars". The Lamps card on the Lights tab
+  opens it. See "The Lamps screen" below.
 
 ## What the real bulbs turned out to be (2026-10-10)
 
@@ -183,6 +186,34 @@ directly, with no cloud. It is the local way to these bulbs, built on
 The Arch lamp is cloud only too, so it plays Govee's scene like the lamp
 bulbs.
 
+## The Lamps screen
+
+The phone's Lights tab shows a card named Lamps in the living room. It opens
+a full screen for the two floor lamps (`web/remote.js`, "the Lamps screen").
+
+- **The picture.** Both lamps as they stand, the TV between them. A lamp is
+  drawn as one shade in the colours its three bulbs wear, with each bulb's
+  brightness written on it. The picture stays in view while the controls
+  under it scroll.
+- **Picking.** A tap on a bulb picks it. Two rows under the picture pick the
+  same way: Both, Left or Right, and All, Top, Middle or Bottom. Both lamps
+  are picked at first, so one move keeps them alike.
+- **The controls set what is picked.** A power button. A brightness bar. A
+  colour pad: across is the colour, down is how pale it is, so any colour is
+  one touch. A bar for any white. The eight gradients, which always take a
+  whole lamp.
+- **One name for each pick.** A change goes to the Mini as one request:
+  "the lamps", "Left lamp", "Left lamp top", or "lamp top" for the top bulb
+  of both lamps (`lamps.members`). So a drag is one request at a time, and
+  the bulbs follow the finger.
+- **A bar waits before it sends.** The brightness bar and the white bar send
+  only after a sideways move or a tap. A thumb that scrolls the screen past
+  them changes nothing. The colour pad sends at the first touch.
+- **Its style names start with `lp-`.** The first build named the colour pad
+  `pad`, which is the TV touchpad's name, and the touchpad took its size and
+  its rainbow. `tools/remote_rpa.mjs` caught it before a push, and a test
+  now holds the rule.
+
 ## Effects on the lamps
 
 The Intercom's effects (confetti, fireworks, hearts, balloons, the sounds,
@@ -243,7 +274,7 @@ The simulated room has the six bulbs whether or not the Govee account does.
 - `homectl/fxlights.py`: the effects' light patterns, and a bulb's feeder.
 - `homectl/lights.py`, "the lamps' power": the plug rules.
 - `homectl/scenes.py`: what each living room look does with the lamps.
-- `web/remote.js`, `rowsOf` and "the shows": the phone.
+- `web/remote.js`, `rowsOf`, "the shows" and "the Lamps screen": the phone.
 - `web/room.html`: the simulated wall.
 - `tools/lamps_setup.py`: which bulb is where.
 - Tests: `tests/test_the_floor_lamps_are_two_lamps.py`,
