@@ -2,10 +2,10 @@
 
 Chris: "the hdmi switch in the living room is way too slow".
 
-**On the branch `claude/hdmi-switch-latency-f8245f`, not pushed, so the Mini
-still runs the slow way.** Proven on the real TV with the new module run by
+**Live on the Mini since 2026-10-11 10:51 (main `c3a6752`; Chris: "push
+it").** Proven on the real TV before the push, with the new module run by
 hand on the Mini: PS5, Jarvis, PS5, Jarvis, four out of four, and the TV was
-left on HDMI 2.
+left on HDMI 2. No press has gone through the live server yet.
 
 - **Why it was slow.** Jarvis opened the TV's own input list and stepped
   through it. Each key started a new program on the TV (1.5 seconds), and
