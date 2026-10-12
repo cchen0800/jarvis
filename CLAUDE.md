@@ -242,20 +242,24 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
 - **The lamp bulbs have no LAN Control. Matter is their local link.** A
   Matter server runs on the Mini outside this repo (`~/apps/matter-server`,
   port 5580 on the Mini's own address only) and `homectl/matter.py` talks to
-  it. A bulb takes about three changes a second. Send a bulb one command at
-  a time and wait for its answer: sent faster, it stops answering until the
-  Matter server is restarted. `design/LAMPS.md`, "The Matter link".
+  it. Send a bulb one command at a time and wait for its answer: sent
+  faster, it stops answering until the Matter server is restarted.
+  `design/LAMPS.md`, "The Matter link".
+- **A lamp bulb answers "ok" and drops a change.** A colour and a level sent
+  together: it draws the second only. Send them one after the other with
+  `matter.GAP_S` between (`matter.both` and `lights._apply_matter` do). To
+  know what a bulb really shows, read Govee's state
+  (`cloud._call_v2("/device/state")`), not Matter's.
 - **A show is one soft gradient that slides up and down both lamps.** Chris,
   2026-10-11: no flashing, no colour hops, nothing like "the basic RGB
   setup". The strip wears the same colours at the same height. A new show
   is a row of close colours in `SHOWS` (`homectl/wallshow.py`), never a new
   kind of motion. The tests fail a show that jumps or goes around the
   rainbow.
-- **A lamp bulb's fade must end before the next one is sent.** A show sends
-  a colour twice a second with a 0.4 second fade. On 2026-10-11 a long fade
-  that was replaced before its end left the real lamps on one colour, while
-  the bulbs reported a colour that moved. A Matter read is what the bulb
-  says, not what the room shows. Ask Chris what he sees.
+- **A show feeds a lamp bulb plain colours only.** The level once at the
+  start, then a colour about once a second, no fade. Three other ways
+  looked wrong to Chris on 2026-10-11 ("sit on one color", "jagged ...
+  flicker"). Do not add fades, levels or speed without his eyes on it.
 - **A light on Govee's cloud cannot be sent a picture.** In a show it takes
   one colour about every 8 seconds. Never fix it with faster cloud calls:
   Govee stops answering after ten a minute for a light. No show starts a

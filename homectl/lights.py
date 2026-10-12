@@ -635,8 +635,10 @@ def _apply_matter(light: dict, on, brightness, color, color_temp) -> dict | None
     """One change over Matter, the local way to a bulb with no LAN Control.
     None when the bulb did not take it, so the caller can use the cloud.
 
-    The parts of one change go out side by side: a bulb answers a colour and
-    a level together in the time it takes to answer one (about 0.4 s)."""
+    The parts of one change go out one after the other, level first, with
+    matter.GAP_S between them. Sent side by side, the bulb answers "ok" to
+    both and draws only the second (homectl/matter.py, GAP_S): a look left a
+    lamp at the wrong brightness that way."""
     node = light["matter"]
     turning_on = on is True or (on is None and (brightness is not None or color or color_temp))
     jobs: list[tuple[str, object]] = []
@@ -653,21 +655,14 @@ def _apply_matter(light: dict, on, brightness, color, color_temp) -> dict | None
             jobs.append((f"color={color}", lambda: matter.color(node, *rgb)))
         elif color_temp is not None:
             jobs.append((f"{color_temp}K", lambda: matter.color_temp(node, int(color_temp))))
-    took: dict[str, bool] = {}
-
-    def run(label: str, send) -> None:
+    for i, (label, send) in enumerate(jobs):
+        if i:
+            time.sleep(matter.GAP_S)
         try:
-            took[label] = bool(send())
+            if not send():
+                return None
         except Exception:
-            took[label] = False
-
-    threads = [threading.Thread(target=run, args=job, daemon=True) for job in jobs]
-    for th in threads:
-        th.start()
-    for th in threads:
-        th.join(8)
-    if len(took) != len(jobs) or not all(took.values()):
-        return None
+            return None
     applied = (["on"] if turning_on and brightness is not None else []) + [label for label, _ in jobs]
     return {"light": light["name"], "via": "matter", "applied": applied, "errors": [], "ok": True}
 

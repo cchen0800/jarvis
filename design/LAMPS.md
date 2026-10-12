@@ -82,9 +82,11 @@ kind of thing, and only the colours differ.
   `homectl/wallshow.py` lists them.
 - **A lamp shows a short piece of the row.** Its three bulbs are three
   neighbours on it, so a lamp is always a gradient, never three blocks.
-- **The piece slides along the row and back.** One swing takes 48 seconds
-  (64 for Candle). That is the colours moving up the lamp, then down.
-- **It also drifts on slowly**, one full row in about seven minutes, so an
+- **The piece slides along the row and back.** One swing takes two and a
+  half minutes (Candle, three and a third). That is the colours moving up
+  the lamp, then down. It was 48 seconds until 2026-10-11, and Chris saw
+  "jagged, rapid shifts between colors".
+- **It also drifts on slowly**, one full row in about fifteen minutes, so an
   hour of a show is never the same two swings.
 - **The row runs out and back, not around.** Its last colour never meets its
   first, so nothing jumps.
@@ -93,7 +95,9 @@ kind of thing, and only the colours differ.
 - **The strip behind the TV is the same picture.** A piece of the strip takes
   the colour for its height on the wall, so the strip's top matches the lamp
   tops. It moves with the lamps.
-- **The light breathes a little**, between 88 and 100 percent, very slowly.
+- **One brightness, the whole show.** Every colour is at full strength, and
+  a lamp bulb is set to 100 percent once, at the start. A pulse in
+  brightness read as flicker.
 
 No show uses a bulb's own Govee scene now. Those move in their own way,
 and several of them flash. The code that starts one is still there
@@ -135,17 +139,34 @@ changes its input. The lights play under whatever he is watching.
 | --- | --- | --- |
 | The local network, a strip | A colour for each piece, 20 times a second | The picture, smooth |
 | The local network, a bulb | A colour 10 times a second | The picture, smooth |
-| Matter (the lamp bulbs) | A colour twice a second, each with a 0.4 second fade | The picture, in steps too small to see |
+| Matter (the lamp bulbs) | A new colour about once a second, no fade, the level once at the start | The picture, in the smallest steps the bulb has |
 | Govee's cloud only (the Arch lamp) | A colour about every 8 seconds | A slow drift |
 
-**A fade ends before the next one is sent.** A lamp bulb gets a colour, fades
-to it over 0.4 seconds, and gets the next one half a second after the last.
-On 2026-10-11 the shows first sent one long fade (2.8 seconds) and a new one
-every 2.5 seconds, so no fade ever reached its end. The bulbs reported a
-colour that moved, and the lamps in the room sat on one colour. Chris: "they
-sit on one color, when i start an animation i dont see it". So what a bulb
-reports over Matter is not proof of what it shows. A show moves slowly, and
-a step of half a second is a few degrees of colour.
+**How a lamp bulb is fed, and why.** Three ways failed on the real lamps on
+2026-10-11, while every bulb answered "ok" the whole time:
+
+1. Long fades (2.8 s), a new one every 2.5 s, with a level beside each
+   colour. Chris: "they sit on one color, when i start an animation i dont
+   see it".
+2. Short fades (0.4 s) twice a second, with a level beside the colour now
+   and then. Chris: "jagged, rapid shifts between colors. And the lights
+   kind of flicker a little bit".
+3. The first shows (2026-10-10): short fades back to back, colour and level
+   together. Chris: "the colors dont move fluidly".
+
+So a show now sends a lamp bulb its level once (100 percent), waits 1.5
+seconds, and then sends plain colours only: no fade, no level, each one
+after the last was answered and no sooner than 0.3 seconds after it. A
+colour goes only when it is new to the bulb. A bulb knows 254 hues, so its
+smallest step is 1.4 degrees of the colour wheel, and a show moves slowly
+enough that nearly every step is that one, about once a second
+(`MATTER_EVERY_S` and the rest in `homectl/wallshow.py`).
+
+Played on the real lamps from a copy of this code before the push
+(2026-10-11, 23:24, Sunset, 100 seconds): each bulb's own read matched the
+picture within about one degree of the colour wheel (worst five, after the
+first three seconds), both lamps alike, and the room went back exactly.
+Nobody has looked at it yet.
 
 Govee's cloud stops answering a light that gets more than ten changes a
 minute, and all cloud calls together are capped at 10,000 a day. So a picture
@@ -177,11 +198,25 @@ directly, with no cloud. It is the local way to these bulbs, built on
 - **Jarvis's side** is `homectl/matter.py`. A light command for a paired
   bulb goes over Matter first and through Govee's cloud if the bulb does
   not answer there.
-- **How fast it is, measured:** a bulb answers in about 0.4 seconds, and it
-  takes its colour and its level side by side. So a show gives a lamp bulb
-  about three changes a second, and the bulb fades between them. The TV
-  strip takes twenty a second, so the lamps are softer and about half a
-  second behind.
+- **How fast it is, measured:** a bulb answers in 0.05 to 0.9 seconds,
+  most often about 0.3.
+- **A bulb says "ok" before it has drawn the change.** A change of another
+  kind that reaches it in that time throws the first one away: a level
+  after a colour, a colour after a level, a white after either. The bulb
+  still answers "ok" to both. Measured on 2026-10-11 against Govee's own
+  read of each bulb: sent at the same moment, the first was lost 15 times
+  of 15; 0.2 seconds after the first answer, both were kept 60 times of 60.
+  So a level and a colour for one bulb go one after the other with 0.3
+  seconds between (`GAP_S` in `homectl/matter.py`). Every look sent them
+  side by side until then, which is why the two lamps' middle bulbs could
+  sit at different brightness after one look.
+- **Govee's own read of a bulb tells the truth, Matter's can lie.** Matter
+  reports what it was told. `cloud._call_v2("/device/state")` reports what
+  the bulb's light holds, and it is the check to use (ten reads a minute
+  for one bulb). The Matter server's copy of a bulb can also lag by seconds.
+- **The H600B ignores the x and y colour command** (`MoveToColor`): Matter
+  reports the new colour and the bulb stays as it was. Use hue and
+  saturation.
 - **One change at a time.** Sent ten a second without waiting, the bulb
   stopped answering and only a restart of the Matter server brought it back
   (`launchctl kickstart -k gui/$(id -u)/com.chris.matter-server`).
@@ -260,7 +295,8 @@ its own and it has no tile on the home row.
   (`livingroom/lights.mjs`, `livingroom/bridge/lights_bridge.py`): the six
   bulbs, the two lamps, "the lamps", and "lamp top", "lamp middle", "lamp
   bottom". Bulbs with no name in common go as a list, and the Mini's helper
-  sets them side by side.
+  sets the bulbs side by side (each bulb's own level and colour still go one
+  after the other).
 - **Its style names start with `lm-`**, for the reason the phone's start
   with `lp-`.
 - **A push does not put it on the TV.** The Mini's helper is a file copied by
@@ -397,7 +433,7 @@ The simulated room has the six bulbs whether or not the Govee account does.
 - **Light sync into the lamps.** The animation on the TV reaches the strip.
   It could reach the lamps too, as two columns beside the screen.
 - **Things to judge by eye** on the real lamps: each show's colours, its
-  speed (48 seconds a swing) and whether the long fade is smooth.
+  speed (two and a half minutes a swing) and whether the steps can be seen.
 - **A look costs about four cloud calls for each bulb** (a read, on, level,
   colour), so a look takes a few seconds to reach all six. The read could be
   dropped for a lamp.

@@ -46,6 +46,21 @@ class TheLocalWayFirstTests(unittest.TestCase):
         self.wire["control"].assert_not_called()
         self.wire["state"].assert_not_called()
 
+    def test_a_level_and_a_colour_go_one_after_the_other(self) -> None:
+        """Sent side by side, a bulb answers "ok" to both and draws only the
+        second (2026-10-11, measured against Govee's own read of the bulb:
+        15 times of 15). A look left a lamp at the wrong brightness that way."""
+        import time
+        when: list = []
+        self.wire["level"].side_effect = lambda *a, **k: when.append(("level", time.time())) or True
+        self.wire["colour"].side_effect = lambda *a, **k: when.append(("colour", time.time())) or True
+        self.wire["white"].side_effect = lambda *a, **k: when.append(("white", time.time())) or True
+        lights.apply(BULB, on=True, brightness=40, color="ff0000")
+        lights.apply(BULB, brightness=60, color_temp=2700)
+        self.assertEqual([w[0] for w in when], ["level", "colour", "level", "white"])
+        self.assertGreaterEqual(when[1][1] - when[0][1], matter.GAP_S - 0.01)
+        self.assertGreaterEqual(when[3][1] - when[2][1], matter.GAP_S - 0.01)
+
     def test_off_and_white(self) -> None:
         lights.apply(BULB, color_temp=2700)
         self.wire["white"].assert_called_once_with(NODE, 2700)
@@ -115,6 +130,22 @@ class TheClientTests(unittest.TestCase):
         self.assertLess(got["color"]["r"], 10)
         with mock.patch.object(matter, "ask", return_value={"error_code": -1}):
             self.assertIsNone(matter.state(NODE))
+
+    def test_both_sends_one_then_the_other(self) -> None:
+        import time
+        when: list = []
+        with mock.patch.object(matter, "brightness", side_effect=lambda *a, **k: when.append(("level", time.time())) or True), \
+                mock.patch.object(matter, "color", side_effect=lambda *a, **k: when.append(("colour", time.time())) or True):
+            self.assertTrue(matter.both(NODE, (255, 0, 0), 50))
+            self.assertTrue(matter.both(NODE, (255, 0, 0), 50, colour_first=True))
+            self.assertTrue(matter.both(NODE, (255, 0, 0), None))
+        self.assertEqual([w[0] for w in when], ["level", "colour", "colour", "level", "colour"])
+        self.assertGreaterEqual(when[1][1] - when[0][1], matter.GAP_S - 0.01)
+        self.assertGreaterEqual(when[3][1] - when[2][1], matter.GAP_S - 0.01)
+
+    def test_two_colours_the_bulb_cannot_tell_apart_are_one(self) -> None:
+        self.assertEqual(matter.hue_sat(255, 0, 0), matter.hue_sat(255, 1, 0))
+        self.assertNotEqual(matter.hue_sat(255, 0, 0), matter.hue_sat(255, 12, 0))
 
     def test_a_colour_goes_out_as_hue_and_saturation_at_full_strength(self) -> None:
         with mock.patch.object(matter, "ask", return_value={"result": None}) as ask:

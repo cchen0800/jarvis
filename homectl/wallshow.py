@@ -68,17 +68,20 @@ CROSS_S = 2.0           # one show fades into the next
 CLOUD_EACH_S = 8.0      # one cloud light gets a new colour at most this often
 CLOUD_GAP_S = 1.5       # and all the cloud lights together, one call per this
 CLOUD_FLOOR = 1500      # cloud calls left today below which a show spends no more
-# A Matter bulb is fed the picture in small steps: a colour, a short fade to
-# it, and the next colour only when that fade is over. On 2026-10-11 a bulb
-# was sent one long fade (2.8 s) and a new one every 2.5 s, before the last
-# had ended. The bulbs reported a hue that moved, and the lamps in the room
-# sat on one colour: Chris, "they sit on one color, when i start an animation
-# i dont see it". So a fade always ends before the next one is sent. A show
-# moves slowly, so a step is too small to see.
-MATTER_FADE_S = 0.4     # a Matter bulb fades to each new colour over this long
-MATTER_EVERY_S = 0.5    # and gets the next one this long after: never before the fade is over
-MATTER_LEAD_S = 0.4     # the colour is the picture this far ahead: its answer takes that long
-MATTER_LEVEL_STEP = 2   # a change in level smaller than this is not worth a command
+# A Matter bulb (a lamp bulb) is fed the picture as plain colour changes: no
+# fade, no level, one colour at a time. That is the one kind of command these
+# bulbs were seen to draw every time (2026-10-11, homectl/matter.py GAP_S):
+# - A colour and a level sent together: the bulb draws one and drops the
+#   other. Every show before this one sent the two together.
+# - A fade that is replaced before its end: Chris saw the lamps "sit on one
+#   color" for a whole show, while the bulbs reported a colour that moved.
+# So a show sets the level once, waits, and then sends colours only. A bulb
+# knows 254 hues, so the smallest step it can take is 1.4 degrees of the
+# colour wheel. A show moves slowly enough that nearly every step is that one.
+MATTER_EVERY_S = 0.3    # a Matter bulb gets its next colour no sooner than this after the last
+MATTER_LEAD_S = 0.2     # the colour is the picture this far ahead: its answer takes about that long
+MATTER_LEVEL = 100      # every lamp bulb holds this level for the whole show
+MATTER_SETTLE_S = 1.5   # after the level, this long before the first colour
 MATTER_MISSES = 4       # this many commands with no answer, and the bulb goes back to the cloud
 MATTER_REST_S = 9.0     # the longest a bulb's last command is waited for when the show lets go
 SNAPSHOT_WAIT_S = 1.6
@@ -100,11 +103,6 @@ def _c(code: str) -> RGB:
 
 def _clamp(v: float, low: float = 0.0, high: float = 1.0) -> float:
     return low if v < low else high if v > high else v
-
-
-def _swell(x: float) -> float:
-    """A sine mapped to 0..1."""
-    return (math.sin(x * 2 * math.pi) + 1) / 2
 
 
 def _dim(colour: RGB, v: float) -> RGB:
@@ -138,8 +136,8 @@ def _mix(a: RGB, b: RGB, f: float) -> RGB:
 # behind the TV takes the same row at the same height, so the wall is one
 # picture. Brightness only breathes a little. Nothing flashes.
 
-SWING_S = 48.0          # the row slides up a lamp and back down in this long
-DRIFT = 1 / 420.0       # and creeps on by this much a second, so no evening repeats
+SWING_S = 150.0         # the row slides up a lamp and back down in this long
+DRIFT = 1 / 900.0       # and creeps on by this much a second, so no evening repeats
 REACH = 0.3             # how far up and down the row slides, in rows
 SPAN = 0.42             # how much of the row one lamp wears, top to bottom
 
@@ -156,17 +154,24 @@ def _blend(stops: tuple[RGB, ...], u: float) -> RGB:
     return _mix(stops[i], stops[i + 1], f * f * (3 - 2 * f))
 
 
+def _full(colour: RGB) -> RGB:
+    """The same colour at full strength. A show holds one brightness: a lamp
+    bulb draws a level change badly (see MATTER_EVERY_S), and a wall that
+    pulses is the flicker Chris named on 2026-10-11."""
+    top = max(colour)
+    return colour if top <= 0 else (colour[0] / top, colour[1] / top, colour[2] / top)
+
+
 def flow(*codes: str, swing: float = SWING_S):
     """A show: these colours, top to bottom, sliding up and down the lamps."""
-    stops = tuple(map(_c, codes))
+    stops = tuple(_full(_c(code)) for code in codes)
 
     def picture(x: float, y: float, t: float) -> RGB:
         # How far a place is from the middle of the TV, so the two lamps
         # match and the strip's ends lean toward them.
         side = abs(x - 0.48)
         u = (y - 0.3) * SPAN + REACH * math.sin(2 * math.pi * t / swing) + t * DRIFT + 0.03 * side
-        breath = 0.88 + 0.12 * _swell(t / (swing * 0.61) + y * 0.18)
-        return _dim(_blend(stops, u), breath)
+        return _full(_blend(stops, u))
 
     return picture
 
@@ -190,7 +195,7 @@ SHOWS: dict[str, dict] = {
     "rose":    _show("Rose", "e6327a", "ff6496", "ffa0aa", "ffc8a0"),
     "forest":  _show("Forest", "0fb464", "3cc85a", "a0dc50", "e6d25a"),
     "glacier": _show("Glacier", "2864ff", "5ab4ff", "a0e6ff", "dcd2ff"),
-    "candle":  _show("Candle", "ff6a1e", "ff9a45", "ffc27a", "ffdcaa", swing=64.0),
+    "candle":  _show("Candle", "ff6a1e", "ff9a45", "ffc27a", "ffdcaa", swing=200.0),
 }
 # The shows these replaced, by the name someone may still say.
 OLD_NAMES = {"lava": "ember", "fire": "candle", "neon": "dusk", "rainbow": "aurora",
@@ -484,36 +489,34 @@ class _Run:
         self._scenes(members)
 
     def _follow(self, member: dict) -> None:
-        """Feed one Matter bulb the picture: its colour and level together,
-        then wait for its answer, then the newest colour again. The bulb sets
-        the pace, so it is never sent more than it can take."""
+        """Feed one Matter bulb the picture. The level once, a wait, then
+        colours only: each one plain, each one after the last was answered.
+        A colour is sent only when it is a new one to the bulb, so a slow
+        show sends about one a second."""
         node, name = member["matter"], member["name"]
-        last_rgb, last_level, misses = None, None, 0
-        if not matter.turn(node, True):
+        last, misses = None, 0
+        ok = matter.brightness(node, MATTER_LEVEL)      # switches the bulb on too
+        if not ok:
             misses = 1
+        if self.halt.wait(MATTER_SETTLE_S):
+            return
         while not self.halt.is_set():
             with self.mutex:
                 if not any(m is member for m in self.live):
                     return
             now = time.time()
-            rgb, level = _split(self._colour(*member["point"], now - self.began + MATTER_LEAD_S, now))
-            rgb = rgb or last_rgb or (255, 255, 255)
-            new_rgb = rgb if rgb != last_rgb else None
-            new_level = level if last_level is None or abs(level - last_level) >= MATTER_LEVEL_STEP else None
-            if new_rgb is None and new_level is None:
+            rgb, _ = _split(self._colour(*member["point"], now - self.began + MATTER_LEAD_S, now))
+            if rgb is None or matter.hue_sat(*rgb) == last:
                 self.halt.wait(0.1)
                 continue
-            if matter.both(node, new_rgb, new_level, fade_s=MATTER_FADE_S):
-                misses = 0
-                last_rgb = new_rgb or last_rgb
-                last_level = new_level if new_level is not None else last_level
-                # The fade must be over before the next one is sent.
+            if matter.color(node, *rgb):
+                misses, last = 0, matter.hue_sat(*rgb)
                 self.halt.wait(max(0.0, MATTER_EVERY_S - (time.time() - now)))
                 continue
             misses += 1
             if misses >= MATTER_MISSES:
                 # The bulb stopped answering here. Govee's cloud still
-                # reaches it, so it plays its own scene like a cloud light.
+                # reaches it, so it takes the picture slowly, like a cloud light.
                 member["matter"] = None
                 self._scenes([member])
                 return

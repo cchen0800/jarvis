@@ -57,7 +57,7 @@ class Bulbs:
             self.busy[n] -= 1
         return True
 
-    def both(self, node, rgb, pct, fade_s=0.0) -> bool:
+    def both(self, node, rgb, pct, fade_s=0.0, colour_first=False) -> bool:
         return self._take(node, "hit", rgb, pct)
 
     def brightness(self, node, pct, fade_s=0.0, wait=True) -> bool:

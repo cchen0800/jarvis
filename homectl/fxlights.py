@@ -215,7 +215,8 @@ def _follow(target: dict, hits: list, t0: float, saved: dict, halt: threading.Ev
                 return
             if _his(target, saved):
                 return
-            answered = matter.both(node, lights.parse_colour(colour), level)
+            # Colour first, then the level: the hit shows in its own colour.
+            answered = matter.both(node, lights.parse_colour(colour), level, colour_first=True)
             i += 1
             # The fall: one change, and the bulb fades by itself. Only when
             # there is time for its answer before the bulb's next hit.

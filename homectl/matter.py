@@ -233,6 +233,16 @@ def node_for(device: str, refresh: bool = False) -> dict | None:
 
 # ------------------------------------------------------------- commands
 
+# A bulb answers "ok" before it has drawn the change. A change of another
+# kind (a level after a colour, a colour after a level, a white after
+# either) that reaches it in that time throws the first one away, and the
+# bulb still answers "ok" to both. Measured on the six H600B on 2026-10-11
+# against Govee's own read of each bulb: two changes sent at the same moment
+# lost the first one 15 times of 15, and 0.2 s after the first answer both
+# were kept 60 times of 60. So two kinds of change for one bulb go one after
+# the other, with this long between.
+GAP_S = 0.3
+
 def _command(node: dict, cluster: int, name: str, payload: dict, wait: bool) -> dict | bool:
     args = {"node_id": node["node"], "endpoint_id": node["endpoint"], "cluster_id": cluster,
             "command_name": name, "payload": payload}
@@ -254,11 +264,18 @@ def brightness(node: dict, pct: int, fade_s: float = 0.0, wait: bool = True) -> 
                          "optionsMask": 0, "optionsOverride": 0}, wait))
 
 
+def hue_sat(r: int, g: int, b: int) -> tuple[int, int]:
+    """A colour as the bulb takes it: hue and saturation, 0 to 254 each. Two
+    colours with the same pair are one colour to the bulb."""
+    h, s, _ = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+    return round(h * 254), round(s * 254)
+
+
 def color(node: dict, r: int, g: int, b: int, fade_s: float = 0.0, wait: bool = True) -> bool:
     """A colour at full strength: how bright is the level's job."""
-    h, s, _ = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+    hue, sat = hue_sat(r, g, b)
     return _ok(_command(node, COLOUR, "MoveToHueAndSaturation",
-                        {"hue": round(h * 254), "saturation": round(s * 254),
+                        {"hue": hue, "saturation": sat,
                          "transitionTime": round(fade_s * 10),
                          "optionsMask": 0, "optionsOverride": 0}, wait))
 
@@ -270,22 +287,25 @@ def color_temp(node: dict, kelvin: int, fade_s: float = 0.0, wait: bool = True) 
                          "optionsMask": 0, "optionsOverride": 0}, wait))
 
 
-def both(node: dict, rgb: tuple[int, int, int] | None, pct: int | None, fade_s: float = 0.0) -> bool:
-    """A colour and a level at the same moment. A bulb takes the two side by
-    side in the time it takes one (about 0.4 s for the H600B), so a light
-    show sends them together. Each call waits for the bulb's answer: a bulb
-    that is sent commands faster than it answers stops answering at all."""
-    done: dict[str, bool] = {}
-    jobs = []
-    if rgb is not None:
-        jobs.append(threading.Thread(target=lambda: done.update(c=color(node, *rgb, fade_s=fade_s)), daemon=True))
+def both(node: dict, rgb: tuple[int, int, int] | None, pct: int | None, fade_s: float = 0.0,
+         colour_first: bool = False) -> bool:
+    """A level and a colour for one bulb, one after the other with GAP_S
+    between them. Never side by side: see GAP_S. The level goes first, so a
+    bulb that is off is on when its colour arrives (a bulb that is off
+    ignores a colour). `colour_first` is for a bulb known to be on."""
+    steps = []
     if pct is not None:
-        jobs.append(threading.Thread(target=lambda: done.update(l=brightness(node, pct, fade_s=fade_s)), daemon=True))
-    for job in jobs:
-        job.start()
-    for job in jobs:
-        job.join(8)
-    return len(done) == len(jobs) and all(done.values())
+        steps.append(lambda: brightness(node, pct, fade_s=fade_s))
+    if rgb is not None:
+        steps.append(lambda: color(node, *rgb, fade_s=fade_s))
+    if colour_first:
+        steps.reverse()
+    for i, step in enumerate(steps):
+        if i:
+            time.sleep(GAP_S)
+        if not step():
+            return False
+    return True
 
 
 def state(node: dict) -> dict | None:
