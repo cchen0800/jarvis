@@ -293,9 +293,10 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
 
 ## The screensaver's side panels
 
-Since 2026-10-12 every screensaver has two panels at the top right: the
-forecast for the next four days, and "For you", a few lines Jarvis would say
-unasked. `tvos/README.md` ("The side panels") has the whole story.
+Since 2026-10-12 every screensaver has three panels down its right side:
+the forecast for the next four days, "For you" (a few lines Jarvis would say
+unasked), and News (the stories after the ones on the cards).
+`tvos/README.md` ("The side panels") has the whole story.
 
 - **"For you" must never be empty because a model is down.**
   `homectl/suggest.py` keeps three kinds of line: what the agent sent on

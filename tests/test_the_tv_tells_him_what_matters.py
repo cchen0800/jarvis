@@ -269,7 +269,7 @@ class ThePagesDrawThem(unittest.TestCase):
 
     def test_the_tv_page_passes_both_to_the_screensaver(self) -> None:
         self.assertIn("suggestions:extras.suggestions || []", self.os)
-        self.assertIn("drawForecast();drawForYou();", self.saver)
+        self.assertIn("drawForecast();drawForYou();drawCards();drawNews();", self.saver)
 
     def test_the_panels_show_over_a_theme_too(self) -> None:
         hidden = next(l for l in self.css.splitlines() if l.startswith(".jsb.themed .jsb-shade"))
@@ -279,7 +279,7 @@ class ThePagesDrawThem(unittest.TestCase):
         """Two panels this size, blurred again on every picture of a theme
         that moves, is the load that made the bedroom TV lag."""
         for line in self.css.splitlines():
-            if line.startswith((".jsb-panel", ".jsb-side", ".jsb-fc", ".jsb-fy")):
+            if line.startswith((".jsb-panel", ".jsb-side", ".jsb-fc", ".jsb-fy", ".jsb-nw")):
                 self.assertNotIn("backdrop-filter", line)
 
     def test_the_panels_stand_clear_of_a_themes_words(self) -> None:
@@ -295,6 +295,42 @@ class ThePagesDrawThem(unittest.TestCase):
         both."""
         self.assertIn("[...side.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(36px)'},true", self.saver)
         self.assertIn("[...side.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(24px)'},false", self.saver)
+
+    def test_the_news_panel_lists_the_stories_after_the_cards(self) -> None:
+        """Chris, 2026-10-12: "more news". The list starts after the
+        stories the cards show, so no story is on the screen twice."""
+        self.assertIn("el('span','jsb-label','News')", self.saver)
+        self.assertIn("all[(story+first+i)%n]", self.saver)
+        self.assertIn("const storyStep=()=>isTheme(scene)?1:Math.max(1,storiesOn);", self.saver)
+        self.assertIn("story+=storyStep();", self.saver)
+
+    def test_a_story_leaves_before_a_line_of_for_you(self) -> None:
+        """Where the column must be shorter, a reminder outlasts a
+        headline."""
+        self.assertIn("const sideLines=()=>[...fyRows.children,...nwRows.children];", self.saver)
+        self.assertIn("const last=sideLines().pop()", self.saver)
+
+    def test_the_column_stops_above_a_fourth_card(self) -> None:
+        self.assertIn("const sideMax=()=>!isTheme(scene) && cards.children.length>3?704:936;", self.saver)
+        # Three cards end at 96 + 3 * 384 + 2 * 20 = 1288. The column starts 20 on.
+        self.assertIn("const SIDE_W=516,", self.saver)
+        side = next(l for l in self.css.splitlines() if l.startswith(".jsb-side{"))
+        self.assertIn("right:96px;top:72px;width:516px", side)
+
+    def test_the_weather_card_steps_out_for_the_forecast(self) -> None:
+        self.assertIn("const list=forecastSaid?[]:[cWeather];", self.saver)
+
+    def test_the_bedroom_gets_six_real_stories(self) -> None:
+        import server
+        from homectl import dashboard
+        rows = [{"title": f"Story {i}", "source": "Paper", "published_at": 100 - i} for i in range(12)]
+        with mock.patch.object(dashboard, "news", return_value={"items": rows}), \
+                mock.patch.object(dashboard, "onion", return_value=[{"title": "A joke"}, {"title": "Another"}]):
+            got = server._tvos_headlines()["headlines"]
+        self.assertEqual(len(got), 8)
+        self.assertEqual(sum(1 for h in got if h["source"] == "Paper"), 6)
+        # The living room's bridge takes the first five: three real, two jokes.
+        self.assertEqual(sum(1 for h in got[:5] if h["source"] == "Paper"), 3)
 
     def test_no_debug_hook_is_left_in(self) -> None:
         self.assertNotIn("window.__side", self.saver)

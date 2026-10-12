@@ -140,7 +140,7 @@
    panels this size over a theme that moves would be blurred again on every
    picture, the kind of load that made the bedroom TV lag. A denser tint
    stands in for the frost. */
-.jsb-side{position:absolute;right:96px;top:72px;width:540px;display:flex;flex-direction:column;gap:20px;
+.jsb-side{position:absolute;right:96px;top:72px;width:516px;display:flex;flex-direction:column;gap:20px;
   transition:opacity .4s cubic-bezier(.2,.8,.2,1),transform .45s cubic-bezier(.2,.8,.2,1)}
 .jsb.bare .jsb-side{opacity:0;transform:translateX(28px);transition-duration:.25s,.3s}
 /* A theme that has just opened: the panels wait out of sight until its
@@ -188,6 +188,15 @@
 .jsb-fy-title{font-size:25px;line-height:1.18;letter-spacing:-.015em;font-weight:500;text-wrap:pretty;
   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .jsb-fy-body{font-size:19px;line-height:1.26;color:var(--muted);text-wrap:pretty;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+
+/* news: the stories after the one on the card */
+.jsb-nw-rows{margin-top:14px;display:flex;flex-direction:column}
+.jsb-nw-row{display:flex;flex-direction:column;gap:5px;padding:9px 0;border-top:1px solid rgb(255 252 225 / .08)}
+.jsb-nw-row:first-child{border-top:0;padding-top:0}
+.jsb-nw-row:last-child{padding-bottom:0}
+.jsb-nw-src{color:#f07a52;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jsb-nw-title{font-size:21px;line-height:1.18;letter-spacing:-.015em;text-wrap:pretty;
   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 
 /* which scene, and night */

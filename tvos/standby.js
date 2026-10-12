@@ -576,9 +576,14 @@
     const lightsRoom=el('span','jsb-label'),rows=el('div','jsb-rows');
     const cLights=el('div','jsb-card jsb-c-lights',lightsRoom,rows);
     // headline card
-    const newsPic=el('div','jsb-news-pic'),newsSrc=el('span','jsb-label jsb-news-src'),newsTitle=el('span','jsb-news-title');
-    const newsText=el('div','jsb-news-text',newsSrc,newsTitle);
-    const cNews=el('div','jsb-card jsb-c-news',newsPic,newsText);
+    // Two of them: the second takes the place the weather card leaves when
+    // the forecast panel is up (drawCards), and shows the story after.
+    const storyCards=[0,1].map(()=>{
+      const pic=el('div','jsb-news-pic'),src=el('span','jsb-label jsb-news-src'),title=el('span','jsb-news-title');
+      const text=el('div','jsb-news-text',src,title);
+      return {pic,src,title,text,card:el('div','jsb-card jsb-c-news',pic,text)};
+    });
+    let storiesOn=0;
     const cards=el('div','jsb-cards');
     // The side panels, at the top right: the forecast for the next days,
     // and what Jarvis would say unasked ("For you", homectl/suggest.py).
@@ -588,6 +593,8 @@
     const pForecast=el('div','jsb-panel jsb-p-forecast',el('div','jsb-fc-head',fcIcon,fcTemp,el('div','jsb-fc-words',fcSky,fcRange)),fcDays);
     const fyRows=el('div','jsb-fy-rows');
     const pForYou=el('div','jsb-panel jsb-p-foryou',el('span','jsb-label','For you'),fyRows);
+    const nwRows=el('div','jsb-nw-rows');
+    const pNews=el('div','jsb-panel jsb-p-news',el('span','jsb-label','News'),nwRows);
     const side=el('div','jsb-side');
     const pager=el('div','jsb-pager',...SCENES.map(()=>el('i')));
     // The scene's name, for a few seconds after left or right, so a theme
@@ -662,26 +669,33 @@
     }
     function drawStory() {
       const list=data.headlines;if(!list.length) return;
-      const h=list[story%list.length];
       postTheme();
-      newsSrc.textContent=[h.source,ago(h.at)].filter(Boolean).join(' · ');
-      newsTitle.textContent=h.title;
-      cNews.classList.toggle('has-pic',!!h.photo);
-      newsPic.style.backgroundImage=h.photo?url(h.photo):'none';
+      storyCards.forEach((c,i)=>{
+        const h=list[(story+i)%list.length];
+        c.src.textContent=[h.source,ago(h.at)].filter(Boolean).join(' · ');
+        c.title.textContent=h.title;
+        c.card.classList.toggle('has-pic',!!h.photo);
+        c.pic.style.backgroundImage=h.photo?url(h.photo):'none';
+      });
+      drawSide();
     }
+    // How many stories one turn moves on by: every card shows a new one.
+    // A theme shows one story at a time.
+    const storyStep=()=>isTheme(scene)?1:Math.max(1,storiesOn);
     // The next headline: the old one fades down, the new one rises in.
     let storyTurn=null;
     function turnStory() {
-      story++;
-      if(!shown || !moves(newsText) || data.headlines.length<2) return drawStory();
+      story+=storyStep();
+      const on=storyCards.slice(0,Math.max(1,storiesOn));
+      if(!shown || !moves(on[0].text) || data.headlines.length<2) return drawStory();
       storyTurn?.forEach(a=>a.cancel());
-      const out=[newsText,newsPic].map(n=>n.animate([{opacity:1},{opacity:0}],{duration:220,easing:EASE,fill:'forwards'}));
+      const out=on.flatMap(c=>[c.text,c.pic]).map(n=>n.animate([{opacity:1},{opacity:0}],{duration:220,easing:EASE,fill:'forwards'}));
       storyTurn=out;
       out[0].finished.then(()=>{
         if(storyTurn!==out) return;
         drawStory();
-        const back=[newsText.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:480,easing:EASE}),
-          newsPic.animate([{opacity:0},{opacity:1}],{duration:640,easing:EASE})];
+        const back=on.flatMap(c=>[c.text.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:480,easing:EASE}),
+          c.pic.animate([{opacity:0},{opacity:1}],{duration:640,easing:EASE})]);
         for(const a of out) a.cancel();
         storyTurn=back;
       },()=>{});
@@ -689,10 +703,14 @@
     // Only cards with something to say are shown, in this order. A card
     // that joins the row while the screensaver shows rises into its place.
     function drawCards() {
-      const list=[cWeather];
+      // The forecast panel says the weather now, so the small card steps out.
+      const list=forecastSaid?[]:[cWeather];
       if(data.music?.art) list.push(cMusic);
       if(data.lights.length) list.push(cLights);
-      if(data.headlines.length) list.push(cNews);
+      // A second story where the row has room for it and the feed has
+      // enough stories to fill two cards and the News panel.
+      storiesOn=!data.headlines.length?0:list.length<2 && data.headlines.length>=4?2:1;
+      list.push(...storyCards.slice(0,storiesOn).map(c=>c.card));
       const had=[...cards.children];
       if(had.length===list.length && had.every((c,i)=>c===list[i])) return;
       cards.replaceChildren(...list);
@@ -737,26 +755,55 @@
       const list=(data.suggestions||[]).filter(x=>x && typeof x.title==='string' && x.title.trim()).slice(0,3);
       const key=JSON.stringify(list.map(x=>[x.title,x.body,x.kind]));
       if(key===forYouSaid) return;
-      forYouSaid=key;
+      forYouSaid=key;newsSaid='';newsKeep=NEWS_ROWS;
       fyRows.replaceChildren(...list.map(x=>el('div','jsb-fy-row',el('i','jsb-fy-dot '+(FY_KINDS.includes(x.kind)?x.kind:'idea')),
         el('div','jsb-fy-text',el('span','jsb-fy-title',x.title),...(typeof x.body==='string' && x.body?[el('span','jsb-fy-body',x.body)]:[])))));
     }
+    // News: the stories that come after the ones on the cards (or the one
+    // a theme shows), so the list and a card never say the same thing. It
+    // turns when the cards turn. With fewer than two stories left over,
+    // there is no panel.
+    const NEWS_ROWS=4;
+    let newsSaid='',newsKeep=NEWS_ROWS;
+    function drawNews() {
+      const all=data.headlines,n=all.length;
+      const first=storyStep(),list=n-first>=2?Array.from({length:Math.min(NEWS_ROWS,newsKeep,n-first)},(_,i)=>all[(story+first+i)%n]):[];
+      const key=JSON.stringify(list.map(h=>[h.source,h.title]));
+      if(key===newsSaid) return;
+      const turned=newsSaid && key;
+      newsSaid=key;
+      nwRows.replaceChildren(...list.map(h=>el('div','jsb-nw-row',
+        el('span','jsb-label jsb-nw-src',[h.source,ago(h.at)].filter(Boolean).join(' · ')),el('span','jsb-nw-title',h.title))));
+      if(turned && shown && moves(nwRows))
+        nwRows.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:480,easing:EASE}).finished.catch(()=>{});
+    }
     // Only a panel with something to say is shown. One that joins the
     // column while the screensaver shows rises into its place. The column
-    // ends above the row of cards: a line of For you that would not fit is
-    // left out, last one first.
-    const SIDE_MAX=704;
+    // runs down the screen beside the row of cards, and stops above the
+    // row when a fourth card reaches under it. A line that would not fit
+    // is left out, last one first: the stories, then the lines of For you.
+    const SIDE_ALL=3+NEWS_ROWS;
+    const sideMax=()=>!isTheme(scene) && cards.children.length>3?704:936;
+    const sideLines=()=>[...fyRows.children,...nwRows.children];
     function fitSide() {
+      const drop=()=>{
+        const last=sideLines().pop(),news=last.parentNode===nwRows;
+        last.remove();
+        if(news) newsKeep=nwRows.children.length;
+        if(!nwRows.children.length) pNews.remove();
+      };
       // Over a theme, fewer lines may be all that stands clear of its words
       // (placeSide sets sideRows).
-      while(fyRows.children.length>Math.max(1,sideRows)) fyRows.lastChild.remove();
-      while(fyRows.children.length>1 && side.offsetHeight>SIDE_MAX) fyRows.lastChild.remove();
+      while(sideLines().length>Math.max(1,sideRows)) drop();
+      const max=sideMax();
+      while(sideLines().length>1 && side.offsetHeight>max) drop();
     }
     function drawSide() {
-      drawForecast();drawForYou();
+      drawForecast();drawForYou();drawCards();drawNews();
       const list=[];
       if(forecastSaid) list.push(pForecast);
       if(fyRows.children.length) list.push(pForYou);
+      if(nwRows.children.length) list.push(pNews);
       const had=[...side.children];
       if(!(had.length===list.length && had.every((c,i)=>c===list[i]))) {
         side.replaceChildren(...list);
@@ -777,7 +824,7 @@
     // line never makes them hop. They never stand in the middle: that is
     // the picture. Over a scene of our own they are always at the top
     // right. Words a theme draws on a canvas cannot be seen from here.
-    const SIDE_W=540,SIDE_PAD=18,SIDE_CLEAR=400,SIDE_X={right:1920-96-SIDE_W,left:96};
+    const SIDE_W=516,SIDE_PAD=18,SIDE_CLEAR=400,SIDE_X={right:1920-96-SIDE_W,left:96};
     const SIDE_SPOTS=[['right','top'],['right','mid'],['right','bottom'],['left','mid'],['left','bottom'],['left','top']];
     function themeWords() {
       let doc=null,win=null;
@@ -813,16 +860,19 @@
       }
       return hit;
     }
-    let sideSpot='',sideRows=3,sideMove=0;
+    let sideSpot='',sideRows=SIDE_ALL,sideMove=0;
     const sideY=(sy,h)=>sy==='top'?72:sy==='bottom'?1080-72-h:Math.round((1080-h)/2);
     // `quiet`: the panels are not on the screen yet, so they are put with no fade.
     function placeSide(quiet=false) {
       let spot=null,rows=sideRows;
       const words=isTheme(scene) && frame && side.children.length?themeWords():null;
       if(words) {
-        const lines=[...fyRows.children],n=lines.length,full=side.offsetHeight||0;
-        // How tall the column is with only the first k lines of For you.
-        const tall=k=>Math.max(200,full-lines.slice(k).reduce((sum,r)=>sum+r.offsetHeight,0));
+        const lines=sideLines(),n=lines.length,own=fyRows.children.length,full=side.offsetHeight||0;
+        // The News panel without its stories, and the gap above it: what
+        // the column gives back when the last story is left out.
+        const shell=pNews.parentNode?pNews.offsetHeight-nwRows.offsetHeight+20:0;
+        // How tall the column is with only the first k lines.
+        const tall=k=>Math.max(200,full-lines.slice(k).reduce((sum,r)=>sum+r.offsetHeight,0)-(k<=own && k<n?shell:0));
         const hit=(sp,k)=>sideHit(SIDE_X[sp[0]],sideY(sp[1],tall(k)),tall(k),words);
         const now=sideSpot?sideSpot.split(','):SIDE_SPOTS[0];
         spot=now;
@@ -872,12 +922,12 @@
       const themed=isTheme(scene);
       // A scene of ours, and the panels are already at the top right with
       // every line: there is nothing to put right.
-      if(!themed && !sideSpot && sideRows===3) {side.classList.remove('hold');return;}
+      if(!themed && !sideSpot && sideRows===SIDE_ALL) {side.classList.remove('hold');drawSide();return;}
       side.classList.add('hold');
       sideDue=setTimeout(()=>{
         // Out of sight: back to the top right, with every line of For you,
         // for the new picture to be tried with.
-        sideRows=3;forYouSaid='';sideSpot='';side.dataset.at='right,top';
+        sideRows=SIDE_ALL;newsKeep=NEWS_ROWS;forYouSaid=newsSaid='';sideSpot='';side.dataset.at='right,top';
         for(const k of ['left','top','right','bottom']) side.style.removeProperty(k);
         drawSide();
         if(themed) {placeSide(true);lookAgain();}
@@ -1123,7 +1173,7 @@
       const lying=rested || root.classList.contains('low');rested=false;root.classList.remove('rested');
       root.hidden=false;void root.offsetWidth;root.classList.add('on');root.classList.remove('bare','leaving');
       if(fresh) step();
-      drawCards();drawSide();
+      drawSide();
       // A theme under the home screen had its words put away. They are
       // back before the panels rise, and that is when the panels look.
       placeSide(true);
@@ -1233,7 +1283,7 @@
         // blank square while its picture is still on the way.
         for(const h of data.headlines) if(h.photo && !warm.has(h.photo)) {const i=new Image();i.src=h.photo;warm.set(h.photo,i);}
         while(warm.size>12) warm.delete(warm.keys().next().value);
-        drawWeather();drawMusic();drawLights();drawStory();drawCards();drawSide();
+        drawWeather();drawMusic();drawLights();drawStory();drawSide();
         // A theme's words may have moved (a song started, the phone chose
         // another layout): the panels look again once the theme has drawn.
         if(shown && isTheme(scene) && !side.classList.contains('hold')) {clearTimeout(sideDue);sideDue=setTimeout(()=>placeSide(),1200);}
@@ -1331,7 +1381,7 @@
       },
     };
     root.classList.toggle('night',settings.night);
-    applyFont();drawWeather();drawCards();drawSide();setScene('flow');
+    applyFont();drawWeather();drawSide();setScene('flow');
     return api;
   }
 

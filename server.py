@@ -6481,8 +6481,9 @@ def _tvos_headlines() -> dict:
             joke = dashboard.onion()
         except Exception:
             joke = []
+        # Six real stories: one on the card, the rest down the News panel.
         return {"ok": True, "headlines": tvos_mod.standby_headlines(
-            dashboard.news().get("items"), joke, hosts=PHOTO_HOSTS)}
+            dashboard.news().get("items"), joke, hosts=PHOTO_HOSTS, count=6)}
     except Exception as e:
         print(f"tvos headlines: {e}", file=sys.stderr)
         return {"ok": True, "headlines": []}
@@ -6491,7 +6492,7 @@ def _tvos_headlines() -> dict:
 def _tvos_standby() -> dict:
     """What the bedroom's screensaver shows besides the clock and the
     weather: the wallpaper pool (or the phone's pick from it, with `pick`
-    for standby.js), what Spotify is playing, three headlines.
+    for standby.js), what Spotify is playing, the headlines.
     Each part fails on its own, and the screensaver draws what came back."""
     out = {"ok": True, "photos": [], "music": None, "headlines": []}
     try:
