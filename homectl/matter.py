@@ -271,13 +271,17 @@ def hue_sat(r: int, g: int, b: int) -> tuple[int, int]:
     return round(h * 254), round(s * 254)
 
 
-def color(node: dict, r: int, g: int, b: int, fade_s: float = 0.0, wait: bool = True) -> bool:
-    """A colour at full strength: how bright is the level's job."""
-    hue, sat = hue_sat(r, g, b)
+def color_hs(node: dict, hue: int, sat: int, fade_s: float = 0.0, wait: bool = True) -> bool:
+    """A colour in the bulb's own numbers (see hue_sat), at full strength."""
     return _ok(_command(node, COLOUR, "MoveToHueAndSaturation",
-                        {"hue": hue, "saturation": sat,
+                        {"hue": max(0, min(254, int(hue))), "saturation": max(0, min(254, int(sat))),
                          "transitionTime": round(fade_s * 10),
                          "optionsMask": 0, "optionsOverride": 0}, wait))
+
+
+def color(node: dict, r: int, g: int, b: int, fade_s: float = 0.0, wait: bool = True) -> bool:
+    """A colour at full strength: how bright is the level's job."""
+    return color_hs(node, *hue_sat(r, g, b), fade_s=fade_s, wait=wait)
 
 
 def color_temp(node: dict, kelvin: int, fade_s: float = 0.0, wait: bool = True) -> bool:

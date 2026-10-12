@@ -82,10 +82,12 @@ kind of thing, and only the colours differ.
   `homectl/wallshow.py` lists them.
 - **A lamp shows a short piece of the row.** Its three bulbs are three
   neighbours on it, so a lamp is always a gradient, never three blocks.
-- **The piece slides along the row and back.** One swing takes two and a
-  half minutes (Candle, three and a third). That is the colours moving up
-  the lamp, then down. It was 48 seconds until 2026-10-11, and Chris saw
-  "jagged, rapid shifts between colors".
+- **The piece slides along the row and back.** One swing takes a minute
+  (Candle, 80 seconds). That is the colours moving up the lamp, then down.
+  The pace is Chris's, 2026-10-11: two and a half minutes was "too slow".
+  The slide keeps a steady pace and turns softly (`_slide`), because a
+  plain sine hurries through its middle and a lamp bulb draws a hurry as
+  bigger steps.
 - **It also drifts on slowly**, one full row in about fifteen minutes, so an
   hour of a show is never the same two swings.
 - **The row runs out and back, not around.** Its last colour never meets its
@@ -139,7 +141,7 @@ changes its input. The lights play under whatever he is watching.
 | --- | --- | --- |
 | The local network, a strip | A colour for each piece, 20 times a second | The picture, smooth |
 | The local network, a bulb | A colour 10 times a second | The picture, smooth |
-| Matter (the lamp bulbs) | A new colour about once a second, no fade, the level once at the start | The picture, in the smallest steps the bulb has |
+| Matter (the lamp bulbs) | A new colour two or three times a second, no fade, the level once at the start | The picture, in the smallest steps the bulb has |
 | Govee's cloud only (the Arch lamp) | A colour about every 8 seconds | A slow drift |
 
 **How a lamp bulb is fed, and why.** Three ways failed on the real lamps on
@@ -156,17 +158,23 @@ changes its input. The lights play under whatever he is watching.
 
 So a show now sends a lamp bulb its level once (100 percent), waits 1.5
 seconds, and then sends plain colours only: no fade, no level, each one
-after the last was answered and no sooner than 0.3 seconds after it. A
+after the last was answered and no sooner than 0.2 seconds after it. A
 colour goes only when it is new to the bulb. A bulb knows 254 hues, so its
-smallest step is 1.4 degrees of the colour wheel, and a show moves slowly
-enough that nearly every step is that one, about once a second
+smallest step is 1.4 degrees of the colour wheel. At a swing of one minute
+most steps are that one, and a bulb gets two or three colours a second
 (`MATTER_EVERY_S` and the rest in `homectl/wallshow.py`).
 
-Played on the real lamps from a copy of this code before the push
-(2026-10-11, 23:24, Sunset, 100 seconds): each bulb's own read matched the
-picture within about one degree of the colour wheel (worst five, after the
-first three seconds), both lamps alike, and the room went back exactly.
-Nobody has looked at it yet.
+**A bulb that fell behind is walked, not thrown.** An answer can take most
+of a second, and the picture has moved on by then. The bulb goes at most two
+hues in one change (`MATTER_STEP`), the short way round the wheel, until it
+is where the picture is. So one show also glides into the next.
+
+Played on the real lamps from a copy of this code before each push
+(2026-10-11, Sunset): each bulb's own read matched the picture within about
+two degrees of the colour wheel (worst nine, after the first three
+seconds), both lamps alike, and the room went back exactly. Chris's eyes on
+the first one, at a swing of two and a half minutes: "too slow", and no
+word of steps or flicker.
 
 Govee's cloud stops answering a light that gets more than ten changes a
 minute, and all cloud calls together are capped at 10,000 a day. So a picture
@@ -433,7 +441,7 @@ The simulated room has the six bulbs whether or not the Govee account does.
 - **Light sync into the lamps.** The animation on the TV reaches the strip.
   It could reach the lamps too, as two columns beside the screen.
 - **Things to judge by eye** on the real lamps: each show's colours, its
-  speed (two and a half minutes a swing) and whether the steps can be seen.
+  speed (one minute a swing) and whether the steps can be seen.
 - **A look costs about four cloud calls for each bulb** (a read, on, level,
   colour), so a look takes a few seconds to reach all six. The read could be
   dropped for a lamp.

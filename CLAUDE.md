@@ -257,9 +257,11 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   kind of motion. The tests fail a show that jumps or goes around the
   rainbow.
 - **A show feeds a lamp bulb plain colours only.** The level once at the
-  start, then a colour about once a second, no fade. Three other ways
+  start, then colours, no fade, at most two hues a change. Three other ways
   looked wrong to Chris on 2026-10-11 ("sit on one color", "jagged ...
-  flicker"). Do not add fades, levels or speed without his eyes on it.
+  flicker"). The pace is his: a swing of a minute (150 s was "too slow").
+  Play a change on the real lamps from a copy before a push
+  (`design/LAMPS.md`, "How fast a light can follow").
 - **A light on Govee's cloud cannot be sent a picture.** In a show it takes
   one colour about every 8 seconds. Never fix it with faster cloud calls:
   Govee stops answering after ten a minute for a light. No show starts a

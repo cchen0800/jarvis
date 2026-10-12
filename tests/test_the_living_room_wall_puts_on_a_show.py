@@ -293,16 +293,15 @@ class ThePicturesTests(unittest.TestCase):
 
     def test_nothing_jumps(self) -> None:
         """Fluid: in a tenth of a second no light changes by more than a hair,
-        and in two seconds by no more than a small step. Since 2026-10-11 a
-        show is three times slower: "jagged, rapid shifts between colors"."""
+        and in two seconds by no more than a small step."""
         points = [(-0.5, 0.3), (-0.5, 0.8), (1.46, 1.3), (0.5, -0.03), (0.0, 0.5)]
         for name, spec in wallshow.SHOWS.items():
             for x, y in points:
                 for i in range(1200):
                     t = i * 0.1
                     now = spec["fn"](x, y, t)
-                    self.assertLess(max(abs(a - b) for a, b in zip(now, spec["fn"](x, y, t + 0.1))), 0.006, (name, x, y, t))
-                    self.assertLess(max(abs(a - b) for a, b in zip(now, spec["fn"](x, y, t + 2.0))), 0.12, (name, x, y, t))
+                    self.assertLess(max(abs(a - b) for a, b in zip(now, spec["fn"](x, y, t + 0.1))), 0.012, (name, x, y, t))
+                    self.assertLess(max(abs(a - b) for a, b in zip(now, spec["fn"](x, y, t + 2.0))), 0.22, (name, x, y, t))
 
     def test_no_show_is_the_whole_rainbow(self) -> None:
         """A show keeps to colours that sit beside each other. Red, green and
@@ -587,7 +586,8 @@ class ABulbPairedOverMatterTests(_Wires):
                 ("m_turn", "turn", {"return_value": True}),
                 ("m_both", "both", {"return_value": True}),
                 ("m_level", "brightness", {"side_effect": lambda node, pct, fade_s=0.0, wait=True: take("level", pct, fade_s)}),
-                ("m_colour", "color", {"side_effect": lambda node, r, g, b, fade_s=0.0, wait=True: take("colour", (r, g, b), fade_s)})):
+                ("m_rgb", "color", {"return_value": True}),
+                ("m_colour", "color_hs", {"side_effect": lambda node, hue, sat, fade_s=0.0, wait=True: take("colour", (hue, sat), fade_s)})):
             p = mock.patch.object(wallshow.matter, attr, **kw)
             self.wire[key] = p.start()
             self.addCleanup(p.stop)
@@ -608,7 +608,7 @@ class ABulbPairedOverMatterTests(_Wires):
             self.play("quick", 0.9)
         self.assertGreater(len(self.colours()), 4)
         self.assertGreater(len({c[1] for c in self.colours()}), 2, "the colour moves")
-        self.assertTrue(all(max(c[1]) == 255 for c in self.colours()), "the brightness is the level's job")
+        self.assertTrue(all(0 <= c[1][0] < 254 and 0 <= c[1][1] <= 254 for c in self.colours()), "a hue and a saturation, no level")
         self.wire["scene"].assert_not_called()
         self.wire["control"].assert_not_called()
         self.wire["apply"].assert_not_called()
@@ -649,7 +649,7 @@ class ABulbPairedOverMatterTests(_Wires):
         still = {"fn": lambda x, y, t: (1.0, 0.0, 0.0), "label": "Still", "colours": ("ff0000",) * 3}
         with mock.patch.dict(wallshow.SHOWS, {"still": still}):
             self.play("still", 0.7)
-        self.assertEqual([s[:3] for s in self.sent], [("level", wallshow.MATTER_LEVEL, 0.0), ("colour", (255, 0, 0), 0.0)])
+        self.assertEqual([s[:3] for s in self.sent], [("level", wallshow.MATTER_LEVEL, 0.0), ("colour", (0, 254), 0.0)])
 
     def test_a_colour_the_bulb_cannot_tell_apart_is_not_sent_again(self) -> None:
         """A bulb knows 254 hues. A colour that lands on the same one is no
@@ -658,6 +658,28 @@ class ABulbPairedOverMatterTests(_Wires):
         with mock.patch.dict(wallshow.SHOWS, {"creep": creep}), mock.patch.object(wallshow, "MATTER_EVERY_S", 0.05):
             self.play("creep", 0.8)
         self.assertEqual(len(self.colours()), 1)
+
+    def test_a_bulb_that_fell_behind_catches_up_in_small_steps(self) -> None:
+        """A bulb's answer can take most of a second (seen 0.9 s). The
+        picture has moved on by then. The bulb is walked there, at most
+        MATTER_STEP hues a change, and never thrown there in one jump."""
+        leap = {"fn": lambda x, y, t: (1.0, 0.0, 0.0) if t < 0.3 else (0.0, 0.0, 1.0), "label": "Leap", "colours": ("ff0000",) * 3}
+        with mock.patch.dict(wallshow.SHOWS, {"leap": leap}), mock.patch.object(wallshow, "MATTER_EVERY_S", 0.02), \
+                mock.patch.object(wallshow, "MATTER_LEAD_S", 0.0), mock.patch.object(wallshow, "FADE_IN_S", 0.0):
+            self.play("leap", 1.2)
+        hues = [c[1][0] for c in self.colours()]
+        self.assertEqual(hues[0], 0)
+        self.assertGreater(len(hues), 5)
+        turns = [min(abs(b - a), 254 - abs(b - a)) for a, b in zip(hues, hues[1:])]
+        self.assertLessEqual(max(turns), wallshow.MATTER_STEP)
+        self.assertGreater(hues[-1], 200, "and it goes the short way round, from red back through pink to blue")
+
+    def test_the_way_to_a_far_colour(self) -> None:
+        self.assertEqual(wallshow._toward((10, 200), (11, 201)), (11, 201))          # near: all the way
+        self.assertEqual(wallshow._toward((10, 200), (40, 200)), (12, 200))          # far: two hues along
+        self.assertEqual(wallshow._toward((1, 200), (250, 200)), (253, 200))         # the short way crosses red
+        self.assertEqual(wallshow._toward((10, 100), (10, 160)), (10, 106))          # saturation is walked too
+        self.assertEqual(wallshow._hues(255, 0, 1)[0], 0)                            # the top of the wheel is its start
 
     def test_a_show_holds_one_brightness(self) -> None:
         """A pulse in brightness is the flicker he named, and a level is a
@@ -668,26 +690,37 @@ class ABulbPairedOverMatterTests(_Wires):
                     self.assertAlmostEqual(max(spec["fn"](x, y, i * 0.7)), 1.0, places=6, msg=name)
 
     def test_a_show_moves_in_the_smallest_steps_a_bulb_can_take(self) -> None:
-        """One step of hue is 1.4 degrees. Sampled the way a bulb is fed, a
-        show almost never asks for more than one at a time. At the first
-        speed (a swing of 48 s) a third of Sunset's steps were bigger."""
+        """One step of hue is 1.4 degrees. Sampled the way a bulb is fed
+        (about three colours a second), a show mostly asks for one step at
+        a time and almost never for more than two.
+
+        The pace is Chris's, 2026-10-11: a swing of 150 s was "too slow".
+        A swing of 48 s on a plain sine asked for up to four steps at once."""
         from homectl import matter
         for name, spec in wallshow.SHOWS.items():
-            steps = big = 0
+            steps = two = more = 0
             for y in (0.3, 0.8, 1.3):
                 last, t = None, 0.0
-                while t < 600:
+                while t < 400:
                     rgb, _ = wallshow._split(spec["fn"](-0.5, y, t))
                     now = matter.hue_sat(*rgb)
                     if last is not None and now != last:
                         turn = min(abs(now[0] - last[0]), 254 - abs(now[0] - last[0]))
                         steps += 1
-                        big += turn > 1 or abs(now[1] - last[1]) > 3
+                        two += turn > 1
+                        more += turn > 2
                     last = now
-                    t += wallshow.MATTER_EVERY_S
+                    t += 0.33
             self.assertGreater(steps, 100, name + " moves")
-            self.assertLess(big / steps, 0.03, name)
-            self.assertLess(steps / (3 * 600), 2.0, name + ": fewer than two colours a second for a bulb")
+            self.assertLess(two / steps, 0.2, name)
+            self.assertLess(more / steps, 0.01, name + ": almost never more than two")
+            self.assertLess(steps / (3 * 400), 3.0, name + ": fewer than three colours a second for a bulb")
+
+    def test_a_show_is_not_too_slow_to_see(self) -> None:
+        """Chris, 2026-10-11, of a swing of two and a half minutes: "too
+        slow". A lamp's colours go up and come back in about a minute."""
+        self.assertLessEqual(wallshow.SWING_S, 75)
+        self.assertGreaterEqual(wallshow.SWING_S, 50)
 
     def test_the_status_does_not_call_it_slow(self) -> None:
         run = wallshow._Run(LIVING, "ocean", 60.0)

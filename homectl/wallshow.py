@@ -77,9 +77,11 @@ CLOUD_FLOOR = 1500      # cloud calls left today below which a show spends no mo
 #   color" for a whole show, while the bulbs reported a colour that moved.
 # So a show sets the level once, waits, and then sends colours only. A bulb
 # knows 254 hues, so the smallest step it can take is 1.4 degrees of the
-# colour wheel. A show moves slowly enough that nearly every step is that one.
-MATTER_EVERY_S = 0.3    # a Matter bulb gets its next colour no sooner than this after the last
+# colour wheel. A show moves slowly enough that most steps are that one, and
+# none is more than two.
+MATTER_EVERY_S = 0.2    # a Matter bulb gets its next colour no sooner than this after the last, and never before its answer
 MATTER_LEAD_S = 0.2     # the colour is the picture this far ahead: its answer takes about that long
+MATTER_STEP = 2         # the most hues a bulb moves in one change: one that fell behind catches up, it does not jump
 MATTER_LEVEL = 100      # every lamp bulb holds this level for the whole show
 MATTER_SETTLE_S = 1.5   # after the level, this long before the first colour
 MATTER_MISSES = 4       # this many commands with no answer, and the bulb goes back to the cloud
@@ -136,7 +138,8 @@ def _mix(a: RGB, b: RGB, f: float) -> RGB:
 # behind the TV takes the same row at the same height, so the wall is one
 # picture. Brightness only breathes a little. Nothing flashes.
 
-SWING_S = 150.0         # the row slides up a lamp and back down in this long
+SWING_S = 60.0          # the row slides up a lamp and back down in this long
+EVEN = 0.92             # how even the slide is: 0 is a plain sine, near 1 is a steady pace with a quick turn
 DRIFT = 1 / 900.0       # and creeps on by this much a second, so no evening repeats
 REACH = 0.3             # how far up and down the row slides, in rows
 SPAN = 0.42             # how much of the row one lamp wears, top to bottom
@@ -162,6 +165,14 @@ def _full(colour: RGB) -> RGB:
     return colour if top <= 0 else (colour[0] / top, colour[1] / top, colour[2] / top)
 
 
+def _slide(p: float) -> float:
+    """Up and back between -1 and 1, once for each whole number of p. A
+    plain sine spends its time at the two ends and hurries through the
+    middle, and a lamp bulb draws a hurry as bigger steps. This keeps a
+    steadier pace and still turns softly."""
+    return math.asin(EVEN * math.sin(2 * math.pi * p)) / math.asin(EVEN)
+
+
 def flow(*codes: str, swing: float = SWING_S):
     """A show: these colours, top to bottom, sliding up and down the lamps."""
     stops = tuple(_full(_c(code)) for code in codes)
@@ -170,7 +181,7 @@ def flow(*codes: str, swing: float = SWING_S):
         # How far a place is from the middle of the TV, so the two lamps
         # match and the strip's ends lean toward them.
         side = abs(x - 0.48)
-        u = (y - 0.3) * SPAN + REACH * math.sin(2 * math.pi * t / swing) + t * DRIFT + 0.03 * side
+        u = (y - 0.3) * SPAN + REACH * _slide(t / swing) + t * DRIFT + 0.03 * side
         return _full(_blend(stops, u))
 
     return picture
@@ -195,7 +206,7 @@ SHOWS: dict[str, dict] = {
     "rose":    _show("Rose", "e6327a", "ff6496", "ffa0aa", "ffc8a0"),
     "forest":  _show("Forest", "0fb464", "3cc85a", "a0dc50", "e6d25a"),
     "glacier": _show("Glacier", "2864ff", "5ab4ff", "a0e6ff", "dcd2ff"),
-    "candle":  _show("Candle", "ff6a1e", "ff9a45", "ffc27a", "ffdcaa", swing=200.0),
+    "candle":  _show("Candle", "ff6a1e", "ff9a45", "ffc27a", "ffdcaa", swing=80.0),
 }
 # The shows these replaced, by the name someone may still say.
 OLD_NAMES = {"lava": "ember", "fire": "candle", "neon": "dusk", "rainbow": "aurora",
@@ -256,6 +267,23 @@ def _split(colour: RGB) -> tuple[tuple[int, int, int] | None, int]:
     if v < 0.004:
         return None, 1
     return _bytes(tuple(ch / v for ch in colour)), max(1, min(100, round(v * 100)))  # type: ignore
+
+
+def _hues(r: int, g: int, b: int) -> tuple[int, int]:
+    """A colour in a lamp bulb's own numbers: one of 254 hues around the
+    wheel, and a saturation up to 254."""
+    hue, sat = matter.hue_sat(r, g, b)
+    return hue % 254, sat
+
+
+def _toward(last: tuple[int, int], want: tuple[int, int], most: int = 0) -> tuple[int, int]:
+    """The next colour for a bulb on its way from `last` to `want`: all the
+    way if that is near, else MATTER_STEP hues along the short way round."""
+    most = most or MATTER_STEP
+    turn = (want[0] - last[0] + 127) % 254 - 127
+    rise = want[1] - last[1]
+    far = max(abs(turn) / most, abs(rise) / (most * 3), 1.0)
+    return (last[0] + round(turn / far)) % 254, last[1] + round(rise / far)
 
 
 def cast(room: str) -> list[dict]:
@@ -491,8 +519,9 @@ class _Run:
     def _follow(self, member: dict) -> None:
         """Feed one Matter bulb the picture. The level once, a wait, then
         colours only: each one plain, each one after the last was answered.
-        A colour is sent only when it is a new one to the bulb, so a slow
-        show sends about one a second."""
+        A colour is sent only when it is a new one to the bulb, and never
+        more than MATTER_STEP hues from the last, so a bulb that answered
+        late catches up in small steps."""
         node, name = member["matter"], member["name"]
         last, misses = None, 0
         ok = matter.brightness(node, MATTER_LEVEL)      # switches the bulb on too
@@ -506,11 +535,13 @@ class _Run:
                     return
             now = time.time()
             rgb, _ = _split(self._colour(*member["point"], now - self.began + MATTER_LEAD_S, now))
-            if rgb is None or matter.hue_sat(*rgb) == last:
+            want = None if rgb is None else _hues(*rgb)
+            if want is None or want == last:
                 self.halt.wait(0.1)
                 continue
-            if matter.color(node, *rgb):
-                misses, last = 0, matter.hue_sat(*rgb)
+            step = want if last is None else _toward(last, want)
+            if matter.color_hs(node, *step):
+                misses, last = 0, step
                 self.halt.wait(max(0.0, MATTER_EVERY_S - (time.time() - now)))
                 continue
             misses += 1
