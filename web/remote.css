@@ -450,10 +450,17 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 .vol-key { touch-action: none; }
 .vol-key > .buzz { touch-action: none; }
 .vol-key[aria-expanded="true"] { background: var(--white); color: var(--dark); }
-/* The slider: a dark pill over the key, with no blur, so it costs the phone
-   nothing to draw while a thumb is on it. The fill is full height and
+/* The slider: liquid glass over the key, and a veil that blurs the rest of
+   the page while it is up, so the slider is the one thing in focus (Chris,
+   2026-10-12). The veil takes no touches: a tap on a key under it puts the
+   slider away and presses the key, as it did before. The page under the
+   veil holds still, so the blur is drawn once. The fill is full height and
    scaled, so a change of level never lays the page out again. */
-.vol-pop { position: fixed; z-index: 30; transform-origin: center bottom; width: 68px; padding: 10px 8px 8px; border-radius: 34px; display: flex; flex-direction: column; align-items: center; gap: 8px; background: rgba(14, 16, 22, .94); border: .5px solid rgba(255, 255, 255, .2); box-shadow: 0 14px 40px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .14); touch-action: none; }
+.vol-veil { position: fixed; inset: 0; z-index: 29; pointer-events: none; background: rgba(4, 6, 10, .3); -webkit-backdrop-filter: blur(10px) saturate(140%); backdrop-filter: blur(10px) saturate(140%); }
+.vol-pop { position: fixed; z-index: 30; transform-origin: center bottom; width: 68px; padding: 10px 8px 8px; border-radius: 34px; display: flex; flex-direction: column; align-items: center; gap: 8px; touch-action: none; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), inset 0 -1px 0 rgba(255, 255, 255, .06), 0 14px 40px rgba(0, 0, 0, .45); }
+@media (prefers-reduced-transparency: reduce) {
+  .vol-veil { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(4, 6, 10, .62); }
+}
 .vol-num { height: 22px; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .vol-track { position: relative; width: 52px; height: 184px; border-radius: 26px; overflow: hidden; background: rgba(255, 255, 255, .14); outline: none; touch-action: none; }
 .vol-track:focus-visible { box-shadow: 0 0 0 2px var(--accent); }

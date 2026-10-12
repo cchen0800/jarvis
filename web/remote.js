@@ -1325,7 +1325,7 @@
   // levels get almost three quarters of the track (4.4 px a level), and the
   // loud end that is hardly used gets what is left. Plus and minus on the
   // slider move one level a press.
-  const volKey = $('#vol-key'), volPop = $('#vol-pop'), volTrack = $('#vol-track');
+  const volKey = $('#vol-key'), volPop = $('#vol-pop'), volTrack = $('#vol-track'), volVeil = $('#vol-veil');
   const VOL_TRAVEL = 184;       // px of travel for the whole range: the track's height
   const VOL_SLACK = 6;          // px a finger may wander before it is a slide
   const VOL_STEP_PX = 14;       // px for one key press, where there is no number
@@ -1348,6 +1348,47 @@
   const volShare = (level, max) => volAlong(level / max * 100, 0, 1);
   const volLevelAt = (share, max) => volAlong(share, 1, 0) / 100 * max;
   const volUi = {open: false, touch: null, timer: 0, held: 0};
+  // Every level clicks. In the iPhone app the phone buzzes. A web page
+  // cannot buzz while a finger slides (a buzz needs a tap of its own), so
+  // the website plays a short click, the way a picker wheel does. It rises
+  // a little with the level. The phone's silent switch mutes it, and it
+  // plays over music without stopping it.
+  //
+  // iOS starts sound only from a finger that lifts, never from one that
+  // goes down. So the sound is started on the first tap anywhere on the
+  // page, and a slide after that clicks from its first level.
+  const VOL_CLICK_GAP_MS = 24;  // a fast slide clicks at most this often
+  const volClick = {ctx: null, buf: null, at: 0};
+  function volSound() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!volClick.ctx) {
+      try { volClick.ctx = new AC({latencyHint: 'interactive'}); } catch { return null; }
+      // 14 ms of a 1.9 kHz tone that dies away fast: a tick, not a beep.
+      const c = volClick.ctx, n = Math.round(c.sampleRate * .014);
+      volClick.buf = c.createBuffer(1, n, c.sampleRate);
+      const d = volClick.buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.sin(2 * Math.PI * 1900 * i / c.sampleRate) * (1 - i / n) ** 3;
+    }
+    if (volClick.ctx.state !== 'running') volClick.ctx.resume().catch(() => { /* not from a tap: the next tap starts it */ });
+    return volClick.ctx;
+  }
+  function volTick(share = .5) {
+    if (APP) { haptic(); return; }
+    const c = volSound(), now = performance.now();
+    if (!c || c.state !== 'running' || now - volClick.at < VOL_CLICK_GAP_MS) return;
+    volClick.at = now;
+    const src = c.createBufferSource(), gain = c.createGain();
+    src.buffer = volClick.buf;
+    src.playbackRate.value = .85 + .4 * Math.max(0, Math.min(1, share));
+    gain.gain.value = .32;
+    src.connect(gain).connect(c.destination);
+    src.start();
+  }
+  if (!APP) {
+    for (const t of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(t, volSound, {capture: true, passive: true});
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && volClick.ctx) volSound(); });
+  }
   const volOf = r => st[r.key].vol || (st[r.key].vol = {level: null, max: 100, at: 0, muted: null,
     setAt: 0, want: null, flying: false, reading: null, unsure: false, was: null, doubt: 0});
   const vol = () => volOf(room);
@@ -1446,7 +1487,7 @@
     const v = vol();
     level = Math.max(0, Math.min(v.max, Math.round(level)));
     if (level === v.level) return;
-    if (v.level != null && Math.floor(level / 5) !== Math.floor(v.level / 5)) haptic();
+    if (v.level != null) volTick(volShare(level, v.max));
     Object.assign(v, {level, want: level, at: Date.now(), setAt: Date.now()});
     volPaint();
     if (!v.unsure) volPump(room);
@@ -1475,8 +1516,8 @@
   // A slide, as key presses, for a room with no number.
   function volSteps(t) {
     const n = Math.trunc(t.dy / VOL_STEP_PX);
-    for (; t.steps < n; t.steps++) { haptic(); send({type: 'key', key: 'volume_up'}); }
-    for (; t.steps > n; t.steps--) { haptic(); send({type: 'key', key: 'volume_down'}); }
+    for (; t.steps < n; t.steps++) { volTick(); send({type: 'key', key: 'volume_up'}); }
+    for (; t.steps > n; t.steps--) { volTick(); send({type: 'key', key: 'volume_down'}); }
     volPaint();
   }
 
@@ -1498,6 +1539,9 @@
     volPop.style.left = Math.round(Math.max(8, Math.min(innerWidth - 76, k.left + k.width / 2 - 34))) + 'px';
     volPop.style.bottom = Math.round(innerHeight - k.top + 10) + 'px';
     volPop.hidden = false;
+    // The rest of the page goes out of focus behind the slider.
+    volVeil.hidden = false;
+    play(volVeil, [{opacity: 0}, {opacity: 1}], {duration: 160});
     volKey.setAttribute('aria-expanded', 'true');
     volPaint();
     // In at once: it takes the finger from its first frame, and 110 ms of
@@ -1512,7 +1556,8 @@
     volPop.classList.remove('dragging');
     volKey.setAttribute('aria-expanded', 'false');
     // It stays faded out until it is hidden (or opened again, which cancels this).
-    const gone = () => { if (!volUi.open) volPop.hidden = true; };
+    const gone = () => { if (!volUi.open) volPop.hidden = volVeil.hidden = true; };
+    play(volVeil, [{opacity: 1}, {opacity: 0}], {duration: 160, fill: 'forwards'});
     const out = play(volPop, [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateY(8px) scale(.96)'}], {duration: 120, fill: 'forwards'});
     if (out && out.finished) out.finished.then(gone, gone); else gone();
   }

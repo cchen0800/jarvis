@@ -486,8 +486,10 @@
 <!-- The volume slider. It opens over the dock's volume key the moment the
      key is touched, and the same touch can slide it. A slide moves the level
      by how far the finger travels: it never jumps to where the finger is.
-     Plus and minus move it one level, and go on while they are held. -->
-<div id="vol-pop" class="vol-pop" hidden>
+     Plus and minus move it one level, and go on while they are held.
+     While it is up, the veil under it blurs the rest of the page. -->
+<div id="vol-veil" class="vol-veil" hidden></div>
+<div id="vol-pop" class="vol-pop glass" hidden>
   <span class="vol-num" id="vol-num" aria-hidden="true"></span>
   <button type="button" class="vol-step" id="vol-more" aria-label="Volume up"><svg class="ic s20" aria-hidden="true"><use href="#i-plus"/></svg></button>
   <div class="vol-track" id="vol-track" role="slider" tabindex="-1" aria-label="Volume" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="vol-fill" id="vol-fill"></i></div>
