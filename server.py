@@ -6969,13 +6969,17 @@ def _wallshow_speed(b: dict) -> dict:
 
 def _wallshow(b: dict) -> dict:
     """POST /wallshow {show, room, minutes, speed}: a light show on the
-    living room wall (homectl/wallshow.py). {action: "stop"} ends it, and
-    {action: "speed", speed} only sets how fast the shows move."""
+    living room wall (homectl/wallshow.py). {action: "stop"} ends it,
+    {action: "speed", speed} only sets how fast the shows move, and
+    {action: "status"} only reads. A question must never start a show: on
+    2026-10-12 one did, and it replaced the show Chris had on with Aurora."""
     action = (b.get("action") or "").lower()
     if action == "stop":
         return wallshow.stop(b.get("room"))
     if action == "speed":
         return _wallshow_speed(b)
+    if action == "status":
+        return _wallshow_status(b.get("room"))
     # An effect's light pattern puts the room back when it ends, which would
     # land on top of the show. End it first; this answers at once when none
     # is playing.

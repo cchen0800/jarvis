@@ -15,6 +15,7 @@ wires, because the first real bulb arrives after this was written.
 from __future__ import annotations
 
 import json
+import math
 import tempfile
 import time
 import unittest
@@ -231,6 +232,196 @@ class AShowTheServerDiedInTests(_Wall):
         self.assertEqual(wallshow.recover()["recovered"], [])
 
 
+class TheRoomIsReadFromTheBulbsTests(unittest.TestCase):
+    """2026-10-12, a bad Wi-Fi hour: three lamp bulbs had stopped reporting,
+    so the Matter server's copy of them was 80 s old and still held the
+    colours of the show before. The next show read those copies as the
+    room's look, and at its end it put the room "back" on a show colour."""
+
+    COPY = {"name": LEFT[1], "transport": "matter", "reachable": True, "online": True, "on": True,
+            "brightness": 100, "color": {"r": 255, "g": 81, "b": 209}, "_claimed_at": 5.0}
+
+    def read(self, live, govee=None, faking=False):
+        """One look saved. `live` is the bulb's own answer, `govee` is what
+        Govee says its light shows."""
+        with mock.patch.object(wallshow.express, "_snapshot", side_effect=lambda names: {n: dict(self.COPY, name=n) for n in names}), \
+                mock.patch.object(lights, "resolve", return_value={"name": LEFT[1], "matter": {"node": 4, "endpoint": 1}}), \
+                mock.patch.object(wallshow.devmode, "faking", return_value=faking), \
+                mock.patch.object(wallshow, "_light_look", return_value=govee) as self.govee, \
+                mock.patch.object(wallshow.matter, "state", side_effect=live) as state:
+            got = wallshow._snapshot([LEFT[1]])
+        return got[LEFT[1]], state
+
+    def test_the_bulbs_own_answer_wins_over_the_servers_copy(self) -> None:
+        look, state = self.read(lambda node, live=False: {"on": True, "brightness": 92, "color": {"r": 99, "g": 214, "b": 255}})
+        self.assertEqual(state.call_args.kwargs, {"live": True})
+        self.assertEqual((look["brightness"], look["color"]), (92, {"r": 99, "g": 214, "b": 255}))
+        self.assertEqual((look["_claimed_at"], look["reachable"], look["transport"]), (5.0, True, "matter"))
+
+    def test_a_bulb_on_a_white_is_not_left_with_the_copys_colour(self) -> None:
+        look, _ = self.read(lambda node, live=False: {"on": True, "brightness": 87, "colorTemInKelvin": 2700})
+        self.assertEqual(look["colorTemInKelvin"], 2700)
+        self.assertNotIn("color", look)
+
+    def test_a_bulb_that_answers_costs_no_cloud_call(self) -> None:
+        self.read(lambda node, live=False: {"on": True, "brightness": 92, "color": {"r": 99, "g": 214, "b": 255}})
+        self.govee.assert_not_called()
+
+    def test_a_bulb_that_does_not_answer_is_read_from_govee(self) -> None:
+        """16:30 the same day: Left lamp bottom did not answer in time, its
+        copy was a show colour at 100 %, and the room was put "back" on it.
+        Govee had the bulb right: a warm white at 87 %."""
+        look, _ = self.read(lambda node, live=False: None, govee={"on": True, "brightness": 87, "colorTemInKelvin": 2700})
+        self.assertEqual((look["brightness"], look["colorTemInKelvin"]), (87, 2700))
+        self.assertNotIn("color", look)
+        self.assertEqual((look["_claimed_at"], look["reachable"], look["transport"]), (5.0, True, "matter"))
+
+    def test_a_bulb_that_nobody_can_read_keeps_the_copy(self) -> None:
+        look, _ = self.read(lambda node, live=False: None, govee=None)
+        self.assertEqual(look, dict(self.COPY))
+        self.govee.assert_called_once()
+
+    def test_a_pretend_room_does_not_ask_govee(self) -> None:
+        look, _ = self.read(lambda node, live=False: None, govee={"on": True, "brightness": 87, "colorTemInKelvin": 2700}, faking=True)
+        self.assertEqual(look, dict(self.COPY))
+        self.govee.assert_not_called()
+
+    def test_a_slow_read_is_given_the_time_it_needs(self) -> None:
+        self.assertGreaterEqual(wallshow.SNAPSHOT_WAIT_S, wallshow.matter.LIVE_WAIT_S + 1.5,
+                                "the wait for the bulb, and then a read from Govee")
+
+    def test_what_govee_says_of_a_bulb_it_has_lost_is_not_a_look(self) -> None:
+        light = {"id": "M", "model": "H600B"}
+        props = [{"powerState": "on"}, {"brightness": 87}, {"colorTemInKelvin": 2700}]
+        with mock.patch.object(wallshow.cloud, "state", return_value={"code": 200, "data": {"properties": [{"online": True}] + props}}):
+            self.assertEqual(wallshow._light_look(light), {"on": True, "brightness": 87, "colorTemInKelvin": 2700})
+        with mock.patch.object(wallshow.cloud, "state", return_value={"code": 200, "data": {"properties": [{"online": False}] + props}}):
+            self.assertIsNone(wallshow._light_look(light))
+        with mock.patch.object(wallshow.cloud, "state", side_effect=OSError("no route")):
+            self.assertIsNone(wallshow._light_look(light))
+
+    def test_a_light_that_is_not_a_matter_bulb_is_not_asked(self) -> None:
+        strip_look = {"name": STRIP, "transport": "lan", "reachable": True, "on": True, "brightness": 40}
+        with mock.patch.object(wallshow.express, "_snapshot", return_value={STRIP: dict(strip_look)}), \
+                mock.patch.object(wallshow.matter, "state") as state:
+            self.assertEqual(wallshow._snapshot([STRIP])[STRIP], strip_look)
+        state.assert_not_called()
+
+
+class TheRoomIsLookedAtAgainTests(unittest.TestCase):
+    """2026-10-12, 16:13, the same bad Wi-Fi hour: a show ended and Left lamp
+    top stayed pink at 100 %. The bulb had answered "ok" to its level and to
+    its colour. Its own numbers said blue at 98 %, the look it was given.
+    The same look sent again changed nothing: to the bulb that was no
+    change. A level one step off and then right fixed the level, and a
+    colour one step off and then right fixed the colour."""
+
+    BLUE = {"name": LEFT[0], "transport": "matter", "reachable": True, "online": True, "on": True,
+            "brightness": 98, "color": {"r": 38, "g": 112, "b": 255}, "_claimed_at": 5.0}
+    WHITE = {"name": LEFT[2], "transport": "matter", "reachable": True, "online": True, "on": True,
+             "brightness": 87, "colorTemInKelvin": 2700, "_claimed_at": 5.0}
+    PINK = {"brightness": 100, "color": {"r": 255, "g": 81, "b": 209}}
+
+    @staticmethod
+    def govee(shows: dict | None) -> dict:
+        if shows is None:
+            return {"code": 429, "message": "unreachable"}
+        return {"code": 200, "data": {"properties": [{"online": True}, {"powerState": "on"}]
+                                      + [{k: v} for k, v in shows.items()]}}
+
+    def mend(self, look: dict, says: dict | None, shows: dict | None, claimed: float = 5.0):
+        """One check of one bulb. `says` is the bulb's own numbers, `shows`
+        is Govee's read of its light. Returns the answer and what was sent."""
+        sent: list = []
+        with mock.patch.object(lights, "resolve", return_value={"name": look["name"], "id": "M", "model": "H600B",
+                                                                 "matter": {"node": 14, "endpoint": 1}}), \
+                mock.patch.object(lights, "claimed_at", return_value=claimed), \
+                mock.patch.object(wallshow.matter, "GAP_S", 0.0), \
+                mock.patch.object(wallshow.matter, "state", return_value=says) as state, \
+                mock.patch.object(wallshow.cloud, "state", return_value=self.govee(shows)) as read, \
+                mock.patch.object(wallshow.matter, "brightness", side_effect=lambda node, pct, **kw: sent.append(("level", pct))), \
+                mock.patch.object(wallshow.matter, "color_hs", side_effect=lambda node, hue, sat, **kw: sent.append(("colour", hue, sat))), \
+                mock.patch.object(wallshow.matter, "color_temp", side_effect=lambda node, kelvin, **kw: sent.append(("white", kelvin))):
+            answer = wallshow._mend(look["name"], look)
+        return answer, sent, state, read
+
+    def numbers(self, look: dict) -> dict:
+        return {k: v for k, v in look.items() if k in ("on", "brightness", "color", "colorTemInKelvin")}
+
+    def test_right_numbers_and_the_wrong_light_get_changes_the_bulb_can_see(self) -> None:
+        answer, sent, state, _ = self.mend(self.BLUE, self.numbers(self.BLUE), self.PINK)
+        hue, sat = wallshow.matter.hue_sat(38, 112, 255)
+        self.assertTrue(answer)
+        self.assertEqual(state.call_args.kwargs, {"live": True}, "the bulb is asked, not the server's copy")
+        self.assertEqual(sent, [("level", 97), ("level", 98), ("colour", hue, sat - 3), ("colour", hue, sat)])
+
+    def test_a_white_is_mended_with_a_white(self) -> None:
+        answer, sent, _, _ = self.mend(self.WHITE, self.numbers(self.WHITE), self.PINK)
+        self.assertTrue(answer)
+        self.assertEqual(sent, [("level", 86), ("level", 87), ("white", 3000), ("white", 2700)])
+
+    def test_a_light_that_wears_the_look_is_left_alone(self) -> None:
+        """Govee and the bulb turn one colour into numbers a little apart."""
+        near = {"brightness": 98, "color": {"r": 40, "g": 119, "b": 255}}
+        answer, sent, _, read = self.mend(self.BLUE, self.numbers(self.BLUE), near)
+        self.assertEqual((answer, sent), (False, []))
+        read.assert_called_once()
+
+    def test_a_bulb_with_other_numbers_is_somebody_elses(self) -> None:
+        """Numbers that are not the look mean a change since the show. The
+        cloud is not asked: the answer would change nothing."""
+        answer, sent, _, read = self.mend(self.BLUE, {"on": True, "brightness": 60, "color": {"r": 0, "g": 255, "b": 0}}, self.PINK)
+        self.assertEqual((answer, sent), (False, []))
+        read.assert_not_called()
+
+    def test_a_bulb_he_set_since_is_his(self) -> None:
+        answer, sent, state, read = self.mend(self.BLUE, self.numbers(self.BLUE), self.PINK, claimed=9.0)
+        self.assertEqual((answer, sent), (False, []))
+        state.assert_not_called()
+        read.assert_not_called()
+
+    def test_a_bulb_that_was_off_is_left_off(self) -> None:
+        answer, sent, state, _ = self.mend(dict(self.BLUE, on=False), {"on": False, "brightness": 98}, self.PINK)
+        self.assertEqual((answer, sent), (False, []))
+        state.assert_not_called()
+
+    def test_no_answer_mends_nothing(self) -> None:
+        for says, shows in ((None, self.PINK), (self.numbers(self.BLUE), None)):
+            answer, sent, _, _ = self.mend(self.BLUE, says, shows)
+            self.assertEqual((answer, sent), (False, []), (says, shows))
+
+    def again(self, mends: list, showing: bool = False, remaining: int = 5000) -> list:
+        """The whole check after a show, with the waits cut short. `mends`
+        is what each look of the room finds. Returns the bulbs looked at."""
+        saved = {LEFT[0]: dict(self.BLUE), LEFT[2]: dict(self.WHITE),
+                 STRIP: {"name": STRIP, "transport": "lan", "reachable": True, "on": True, "brightness": 40}}
+        looked: list = []
+        found = iter(mends)
+
+        def mend(name, look):
+            looked.append(name)
+            return name == LEFT[0] and next(found)
+
+        with mock.patch.object(wallshow, "LOOK_AGAIN_S", (0.0, 0.02)), \
+                mock.patch.object(wallshow, "showing", return_value=showing), \
+                mock.patch.object(wallshow.cloud, "usage_today", return_value={"remaining": remaining}), \
+                mock.patch.object(wallshow, "_mend", side_effect=mend):
+            wallshow._look_again(LIVING, saved)
+        return looked
+
+    def test_a_room_that_is_right_is_looked_at_once(self) -> None:
+        self.assertEqual(sorted(self.again([False])), sorted([LEFT[0], LEFT[2]]), "the lamp bulbs, and not the strip")
+
+    def test_a_mended_bulb_is_looked_at_once_more(self) -> None:
+        self.assertEqual(self.again([True, False]).count(LEFT[0]), 2)
+
+    def test_another_show_ends_the_check(self) -> None:
+        self.assertEqual(self.again([True, True], showing=True), [])
+
+    def test_a_thin_cloud_budget_ends_the_check(self) -> None:
+        self.assertEqual(self.again([True, True], remaining=wallshow.CLOUD_FLOOR - 1), [])
+
+
 class ThePicturesTests(unittest.TestCase):
     """The shows themselves, with no light involved (wallshow.picture)."""
 
@@ -381,6 +572,7 @@ class _Wires(unittest.TestCase):
                 ("cast", wallshow, "cast", {"side_effect": lambda room: [dict(m) for m in members]}),
                 ("snapshot", wallshow, "_snapshot", {"side_effect": lambda names: {n: dict(look) for n in names}}),
                 ("restore", wallshow, "_restore", {}),
+                ("again", wallshow, "_look_again", {}),
                 ("apply", lights, "apply", {"return_value": {"ok": True}}),
                 ("begin", strip, "begin", {}), ("frame", strip, "frame", {}), ("end", strip, "end", {}),
                 ("turn", lan, "turn", {}), ("color", lan, "color", {}), ("brightness", lan, "brightness", {}),
@@ -557,19 +749,25 @@ class OnTheRealNetworkTests(_Wires):
 
 class ABulbPairedOverMatterTests(_Wires):
     """The lamp bulbs have no LAN Control. Paired over Matter they take the
-    picture as a chain of fades: one colour, a fade as long as the wait for
-    the next one, no level. The bulb glides between the colours by itself.
+    picture as a chain of fades that keeps time with the bulb, and no level.
 
-    What the real lamps did with the other ways, while the bulbs answered
-    "ok" to every command:
+    What the six real bulbs do (2026-10-12, from the bulbs' own reports):
+    - A bulb's Wi-Fi sleeps. It wakes every 0.41 s and takes a command only
+      then. Nothing sent to it keeps it awake.
+    - Inside a fade it moves its colour one step every 0.106 s by itself.
+    - A fade that ends before the next colour lands leaves the light still.
+    What failed, while the bulbs answered "ok" to every command:
     - A colour and a level sent at the same moment: the bulb draws one and
       drops the other (15 times of 15, against Govee's own read of the bulb).
-    - Plain colours, three a second: Chris, 2026-10-12, with the speed up,
+    - Plain colours, one at each wake: Chris, 2026-10-12, with the speed up,
       "They go like dun dun dun. There's no like flow between the colors".
-    - Fades sent faster than they are long: the bulb falls seconds behind
-      (2026-10-11, "they sit on one color"; 2026-10-12, by Govee's read).
-    So a show sets the level once, waits, and sends one colour for each
-    fade, the next only when the fade has ended."""
+    - A one second fade once a second by this machine's clock: a bulb stood
+      still about eight times in 24 s. Chris: "It looks kind of jagged still.
+      Like a much faster dun dun dun."
+    So a show sets the level once, waits, and then sends each colour to land
+    at a wake, with a fade that is still running when the next one lands."""
+
+    WAKE, TICK, AHEAD = 0.04, 0.0104, 0.015       # the pretend bulb's rhythm: the real one, ten times as fast
 
     def setUp(self) -> None:
         super().setUp()
@@ -578,16 +776,18 @@ class ABulbPairedOverMatterTests(_Wires):
                      "room": LIVING, "driver": "govee", "matter": self.node}
         member = {"light": self.lamp, "name": LEFT[1], "fast": False, "matter": self.node, "point": (-0.5, 0.8)}
         self.wire["cast"].side_effect = lambda room: [dict(member)]
-        self.sent: list = []            # ("level" | "colour", value, fade, when)
+        self.sent: list = []            # ("level" | "colour" | "stop", value, fade, when sent, when it landed)
         self.answers = True
         self.busy = 0
         self.most_at_once = 0
+        self.woke = time.time() + 0.013     # the pretend bulb wakes at this moment, and every WAKE after it
 
         def take(kind, value, fade_s):
             self.busy += 1
             self.most_at_once = max(self.most_at_once, self.busy)
-            self.sent.append((kind, value, fade_s, time.time()))
-            time.sleep(0.05)                    # the bulb takes its time to answer
+            sent = time.time()
+            time.sleep((self.woke - sent) % self.WAKE)      # a command waits at the router for the bulb's next wake
+            self.sent.append((kind, value, fade_s, sent, time.time()))
             self.busy -= 1
             return self.answers
 
@@ -596,27 +796,36 @@ class ABulbPairedOverMatterTests(_Wires):
                 ("m_both", "both", {"return_value": True}),
                 ("m_level", "brightness", {"side_effect": lambda node, pct, fade_s=0.0, wait=True: take("level", pct, fade_s)}),
                 ("m_rgb", "color", {"return_value": True}),
+                ("m_stop", "stop_colour", {"side_effect": lambda node, wait=True: take("stop", None, 0.0)}),
                 ("m_colour", "color_hs", {"side_effect": lambda node, hue, sat, fade_s=0.0, wait=True: take("colour", (hue, sat), fade_s)})):
             p = mock.patch.object(wallshow.matter, attr, **kw)
             self.wire[key] = p.start()
             self.addCleanup(p.stop)
-        for attr, value in (("MATTER_SETTLE_S", 0.0), ("MATTER_FADE_S", 0.1), ("MATTER_LAG_S", 0.02)):
-            p = mock.patch.object(wallshow, attr, value)
+        for target, attr, value in ((wallshow, "MATTER_SETTLE_S", 0.0), (wallshow, "MATTER_WAKE_S", self.WAKE),
+                                    (wallshow, "MATTER_TICK_S", self.TICK), (wallshow, "MATTER_AHEAD_S", self.AHEAD),
+                                    (wallshow, "MATTER_ANSWER_S", 0.001), (wallshow.matter, "GAP_S", 0.02)):
+            p = mock.patch.object(target, attr, value)
             p.start()
             self.addCleanup(p.stop)
 
     # The real ones: setUp cuts them short.
-    SETTLE_S, FADE_S, LAG_S = wallshow.MATTER_SETTLE_S, wallshow.MATTER_FADE_S, wallshow.MATTER_LAG_S
+    SETTLE_S, WAKE_S, TICK_S, AHEAD_S = (wallshow.MATTER_SETTLE_S, wallshow.MATTER_WAKE_S,
+                                         wallshow.MATTER_TICK_S, wallshow.MATTER_AHEAD_S)
+    GAP_S = wallshow.matter.GAP_S
 
     def colours(self) -> list:
         return [s for s in self.sent if s[0] == "colour"]
+
+    def fades(self) -> list:
+        """Every colour that was sent with a fade: (hue and saturation, steps, when sent, when it landed)."""
+        return [(c[1], round(c[2] * 10), c[3], c[4]) for c in self.colours() if c[2] > 0]
 
     QUICK = {"fn": lambda x, y, t: __import__("colorsys").hsv_to_rgb((t / 3) % 1.0, 1.0, 1.0), "label": "Quick",
              "colours": ("ff0000",) * 3, "scene": None}
 
     def test_it_takes_the_picture_and_never_the_cloud(self) -> None:
         with mock.patch.dict(wallshow.SHOWS, {"quick": self.QUICK}):
-            self.play("quick", 0.9)
+            self.play("quick", 1.5)
         self.assertGreater(len(self.colours()), 4)
         self.assertGreater(len({c[1] for c in self.colours()}), 2, "the colour moves")
         self.assertTrue(all(0 <= c[1][0] < 254 and 0 <= c[1][1] <= 254 for c in self.colours()), "a hue and a saturation, no level")
@@ -634,7 +843,7 @@ class ABulbPairedOverMatterTests(_Wires):
         self.assertEqual(kinds.count("level"), 1, "no level after the first: the show holds one brightness")
         self.assertEqual(self.sent[0][1], wallshow.MATTER_LEVEL)
         self.assertGreaterEqual(self.sent[1][3] - self.sent[0][3], 0.3, "the bulb has drawn the level before a colour comes")
-        self.assertGreaterEqual(self.SETTLE_S, wallshow.matter.GAP_S, "the real wait is longer than a bulb needs")
+        self.assertGreaterEqual(self.SETTLE_S, self.GAP_S, "the real wait is longer than a bulb needs")
         self.wire["m_both"].assert_not_called()     # never the two together
         self.wire["m_turn"].assert_not_called()     # the level switches the bulb on
 
@@ -644,42 +853,61 @@ class ABulbPairedOverMatterTests(_Wires):
         there at once. Every colour after it is a fade, and the bulb draws
         every shade between the two by itself."""
         with mock.patch.dict(wallshow.SHOWS, {"quick": self.QUICK}):
-            self.play("quick", 0.9)
+            self.play("quick", 1.5)
         fades = [c[2] for c in self.colours()]
         self.assertEqual(fades[0], 0.0)
         self.assertGreater(len(fades), 4)
-        self.assertEqual(set(fades[1:]), {wallshow.MATTER_FADE_S})
+        self.assertGreater(min(fades[1:]), 0.0)
         self.assertEqual(self.sent[0][2], 0.0, "the level is plain")
 
-    def test_no_fade_is_cut_short(self) -> None:
-        """A colour sent into a fade cuts it, and a bulb whose fades are cut
-        falls seconds behind (0.5 s fades twice a second, 2026-10-12: up to
-        2.8 s behind). The next colour goes when the fade has had its time."""
-        with mock.patch.dict(wallshow.SHOWS, {"quick": self.QUICK}), mock.patch.object(wallshow, "MATTER_FADE_S", 0.2):
-            self.play("quick", 1.6)
-        sent = self.colours()
-        gaps = [b[3] - a[3] for a, b in zip(sent[1:], sent[2:])]
-        self.assertGreater(len(gaps), 3)
-        self.assertGreaterEqual(min(gaps), 0.2 - 0.01, gaps)
+    def test_a_colour_lands_when_the_bulb_wakes(self) -> None:
+        """A bulb takes a command only when its Wi-Fi wakes. A colour sent
+        at any other moment waits at the router, for up to 0.4 s, and its
+        fade starts that much late: the light stands still, or the fade
+        before it is cut. So each colour leaves a set time before a wake.
+        The first answers say when the bulb wakes."""
+        with mock.patch.dict(wallshow.SHOWS, {"quick": self.QUICK}):
+            self.play("quick", 2.0)
+        waits = [landed - sent for _, _, sent, landed in self.fades()[2:]]
+        self.assertGreater(len(waits), 4)
+        on_time = [w for w in waits if abs(w - self.AHEAD) < 0.012]
+        self.assertGreaterEqual(len(on_time), len(waits) - 1, waits)
         self.assertEqual(self.most_at_once, 1, "and never two commands at once")
 
-    def test_a_fade_is_a_second_long_and_goes_once_a_second(self) -> None:
-        """The pair that was seen to glide on the six real bulbs. Shorter
-        and faster fell behind."""
-        self.assertEqual(self.FADE_S, 1.0)
-        self.assertGreaterEqual(self.LAG_S, wallshow.matter.GAP_S, "the first fade waits for the plain colour to be drawn")
+    def test_the_light_never_stands_still(self) -> None:
+        """Chris, 2026-10-12: "It looks kind of jagged still." The live feed
+        then let a fade end before the next colour landed, about eight times
+        in 24 s. Now a fade is still running when the next colour lands,
+        with a whole wake to spare: a command that comes a wake late still
+        finds the light moving."""
+        with mock.patch.dict(wallshow.SHOWS, {"quick": self.QUICK}):
+            self.play("quick", 2.0)
+        fades = self.fades()
+        self.assertGreater(len(fades), 4)
+        for (_, steps, _, landed), (_, _, _, then) in zip(fades, fades[1:]):
+            spare = landed + steps * self.TICK - then
+            self.assertGreater(spare, self.WAKE * 0.7, "the fade outlasts the wait by about a wake")
+
+    def test_the_real_rhythm_is_the_bulbs(self) -> None:
+        """Measured on the six H600B, 2026-10-12: a wake every four beacons
+        of the router (4 x 102.4 ms), and 9.4 steps of a fade a second."""
+        self.assertAlmostEqual(self.WAKE_S, 0.4096, places=4)
+        self.assertAlmostEqual(self.TICK_S, 0.106, delta=0.003)
+        self.assertGreater(self.AHEAD_S, 0.1, "longer than this machine's own Wi-Fi can hold a packet")
+        self.assertLess(self.AHEAD_S, self.WAKE_S - 0.1, "and not so long that it lands at the wake before")
+        self.assertGreaterEqual(min(wallshow.MATTER_WAKES), 2, "a bulb is left alone between its colours")
 
     def test_a_colour_is_where_the_picture_will_be_when_its_fade_ends(self) -> None:
         """So the bulb is with the strip the whole way, not a fade behind."""
-        ramp = {"fn": lambda x, y, t: (1.0, min(1.0, max(0.0, t) / 10), 0.0), "label": "Ramp", "colours": ("ff0000",) * 3}
-        with mock.patch.dict(wallshow.SHOWS, {"ramp": ramp}), mock.patch.object(wallshow, "MATTER_FADE_S", 0.4), \
-                mock.patch.object(wallshow, "MATTER_LAG_S", 0.1):
-            run = self.play("ramp", 1.3)
-        colours = self.colours()
-        self.assertGreater(len(colours), 2)
-        for kind, (hue, sat), fade, when in colours[1:]:
-            ahead = hue / 254 * 6 * 10 - (when - run.began)       # the ramp's own time for this hue, less the time it was sent
-            self.assertAlmostEqual(ahead, 0.5, delta=0.25, msg="a fade and the bulb's own delay ahead")
+        ramp = {"fn": lambda x, y, t: (1.0, min(1.0, max(0.0, t) / 3), 0.0), "label": "Ramp", "colours": ("ff0000",) * 3}
+        with mock.patch.dict(wallshow.SHOWS, {"ramp": ramp}):
+            run = self.play("ramp", 1.6)
+        fades = self.fades()
+        self.assertGreater(len(fades), 2)
+        for (hue, sat), steps, sent, landed in fades[1:]:
+            aimed = hue / 254 * 6 * 3                       # the ramp's own time for this hue
+            ends = landed - run.began + steps * self.TICK   # when this fade is over
+            self.assertAlmostEqual(aimed, ends, delta=0.09)
 
     def test_nothing_is_sent_while_nothing_changes(self) -> None:
         still = {"fn": lambda x, y, t: (1.0, 0.0, 0.0), "label": "Still", "colours": ("ff0000",) * 3}
@@ -696,30 +924,147 @@ class ABulbPairedOverMatterTests(_Wires):
         self.assertEqual(len(self.colours()), 1)
 
     def test_a_bulb_that_fell_behind_glides_to_where_the_picture_is(self) -> None:
-        """A bulb's answer can take most of a second (seen 2 s). The
-        picture has moved on by then. The bulb is sent the colour the
-        picture has now, as a fade, never as a plain jump."""
-        leap = {"fn": lambda x, y, t: (1.0, 0.0, 0.0) if t < 0.3 else (0.0, 0.0, 1.0), "label": "Leap", "colours": ("ff0000",) * 3}
-        with mock.patch.dict(wallshow.SHOWS, {"leap": leap}), mock.patch.object(wallshow, "MATTER_LAG_S", 0.0), \
-                mock.patch.object(wallshow, "FADE_IN_S", 0.0):
+        """The picture can move a long way between two colours (a new show,
+        a late answer). The bulb is sent the colour the picture will have,
+        as a fade, never as a plain jump."""
+        leap = {"fn": lambda x, y, t: (1.0, 0.0, 0.0) if t < 0.2 else (0.0, 0.0, 1.0), "label": "Leap", "colours": ("ff0000",) * 3}
+        with mock.patch.dict(wallshow.SHOWS, {"leap": leap}), mock.patch.object(wallshow, "FADE_IN_S", 0.0):
             self.play("leap", 1.0)
         colours = self.colours()
         self.assertEqual([c[1][0] for c in colours], [0, 169], "red, then blue, and no more")
-        self.assertEqual(colours[1][2], wallshow.MATTER_FADE_S)
+        self.assertGreater(colours[1][2], 0.0)
 
-    def test_the_last_fade_ends_before_the_room_is_put_back(self) -> None:
+    def test_a_fast_show_gets_short_fades_and_a_slow_one_long_fades(self) -> None:
+        """A fade aims at where the picture will be when it ends, so a long
+        fade in a fast show would turn back before the row's last colour.
+        A slow show has room for long fades, and they have fewer joins."""
+        run = wallshow._Run(LIVING, "ocean", 60.0)
+        seen = []
+        with mock.patch.object(wallshow, "MATTER_WAKE_S", self.WAKE_S):     # the real bulb's rhythm
+            for speed in (0.25, 1.0, 2.0, 3.0, 4.0):
+                run.pace(speed)
+                seen.append(run._wakes())
+        self.assertEqual(seen[0], max(wallshow.MATTER_WAKES))
+        self.assertEqual(seen[-1], min(wallshow.MATTER_WAKES))
+        self.assertEqual(seen, sorted(seen, reverse=True), "faster is never longer")
+        for name, spec in wallshow.SHOWS.items():
+            out = wallshow.PASS_S / wallshow.SPAN / spec["pace"] / wallshow.SPEED_MAX     # seconds along the row, one way
+            fade = math.ceil((min(wallshow.MATTER_WAKES) + 1) * self.WAKE_S / self.TICK_S) * self.TICK_S
+            self.assertLess(fade, out * 0.4, f"{name}: at the top speed a fade still follows the row")
+
+    def test_a_new_speed_reaches_a_bulb_at_its_next_wake(self) -> None:
+        """A slow show sends a bulb a colour every 2.5 s. He must not wait
+        that long to see the Speed bar work."""
+        with mock.patch.dict(wallshow.SHOWS, {"quick": self.QUICK}):
+            run = wallshow._Run(LIVING, "quick", 60.0)
+            run.fake = False
+            with wallshow._lock:
+                wallshow._runs[LIVING] = run
+            run.thread.start()
+            try:
+                deadline = time.time() + 3.0
+                while len(self.fades()) < 2 and time.time() < deadline:
+                    time.sleep(0.005)
+                time.sleep(0.03)
+                slow = run._wakes()
+                before, at = len(self.colours()), time.time()
+                wallshow.set_speed(4.0, LIVING)
+                while len(self.colours()) == before and time.time() < deadline:
+                    time.sleep(0.005)
+                took = self.colours()[-1][4] - at
+            finally:
+                wallshow.stop()
+        self.assertEqual(slow, max(wallshow.MATTER_WAKES), "this pretend show is a slow one")
+        self.assertLess(took, 3 * self.WAKE, "the next wake or the one after, not the six it was waiting for")
+
+    def test_the_last_fade_is_stopped_before_the_room_is_put_back(self) -> None:
         """A level or a white sent into a fade is lost, or it cuts the fade
         (2026-10-12: two bulbs kept a show colour after the room was put
-        back). So a stop waits the last fade out before it restores."""
+        back). A bulb is always in a fade now, so a stop ends the fade
+        first, and waits the short time a bulb needs between two kinds of
+        change."""
         back: list = []
         self.wire["restore"].side_effect = lambda saved: back.append(time.time())
-        with mock.patch.dict(wallshow.SHOWS, {"quick": self.QUICK}), mock.patch.object(wallshow, "MATTER_FADE_S", 0.5), \
-                mock.patch.object(wallshow, "MATTER_LAG_S", 0.2):
+        with mock.patch.dict(wallshow.SHOWS, {"quick": self.QUICK}), mock.patch.object(wallshow.matter, "GAP_S", 0.15):
             self.play("quick", 1.1)
-        last = self.colours()[-1]
+        stops = [s for s in self.sent if s[0] == "stop"]
+        self.assertEqual(len(stops), 1)
+        self.assertEqual(self.sent[-1][0], "stop", "nothing of the show after it")
         self.assertEqual(len(back), 1)
-        self.assertGreaterEqual(back[0] - last[3], 0.5 + 0.2 - 0.02, "the fade and the bulb's own delay")
-        self.assertLess(back[0] - last[3], 2.0)
+        self.assertGreaterEqual(back[0] - stops[0][4], 0.15 - 0.01)
+        self.assertGreaterEqual(self.GAP_S, 0.3, "the real wait is the one measured on the bulbs")
+
+    def test_the_room_is_looked_at_again_after_it_is_put_back(self) -> None:
+        """A bulb can answer "ok" and draw nothing (TheRoomIsLookedAtAgainTests).
+        So a show that had a lamp bulb checks the lamps after its end."""
+        look = {"transport": "matter", "reachable": True, "on": True, "brightness": 98,
+                "color": {"r": 38, "g": 112, "b": 255}}
+        order: list = []
+        self.wire["snapshot"].side_effect = lambda names: {n: dict(look) for n in names}
+        self.wire["restore"].side_effect = lambda saved: order.append("back")
+        self.wire["again"].side_effect = lambda room, saved: order.append("again")
+        with mock.patch.dict(wallshow.SHOWS, {"quick": self.QUICK}):
+            self.play("quick", 0.6)
+        end = time.time() + 2.0
+        while len(order) < 2 and time.time() < end:
+            time.sleep(0.02)
+        self.assertEqual(order, ["back", "again"])
+        room, saved = self.wire["again"].call_args.args
+        self.assertEqual((room, list(saved)), (LIVING, [LEFT[1]]))
+
+    def test_a_change_by_hand_finds_the_bulb_at_rest(self) -> None:
+        """He taps a lamp bulb on the phone in the middle of a show. A level
+        sent into a fade is lost nine times in ten. So the show lets the
+        bulb go and stops its fade before his change is sent
+        (lights.before_matter), and sends that bulb nothing more. The bulb
+        is his: the show does not put it back at its end."""
+        back: list = []
+        self.wire["restore"].side_effect = lambda saved: back.append(dict(saved))
+        with mock.patch.dict(wallshow.SHOWS, {"quick": self.QUICK}):
+            run = wallshow._Run(LIVING, "quick", 60.0)
+            run.fake = False
+            with wallshow._lock:
+                wallshow._runs[LIVING] = run
+            run.thread.start()
+            try:
+                deadline = time.time() + 3.0
+                while len(self.fades()) < 2 and time.time() < deadline:
+                    time.sleep(0.005)
+                settle = wallshow._release(LEFT[1])     # what lights.apply calls first
+                count = len(self.sent)
+                self.assertTrue(settle, "and lights is told the fade was stopped a moment ago")
+                self.assertFalse(wallshow._release(LEFT[1]), "once")
+                self.assertEqual(self.sent[-1][0], "stop", "the fade is ended before he is let through")
+                self.assertGreaterEqual(time.time() - self.sent[-1][4], 0.02 - 0.005, "and the bulb has its short wait")
+                self.assertIn(LEFT[1], run.yielded)
+                time.sleep(0.4)
+                self.assertEqual(len(self.sent), count, "the show sends this bulb nothing more")
+            finally:
+                wallshow.stop()
+        self.assertEqual(back, [{}], "and it is not put back over what he chose")
+
+    def test_a_change_to_a_light_that_is_in_no_show_waits_for_nothing(self) -> None:
+        began = time.time()
+        self.assertFalse(wallshow._release(LEFT[1]))
+        self.assertFalse(wallshow._release("no such light"))
+        self.assertLess(time.time() - began, 0.05)
+
+    def test_the_room_is_put_back_with_each_colour_as_two_changes(self) -> None:
+        """A show's stop ends every bulb's fade, so the look that goes back
+        right after it is sent the careful way too."""
+        with mock.patch.dict(wallshow.SHOWS, {"quick": self.QUICK}):
+            self.play("quick", 0.8)
+        self.assertTrue(wallshow._release(LEFT[1]))
+        self.assertFalse(wallshow._release(LEFT[1]))
+
+    def test_a_stop_that_gets_no_answer_waits_the_fade_out(self) -> None:
+        back: list = []
+        self.wire["restore"].side_effect = lambda saved: back.append(time.time())
+        self.wire["m_stop"].side_effect = lambda node, wait=True: False
+        with mock.patch.dict(wallshow.SHOWS, {"quick": self.QUICK}):
+            self.play("quick", 1.1)
+        (_, steps, _, landed) = self.fades()[-1]
+        self.assertGreaterEqual(back[0], landed + steps * self.TICK - 0.01)
 
     def test_the_top_of_the_colour_wheel_is_its_start(self) -> None:
         self.assertEqual(wallshow._hues(255, 0, 1)[0], 0)
@@ -738,14 +1083,6 @@ class ABulbPairedOverMatterTests(_Wires):
         to its bottom one, was "Too slow still" (2026-10-12)."""
         self.assertLessEqual(wallshow.PASS_S, 12)
         self.assertGreaterEqual(wallshow.PASS_S, 5)
-
-    def test_the_fastest_show_still_has_colours_enough(self) -> None:
-        """A bulb gets one colour a second. At the top speed a show still
-        gives a bulb four or more of them on the way out along its row of
-        colours, so the glide follows the row and does not cut across it."""
-        for name, spec in wallshow.SHOWS.items():
-            out = wallshow.PASS_S / wallshow.SPAN / spec["pace"] / wallshow.SPEED_MAX     # seconds along the row, one way
-            self.assertGreaterEqual(out / wallshow.MATTER_FADE_S, 4, name)
 
     def test_the_status_does_not_call_it_slow(self) -> None:
         run = wallshow._Run(LIVING, "ocean", 60.0)
@@ -939,6 +1276,15 @@ class ThroughTheServerTests(_Wall):
         self.assertEqual(server._wallshow_status(LIVING)["show"], "aurora")
         self.assertTrue(server._wallshow({"action": "stop", "room": LIVING})["was_running"])
         self.assertFalse(server._wallshow_status(LIVING)["running"])
+
+    def test_a_question_does_not_start_a_show(self) -> None:
+        """2026-10-12: a POST that asked for the status started the first
+        show in the list, on top of the show Chris had on."""
+        import server
+        self.assertFalse(server._wallshow({"action": "status", "room": LIVING})["running"])
+        self.assertFalse(wallshow.showing(LIVING))
+        server._wallshow({"show": "Ocean", "room": LIVING})
+        self.assertEqual(server._wallshow({"action": "status", "room": LIVING})["show"], "ocean")
 
     def test_a_room_with_no_lamps_has_no_shows_and_that_is_not_an_error(self) -> None:
         import server

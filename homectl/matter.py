@@ -48,6 +48,8 @@ _loop: asyncio.AbstractEventLoop | None = None
 _ws = None
 _ids = itertools.count(1)
 _waiting: dict[str, asyncio.Future] = {}
+_unanswered: dict[int, tuple] = {}  # node -> (its last command's answer to come, when it was sent)
+_turns: dict[int, threading.Lock] = {}
 _failed_at = 0.0
 _nodes: dict[str, dict] = {}        # MAC (upper, colons) -> {"node": id, "endpoint": n, "available": bool}
 _nodes_at = 0.0
@@ -140,7 +142,10 @@ def ask(command: str, args: dict | None = None, timeout: float = 10.0) -> dict:
     if not _connected():
         return {"error_code": -1, "details": "no Matter server"}
     try:
-        return asyncio.run_coroutine_threadsafe(_send(command, args, True), _loop).result(timeout)
+        answer = asyncio.run_coroutine_threadsafe(_send(command, args, True), _loop)
+        if command == "device_command" and args:
+            _unanswered[args.get("node_id")] = (answer, time.time())
+        return answer.result(timeout)
     except Exception as e:
         return {"error_code": -1, "details": f"{type(e).__name__}: {e}"}
 
@@ -242,11 +247,41 @@ def node_for(device: str, refresh: bool = False) -> dict | None:
 # were kept 60 times of 60. So two kinds of change for one bulb go one after
 # the other, with this long between.
 GAP_S = 0.3
+LIVE_WAIT_S = 1.4       # how long a live read of a bulb is waited for
+ANSWER_WAIT_S = 5.0     # how long a command's answer is waited for
+
+# A command with no answer in that time is not gone. The Matter server goes
+# on sending it, and a bulb that was off the air takes it when it is back:
+# of 7,000 commands on 2026-10-12, 20 were answered after more than 5 s, and
+# the latest after 14 s. A newer command sent in that time lands at the same
+# moment, and the bulb can take the old one last. That day a show's start
+# level, 11 s old, landed on top of a level Chris had just set, and the bulb
+# stayed at 100 %. So a bulb's next command waits for the one before it to
+# be answered, up to this long after it was sent.
+LATE_S = 15.0
+
+
+def _settle(node_id) -> None:
+    """Wait for this bulb's last command to be answered, if it has not been."""
+    answer, sent = _unanswered.get(node_id) or (None, 0.0)
+    if answer is None or answer.done():
+        return
+    try:
+        answer.result(max(0.0, sent + LATE_S - time.time()))
+    except Exception:
+        pass
+
 
 def _command(node: dict, cluster: int, name: str, payload: dict, wait: bool) -> dict | bool:
     args = {"node_id": node["node"], "endpoint_id": node["endpoint"], "cluster_id": cluster,
             "command_name": name, "payload": payload}
-    return ask("device_command", args, timeout=5.0) if wait else tell("device_command", args)
+    if not wait:
+        return tell("device_command", args)
+    with _lock:
+        turn = _turns.setdefault(node["node"], threading.Lock())
+    with turn:      # one command at a time for a bulb, in the order they were asked for
+        _settle(node["node"])
+        return ask("device_command", args, timeout=ANSWER_WAIT_S)
 
 
 def _ok(answer) -> bool:
@@ -277,6 +312,13 @@ def color_hs(node: dict, hue: int, sat: int, fade_s: float = 0.0, wait: bool = T
                         {"hue": max(0, min(254, int(hue))), "saturation": max(0, min(254, int(sat))),
                          "transitionTime": round(fade_s * 10),
                          "optionsMask": 0, "optionsOverride": 0}, wait))
+
+
+def stop_colour(node: dict, wait: bool = True) -> bool:
+    """End a colour fade where it is. A level or a white sent into a fade is
+    lost (see GAP_S), so a fade is stopped first and the next change waits
+    GAP_S after this."""
+    return _ok(_command(node, COLOUR, "StopMoveStep", {"optionsMask": 0, "optionsOverride": 0}, wait))
 
 
 def color(node: dict, r: int, g: int, b: int, fade_s: float = 0.0, wait: bool = True) -> bool:
@@ -312,14 +354,27 @@ def both(node: dict, rgb: tuple[int, int, int] | None, pct: int | None, fade_s: 
     return True
 
 
-def state(node: dict) -> dict | None:
+def state(node: dict, live: bool = False) -> dict | None:
     """What the bulb last reported: {"on", "brightness", and "color" or
-    "colorTemInKelvin"}. None when the server does not answer."""
-    got = ask("get_node", {"node_id": node["node"]}, timeout=4.0)
-    attrs = (got.get("result") or {}).get("attributes") if isinstance(got.get("result"), dict) else None
-    if not attrs:
-        return None
+    "colorTemInKelvin"}. None when the server does not answer.
+
+    The server's copy is what the bulb last reported, and a bulb on a bad
+    Wi-Fi link stops reporting for up to two minutes before the server
+    notices. `live` asks the bulb itself (one command, so not for a page
+    that asks every few seconds). None then means the bulb did not answer."""
     ep = node["endpoint"]
+    if live:
+        paths = [f"{ep}/{ON_OFF}/0", f"{ep}/{LEVEL}/0",
+                 f"{ep}/{COLOUR}/0", f"{ep}/{COLOUR}/1", f"{ep}/{COLOUR}/7", f"{ep}/{COLOUR}/8"]
+        got = ask("read_attribute", {"node_id": node["node"], "attribute_path": paths}, timeout=LIVE_WAIT_S)
+        attrs = got.get("result") if isinstance(got.get("result"), dict) else None
+        if not attrs or f"{ep}/{ON_OFF}/0" not in attrs:
+            return None
+    else:
+        got = ask("get_node", {"node_id": node["node"]}, timeout=4.0)
+        attrs = (got.get("result") or {}).get("attributes") if isinstance(got.get("result"), dict) else None
+        if not attrs:
+            return None
 
     def at(cluster: int, attribute: int):
         return attrs.get(f"{ep}/{cluster}/{attribute}")

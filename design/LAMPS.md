@@ -139,9 +139,10 @@ the light lamps."
 - **`POST /wallshow/speed {speed, room}`** is the call. `GET /wallshow`
   answers with `speed`, `speed_min` and `speed_max`. Aaron may use it too,
   with the rest of the living room remote.
-- **The lamps glide at every speed.** A lamp bulb gets one colour a second
-  and fades to it by itself, so a faster show is a faster glide, not bigger
-  hops. See "How fast a light can follow".
+- **The lamps glide at every speed.** A lamp bulb is always in a fade to
+  the colour the picture will have next, so a faster show is a faster
+  glide, not bigger hops. A new speed reaches a bulb within half a second.
+  See "How fast a light can follow".
 
 ## The rules a show keeps
 
@@ -166,17 +167,52 @@ the light lamps."
 | --- | --- | --- |
 | The local network, a strip | A colour for each piece, 20 times a second | The picture, smooth |
 | The local network, a bulb | A colour 10 times a second | The picture, smooth |
-| Matter (the lamp bulbs) | One colour a second, each with a fade of one second, the level once at the start | The picture, as one glide: the bulb draws every shade between two colours by itself |
+| Matter (the lamp bulbs) | A colour with a fade every 1.2 to 2.5 seconds, timed to the bulb's own rhythm, the level once at the start | The picture, as one glide: the bulb moves a small step ten times a second by itself and never stands still |
 | Govee's cloud only (the Arch lamp) | A colour about every 8 seconds | A slow drift |
 
-**How a lamp bulb is fed, and why.** A show sends a lamp bulb its level once
-(100 percent), waits 1.5 seconds, sends one plain colour, and then one
-colour a second, each with a fade of one second (`MATTER_FADE_S`). The bulb
-glides from each colour to the next by itself. No level goes with a colour,
-and a colour goes only when it is new to the bulb.
+**What a lamp bulb does.** Measured on the six H600B on 2026-10-12, from the
+bulb's own reports over Matter and from pings:
 
-Five other ways failed on the real lamps, while every bulb answered "ok" the
-whole time:
+- **Its Wi-Fi sleeps.** The bulb wakes every 0.41 seconds (four beacons of
+  the router) and takes a command only then. A command sent at any other
+  moment waits at the router for the next wake. The TV strip does not sleep,
+  which is why it can take 20 colours a second.
+- **Nothing keeps it awake.** A steady trickle of packets does not, and the
+  router has no setting for it. The router asks sleeping devices to wake
+  every 0.31 seconds, and the bulb keeps its own 0.41. So a different router
+  or access point would not help.
+- **Inside a fade it moves by itself.** One small step every 0.106 seconds,
+  asleep or not. A fade of ten "tenths" is ten steps and takes 1.06 seconds.
+- **A new colour in the middle of a fade starts a new fade from where the
+  light is.** A fade that ends before the next colour lands leaves the light
+  standing still until it does.
+- **A level or a white sent into a fade is lost.** A level and then a colour
+  sent into a running fade came out right 3 times of 30. With the fade
+  stopped first (`matter.stop_colour`), 30 of 30.
+- **The bulb can say "ok", hold the right numbers, and show the wrong
+  colour.** Sending the same colour again changes nothing then, because to
+  the bulb it is no change. A colour one step off, and then the right one,
+  puts it right (30 of 30).
+
+**How a lamp bulb is fed.** A show sends a lamp bulb its level once (100
+percent), waits 1.5 seconds, sends one plain colour, and then a chain of
+fades that never ends (`_Run._follow` in `homectl/wallshow.py`):
+
+1. Each colour leaves 0.2 seconds before one of the bulb's wakes, so it is
+   waiting at the router when the bulb looks. The bulb's answers come just
+   after its wakes, so the answers say when the wakes are.
+2. Each colour is the picture at the moment its fade would end.
+3. The fade is one wake longer than the wait to the next colour. So the next
+   colour lands while the light is still moving, and a command that lands a
+   wake late still finds it moving.
+4. A fast show gets a colour every 3 wakes (1.2 s) with a fade of 1.7 s. A
+   slow show gets one every 6 wakes (2.5 s) with a fade of 3 s: fewer joins.
+   A fade rounds the corner where the row of colours turns back, and a short
+   fade keeps that corner small in a fast show (`_wakes`).
+5. A new speed from the phone reaches every bulb at its next wake.
+
+**Six other ways failed on the real lamps**, while every bulb answered "ok"
+the whole time:
 
 1. The first shows (2026-10-10): short fades back to back, colour and level
    together. Chris: "the colors dont move fluidly".
@@ -186,51 +222,102 @@ whole time:
 3. Short fades (0.4 s) twice a second, with a level beside the colour now
    and then (2026-10-11). Chris: "jagged, rapid shifts between colors. And
    the lights kind of flicker a little bit".
-4. Plain colours with no fade, as fast as a bulb answers, which is three a
-   second (2026-10-11 to 2026-10-12). Slow shows passed. With the Speed bar
-   turned up, Chris: "the lights do not transition. They go like dun dun
-   dun. There's no like flow between the colors ... There needs to be more
-   granular changes between the colors."
+4. Plain colours with no fade, one at each wake (2026-10-11 to 2026-10-12).
+   Slow shows passed. With the Speed bar turned up, Chris: "the lights do
+   not transition. They go like dun dun dun. There's no like flow between
+   the colors ... There needs to be more granular changes between the
+   colors."
 5. A fade on each colour, sent faster than the fade is long (0.3 s fades
-   three a second, 0.5 s fades twice a second, 2026-10-12, by the bulbs'
-   own read). Each new colour cuts the fade before it. The bulbs fell 2 to
-   3 seconds behind, and two bulbs lost the colour that put the room back.
+   three a second, 2026-10-12). Two bulbs lost the colour that put the room
+   back, because it was sent into a fade.
+6. A one second fade once a second, by this machine's clock (live from
+   14:27 to the next push, 2026-10-12). Each colour landed up to 0.4 s early
+   or late. Chris: "It could be a little smoother. It looks kind of jagged
+   still. Like a much faster dun dun dun."
 
-What works was found the same day with all six bulbs and Govee's read of
-each: a one second fade, once a second. The light was between two of the
-colours it was sent on most reads, it stayed the same distance behind for
-the whole run, and it rested on the last colour. A half second fade every
-0.8 seconds also held, with a short stop after each fade. So the rule is
-that a fade must have its whole time before the next colour goes.
+**The two feeds side by side** (Aurora at 4×, 70 seconds, the new feed on the
+left lamp and feed 6 on the right, 2026-10-12). "Stood still" means a fade
+had ended and the next one had not begun, for longer than 0.15 seconds:
 
-**A colour is where the picture will be when its fade ends.** A bulb also
-starts a change about half a second after it is sent (`MATTER_LAG_S`). So
-each colour is the picture one and a half seconds ahead, and the bulb is
-with the strip the whole way.
+| Feed | Colours sent to a bulb | Times a bulb stood still | Longest | Still in all |
+| --- | --- | --- | --- | --- |
+| 6, a second by the clock | 64 | 28 to 32 | 0.69 s | 10 s of 70 |
+| Timed to the wakes | 52 | 0 or 1 | 0.13 s (once 1.3 s, a lost command) | 0.1 to 0.4 s |
 
-**A bulb that fell behind glides, it does not jump.** An answer can take
-two seconds. The next colour is where the picture is then, and it is a fade
-like any other. So one show also glides into the next.
+**What is left to see.** The bulb draws a fade as about ten small steps a
+second, and a bulb knows only 254 hues. At 4× a step is one or two hues
+(two or three degrees of the colour wheel). That is the bulb's own limit
+over Matter. If it still shows, the next road is Bluetooth: the Govee app
+moves these bulbs in real time that way. It is not built.
 
-**The last fade ends before the room is put back.** A level or a white sent
-into a fade is lost, or it cuts the fade. When a show stops, or he sets a
-lamp by hand, the bulb's last fade is waited out first (`_follow` and
-`_rest`). A stop takes up to a second and a half longer for that.
+**The last fade is stopped before a bulb is given back.** A bulb in a show
+is always in a fade. When a show stops, the follower stops the fade
+(`matter.stop_colour`), waits `matter.GAP_S`, and only then is the room put
+back. A stop takes about two seconds.
 
-Played on the real lamps from a copy of this code before the push
-(2026-10-12, each bulb's own read against the picture):
+**A change by hand goes through the show first.** `lights.apply` calls
+`lights.before_matter` hooks before it sends a Matter bulb anything. The
+show's hook (`wallshow._release`) takes the bulb out of the show and stops
+its fade, and then his level and his colour are sent to a bulb at rest.
+Before the hook the same tap failed. On the real lamps with the hook, and
+with one command at a time for a bulb (see "The Matter link"): his green at
+60 percent held 6 times of 6, the tap took 1.6 to 1.9 seconds, and the
+other five bulbs went back at the stop every time.
 
-| Show and speed | Off the picture, middle case | Worst | Reads between two sent colours |
-| --- | --- | --- | --- |
-| Ocean, 4× | 3 degrees of the colour wheel | 9 | 20 of 38 |
-| Sunset, 4× | 6 | 26 | 20 of 39 |
-| Sunset, 1× | 2 | 9 | 21 of 35 |
+**Three instruments, and what each is good for.**
 
-The room went back exactly, all three times. A bulb set by hand in the
-middle of Sunset at 4× (green, 60 percent) kept that colour, the other five
-played on, and a stop left it alone. Chris's eyes so far: two paces of the
-old swing were "too slow", and the plain steps were "dun dun dun" when fast.
-He has not yet seen the glide.
+- **The bulb's own Matter numbers, asked for now** (`matter.state(node,
+  live=True)`, a `read_attribute` through the Matter server) say where a
+  fade is to the tenth of a second. They can be right while the light is
+  wrong.
+- **The Matter server's copy** (`matter.state(node)`, `get_node`) is what
+  the bulb last reported. When a bulb's reports stop, the copy stands still
+  for up to two minutes and nothing says so. Good for a page that asks
+  every few seconds. Never the room's look.
+- **Govee's read** (`cloud._call_v2("/device/state")`, ten a minute for a
+  bulb) says what the light shows. It runs seconds late while a colour is
+  moving, so it does not prove a bulb fell behind. An earlier note here said
+  that fades sent close together "fall 2 to 3 seconds behind". That was the
+  read being late.
+
+When a bulb misbehaves, read the Matter server's log first
+(`~/apps/matter-server/logs/server.log` on the Mini). It has every command
+and its answer, each bulb that stopped reporting, and each bulb that left
+the Wi-Fi.
+
+**The room's look is read from the bulbs.** When a show starts it saves each
+light's look, and puts that back at its end. For a lamp bulb the look is the
+bulb's own answer (`wallshow._snapshot`). On 2026-10-12 three bulbs had
+stopped reporting, the Matter server's copy of them was 80 seconds old and
+still held the show before, and the next show put the room "back" on a show
+colour at full level. A bulb that does not answer in 1.4 seconds is read
+from Govee, which says what its light shows (one cloud call). That happened
+at 16:30 the same day: one bulb did not answer, and its copy was a show
+colour again. Only a bulb that neither can read keeps the copy.
+
+**A colour goes back as two changes.** After a stopped fade a bulb can take
+a colour's hue and keep the old saturation. So the colour is sent with the
+saturation three steps off, and then right (`lights._apply_matter`,
+`settle`).
+
+**The lamps are looked at again after a show.** A bulb on a bad link can
+answer "ok" to its level and its colour, hold the right numbers, and draw
+neither. The same look sent again is no change to such a bulb. So 4 seconds
+after the room is put back, each lamp bulb's numbers and Govee's read of its
+light are compared with the look (`wallshow._look_again`). A bulb with the
+right numbers and the wrong light gets each value one step off and then
+right, and one more check 8 seconds later. A bulb whose numbers are not the
+look is left alone: somebody changed it since. It costs one cloud read for
+each bulb.
+
+**Known gaps.**
+
+- **A bad Wi-Fi hour.** On 2026-10-12 from about 15:36 the six bulbs lost 5
+  to 45 of 100 pings and answered in one to three seconds, with nothing
+  being sent to them. The strip and the plug were fine. In that state a
+  show stutters and a stop takes 5 to 8 seconds. The cause was not found.
+- **A bulb the check cannot ask.** A bulb that answers neither the Matter
+  read nor Govee is not mended. It is right again at the next change.
 
 Govee's cloud stops answering a light that gets more than ten changes a
 minute, and all cloud calls together are capped at 10,000 a day. So a picture
@@ -284,6 +371,17 @@ directly, with no cloud. It is the local way to these bulbs, built on
 - **One change at a time.** Sent ten a second without waiting, the bulb
   stopped answering and only a restart of the Matter server brought it back
   (`launchctl kickstart -k gui/$(id -u)/com.chris.matter-server`).
+- **A command with no answer is not gone.** `matter.py` waits 5 seconds for
+  an answer. The Matter server goes on sending for longer, and a bulb that
+  was off the air takes the command when it is back: of 7,000 commands on
+  2026-10-12, 20 were answered after more than 5 seconds, the latest after
+  14. A newer command sent in that time lands at the same moment, and the
+  bulb can take the old one last. That day a show's start level, 11 seconds
+  old, landed on top of a level Chris had just set. So `matter._command`
+  gives each bulb one command at a time, in the order asked, and a command
+  waits for the one before it to be answered, up to 15 seconds after it was
+  sent (`LATE_S`). A bulb that is off the air makes its own changes slow.
+  It holds no other bulb up.
 
 **Pairing a bulb** (once for each bulb, `tools/matter_pair.py` on the Mini):
 
@@ -498,7 +596,13 @@ The simulated room has the six bulbs whether or not the Govee account does.
 - **Light sync into the lamps.** The animation on the TV reaches the strip.
   It could reach the lamps too, as two columns beside the screen.
 - **Things to judge by eye** on the real lamps: each show's colours, the
-  flow down the lamp, and whether the glide is smooth at the fast end.
+  flow down the lamp, and whether the feed that keeps time with the bulb
+  is smooth at the fast end.
+- **Bluetooth to the lamp bulbs.** Over Matter a bulb takes a command only
+  every 0.41 seconds and draws a fade in steps of a tenth of a second. The
+  Govee app moves the same bulbs in real time over Bluetooth. A small
+  Bluetooth sender near the lamps (the P3 is beside them) could feed them
+  20 colours a second. The bulb's Bluetooth commands are not yet known.
 - **The Speed bar on the living room TV's Lamps menu.** It is on the phone
   only.
 - **A look costs about four cloud calls for each bulb** (a read, on, level,

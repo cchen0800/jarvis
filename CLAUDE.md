@@ -243,8 +243,11 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   Matter server runs on the Mini outside this repo (`~/apps/matter-server`,
   port 5580 on the Mini's own address only) and `homectl/matter.py` talks to
   it. Send a bulb one command at a time and wait for its answer: sent
-  faster, it stops answering until the Matter server is restarted.
-  `design/LAMPS.md`, "The Matter link".
+  faster, it stops answering until the Matter server is restarted. A
+  command with no answer in 5 seconds can still land up to 15 seconds
+  later, on top of a newer one, so `matter._command` makes a bulb's next
+  command wait for the one before it. Do not send a bulb anything around
+  it. `design/LAMPS.md`, "The Matter link".
 - **A lamp bulb answers "ok" and drops a change.** A colour and a level sent
   together: it draws the second only. Send them one after the other with
   `matter.GAP_S` between (`matter.both` and `lights._apply_matter` do). To
@@ -261,14 +264,29 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   shows (0.25× to 4×, `wallshow.set_speed`, kept in
   `var/wallshow_speed.json`). Two paces he was given were "too slow". Do
   not pick a pace for him: change what 1× means only if he asks.
-- **A show feeds a lamp bulb one colour a second, with a fade of one
-  second.** The level goes once at the start. The bulb glides between the
-  colours by itself. Never send a colour before the last fade has had its
-  whole time, and never send a level or a white into a fade: the bulb falls
-  seconds behind or loses the change, and still answers "ok". Five other
-  ways failed (plain steps were "dun dun dun" when fast, 2026-10-12). Play
-  a change on the real lamps from a copy before a push (`design/LAMPS.md`,
-  "How fast a light can follow").
+- **A lamp bulb's Wi-Fi sleeps, and a show keeps time with it.** The bulb
+  takes a command only when it wakes, every 0.41 seconds, and nothing keeps
+  it awake. A show sends each colour to land at a wake, with a fade that is
+  still running when the next colour lands, so the light never stands
+  still (`_Run._follow`). Six other ways failed. The last one, a fade a
+  second by this machine's clock, was "jagged ... a much faster dun dun dun"
+  (2026-10-12). Play a change on the real lamps from a copy before a push
+  (`design/LAMPS.md`, "How fast a light can follow").
+- **Never send a level or a white into a fade.** It is lost, and the bulb
+  still answers "ok". Stop the fade first (`matter.stop_colour`), wait
+  `matter.GAP_S`, then send. `lights.apply` does this for a bulb in a show
+  (`lights.before_matter`). A bulb can also hold the right numbers and show
+  the wrong colour: the same colour again changes nothing, a colour one
+  step off and then the right one does.
+- **To see what a lamp bulb is doing, ask the bulb.** Its own Matter numbers
+  (`matter.state(node, live=True)`) are live. The Matter server's copy
+  (`matter.state(node)`) can be two minutes old with nothing to say so: a
+  show once read it as the room's look and put the room "back" on a show
+  colour. Govee's read says what the light shows, and runs seconds late
+  while a colour moves. When a bulb misbehaves, read the Matter server's
+  log on the Mini first (`~/apps/matter-server/logs/server.log`): it has
+  every command and its answer. Filter it by the date, it holds many days.
+  `GET /wallshow` reads a show's status: a POST with no show starts one.
 - **A light on Govee's cloud cannot be sent a picture.** In a show it takes
   one colour about every 8 seconds. Never fix it with faster cloud calls:
   Govee stops answering after ten a minute for a light. No show starts a

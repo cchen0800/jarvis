@@ -571,7 +571,13 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
     applied, errors = [], []
 
     if not use_lan and light.get("matter"):
-        done = _apply_matter(light, on, brightness, color, color_temp)
+        settle = False
+        for let_go in _feeders:
+            try:
+                settle = bool(let_go(light["name"])) or settle
+            except Exception:
+                pass
+        done = _apply_matter(light, on, brightness, color, color_temp, settle=settle)
         if done is not None:
             return done
         # The bulb did not answer over Matter. Govee's cloud is still a way.
@@ -631,14 +637,37 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
             "applied": applied, "errors": errors, "ok": not errors}
 
 
-def _apply_matter(light: dict, on, brightness, color, color_temp) -> dict | None:
+# Whoever feeds a Matter bulb a moving colour (a light show) says so here, so
+# that a change from anyone else finds the bulb at rest. A bulb in a show is
+# always in the middle of a fade, and a level sent into a fade is lost: on
+# the six lamp bulbs, 2026-10-12, a level and a colour sent into a fade came
+# out right 3 times of 30, and 30 of 30 once the fade was stopped first.
+_feeders: list = []
+
+
+def before_matter(let_go) -> None:
+    """Call `let_go(name)` before a change goes to a Matter bulb. It must
+    stop feeding that bulb, end its fade, and send it nothing more. It
+    answers True when it stopped a fade on that bulb a moment ago: the
+    colour is then sent twice (see _apply_matter)."""
+    if let_go not in _feeders:
+        _feeders.append(let_go)
+
+
+def _apply_matter(light: dict, on, brightness, color, color_temp, settle: bool = False) -> dict | None:
     """One change over Matter, the local way to a bulb with no LAN Control.
     None when the bulb did not take it, so the caller can use the cloud.
 
     The parts of one change go out one after the other, level first, with
     matter.GAP_S between them. Sent side by side, the bulb answers "ok" to
     both and draws only the second (homectl/matter.py, GAP_S): a look left a
-    lamp at the wrong brightness that way."""
+    lamp at the wrong brightness that way.
+
+    `settle` is for a bulb whose fade was stopped a moment ago. Such a bulb
+    can take a colour's hue and keep the saturation it had, and still
+    answer "ok" (2026-10-12: one bulb of 36 after a show). The same colour
+    again is no change to the bulb, so it does nothing. A colour one step
+    off, and then the colour, are two real changes: right 30 times of 30."""
     node = light["matter"]
     turning_on = on is True or (on is None and (brightness is not None or color or color_temp))
     jobs: list[tuple[str, object]] = []
@@ -652,6 +681,10 @@ def _apply_matter(light: dict, on, brightness, color, color_temp) -> dict | None
             jobs.append(("on", lambda: matter.turn(node, True)))
         if color:
             rgb = parse_colour(color)
+            if settle:
+                hue, sat = matter.hue_sat(*rgb)
+                near = sat - 3 if sat >= 3 else sat + 3
+                jobs.append(("", lambda: matter.color_hs(node, hue, near)))
             jobs.append((f"color={color}", lambda: matter.color(node, *rgb)))
         elif color_temp is not None:
             jobs.append((f"{color_temp}K", lambda: matter.color_temp(node, int(color_temp))))
@@ -663,7 +696,7 @@ def _apply_matter(light: dict, on, brightness, color, color_temp) -> dict | None
                 return None
         except Exception:
             return None
-    applied = (["on"] if turning_on and brightness is not None else []) + [label for label, _ in jobs]
+    applied = (["on"] if turning_on and brightness is not None else []) + [label for label, _ in jobs if label]
     return {"light": light["name"], "via": "matter", "applied": applied, "errors": [], "ok": True}
 
 

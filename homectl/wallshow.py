@@ -22,10 +22,11 @@ How fast each light can follow:
 - A strip on the local network takes a colour per piece twenty times a second
   (homectl/strip.py, the "razer" stream).
 - A bulb on the local network takes ten colours a second.
-- A bulb paired over Matter (homectl/matter.py) takes one colour a second
-  with a fade of one second, and glides between them by itself. The six
-  lamp bulbs are such lights since 2026-10-10 (they have no LAN Control).
-  See MATTER_FADE_S below.
+- A bulb paired over Matter (homectl/matter.py) takes a command only when
+  its Wi-Fi wakes, every 0.41 s. It is sent a colour with a fade every
+  1.2 to 2.5 s, timed to a wake, and glides between them by itself in
+  steps of a tenth of a second. The six lamp bulbs are such lights since
+  2026-10-10 (they have no LAN Control). See MATTER_WAKE_S below.
 - A light that only answers through Govee's cloud cannot be sent a picture:
   Govee stops answering a light that gets more than ten changes a minute,
   and every cloud call comes out of the day's 10,000. It takes one colour of
@@ -64,36 +65,50 @@ CROSS_S = 2.0           # one show fades into the next
 CLOUD_EACH_S = 8.0      # one cloud light gets a new colour at most this often
 CLOUD_GAP_S = 1.5       # and all the cloud lights together, one call per this
 CLOUD_FLOOR = 1500      # cloud calls left today below which a show spends no more
-# A Matter bulb (a lamp bulb) is fed the picture as a chain of fades: one
-# colour a second, each sent with a fade of one second and no level. The bulb
-# glides from each colour to the next by itself, so its light never hops.
+# A Matter bulb (a lamp bulb) is fed the picture as a chain of fades that
+# never ends: each colour is sent with a fade, and the next colour lands
+# before that fade is over. The bulb is always on its way to a colour, so its
+# light never stops and never hops.
 #
-# How this was found, on the real lamps, with every bulb answering "ok" to
-# every command the whole time (homectl/matter.py GAP_S, design/LAMPS.md):
+# What the bulb does, measured on the six H600B on 2026-10-12 (the bulb's own
+# reports and reads over Matter, design/LAMPS.md "How fast a light can follow"):
+# - Its Wi-Fi sleeps. It wakes every 0.41 s (four beacons of the router) and
+#   takes a command only then. A command sent at any other moment waits at
+#   the router for the next wake. Nothing sent to it keeps it awake.
+# - Inside a fade it moves its colour one small step every 0.106 s, by
+#   itself, asleep or not. A fade of ten "tenths" is ten steps: 1.06 s.
+# - A new colour in the middle of a fade starts a new fade from where the
+#   light is. A fade that ends before the next colour lands leaves the light
+#   standing still until it does.
+# So the feed keeps time with the bulb. A colour leaves MATTER_AHEAD_S before
+# the wake it is meant for. It is the picture at the moment its fade would
+# end. The fade is one wake longer than the wait to the next colour, so a
+# command that lands a wake late still finds the light moving.
+#
+# The ways that failed, with every bulb answering "ok" the whole time:
 # - A colour and a level sent together: the bulb draws one and drops the
 #   other. So a show sets the level once, waits, and then sends colours only.
-# - Plain colours with no fade, as fast as a bulb answers (three a second).
-#   Slow shows looked fine. Chris, 2026-10-12, with the speed turned up:
-#   "the lights do not transition. They go like dun dun dun. There's no like
-#   flow between the colors ... There needs to be more granular changes".
-# - A fade on each colour, sent faster than the fade is long (0.3 s fades
-#   three a second, 0.5 s fades two a second): each new colour cuts the fade
-#   before it, the bulb falls two to three seconds behind, and the colour
-#   that puts the room back can be lost.
-# - A one second fade once a second (2026-10-12, six bulbs, Govee's read of
-#   each): the light is between two of the colours it was sent most of the
-#   time, it stays the same distance behind for the whole run, and it rests
-#   on the last colour. That is this feed.
-# A fade must be left to end before a change of another kind (a level, a
-# white) is sent, so a bulb's follower waits its last fade out when the show
-# lets the bulb go.
-MATTER_FADE_S = 1.0     # a colour is sent with a fade this long, and the next goes when it has ended
-MATTER_LAG_S = 0.5      # a bulb starts a change about this long after it is sent, so it is fed that far ahead
+# - Plain colours with no fade, one at each wake. Chris, 2026-10-12, with
+#   the speed turned up: "the lights do not transition. They go like dun dun
+#   dun. There's no like flow between the colors".
+# - A one second fade once a second, sent by this machine's clock and not by
+#   the bulb's wakes. Each colour landed up to 0.4 s early or late, so a bulb
+#   stood still about eight times in 24 s, for up to 0.7 s. Chris: "It looks
+#   kind of jagged still. Like a much faster dun dun dun."
+# A level or a white sent into a fade is lost, so the last fade is stopped
+# (matter.stop_colour) before a bulb is given back.
+MATTER_WAKE_S = 0.4096  # a lamp bulb takes a command only when its Wi-Fi wakes, this often
+MATTER_TICK_S = 0.106   # inside a fade the bulb moves its colour one step, this often
+MATTER_AHEAD_S = 0.2    # a colour leaves this long before the wake it is meant for
+MATTER_ANSWER_S = 0.015  # an answer comes back this long after the wake that took the command
+MATTER_WAKES = (3, 6)   # a new colour every this many wakes: the fastest show, the slow ones
+MATTER_LOOK = 3.0       # a fade looks ahead at most one part in this many of the row's run
 MATTER_LEVEL = 100      # every lamp bulb holds this level for the whole show
 MATTER_SETTLE_S = 1.5   # after the level, this long before the first colour
 MATTER_MISSES = 4       # this many commands with no answer, and the bulb goes back to the cloud
 MATTER_REST_S = 9.0     # the longest a bulb's last command is waited for when the show lets go
-SNAPSHOT_WAIT_S = 1.6
+LOOK_AGAIN_S = (4.0, 12.0)  # after the room is put back, each lamp bulb's light is checked this long after
+SNAPSHOT_WAIT_S = 3.2    # a lamp bulb that does not answer is read from Govee, and that takes a second more
 DEFAULT_MIN, MIN_MIN, MAX_MIN = 120.0, 0.05, 480.0
 DEFAULT = "aurora"
 CENTRE = (0.5, 0.5)     # a light with no known place takes the middle of the picture
@@ -172,7 +187,7 @@ def _blend(stops: tuple[RGB, ...], u: float) -> RGB:
 
 def _full(colour: RGB) -> RGB:
     """The same colour at full strength. A show holds one brightness: a lamp
-    bulb draws a level change badly (see MATTER_FADE_S), and a wall that
+    bulb loses a level sent into a fade (see MATTER_WAKE_S), and a wall that
     pulses is the flicker Chris named on 2026-10-11."""
     top = max(colour)
     return colour if top <= 0 else (colour[0] / top, colour[1] / top, colour[2] / top)
@@ -369,6 +384,8 @@ def picture(show: str, t: float, room: str | None = None) -> dict:
 
 _lock = threading.Lock()
 _runs: dict[str, "_Run"] = {}       # room -> the show playing there
+_ended: dict[str, float] = {}       # a Matter bulb -> when a show last stopped its fade
+ENDED_KEEP_S = 15.0
 _last: dict[str, dict] = {}         # room -> how its last show ended
 
 
@@ -381,6 +398,29 @@ def _snapshot(names: list[str]) -> dict:
         got = express._snapshot([name])
         if got.get(name, {}).get("reachable", True):
             saved.update(got)
+        # A Matter bulb's look comes from the Matter server's copy of it,
+        # and that copy stands still for up to two minutes when the bulb's
+        # reports stop (a bad Wi-Fi hour). On 2026-10-12 a show read three
+        # such copies, 80 s old, as the room's look and put the room "back"
+        # on a show colour. So the bulb is asked too, and its own answer
+        # wins when it comes in time. A bulb that does not answer (one did
+        # not at 16:30 that day, and its copy was a show colour again) is
+        # read from Govee, which says what its light shows.
+        if got.get(name, {}).get("transport") == "matter":
+            try:
+                light = lights.resolve(name, room=config.EVERYWHERE)
+                node = light.get("matter")
+                live = matter.state(node, live=True) if node else None
+                if live is None and node and not devmode.faking("lights"):
+                    live = _light_look(light)
+            except Exception:
+                live = None
+            if live and name in saved:
+                look = dict(saved[name])
+                for key in ("color", "colorTemInKelvin"):
+                    look.pop(key, None)
+                look.update(live)
+                saved[name] = look
 
     threads = [threading.Thread(target=read, args=(n,), daemon=True) for n in names]
     for th in threads:
@@ -435,6 +475,116 @@ def _restore(saved: dict) -> None:
         th.start()
     for th in threads:
         th.join(8)
+
+
+def _light_look(light: dict) -> dict | None:
+    """What a bulb's light shows, by Govee's own read of it. None when
+    Govee does not say."""
+    try:
+        res = cloud.state(light["id"], light["model"])
+    except Exception:
+        return None
+    if res.get("code") != 200:
+        return None
+    out: dict = {}
+    for prop in res.get("data", {}).get("properties", []):
+        for k, v in prop.items():
+            if k in ("brightness", "color", "colorTemInKelvin"):
+                out[k] = v
+            elif k == "powerState":
+                out["on"] = v == "on"
+            elif k == "online" and not v:
+                return None         # Govee has lost the bulb, and what it says is old
+    return out if "brightness" in out else None
+
+
+def _wears(got: dict, look: dict) -> bool:
+    """True when a read of a bulb is the saved look, near enough: Govee and
+    the bulb turn a colour into numbers a little differently."""
+    if abs(int(got.get("brightness") or 0) - int(look.get("brightness") or 0)) > 2:
+        return False
+    want = look.get("color") if isinstance(look.get("color"), dict) else None
+    if want and any(want.get(ch) for ch in ("r", "g", "b")):
+        has = got.get("color") if isinstance(got.get("color"), dict) else None
+        return bool(has) and all(abs(int(has.get(ch) or 0) - int(want.get(ch) or 0)) <= 14 for ch in ("r", "g", "b"))
+    if look.get("colorTemInKelvin"):
+        return abs(int(got.get("colorTemInKelvin") or 0) - int(look["colorTemInKelvin"])) <= 150
+    return True
+
+
+def _mend(name: str, look: dict) -> bool:
+    """One lamp bulb, a few seconds after a show put it back: does its light
+    wear the look? A bulb on a bad Wi-Fi link can answer "ok" to the level
+    and the colour, hold the right numbers, and draw neither (2026-10-12:
+    one bulb in 36 was left on a show colour at full level that way). The
+    same look again is no change to such a bulb. So it gets real changes:
+    each value one step off, and then right. True when it needed that.
+
+    Only a bulb whose own numbers are the look is touched. Numbers that
+    differ mean somebody changed it since, and that is theirs."""
+    try:
+        if not look.get("reachable") or not look.get("on"):
+            return False
+        if lights.claimed_at(name) > look.get("_claimed_at", 0.0):
+            return False
+        light = lights.resolve(name, room=config.EVERYWHERE)
+        node = light.get("matter")
+        if not node:
+            return False
+        says = matter.state(node, live=True)
+        if says is None or not _wears(says, look):
+            return False
+        shows = _light_look(light)
+        if shows is None or _wears(shows, look):
+            return False
+        pct = max(1, min(100, int(look.get("brightness") or 100)))
+        matter.brightness(node, pct - 1 if pct > 1 else pct + 1)
+        time.sleep(matter.GAP_S)
+        matter.brightness(node, pct)
+        time.sleep(matter.GAP_S)
+        colour = look.get("color") if isinstance(look.get("color"), dict) else None
+        if colour and any(colour.get(ch) for ch in ("r", "g", "b")):
+            hue, sat = matter.hue_sat(*(int(colour.get(ch) or 0) for ch in ("r", "g", "b")))
+            matter.color_hs(node, hue, sat - 3 if sat >= 3 else sat + 3)
+            time.sleep(matter.GAP_S)
+            matter.color_hs(node, hue, sat)
+        elif look.get("colorTemInKelvin"):
+            kelvin = int(look["colorTemInKelvin"])
+            matter.color_temp(node, kelvin + 300)
+            time.sleep(matter.GAP_S)
+            matter.color_temp(node, kelvin)
+        return True
+    except Exception:
+        return False
+
+
+def _look_again(room: str, saved: dict) -> None:
+    """After a show has put the room back, check each lamp bulb's light, and
+    once more if one was wrong. It costs one cloud read for a bulb each
+    time. It stops when another show starts."""
+    done = 0.0
+    for wait in LOOK_AGAIN_S:
+        time.sleep(max(0.0, wait - done))
+        done = wait
+        try:
+            if showing(room) or cloud.usage_today()["remaining"] < CLOUD_FLOOR:
+                return
+        except Exception:
+            return
+        mended: list[str] = []
+
+        def check(name: str, look: dict) -> None:
+            if _mend(name, look):
+                mended.append(name)
+
+        jobs = [threading.Thread(target=check, args=(name, look), daemon=True, name="wallshow-again")
+                for name, look in saved.items() if look.get("transport") == "matter"]
+        for th in jobs:
+            th.start()
+        for th in jobs:
+            th.join(12)
+        if not mended:
+            return
 
 
 def _remember(room: str, saved: dict | None) -> None:
@@ -562,15 +712,40 @@ class _Run:
                 pass
         self._scenes(members)
 
+    def _wakes(self) -> int:
+        """How many wakes of a lamp bulb go by between two of its colours.
+        A fade aims at where the picture will be when the fade ends, so it
+        rounds the corner where the row of colours turns back. A fast show
+        gets short fades, to keep that corner small. A slow show gets long
+        ones: fewer joins, and the bulb is left alone for longer."""
+        pace = self.clock[2] * SHOWS[self.name].get("pace", 1.0)
+        run = PASS_S / (SPAN * max(pace, 0.01))     # seconds for the whole row to pass one bulb
+        fewest, most = MATTER_WAKES
+        return max(fewest, min(most, int(run / MATTER_LOOK / MATTER_WAKE_S) - 1))
+
+    def _hold(self, moment: float, mine, clock) -> bool:
+        """Wait for a moment. False when the bulb left the show, or he moved
+        the Speed bar, before it came."""
+        while True:
+            left = moment - time.time()
+            if left <= 0:
+                return True
+            if self.clock is not clock or not mine():
+                return False
+            time.sleep(min(0.05, left))
+
     def _follow(self, member: dict) -> None:
-        """Feed one Matter bulb the picture. The level once, a wait, one
-        plain colour, and then a chain of fades: each colour is where the
-        picture will be when its fade ends, and the next colour goes when
-        that fade has ended. The bulb glides between them by itself. A bulb
-        whose answer came late is sent to where the picture is now, and
-        glides there too: it never jumps."""
+        """Feed one Matter bulb the picture: the level once, a wait, one
+        plain colour, and then a chain of fades that keeps time with the
+        bulb. Each colour lands when the bulb's Wi-Fi wakes. It is the
+        picture at the moment its fade would end, and the next colour lands
+        one wake before that moment, so the light is always on its way
+        somewhere and never stands still. See MATTER_WAKE_S."""
         node, name = member["matter"], member["name"]
-        last, misses, busy = None, 0, 0.0
+        last, misses, strays = None, 0, 0
+        wake = None         # a moment this bulb woke: an answer comes just after a wake
+        due = 0.0           # the next colour lands no sooner than this
+        ends = 0.0          # when the fade now running is over
 
         def mine() -> bool:
             if self.halt.is_set():
@@ -584,14 +759,30 @@ class _Run:
             if self.halt.wait(MATTER_SETTLE_S):
                 return
             while mine():
-                now = time.time()
-                fade = MATTER_FADE_S if last is not None else 0.0
-                rgb, _ = _split(self._colour(*member["point"], now - self.began + MATTER_LAG_S + fade, now))
+                clock, now = self.clock, time.time()
+                every, steps = 0, 0
+                if wake is None:
+                    land = now + MATTER_WAKE_S / 2      # the first colour is a plain one
+                else:
+                    every = self._wakes()
+                    steps = math.ceil((every + 1) * MATTER_WAKE_S / MATTER_TICK_S)
+                    # The first wake far enough off that the command is
+                    # waiting at the router when it comes.
+                    soonest = max(due, now + MATTER_AHEAD_S)
+                    land = wake + math.ceil((soonest - wake) / MATTER_WAKE_S - 0.01) * MATTER_WAKE_S
+                    if not self._hold(land - MATTER_AHEAD_S, mine, clock):
+                        due = 0.0       # a new speed: aim again at the next wake
+                        continue
+                over = land + steps * MATTER_TICK_S
+                rgb, _ = _split(self._colour(*member["point"], over + MATTER_TICK_S / 2 - self.began,
+                                             time.time()))
                 want = None if rgb is None else _hues(*rgb)
                 if want is None or want == last:
-                    self.halt.wait(0.1)
+                    due = land + MATTER_WAKE_S
+                    if wake is None:
+                        self.halt.wait(0.1)
                     continue
-                if not matter.color_hs(node, *want, fade_s=fade):
+                if not matter.color_hs(node, *want, fade_s=steps / 10):
                     misses += 1
                     if misses >= MATTER_MISSES:
                         # The bulb stopped answering here. Govee's cloud still
@@ -601,17 +792,37 @@ class _Run:
                         return
                     self.halt.wait(0.5)
                     continue
+                heard = time.time() - MATTER_ANSWER_S
                 misses, last = 0, want
-                # Nothing more for this bulb until the change is drawn: a
-                # colour sent into a fade cuts it short.
-                busy = now + (fade or MATTER_LAG_S)
-                while mine() and time.time() < busy:
-                    time.sleep(min(0.1, max(0.0, busy - time.time())))
-                busy = max(busy, now + fade + MATTER_LAG_S)
+                ends = max(over, heard + steps * MATTER_TICK_S)
+                # A quarter of a wake early, so a small move of `wake` below
+                # does not push the next colour a whole wake on.
+                due = land + (every - 0.25) * MATTER_WAKE_S
+                # An answer comes just after a wake, so each one says when
+                # this bulb wakes. One that came at another moment (the bulb
+                # looked in between its wakes) is left out, unless three in
+                # a row say the rhythm itself has moved.
+                if wake is None:
+                    wake = heard
+                    continue
+                wake += round((heard - wake) / MATTER_WAKE_S) * MATTER_WAKE_S
+                off = heard - wake
+                if abs(off) < MATTER_WAKE_S / 5:
+                    wake, strays = wake + 0.3 * off, 0
+                else:
+                    strays += 1
+                    if strays >= 3:
+                        wake, strays = heard, 0
         finally:
-            # The show let this bulb go. Its last fade ends before anything
-            # else is sent to it (_rest waits for this).
-            time.sleep(max(0.0, min(MATTER_FADE_S + MATTER_LAG_S, busy - time.time())))
+            # The show let this bulb go, most likely in the middle of a fade.
+            # A level or a white sent into a fade is lost, so the fade is
+            # stopped first (_rest waits for this).
+            if time.time() < ends:
+                if matter.stop_colour(node):
+                    _ended[name] = time.time()
+                    time.sleep(matter.GAP_S)
+                else:
+                    time.sleep(max(0.0, min(MATTER_REST_S - 2.0, ends - time.time())))
 
     def _rest(self, name: str) -> None:
         """Wait for a Matter bulb's last command to be answered and its last
@@ -681,6 +892,25 @@ class _Run:
                 lights.apply(light, **look)
             except Exception:
                 pass
+
+    def release(self, name: str) -> None:
+        """A change that is not the show's is about to go to this Matter
+        bulb: he set it by hand. The bulb is in the middle of a fade, and a
+        level sent into a fade is lost (lights.before_matter). So the bulb
+        leaves the show here, and its fade is ended, before the change is
+        sent. The caller sends the change: nothing is put back here, and
+        the show does not put the bulb back at its end."""
+        if threading.current_thread() is self.thread:
+            return
+        with self.mutex:
+            member = next((m for m in self.live if m["name"] == name and m.get("matter")), None)
+            if member is None:
+                return
+            self.live.remove(member)
+            self.saved.pop(name, None)
+            _remember(self.room, self.saved)
+        self.yielded.add(name)
+        self._rest(name)
 
     def _check_claims(self) -> None:
         with self.mutex:
@@ -838,11 +1068,29 @@ class _Run:
                 _still(m["name"], None)
         _restore(saved)
         _remember(self.room, None)
+        if not self.fake and any(look.get("transport") == "matter" for look in saved.values()):
+            threading.Thread(target=_look_again, args=(self.room, saved), daemon=True,
+                             name="wallshow-again").start()
         with _lock:
             if _runs.get(self.room) is self:
                 _runs.pop(self.room, None)
                 _last[self.room] = {"show": self.name, "ended": time.time(),
                                     "frames": self.frames}
+
+
+def _release(name: str) -> bool:
+    """lights.apply asks this before it sends a Matter bulb a change. A show
+    that is feeding the bulb lets it go and stops its fade. True when a show
+    stopped this bulb's fade a moment ago, by this call or at the show's
+    end: lights then sends the colour as two changes."""
+    with _lock:
+        runs = list(_runs.values())
+    for run in runs:
+        run.release(name)
+    return time.time() - _ended.pop(name, 0.0) < ENDED_KEEP_S
+
+
+lights.before_matter(_release)
 
 
 def start(show: str | None = None, room: str | None = None, minutes=None, speed=None) -> dict:
