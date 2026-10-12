@@ -168,6 +168,7 @@ class FireTVLatencyContractTests(unittest.TestCase):
         with patch.object(firetv.devmode, "faking", return_value=False), \
              patch.object(firetv, "awake", return_value=True), \
              patch.object(firetv, "current_input", side_effect=fake_current_input), \
+             patch.object(firetv, "_direct", return_value=False), \
              patch.object(firetv, "_keys", side_effect=fake_keys), \
              patch.object(firetv, "_key"), \
              patch.object(firetv, "_settle"), \
@@ -177,6 +178,107 @@ class FireTVLatencyContractTests(unittest.TestCase):
         self.assertEqual(result["via"], "picker")
         self.assertEqual(len(seen), 1, "the fast walk should run once, not twice")
         self.assertEqual(seen[0][1], ("KEYCODE_DPAD_UP",) * 6)
+
+    def _a_tv_with_the_switch_service(self, landed, answer="Starting service: Intent { cmp=x }", moves=True):
+        """The real path with adb stood in for: the request is written down,
+        and the TV moves to the input it names two reads later."""
+        sent, reads = [], {"n": 0}
+
+        def adb(*args, **kw):
+            sent.append(args)
+            if "start-foreground-service" in args and moves and "Error" not in answer:
+                landed["next"] = {2: "HW4", 3: "HW5", 4: "HW6"}[int(args[-1])]
+                reads["n"] = 0
+            return answer
+
+        def current():
+            reads["n"] += 1
+            if landed.get("next") and reads["n"] > 2:
+                landed["now"], landed["next"] = landed["next"], None
+            return landed["now"]
+
+        return sent, [patch.object(firetv.devmode, "faking", return_value=False),
+                      patch.object(firetv, "_adb", side_effect=adb),
+                      patch.object(firetv, "current_input", side_effect=current),
+                      patch.object(firetv, "_route_changed"),
+                      patch.object(firetv.time, "sleep")]
+
+    def test_a_lit_tv_changes_input_with_one_request_and_no_key(self) -> None:
+        """The picker walk cost three starts of `input` and two waits. The
+        TV's own switch service takes one request, and no picker opens."""
+        landed = {"now": "HW4"}
+        sent, patches = self._a_tv_with_the_switch_service(landed)
+        with patch.object(firetv, "awake", return_value=True), \
+             patch.object(firetv, "_key") as key, patch.object(firetv, "_keys") as keys, \
+             patch.object(firetv, "_settle") as settle:
+            for p in patches:
+                p.start(); self.addCleanup(p.stop)
+            result = firetv.switch_input("mini", asked=True)
+        self.assertEqual(result, {"ok": True, "input": "hdmi 2 (the Mac Mini)", "via": "direct"})
+        self.assertEqual(sent, [("shell", "am", "start-foreground-service", "-n", firetv.SWITCHER,
+                                 "--ei", "inputType", "3")])
+        key.assert_not_called()
+        keys.assert_not_called()
+        settle.assert_not_called()
+
+    def test_each_socket_has_its_own_number_for_the_request(self) -> None:
+        for which, number in (("hdmi1", "2"), ("hdmi2", "3"), ("hdmi3", "4")):
+            landed = {"now": "HW5" if which != "hdmi2" else "HW4"}
+            sent, patches = self._a_tv_with_the_switch_service(landed)
+            with patch.object(firetv, "awake", return_value=True), patch.object(firetv, "_key"), \
+                 patch.object(firetv, "_keys"), patch.object(firetv, "_settle"):
+                for p in patches:
+                    p.start()
+                try:
+                    result = firetv.switch_input(which, asked=True)
+                finally:
+                    for p in patches:
+                        p.stop()
+            self.assertEqual((result["via"], sent[0][-1]), ("direct", number), which)
+
+    def test_a_tv_that_refuses_the_request_gets_the_picker(self) -> None:
+        landed = {"now": "HW4"}
+        sent, patches = self._a_tv_with_the_switch_service(landed, answer="Error: Requires permission")
+
+        def walk(*names):
+            landed["now"] = firetv.MINI_HW
+
+        with patch.object(firetv, "awake", return_value=True), patch.object(firetv, "_key") as key, \
+             patch.object(firetv, "_keys", side_effect=walk), patch.object(firetv, "_settle") as settle:
+            for p in patches:
+                p.start(); self.addCleanup(p.stop)
+            result = firetv.switch_input("mini", asked=True)
+        self.assertEqual(result["via"], "picker")
+        settle.assert_called_once()
+        self.assertEqual([c.args[0] for c in key.call_args_list], ["KEYCODE_TV_INPUT", "KEYCODE_DPAD_CENTER"])
+
+    def test_a_tv_that_says_yes_and_does_not_move_gets_the_picker(self) -> None:
+        landed = {"now": "HW4"}
+        sent, patches = self._a_tv_with_the_switch_service(landed, moves=False)
+
+        def walk(*names):
+            landed["now"] = firetv.MINI_HW
+
+        with patch.object(firetv, "awake", return_value=True), patch.object(firetv, "_key"), \
+             patch.object(firetv, "_keys", side_effect=walk), patch.object(firetv, "_settle"):
+            for p in patches:
+                p.start(); self.addCleanup(p.stop)
+            result = firetv.switch_input("mini", asked=True)
+        self.assertEqual(result["via"], "picker")
+
+    def test_a_dark_tv_is_woken_and_settled_before_the_request(self) -> None:
+        landed = {"now": "HW4"}
+        sent, patches = self._a_tv_with_the_switch_service(landed)
+        order = []
+        with patch.object(firetv, "awake", return_value=False), \
+             patch.object(firetv, "_key", side_effect=lambda k: order.append(k)), \
+             patch.object(firetv, "_keys"), \
+             patch.object(firetv, "_settle", side_effect=lambda *a: order.append("settle")):
+            for p in patches:
+                p.start(); self.addCleanup(p.stop)
+            result = firetv.switch_input("mini", asked=True)
+        self.assertEqual(result["via"], "direct")
+        self.assertEqual(order, ["KEYCODE_WAKEUP", "settle"])
 
     def test_a_real_switch_still_lands_on_the_wanted_socket(self) -> None:
         """asked=True throughout: a lit TV on HDMI 3 is Chris watching, and

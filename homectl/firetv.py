@@ -4,10 +4,14 @@ The TV lives at FIRETV_ADDR (default 192.168.1.125:5555) with ADB debugging
 enabled and this Mac authorized. The Mac Mini is plugged into HDMI 2, which
 Fire OS calls HW5 (dumpsys tv_input maps HW4/HW5/HW6 to hdmi_port 1/2/3).
 
-Selecting an input is the awkward part: a direct tune intent needs the
-com.amazon.tv.permission.TUNE_INPUT permission, which adb does not have, so
-KEYCODE_TV_INPUT opens Amazon's on-screen picker and the choice has to be
-walked with the D-pad. current_input() reads which input is actually on
+Selecting an input is one request to the TV's own switch service
+(`_direct`), the one Amazon's on-screen picker hands its pick to. It takes
+the same request from adb, so nothing opens on the screen. The living room
+TV has the same service (`livingtv.py` says what was measured there). A
+direct tune intent needs the com.amazon.tv.permission.TUNE_INPUT permission,
+which adb does not have. When the service refuses or the TV does not move,
+KEYCODE_TV_INPUT opens the picker and the choice is walked with the D-pad,
+as it was until 2026-10-11. current_input() reads which input is actually on
 screen, so every switch is verified instead of assumed.
 
 macOS quirk: a detached adb server loses Local Network permission, so a call
@@ -45,6 +49,12 @@ PASSTHROUGH = ("content://android.media.tv/passthrough_input/"
                "com.mediatek.tvinput%2F.hdmi.HDMIInputService%2F{hw}")
 PLAYER = ("com.amazon.tv.inputpreference.service/"
           "com.amazon.tv.inputpreference.player.PassthroughPlayerActivity")
+# The TV's own input picker hands its pick to this service.
+SWITCHER = "com.amazon.tv.inputpreference.service/.KaminoInputSwitchService"
+# Amazon's numbers for the HDMI sockets, as that service reads them.
+INPUT_TYPE = {"HW4": 2, "HW5": 3, "HW6": 4}
+# About 14 seconds of reads. The living room TV's slowest change took 17.
+DIRECT_READS = 40
 KIOSK_MARK = "var/kiosk"              # pkill pattern for the TV browser
 # His home page is the OS, the same screen "go home" lands on. Turning the TV
 # on used to open /stage instead, so the two ways into the room disagreed and
@@ -725,6 +735,29 @@ def _settle(seconds: float = 2.5) -> None:
     time.sleep(7.0 if cold else seconds)
 
 
+def _direct(hw: str) -> bool:
+    """Ask the TV's own switch service for one input, and read until the TV
+    shows it. False when the TV refused the request or never moved, and the
+    picker walk is then the way."""
+    try:
+        out = _adb("shell", "am", "start-foreground-service", "-n", SWITCHER,
+                   "--ei", "inputType", str(INPUT_TYPE[hw]))
+    except Exception:
+        return False
+    finally:
+        _route_changed()
+    if "Starting service" not in out or "Error" in out:
+        return False
+    for _ in range(DIRECT_READS):
+        if current_input() == hw:
+            # Again, so an answer read while the TV was between the two
+            # inputs is not kept for the seconds after it lands.
+            _route_changed()
+            return True
+        time.sleep(0.25)
+    return False
+
+
 # The order inputs appear in Amazon's on-screen picker, top to bottom. The
 # HDMI sockets come first; HDMI2 (the Mac Mini) is always the top item. The
 # walk drives focus to the top, then down to the wanted row.
@@ -740,13 +773,17 @@ def switch_input(which: str = "mini", asked: bool = False) -> dict:
     programme he is watching alone and lets the stage update behind it. See
     his_screen(), which is the one place that decides whose screen it is.
 
-    Walk Amazon's on-screen input picker: the direct-tune intent and every
-    other API need the TUNE_INPUT / LAUNCH_INPUTS permission, which adb is
-    denied (a cold `am start` on the passthrough player raises SecurityException
-    and does not switch). KEYCODE_TV_INPUT opens the picker with NO permission,
-    and the choice is walked with the D-pad. The picker is a system overlay, so
-    it never changes the resumed activity; current_input() reads the real HDMI
-    session and is the only truth.
+    First one request to the TV's own switch service (`_direct`): no picker
+    opens, and no key is sent. A TV that was dark is woken and given its
+    settle first.
+
+    When that fails, walk Amazon's on-screen input picker: the direct-tune
+    intent and every other API need the TUNE_INPUT / LAUNCH_INPUTS permission,
+    which adb is denied (a cold `am start` on the passthrough player raises
+    SecurityException and does not switch). KEYCODE_TV_INPUT opens the picker
+    with NO permission, and the choice is walked with the D-pad. The picker is
+    a system overlay, so it never changes the resumed activity;
+    current_input() reads the real HDMI session and is the only truth.
 
     The keys MUST reach the panel through the plain `input keyevent` injector
     (which _key falls back to): on this firmware `cmd input` answers "No shell
@@ -787,8 +824,17 @@ def switch_input(which: str = "mini", asked: bool = False) -> dict:
     # so this key was pure cost (~1.3 s) on every turn-on.
     if not lit:
         _key("KEYCODE_WAKEUP")
-    _settle()
+        _settle()
+        if current_input() == target:
+            return {"ok": True, "input": label, "via": "already there"}
 
+    if _direct(target):
+        return {"ok": True, "input": label, "via": "direct"}
+
+    # The picker's keys land on whatever has focus, so a TV that was lit gets
+    # its settle here, before the walk. The request above needed none.
+    if lit:
+        _settle()
     if current_input() == target:
         return {"ok": True, "input": label, "via": "already there"}
 
