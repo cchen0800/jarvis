@@ -22,10 +22,10 @@ How fast each light can follow:
 - A strip on the local network takes a colour per piece twenty times a second
   (homectl/strip.py, the "razer" stream).
 - A bulb on the local network takes ten colours a second.
-- A bulb paired over Matter (homectl/matter.py) takes about three plain
-  colours a second, one at a time, the next only after it answers: sent
-  faster, it stops answering. The six lamp bulbs are such lights since
-  2026-10-10 (they have no LAN Control). See MATTER_EVERY_S below.
+- A bulb paired over Matter (homectl/matter.py) takes one colour a second
+  with a fade of one second, and glides between them by itself. The six
+  lamp bulbs are such lights since 2026-10-10 (they have no LAN Control).
+  See MATTER_FADE_S below.
 - A light that only answers through Govee's cloud cannot be sent a picture:
   Govee stops answering a light that gets more than ten changes a minute,
   and every cloud call comes out of the day's 10,000. It takes one colour of
@@ -64,26 +64,31 @@ CROSS_S = 2.0           # one show fades into the next
 CLOUD_EACH_S = 8.0      # one cloud light gets a new colour at most this often
 CLOUD_GAP_S = 1.5       # and all the cloud lights together, one call per this
 CLOUD_FLOOR = 1500      # cloud calls left today below which a show spends no more
-# A Matter bulb (a lamp bulb) is fed the picture as plain colour changes: no
-# fade, no level, one colour at a time. That is the one kind of command these
-# bulbs were seen to draw every time (2026-10-11, homectl/matter.py GAP_S):
+# A Matter bulb (a lamp bulb) is fed the picture as a chain of fades: one
+# colour a second, each sent with a fade of one second and no level. The bulb
+# glides from each colour to the next by itself, so its light never hops.
+#
+# How this was found, on the real lamps, with every bulb answering "ok" to
+# every command the whole time (homectl/matter.py GAP_S, design/LAMPS.md):
 # - A colour and a level sent together: the bulb draws one and drops the
-#   other. Every show before this one sent the two together.
-# - A fade that is replaced before its end: Chris saw the lamps "sit on one
-#   color" for a whole show, while the bulbs reported a colour that moved.
-# - A short fade on each colour (0.3 s, tried on the real lamps at the top
-#   speed on 2026-10-12): the next colour cuts the fade off, the bulb falls
-#   up to 68 degrees of colour behind the picture, and two bulbs then dropped
-#   the colour that put the room back. Plain steps stayed within 25.
-# So a show sets the level once, waits, and then sends colours only. A bulb
-# knows 254 hues, so the smallest step it can take is 1.4 degrees of the
-# colour wheel. Six bulbs together take about three colours a second each
-# (an answer takes 0.35 s), so the faster he sets a show, the bigger each
-# step is: about 2 hues at speed 1 and about 8 at speed 4.
-MATTER_EVERY_S = 0.2    # a Matter bulb gets its next colour no sooner than this after the last, and never before its answer
-MATTER_LEAD_S = 0.6     # the colour is the picture this far ahead: a bulb shows a colour about that long after it is sent
-MATTER_STEP = 2         # a bulb that fell behind catches up this many hues a change, at the least: it does not jump
-MATTER_KEEP_UP = 3.0    # at speed 1 the fastest show needs this many hues a change; a faster show is allowed more (_Run._most)
+#   other. So a show sets the level once, waits, and then sends colours only.
+# - Plain colours with no fade, as fast as a bulb answers (three a second).
+#   Slow shows looked fine. Chris, 2026-10-12, with the speed turned up:
+#   "the lights do not transition. They go like dun dun dun. There's no like
+#   flow between the colors ... There needs to be more granular changes".
+# - A fade on each colour, sent faster than the fade is long (0.3 s fades
+#   three a second, 0.5 s fades two a second): each new colour cuts the fade
+#   before it, the bulb falls two to three seconds behind, and the colour
+#   that puts the room back can be lost.
+# - A one second fade once a second (2026-10-12, six bulbs, Govee's read of
+#   each): the light is between two of the colours it was sent most of the
+#   time, it stays the same distance behind for the whole run, and it rests
+#   on the last colour. That is this feed.
+# A fade must be left to end before a change of another kind (a level, a
+# white) is sent, so a bulb's follower waits its last fade out when the show
+# lets the bulb go.
+MATTER_FADE_S = 1.0     # a colour is sent with a fade this long, and the next goes when it has ended
+MATTER_LAG_S = 0.5      # a bulb starts a change about this long after it is sent, so it is fed that far ahead
 MATTER_LEVEL = 100      # every lamp bulb holds this level for the whole show
 MATTER_SETTLE_S = 1.5   # after the level, this long before the first colour
 MATTER_MISSES = 4       # this many commands with no answer, and the bulb goes back to the cloud
@@ -167,7 +172,7 @@ def _blend(stops: tuple[RGB, ...], u: float) -> RGB:
 
 def _full(colour: RGB) -> RGB:
     """The same colour at full strength. A show holds one brightness: a lamp
-    bulb draws a level change badly (see MATTER_EVERY_S), and a wall that
+    bulb draws a level change badly (see MATTER_FADE_S), and a wall that
     pulses is the flicker Chris named on 2026-10-11."""
     top = max(colour)
     return colour if top <= 0 else (colour[0] / top, colour[1] / top, colour[2] / top)
@@ -322,16 +327,6 @@ def _hues(r: int, g: int, b: int) -> tuple[int, int]:
     wheel, and a saturation up to 254."""
     hue, sat = matter.hue_sat(r, g, b)
     return hue % 254, sat
-
-
-def _toward(last: tuple[int, int], want: tuple[int, int], most: int = 0) -> tuple[int, int]:
-    """The next colour for a bulb on its way from `last` to `want`: all the
-    way if that is near, else MATTER_STEP hues along the short way round."""
-    most = most or MATTER_STEP
-    turn = (want[0] - last[0] + 127) % 254 - 127
-    rise = want[1] - last[1]
-    far = max(abs(turn) / most, abs(rise) / (most * 3), 1.0)
-    return (last[0] + round(turn / far)) % 254, last[1] + round(rise / far)
 
 
 def cast(room: str) -> list[dict]:
@@ -568,45 +563,60 @@ class _Run:
         self._scenes(members)
 
     def _follow(self, member: dict) -> None:
-        """Feed one Matter bulb the picture. The level once, a wait, then
-        colours only: each one plain, each one after the last was answered.
-        A colour is sent only when it is a new one to the bulb, and never
-        more than a few hues from the last (_most), so a bulb that answered
-        late catches up in small steps."""
+        """Feed one Matter bulb the picture. The level once, a wait, one
+        plain colour, and then a chain of fades: each colour is where the
+        picture will be when its fade ends, and the next colour goes when
+        that fade has ended. The bulb glides between them by itself. A bulb
+        whose answer came late is sent to where the picture is now, and
+        glides there too: it never jumps."""
         node, name = member["matter"], member["name"]
-        last, misses = None, 0
-        ok = matter.brightness(node, MATTER_LEVEL)      # switches the bulb on too
-        if not ok:
-            misses = 1
-        if self.halt.wait(MATTER_SETTLE_S):
-            return
-        while not self.halt.is_set():
+        last, misses, busy = None, 0, 0.0
+
+        def mine() -> bool:
+            if self.halt.is_set():
+                return False
             with self.mutex:
-                if not any(m is member for m in self.live):
-                    return
-            now = time.time()
-            rgb, _ = _split(self._colour(*member["point"], now - self.began + MATTER_LEAD_S, now))
-            want = None if rgb is None else _hues(*rgb)
-            if want is None or want == last:
-                self.halt.wait(0.1)
-                continue
-            step = want if last is None else _toward(last, want, self._most())
-            if matter.color_hs(node, *step):
-                misses, last = 0, step
-                self.halt.wait(max(0.0, MATTER_EVERY_S - (time.time() - now)))
-                continue
-            misses += 1
-            if misses >= MATTER_MISSES:
-                # The bulb stopped answering here. Govee's cloud still
-                # reaches it, so it takes the picture slowly, like a cloud light.
-                member["matter"] = None
-                self._scenes([member])
+                return any(m is member for m in self.live)
+
+        try:
+            if not matter.brightness(node, MATTER_LEVEL):   # switches the bulb on too
+                misses = 1
+            if self.halt.wait(MATTER_SETTLE_S):
                 return
-            self.halt.wait(0.5)
+            while mine():
+                now = time.time()
+                fade = MATTER_FADE_S if last is not None else 0.0
+                rgb, _ = _split(self._colour(*member["point"], now - self.began + MATTER_LAG_S + fade, now))
+                want = None if rgb is None else _hues(*rgb)
+                if want is None or want == last:
+                    self.halt.wait(0.1)
+                    continue
+                if not matter.color_hs(node, *want, fade_s=fade):
+                    misses += 1
+                    if misses >= MATTER_MISSES:
+                        # The bulb stopped answering here. Govee's cloud still
+                        # reaches it, so it takes the picture slowly, like a cloud light.
+                        member["matter"] = None
+                        self._scenes([member])
+                        return
+                    self.halt.wait(0.5)
+                    continue
+                misses, last = 0, want
+                # Nothing more for this bulb until the change is drawn: a
+                # colour sent into a fade cuts it short.
+                busy = now + (fade or MATTER_LAG_S)
+                while mine() and time.time() < busy:
+                    time.sleep(min(0.1, max(0.0, busy - time.time())))
+                busy = max(busy, now + fade + MATTER_LAG_S)
+        finally:
+            # The show let this bulb go. Its last fade ends before anything
+            # else is sent to it (_rest waits for this).
+            time.sleep(max(0.0, min(MATTER_FADE_S + MATTER_LAG_S, busy - time.time())))
 
     def _rest(self, name: str) -> None:
-        """Wait for a Matter bulb's last command to be answered, so nothing
-        of the show lands on top of what comes next."""
+        """Wait for a Matter bulb's last command to be answered and its last
+        fade to end, so nothing of the show lands on top of what comes next
+        and nothing that comes next is lost in a fade."""
         th = self.followers.pop(name, None)
         if th is not None and th is not threading.current_thread():
             # A bulb's answer can take two seconds. On the first real show
@@ -708,10 +718,6 @@ class _Run:
         t = time.time() - self.began
         since, where, old = self.clock
         self.clock = (t, where + (t - since) * old, value)
-
-    def _most(self) -> int:
-        """The most hues a Matter bulb moves in one change at this speed."""
-        return max(MATTER_STEP, math.ceil(MATTER_KEEP_UP * self.clock[2]))
 
     def _colour(self, x: float, y: float, t: float, now: float) -> RGB:
         since, where, pace = self.clock

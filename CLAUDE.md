@@ -261,13 +261,14 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   shows (0.25× to 4×, `wallshow.set_speed`, kept in
   `var/wallshow_speed.json`). Two paces he was given were "too slow". Do
   not pick a pace for him: change what 1× means only if he asks.
-- **A show feeds a lamp bulb plain colours only.** The level once at the
-  start, then colours, no fade, a few hues a change. Four other ways
-  failed: three by his eyes on 2026-10-11 ("sit on one color", "jagged ...
-  flicker"), and a short fade by the bulbs' own read on 2026-10-12 (they
-  fell far behind and dropped the put-back). Play a change on the real
-  lamps from a copy before a push (`design/LAMPS.md`, "How fast a light can
-  follow").
+- **A show feeds a lamp bulb one colour a second, with a fade of one
+  second.** The level goes once at the start. The bulb glides between the
+  colours by itself. Never send a colour before the last fade has had its
+  whole time, and never send a level or a white into a fade: the bulb falls
+  seconds behind or loses the change, and still answers "ok". Five other
+  ways failed (plain steps were "dun dun dun" when fast, 2026-10-12). Play
+  a change on the real lamps from a copy before a push (`design/LAMPS.md`,
+  "How fast a light can follow").
 - **A light on Govee's cloud cannot be sent a picture.** In a show it takes
   one colour about every 8 seconds. Never fix it with faster cloud calls:
   Govee stops answering after ten a minute for a light. No show starts a

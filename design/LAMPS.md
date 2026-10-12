@@ -139,10 +139,9 @@ the light lamps."
 - **`POST /wallshow/speed {speed, room}`** is the call. `GET /wallshow`
   answers with `speed`, `speed_min` and `speed_max`. Aaron may use it too,
   with the rest of the living room remote.
-- **A faster show has bigger steps on the lamps.** A lamp bulb takes about
-  three colours a second at any speed. At 1× a step is about 2 hues (3
-  degrees of the colour wheel). At 4× it is about 8 hues (11 degrees), and
-  the steps can be seen. The strip has no such limit.
+- **The lamps glide at every speed.** A lamp bulb gets one colour a second
+  and fades to it by itself, so a faster show is a faster glide, not bigger
+  hops. See "How fast a light can follow".
 
 ## The rules a show keeps
 
@@ -167,54 +166,71 @@ the light lamps."
 | --- | --- | --- |
 | The local network, a strip | A colour for each piece, 20 times a second | The picture, smooth |
 | The local network, a bulb | A colour 10 times a second | The picture, smooth |
-| Matter (the lamp bulbs) | A new colour about three times a second, no fade, the level once at the start | The picture, in small steps: about 2 hues at speed 1, more when he sets it faster |
+| Matter (the lamp bulbs) | One colour a second, each with a fade of one second, the level once at the start | The picture, as one glide: the bulb draws every shade between two colours by itself |
 | Govee's cloud only (the Arch lamp) | A colour about every 8 seconds | A slow drift |
 
-**How a lamp bulb is fed, and why.** Three ways failed on the real lamps on
-2026-10-11, while every bulb answered "ok" the whole time:
+**How a lamp bulb is fed, and why.** A show sends a lamp bulb its level once
+(100 percent), waits 1.5 seconds, sends one plain colour, and then one
+colour a second, each with a fade of one second (`MATTER_FADE_S`). The bulb
+glides from each colour to the next by itself. No level goes with a colour,
+and a colour goes only when it is new to the bulb.
 
-1. Long fades (2.8 s), a new one every 2.5 s, with a level beside each
-   colour. Chris: "they sit on one color, when i start an animation i dont
-   see it".
-2. Short fades (0.4 s) twice a second, with a level beside the colour now
-   and then. Chris: "jagged, rapid shifts between colors. And the lights
-   kind of flicker a little bit".
-3. The first shows (2026-10-10): short fades back to back, colour and level
+Five other ways failed on the real lamps, while every bulb answered "ok" the
+whole time:
+
+1. The first shows (2026-10-10): short fades back to back, colour and level
    together. Chris: "the colors dont move fluidly".
+2. Long fades (2.8 s), a new one every 2.5 s, with a level beside each
+   colour (2026-10-11). Chris: "they sit on one color, when i start an
+   animation i dont see it".
+3. Short fades (0.4 s) twice a second, with a level beside the colour now
+   and then (2026-10-11). Chris: "jagged, rapid shifts between colors. And
+   the lights kind of flicker a little bit".
+4. Plain colours with no fade, as fast as a bulb answers, which is three a
+   second (2026-10-11 to 2026-10-12). Slow shows passed. With the Speed bar
+   turned up, Chris: "the lights do not transition. They go like dun dun
+   dun. There's no like flow between the colors ... There needs to be more
+   granular changes between the colors."
+5. A fade on each colour, sent faster than the fade is long (0.3 s fades
+   three a second, 0.5 s fades twice a second, 2026-10-12, by the bulbs'
+   own read). Each new colour cuts the fade before it. The bulbs fell 2 to
+   3 seconds behind, and two bulbs lost the colour that put the room back.
 
-4. A short fade on each colour (0.3 s), tried from a copy on 2026-10-12 at
-   speed 4, with no level beside it. Each new colour cut the fade before it
-   off. The bulbs fell up to 68 degrees of colour behind the picture (plain
-   steps: 25 at the worst). Then two bulbs dropped the colour that put the
-   room back. So a fade is not the way to smooth a fast show.
+What works was found the same day with all six bulbs and Govee's read of
+each: a one second fade, once a second. The light was between two of the
+colours it was sent on most reads, it stayed the same distance behind for
+the whole run, and it rested on the last colour. A half second fade every
+0.8 seconds also held, with a short stop after each fade. So the rule is
+that a fade must have its whole time before the next colour goes.
 
-So a show now sends a lamp bulb its level once (100 percent), waits 1.5
-seconds, and then sends plain colours only: no fade, no level, each one
-after the last was answered and no sooner than 0.2 seconds after it. A
-colour goes only when it is new to the bulb. A bulb knows 254 hues, so its
-smallest step is 1.4 degrees of the colour wheel. With six bulbs fed
-together an answer takes about 0.35 seconds, so a bulb gets about three
-colours a second (`MATTER_EVERY_S` and the rest in `homectl/wallshow.py`).
+**A colour is where the picture will be when its fade ends.** A bulb also
+starts a change about half a second after it is sent (`MATTER_LAG_S`). So
+each colour is the picture one and a half seconds ahead, and the bulb is
+with the strip the whole way.
 
-**A bulb is fed the picture 0.6 seconds ahead** (`MATTER_LEAD_S`). A bulb
-shows a colour about that long after it is sent. With a lead of 0.2
-seconds the lamps ran half a second behind the strip, which is 15 degrees
-of colour at speed 4.
+**A bulb that fell behind glides, it does not jump.** An answer can take
+two seconds. The next colour is where the picture is then, and it is a fade
+like any other. So one show also glides into the next.
 
-**A bulb that fell behind is walked, not thrown.** An answer can take most
-of a second, and the picture has moved on by then. The bulb goes at most a
-few hues in one change, the short way round the wheel, until it is where
-the picture is: 3 hues at speed 1, and more in step with the speed
-(`_Run._most`), or a fast show would leave the bulb behind for good. So
-one show also glides into the next.
+**The last fade ends before the room is put back.** A level or a white sent
+into a fade is lost, or it cuts the fade. When a show stops, or he sets a
+lamp by hand, the bulb's last fade is waited out first (`_follow` and
+`_rest`). A stop takes up to a second and a half longer for that.
 
-Played on the real lamps from a copy of this code before each push. On
-2026-10-12 (Sunset, the flow down, each bulb's own read against the
-picture): at speed 1 the bulbs were off by 1.7 degrees of the colour wheel
-in the middle case, and at speed 4 by 2.4. Both lamps were alike and the
-room went back exactly, both times. Chris's eyes so far: a swing of two and
-a half minutes was "too slow" (2026-10-11), a swing of one minute was "Too
-slow still" (2026-10-12), and no word of steps or flicker on either.
+Played on the real lamps from a copy of this code before the push
+(2026-10-12, each bulb's own read against the picture):
+
+| Show and speed | Off the picture, middle case | Worst | Reads between two sent colours |
+| --- | --- | --- | --- |
+| Ocean, 4× | 3 degrees of the colour wheel | 9 | 20 of 38 |
+| Sunset, 4× | 6 | 26 | 20 of 39 |
+| Sunset, 1× | 2 | 9 | 21 of 35 |
+
+The room went back exactly, all three times. A bulb set by hand in the
+middle of Sunset at 4× (green, 60 percent) kept that colour, the other five
+played on, and a stop left it alone. Chris's eyes so far: two paces of the
+old swing were "too slow", and the plain steps were "dun dun dun" when fast.
+He has not yet seen the glide.
 
 Govee's cloud stops answering a light that gets more than ten changes a
 minute, and all cloud calls together are capped at 10,000 a day. So a picture
@@ -482,7 +498,7 @@ The simulated room has the six bulbs whether or not the Govee account does.
 - **Light sync into the lamps.** The animation on the TV reaches the strip.
   It could reach the lamps too, as two columns beside the screen.
 - **Things to judge by eye** on the real lamps: each show's colours, the
-  flow down the lamp, and where on the Speed bar the steps begin to show.
+  flow down the lamp, and whether the glide is smooth at the fast end.
 - **The Speed bar on the living room TV's Lamps menu.** It is on the phone
   only.
 - **A look costs about four cloud calls for each bulb** (a read, on, level,
