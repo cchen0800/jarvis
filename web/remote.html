@@ -365,6 +365,10 @@
     <div class="shows-block" id="shows-block" hidden>
       <span class="sub">Shows</span>
       <div id="shows" class="shows" role="group" aria-label="Shows"></div>
+      <!-- How fast the shows move. The middle is the plain pace, and a show
+           that is playing takes a new speed while the finger moves. -->
+      <div class="lp-label"><span class="sub">Speed</span><span class="sub" id="show-speed-text"></span></div>
+      <div id="show-speed" class="track lp-level" role="slider" tabindex="0" aria-label="Show speed" aria-valuemin="0" aria-valuemax="100"><i class="fill"></i><i class="knob"></i></div>
       <p id="shows-note" class="note" role="status" hidden></p>
     </div>
     <!-- The two floor lamps have a screen of their own (the Lamps dialog

@@ -22,21 +22,17 @@ How fast each light can follow:
 - A strip on the local network takes a colour per piece twenty times a second
   (homectl/strip.py, the "razer" stream).
 - A bulb on the local network takes ten colours a second.
-- A bulb paired over Matter (homectl/matter.py) takes a colour and a level
-  about three times a second and fades between them by itself. It follows
-  the picture, a little softer and about half a second behind. The six lamp
-  bulbs are such lights since 2026-10-10. A bulb is sent one change at a
-  time and the next only after it answers: sent faster, it stops answering.
+- A bulb paired over Matter (homectl/matter.py) takes about three plain
+  colours a second, one at a time, the next only after it answers: sent
+  faster, it stops answering. The six lamp bulbs are such lights since
+  2026-10-10 (they have no LAN Control). See MATTER_EVERY_S below.
 - A light that only answers through Govee's cloud cannot be sent a picture:
   Govee stops answering a light that gets more than ten changes a minute,
-  and every cloud call comes out of the day's 10,000. Such a light plays its
-  own moving scene instead (every Govee bulb has "Aurora", "Fire" and sixty
-  more built in). One call starts it and the bulb then moves by itself. Each
-  bulb moves alone, so the lamps wear the show's colours and motion and are
-  not one picture with the strip. The six lamp bulbs (H600B) are such
-  lights: on 2026-10-10 none of them answered on the local network.
-- A cloud light whose model has no scene for the show takes one colour of
+  and every cloud call comes out of the day's 10,000. It takes one colour of
   the picture every eight seconds or so. It drifts. The status names it.
+
+How fast a show moves is his: a slider on the phone (speed, set_speed). A
+show that is playing takes a new speed at once.
 
 The rules every borrower of the lights keeps (lightshow.py, fxlights.py):
 
@@ -44,8 +40,8 @@ The rules every borrower of the lights keeps (lightshow.py, fxlights.py):
 - A light Chris sets by hand in the middle is his. It takes no more of the
   show and is not "put back" over what he chose.
 - A show has an end: two hours unless he says, eight at most.
-- Nothing flashes fast. The quickest change is a colour hop every half
-  second (Party) and a lightning stroke every few seconds (Storm).
+- Nothing flashes. A show is one row of close colours that flows down the
+  lamps, at one brightness.
 - A show that died with the server (a deploy restarts it) is not left on the
   wall: the look from before is kept in var/wallshow.json and put back when
   the server starts.
@@ -75,13 +71,19 @@ CLOUD_FLOOR = 1500      # cloud calls left today below which a show spends no mo
 #   other. Every show before this one sent the two together.
 # - A fade that is replaced before its end: Chris saw the lamps "sit on one
 #   color" for a whole show, while the bulbs reported a colour that moved.
+# - A short fade on each colour (0.3 s, tried on the real lamps at the top
+#   speed on 2026-10-12): the next colour cuts the fade off, the bulb falls
+#   up to 68 degrees of colour behind the picture, and two bulbs then dropped
+#   the colour that put the room back. Plain steps stayed within 25.
 # So a show sets the level once, waits, and then sends colours only. A bulb
 # knows 254 hues, so the smallest step it can take is 1.4 degrees of the
-# colour wheel. A show moves slowly enough that most steps are that one, and
-# none is more than two.
+# colour wheel. Six bulbs together take about three colours a second each
+# (an answer takes 0.35 s), so the faster he sets a show, the bigger each
+# step is: about 2 hues at speed 1 and about 8 at speed 4.
 MATTER_EVERY_S = 0.2    # a Matter bulb gets its next colour no sooner than this after the last, and never before its answer
-MATTER_LEAD_S = 0.2     # the colour is the picture this far ahead: its answer takes about that long
-MATTER_STEP = 2         # the most hues a bulb moves in one change: one that fell behind catches up, it does not jump
+MATTER_LEAD_S = 0.6     # the colour is the picture this far ahead: a bulb shows a colour about that long after it is sent
+MATTER_STEP = 2         # a bulb that fell behind catches up this many hues a change, at the least: it does not jump
+MATTER_KEEP_UP = 3.0    # at speed 1 the fastest show needs this many hues a change; a faster show is allowed more (_Run._most)
 MATTER_LEVEL = 100      # every lamp bulb holds this level for the whole show
 MATTER_SETTLE_S = 1.5   # after the level, this long before the first colour
 MATTER_MISSES = 4       # this many commands with no answer, and the bulb goes back to the cloud
@@ -91,6 +93,10 @@ DEFAULT_MIN, MIN_MIN, MAX_MIN = 120.0, 0.05, 480.0
 DEFAULT = "aurora"
 CENTRE = (0.5, 0.5)     # a light with no known place takes the middle of the picture
 SAVED_FILE = config.APP_DIR / "var" / "wallshow.json"
+# How fast the shows move, by room. Chris, 2026-10-12: "Put a slider so I can
+# adjust the speed in the app". 1 is the pace a show is written for.
+SPEED_FILE = config.APP_DIR / "var" / "wallshow_speed.json"
+SPEED_MIN, SPEED_MAX, SPEED_DEFAULT = 0.25, 4.0, 1.0
 
 RGB = tuple[float, float, float]
 
@@ -132,29 +138,31 @@ def _mix(a: RGB, b: RGB, f: float) -> RGB:
 # well".
 #
 # So a show is a short row of colours that sit next to each other (never the
-# whole rainbow), laid down each lamp from top to bottom. The row slides up
-# the lamp and back down, slowly, so a bulb passes from one colour to its
-# neighbour and never jumps. Both lamps wear the same thing, and the strip
-# behind the TV takes the same row at the same height, so the wall is one
-# picture. Brightness only breathes a little. Nothing flashes.
+# whole rainbow), laid down each lamp from top to bottom. Both lamps wear the
+# same thing, and the strip behind the TV takes the same row at the same
+# height, so the wall is one picture. Brightness never changes. Nothing
+# flashes.
+#
+# The row flows one way: down. Chris, 2026-10-12, of a row that slid up and
+# came back in a minute: "Too slow still", and "adjust it more so that the
+# transition goes up to down for each lamp". So a colour comes in at a lamp's
+# top bulb, reaches the middle bulb a few seconds later and then the bottom
+# one. A swing that turned round read as three bulbs changing together.
 
-SWING_S = 60.0          # the row slides up a lamp and back down in this long
-EVEN = 0.92             # how even the slide is: 0 is a plain sine, near 1 is a steady pace with a quick turn
-DRIFT = 1 / 900.0       # and creeps on by this much a second, so no evening repeats
-REACH = 0.3             # how far up and down the row slides, in rows
+PASS_S = 8.0            # at speed 1, a colour takes this long from a lamp's top bulb to its bottom one
 SPAN = 0.42             # how much of the row one lamp wears, top to bottom
 
 
 def _blend(stops: tuple[RGB, ...], u: float) -> RGB:
     """A place along a row of colours that runs out and back again, so u can
-    keep growing and never meets a seam. Plain mixing: the colours are
-    neighbours, so halfway between two of them is a colour too."""
+    keep growing (or falling) and never meets a seam. Plain mixing at a
+    steady pace: the colours are neighbours, so halfway between two of them
+    is a colour too, and a bulb is asked for steps of one size."""
     n = len(stops) - 1
     pos = (u % 2.0)
     pos = (2.0 - pos if pos > 1.0 else pos) * n
     i = min(int(pos), n - 1)
-    f = pos - i
-    return _mix(stops[i], stops[i + 1], f * f * (3 - 2 * f))
+    return _mix(stops[i], stops[i + 1], pos - i)
 
 
 def _full(colour: RGB) -> RGB:
@@ -165,24 +173,17 @@ def _full(colour: RGB) -> RGB:
     return colour if top <= 0 else (colour[0] / top, colour[1] / top, colour[2] / top)
 
 
-def _slide(p: float) -> float:
-    """Up and back between -1 and 1, once for each whole number of p. A
-    plain sine spends its time at the two ends and hurries through the
-    middle, and a lamp bulb draws a hurry as bigger steps. This keeps a
-    steadier pace and still turns softly."""
-    return math.asin(EVEN * math.sin(2 * math.pi * p)) / math.asin(EVEN)
-
-
-def flow(*codes: str, swing: float = SWING_S):
-    """A show: these colours, top to bottom, sliding up and down the lamps."""
+def flow(*codes: str, pace: float = 1.0):
+    """A show: these colours, top to bottom, flowing down the lamps. `pace`
+    is for a show that is slower by nature (a candle)."""
     stops = tuple(_full(_c(code)) for code in codes)
+    rate = pace * SPAN / PASS_S         # rows of colour a second
 
     def picture(x: float, y: float, t: float) -> RGB:
         # How far a place is from the middle of the TV, so the two lamps
         # match and the strip's ends lean toward them.
         side = abs(x - 0.48)
-        u = (y - 0.3) * SPAN + REACH * _slide(t / swing) + t * DRIFT + 0.03 * side
-        return _full(_blend(stops, u))
+        return _full(_blend(stops, (y - 0.3) * SPAN - t * rate + 0.03 * side))
 
     return picture
 
@@ -192,8 +193,8 @@ def flow(*codes: str, swing: float = SWING_S):
 # Govee's cloud. No show has one now: Govee's scenes move in their own way
 # and flash, which is what he asked to be rid of. A cloud light takes the
 # row's colour slowly instead.
-def _show(label: str, *codes: str, swing: float = SWING_S) -> dict:
-    return {"fn": flow(*codes, swing=swing), "label": label, "scene": None,
+def _show(label: str, *codes: str, pace: float = 1.0) -> dict:
+    return {"fn": flow(*codes, pace=pace), "label": label, "scene": None, "pace": pace,
             "colours": (codes[0], codes[len(codes) // 2], codes[-1])}
 
 
@@ -206,7 +207,7 @@ SHOWS: dict[str, dict] = {
     "rose":    _show("Rose", "e6327a", "ff6496", "ffa0aa", "ffc8a0"),
     "forest":  _show("Forest", "0fb464", "3cc85a", "a0dc50", "e6d25a"),
     "glacier": _show("Glacier", "2864ff", "5ab4ff", "a0e6ff", "dcd2ff"),
-    "candle":  _show("Candle", "ff6a1e", "ff9a45", "ffc27a", "ffdcaa", swing=80.0),
+    "candle":  _show("Candle", "ff6a1e", "ff9a45", "ffc27a", "ffdcaa", pace=0.75),
 }
 # The shows these replaced, by the name someone may still say.
 OLD_NAMES = {"lava": "ember", "fire": "candle", "neon": "dusk", "rainbow": "aurora",
@@ -246,6 +247,53 @@ def _room(room: str | None) -> str:
     if where not in rooms():
         raise ValueError(f"There are no lamps for a light show in the {where}.")
     return where
+
+
+def _pace(value) -> float:
+    """A speed as a show takes it: a number between the slowest and the
+    fastest. Anything else is the plain pace."""
+    try:
+        pace = float(value)
+    except (TypeError, ValueError):
+        return SPEED_DEFAULT
+    if not math.isfinite(pace):
+        return SPEED_DEFAULT
+    return round(max(SPEED_MIN, min(SPEED_MAX, pace)), 3)
+
+
+def speed(room: str | None = None) -> float:
+    """How fast the shows move in this room. He sets it on the phone and it
+    stays, for every show, until he moves it again."""
+    try:
+        kept = json.loads(SPEED_FILE.read_text())
+    except (OSError, ValueError):
+        return SPEED_DEFAULT
+    value = kept.get(_room(room)) if isinstance(kept, dict) else None
+    return SPEED_DEFAULT if value is None else _pace(value)
+
+
+def set_speed(value, room: str | None = None) -> dict:
+    """Keep a new speed for the room. A show that is playing takes it at
+    once, from the place in the picture where it is: nothing jumps."""
+    where, pace = _room(room), _pace(value)
+    try:
+        try:
+            kept = json.loads(SPEED_FILE.read_text())
+        except (OSError, ValueError):
+            kept = {}
+        kept = kept if isinstance(kept, dict) else {}
+        kept[where] = pace
+        SPEED_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = SPEED_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(kept))
+        tmp.replace(SPEED_FILE)
+    except OSError:
+        pass
+    with _lock:
+        run = _runs.get(where)
+    if run is not None and run.thread.is_alive() and not run.halt.is_set():
+        run.pace(pace)
+    return status(where)
 
 
 def _seconds(minutes) -> float:
@@ -465,6 +513,9 @@ class _Run:
         self.away: set[str] = set()             # cloud lights Govee says are off the Wi-Fi
         self.began = self.switched = time.time()
         self.until = self.began + seconds
+        # Where the picture is: (seconds into the show when the speed was
+        # last set, the picture's own time at that moment, the speed).
+        self.clock = (0.0, 0.0, speed(room))
         self.frames = 0
         self.cloud_note: str | None = None
         self.thread = threading.Thread(target=self._play, daemon=True,
@@ -520,7 +571,7 @@ class _Run:
         """Feed one Matter bulb the picture. The level once, a wait, then
         colours only: each one plain, each one after the last was answered.
         A colour is sent only when it is a new one to the bulb, and never
-        more than MATTER_STEP hues from the last, so a bulb that answered
+        more than a few hues from the last (_most), so a bulb that answered
         late catches up in small steps."""
         node, name = member["matter"], member["name"]
         last, misses = None, 0
@@ -539,7 +590,7 @@ class _Run:
             if want is None or want == last:
                 self.halt.wait(0.1)
                 continue
-            step = want if last is None else _toward(last, want)
+            step = want if last is None else _toward(last, want, self._most())
             if matter.color_hs(node, *step):
                 misses, last = 0, step
                 self.halt.wait(max(0.0, MATTER_EVERY_S - (time.time() - now)))
@@ -652,12 +703,24 @@ class _Run:
                     self.live.append(m)
 
     # -- the picture
+    def pace(self, value: float) -> None:
+        """A new speed, from now on. The picture goes on from where it is."""
+        t = time.time() - self.began
+        since, where, old = self.clock
+        self.clock = (t, where + (t - since) * old, value)
+
+    def _most(self) -> int:
+        """The most hues a Matter bulb moves in one change at this speed."""
+        return max(MATTER_STEP, math.ceil(MATTER_KEEP_UP * self.clock[2]))
+
     def _colour(self, x: float, y: float, t: float, now: float) -> RGB:
-        colour = self.fn(x, y, t)
+        since, where, pace = self.clock
+        at = where + (t - since) * pace     # the picture's own time: it runs at his speed
+        colour = self.fn(x, y, at)
         if self.was is not None:
             f = (now - self.switched) / CROSS_S
             if f < 1.0:
-                colour = _mix(self.was(x, y, t), colour, f)
+                colour = _mix(self.was(x, y, at), colour, f)
             else:
                 self.was = None
         if t < FADE_IN_S:
@@ -776,10 +839,13 @@ class _Run:
                                     "frames": self.frames}
 
 
-def start(show: str | None = None, room: str | None = None, minutes=None) -> dict:
+def start(show: str | None = None, room: str | None = None, minutes=None, speed=None) -> dict:
     """Put a show on. A show already playing in the room fades into the new
-    one, and the room still goes back to how it looked before the first."""
+    one, and the room still goes back to how it looked before the first.
+    `speed` sets the room's speed too, as set_speed does."""
     name, where, secs = pick(show), _room(room), _seconds(minutes)
+    if speed not in (None, ""):
+        set_speed(speed, where)
     with _lock:
         run = _runs.get(where)
     if run is not None and run.thread.is_alive() and not run.halt.is_set():
@@ -830,7 +896,8 @@ def status(room: str | None = None) -> dict:
     with _lock:
         run = _runs.get(where)
     out: dict = {"ok": True, "room": where, "shows": catalogue(), "running": False,
-                 "show": None}
+                 "show": None, "speed": speed(where), "speed_min": SPEED_MIN,
+                 "speed_max": SPEED_MAX}
     if run is not None and run.thread.is_alive() and not run.halt.is_set():
         members = run.cast
         out.update(running=True, show=run.name, label=SHOWS[run.name]["label"],

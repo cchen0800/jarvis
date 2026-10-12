@@ -240,6 +240,7 @@ REMOTE_PATHS = frozenset({
     "/feeder", "/feeder/history",
     "/fx", "/fx/stop", "/intercom",   # to the living room TV only
     "/wallshow", "/wallshow/stop",    # a light show on the living room wall
+    "/wallshow/speed",                # and how fast it moves
     # Themes for the two floor lamps. They hold living room bulbs only.
     "/lamps/themes", "/lamps/themes/save", "/lamps/themes/apply", "/lamps/themes/delete",
     "/photo",                 # a wallpaper's colours; the photo hosts only
@@ -6940,11 +6941,21 @@ def _wallshow_status(room: str | None) -> dict:
                 "running": False, "show": None, "lights": [], "slow": []}
 
 
+def _wallshow_speed(b: dict) -> dict:
+    """POST /wallshow/speed {speed, room}: how fast the room's shows move.
+    The phone's slider sends it. A show that is playing takes it at once."""
+    return wallshow.set_speed(b.get("speed"), b.get("room"))
+
+
 def _wallshow(b: dict) -> dict:
-    """POST /wallshow {show, room, minutes}: a light show on the living room
-    wall (homectl/wallshow.py). {action: "stop"} ends it."""
-    if (b.get("action") or "").lower() == "stop":
+    """POST /wallshow {show, room, minutes, speed}: a light show on the
+    living room wall (homectl/wallshow.py). {action: "stop"} ends it, and
+    {action: "speed", speed} only sets how fast the shows move."""
+    action = (b.get("action") or "").lower()
+    if action == "stop":
         return wallshow.stop(b.get("room"))
+    if action == "speed":
+        return _wallshow_speed(b)
     # An effect's light pattern puts the room back when it ends, which would
     # land on top of the show. End it first; this answers at once when none
     # is playing.
@@ -6953,7 +6964,7 @@ def _wallshow(b: dict) -> dict:
     except Exception:
         pass
     return wallshow.start(b.get("show") or b.get("name"), room=b.get("room"),
-                          minutes=b.get("minutes"))
+                          minutes=b.get("minutes"), speed=b.get("speed"))
 
 
 def _fx_action(b: dict | None = None) -> dict:
@@ -7288,6 +7299,7 @@ ROUTES = {
         "/lightshow/stop": lambda q, b: lightshow.stop(),
         "/wallshow": lambda q, b: _wallshow(b),
         "/wallshow/stop": lambda q, b: wallshow.stop(b.get("room")),
+        "/wallshow/speed": lambda q, b: _wallshow_speed(b),
         "/lamps/themes/save": lambda q, b: lampthemes.save(b.get("label") or b.get("name") or ""),
         "/lamps/themes/apply": lambda q, b: lampthemes.apply(b.get("name") or ""),
         "/lamps/themes/delete": lambda q, b: lampthemes.delete(b.get("name") or ""),

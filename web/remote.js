@@ -3583,6 +3583,68 @@
     if (away.length) lines.push(away.join(', ') + (away.length > 1 ? ' are' : ' is') + ' off the Wi-Fi.');
     $('#shows-note').hidden = !lines.length;
     $('#shows-note').textContent = lines.join(' ');
+    if (!speedHeld) drawSpeed(s.shows.speed || 1);
+  }
+  // How fast the shows move (Chris, 2026-10-12: "Put a slider so I can
+  // adjust the speed in the app"). The bar runs from the slowest to the
+  // fastest the server allows, and each step along it is the same share
+  // faster, so the middle is the plain pace (1×). The room keeps the speed
+  // for every show, and a show that is playing takes it at once.
+  const speedBar = $('#show-speed');
+  let speedHeld = false, speedBusy = false, speedNext = null;
+  const speedEnds = () => { const w = here().shows || {}; return [w.speed_min || .25, w.speed_max || 4]; };
+  const speedAt = f => {
+    const [lo, hi] = speedEnds(), v = lo * Math.pow(hi / lo, Math.max(0, Math.min(1, f)));
+    if (Math.abs(Math.log(v)) < .06) return 1;      // the plain pace is easy to land on
+    return v < 1 ? Math.round(v * 20) / 20 : Math.round(v * 10) / 10;
+  };
+  const speedPlace = v => { const [lo, hi] = speedEnds(); return Math.max(0, Math.min(1, Math.log(v / lo) / Math.log(hi / lo))); };
+  function drawSpeed(v) {
+    const f = speedPlace(v);
+    speedBar.style.setProperty('--f', String(f));
+    speedBar.setAttribute('aria-valuenow', String(Math.round(f * 100)));
+    speedBar.setAttribute('aria-valuetext', v + '×');
+    speedBar.dataset.speed = String(v);
+    $('#show-speed-text').textContent = v + '×';
+  }
+  // One request at a time, and the last place the finger was always goes.
+  async function sendSpeed(r, v) {
+    if (speedBusy) { speedNext = v; return; }
+    speedBusy = true;
+    try {
+      const out = await call('/wallshow/speed', {room: r.lights, speed: v}, {timeout: 15000});
+      if (out && out.shows) st[r.key].shows = out;
+    } catch (e) { say(e.message, true); }
+    finally {
+      speedBusy = false;
+      if (speedNext !== null) { const next = speedNext; speedNext = null; sendSpeed(r, next); }
+    }
+  }
+  {
+    let id = null;
+    const at = e => { const box = speedBar.getBoundingClientRect(); return speedAt((e.clientX - box.left) / box.width); };
+    const go = e => { const v = at(e); if (String(v) === speedBar.dataset.speed) return; drawSpeed(v); sendSpeed(room, v); };
+    speedBar.addEventListener('pointerdown', e => {
+      if (id !== null) return;
+      id = e.pointerId; speedHeld = true; speedBar.classList.add('dragging');
+      try { speedBar.setPointerCapture?.(id); } catch { /* a pointer that is already gone */ }
+      go(e);
+    });
+    speedBar.addEventListener('pointermove', e => { if (e.pointerId === id) go(e); });
+    const end = e => {
+      if (e.pointerId !== id) return;
+      id = null; speedHeld = false; speedBar.classList.remove('dragging');
+      haptic();
+    };
+    speedBar.addEventListener('pointerup', end);
+    speedBar.addEventListener('pointercancel', end);
+    speedBar.addEventListener('keydown', e => {
+      const way = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1}[e.key];
+      if (!way) return;
+      e.preventDefault();
+      const v = speedAt(speedPlace(Number(speedBar.dataset.speed) || 1) + way * .05);
+      drawSpeed(v); sendSpeed(room, v);
+    });
   }
   async function runShow(w, tile) {
     haptic();

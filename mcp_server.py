@@ -744,19 +744,23 @@ def light_show(show: str = "", seconds: int = 0, stop: bool = False) -> str:
 
 
 @mcp.tool()
-def wall_show(show: str = "", minutes: int = 0, stop: bool = False) -> str:
+def wall_show(show: str = "", minutes: int = 0, stop: bool = False, speed: float = 0) -> str:
     """A light show on the living room wall, or stop one: the two floor lamps
     beside the TV and the strip behind it play one moving picture. It runs
     for two hours (or `minutes`, up to 480), then the lights go back to how
     they were; a look, "all off" or a light set by hand ends it sooner. The
     TV itself is not touched. Shows: aurora (default), sunset, ocean, ember,
-    dusk, rose, forest, glacier, candle. Each is a slow gradient that slides
-    up and down the lamps; none flashes. The answer names any light that only
-    follows slowly (`slow`)."""
+    dusk, rose, forest, glacier, candle. Each is a gradient that flows down
+    the lamps, top bulb to bottom bulb; none flashes. `speed` sets how fast
+    the shows move, 0.25 (slow) to 4 (fast), 1 is the plain pace; with no
+    `show` it only changes the speed, also of a show that is playing. The
+    answer names any light that only follows slowly (`slow`)."""
     if stop:
         return _homectl_post("/wallshow/stop", {"room": "living room"}, timeout=15)
+    if speed and not show:
+        return _homectl_post("/wallshow/speed", {"room": "living room", "speed": speed}, timeout=15)
     return _homectl_post("/wallshow", {"show": show or "", "room": "living room",
-                                       "minutes": minutes or None}, timeout=15)
+                                       "minutes": minutes or None, "speed": speed or None}, timeout=15)
 
 
 @mcp.tool()

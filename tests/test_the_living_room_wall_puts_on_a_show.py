@@ -15,6 +15,7 @@ wires, because the first real bulb arrives after this was written.
 from __future__ import annotations
 
 import json
+import math
 import tempfile
 import time
 import unittest
@@ -48,6 +49,7 @@ class _Wall(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         for p in (mock.patch.object(wallshow, "SAVED_FILE", Path(folder.name) / "wallshow.json"),
+                  mock.patch.object(wallshow, "SPEED_FILE", Path(folder.name) / "wallshow_speed.json"),
                   mock.patch.object(presets, "STORE", Path(folder.name) / "presets.json")):
             p.start()
             self.addCleanup(p.stop)
@@ -279,17 +281,23 @@ class ThePicturesTests(unittest.TestCase):
                 self.assertLess(self.turn(top, middle), 0.2, (name, t))
                 self.assertLess(self.turn(middle, bottom), 0.2, (name, t))
 
-    def test_the_colours_shift_up_and_down_each_lamp(self) -> None:
-        """What the top bulb wears now, the middle bulb wears a little later
-        or wore a little before: the row of colours slides along the lamp."""
-        for name in wallshow.SHOWS:
-            moved = [self.apart(wallshow.picture(name, t)[LEFT[0]], wallshow.picture(name, t + 40)[LEFT[0]]) for t in self.TIMES]
-            self.assertGreater(max(moved), 25, name)
-            met = 0
-            for t in self.TIMES[::6]:
-                top = wallshow.picture(name, t)[LEFT[0]]
-                met += any(self.apart(top, wallshow.picture(name, t + dt)[LEFT[1]]) < 24 for dt in range(-130, 131, 5))
-            self.assertGreater(met / len(self.TIMES[::6]), 0.5, name)
+    def test_the_colours_flow_down_each_lamp(self) -> None:
+        """Chris, 2026-10-12: "adjust it more so that the transition goes up
+        to down for each lamp". What the top bulb wears now, the middle bulb
+        wears a few seconds later and the bottom bulb after that. It never
+        goes the other way."""
+        for name, spec in wallshow.SHOWS.items():
+            fn = spec["fn"]
+            # How long a colour takes from one bulb to the next.
+            gap = wallshow.PASS_S / 2 / spec["pace"]
+            self.assertGreater(gap, 2.0, name)
+            self.assertLess(gap, 8.0, name + ": slow enough to follow, quick enough to see")
+            for t in self.TIMES:
+                top = fn(-0.5, 0.3, t)
+                for y, later in ((0.8, gap), (1.3, 2 * gap)):
+                    self.assertLess(max(abs(a - b) for a, b in zip(top, fn(-0.5, y, t + later))), 0.03, (name, t, y))
+            moved = [self.apart(wallshow.picture(name, t)[LEFT[0]], wallshow.picture(name, t + 2 * gap)[LEFT[0]]) for t in self.TIMES]
+            self.assertGreater(max(moved), 25, name + ": the top bulb does not keep its colour")
 
     def test_nothing_jumps(self) -> None:
         """Fluid: in a tenth of a second no light changes by more than a hair,
@@ -300,8 +308,8 @@ class ThePicturesTests(unittest.TestCase):
                 for i in range(1200):
                     t = i * 0.1
                     now = spec["fn"](x, y, t)
-                    self.assertLess(max(abs(a - b) for a, b in zip(now, spec["fn"](x, y, t + 0.1))), 0.012, (name, x, y, t))
-                    self.assertLess(max(abs(a - b) for a, b in zip(now, spec["fn"](x, y, t + 2.0))), 0.22, (name, x, y, t))
+                    self.assertLess(max(abs(a - b) for a, b in zip(now, spec["fn"](x, y, t + 0.1))), 0.02, (name, x, y, t))
+                    self.assertLess(max(abs(a - b) for a, b in zip(now, spec["fn"](x, y, t + 2.0))), 0.3, (name, x, y, t))
 
     def test_no_show_is_the_whole_rainbow(self) -> None:
         """A show keeps to colours that sit beside each other. Red, green and
@@ -385,6 +393,7 @@ class _Wires(unittest.TestCase):
             self.wire[key] = p.start()
             self.addCleanup(p.stop)
         for target, attr, value in ((wallshow, "SAVED_FILE", Path(folder.name) / "wallshow.json"),
+                                    (wallshow, "SPEED_FILE", Path(folder.name) / "wallshow_speed.json"),
                                     (wallshow, "FADE_IN_S", 0.0), (strip, "BRIGHTNESS", 100)):
             p = mock.patch.object(target, attr, value)
             p.start()
@@ -661,8 +670,8 @@ class ABulbPairedOverMatterTests(_Wires):
 
     def test_a_bulb_that_fell_behind_catches_up_in_small_steps(self) -> None:
         """A bulb's answer can take most of a second (seen 0.9 s). The
-        picture has moved on by then. The bulb is walked there, at most
-        MATTER_STEP hues a change, and never thrown there in one jump."""
+        picture has moved on by then. The bulb is walked there, a few hues
+        a change, and never thrown there in one jump."""
         leap = {"fn": lambda x, y, t: (1.0, 0.0, 0.0) if t < 0.3 else (0.0, 0.0, 1.0), "label": "Leap", "colours": ("ff0000",) * 3}
         with mock.patch.dict(wallshow.SHOWS, {"leap": leap}), mock.patch.object(wallshow, "MATTER_EVERY_S", 0.02), \
                 mock.patch.object(wallshow, "MATTER_LEAD_S", 0.0), mock.patch.object(wallshow, "FADE_IN_S", 0.0):
@@ -671,7 +680,7 @@ class ABulbPairedOverMatterTests(_Wires):
         self.assertEqual(hues[0], 0)
         self.assertGreater(len(hues), 5)
         turns = [min(abs(b - a), 254 - abs(b - a)) for a, b in zip(hues, hues[1:])]
-        self.assertLessEqual(max(turns), wallshow.MATTER_STEP)
+        self.assertLessEqual(max(turns), math.ceil(wallshow.MATTER_KEEP_UP))
         self.assertGreater(hues[-1], 200, "and it goes the short way round, from red back through pink to blue")
 
     def test_the_way_to_a_far_colour(self) -> None:
@@ -689,16 +698,14 @@ class ABulbPairedOverMatterTests(_Wires):
                 for x, y in ((-0.5, 0.3), (1.46, 1.3), (0.5, 0.5)):
                     self.assertAlmostEqual(max(spec["fn"](x, y, i * 0.7)), 1.0, places=6, msg=name)
 
-    def test_a_show_moves_in_the_smallest_steps_a_bulb_can_take(self) -> None:
+    def test_a_show_moves_in_small_steps_at_the_plain_speed(self) -> None:
         """One step of hue is 1.4 degrees. Sampled the way a bulb is fed
-        (about three colours a second), a show mostly asks for one step at
-        a time and almost never for more than two.
-
-        The pace is Chris's, 2026-10-11: a swing of 150 s was "too slow".
-        A swing of 48 s on a plain sine asked for up to four steps at once."""
+        (about three colours a second), a show at speed 1 asks for one to
+        three steps at a time, and the cap lets the bulb take them."""
         from homectl import matter
+        cap = math.ceil(wallshow.MATTER_KEEP_UP)
         for name, spec in wallshow.SHOWS.items():
-            steps = two = more = 0
+            steps = over = far = 0
             for y in (0.3, 0.8, 1.3):
                 last, t = None, 0.0
                 while t < 400:
@@ -707,20 +714,33 @@ class ABulbPairedOverMatterTests(_Wires):
                     if last is not None and now != last:
                         turn = min(abs(now[0] - last[0]), 254 - abs(now[0] - last[0]))
                         steps += 1
-                        two += turn > 1
-                        more += turn > 2
+                        over += turn > cap
+                        # A colour near white has no hue to speak of: a big
+                        # turn of hue there is not seen.
+                        far += turn > cap + 1 and now[1] > 80
                     last = now
-                    t += 0.33
+                    t += 0.35
             self.assertGreater(steps, 100, name + " moves")
-            self.assertLess(two / steps, 0.2, name)
-            self.assertLess(more / steps, 0.01, name + ": almost never more than two")
-            self.assertLess(steps / (3 * 400), 3.0, name + ": fewer than three colours a second for a bulb")
+            self.assertLess(over / steps, 0.08, name)
+            self.assertEqual(far, 0, name + ": never a big step in a strong colour")
 
     def test_a_show_is_not_too_slow_to_see(self) -> None:
-        """Chris, 2026-10-11, of a swing of two and a half minutes: "too
-        slow". A lamp's colours go up and come back in about a minute."""
-        self.assertLessEqual(wallshow.SWING_S, 75)
-        self.assertGreaterEqual(wallshow.SWING_S, 50)
+        """Chris: a swing of two and a half minutes was "too slow"
+        (2026-10-11), and a swing of a minute, 21 s from a lamp's top bulb
+        to its bottom one, was "Too slow still" (2026-10-12)."""
+        self.assertLessEqual(wallshow.PASS_S, 12)
+        self.assertGreaterEqual(wallshow.PASS_S, 5)
+
+    def test_a_faster_show_lets_a_bulb_take_bigger_steps(self) -> None:
+        """A bulb takes about three colours a second at any speed. A show
+        four times as fast needs steps four times as big, or the bulb falls
+        behind and never reaches the far colours."""
+        run = wallshow._Run(LIVING, "sunset", 60.0)
+        caps = []
+        for pace in (0.25, 1.0, 2.0, 4.0):
+            run.pace(pace)
+            caps.append(run._most())
+        self.assertEqual(caps, [wallshow.MATTER_STEP, 3, 6, 12])
 
     def test_the_status_does_not_call_it_slow(self) -> None:
         run = wallshow._Run(LIVING, "ocean", 60.0)
@@ -821,6 +841,90 @@ class AfterASceneTests(unittest.TestCase):
         self.wire["control"].assert_not_called()
 
 
+class HowFastItMovesTests(_Wall):
+    """Chris, 2026-10-12, of a show that went up a lamp and back in a
+    minute: "Too slow still. Put a slider so I can adjust the speed in the
+    app for the light lamps." """
+
+    def test_the_plain_speed_is_one(self) -> None:
+        self.assertEqual(wallshow.speed(LIVING), 1.0)
+        got = wallshow.status(LIVING)
+        self.assertEqual((got["speed"], got["speed_min"], got["speed_max"]), (1.0, wallshow.SPEED_MIN, wallshow.SPEED_MAX))
+
+    def test_the_speed_he_sets_is_kept(self) -> None:
+        """For the room and for every show, until he moves it again. It is
+        on disk, so a deploy does not forget it."""
+        self.assertEqual(wallshow.set_speed(2.5, LIVING)["speed"], 2.5)
+        self.assertEqual(wallshow.speed(), 2.5)
+        self.assertEqual(json.loads(wallshow.SPEED_FILE.read_text()), {LIVING: 2.5})
+        wallshow.start("ocean")
+        self.assertEqual(wallshow._runs[LIVING].clock[2], 2.5)
+        wallshow.start("rose")
+        self.assertEqual(wallshow.status()["speed"], 2.5)
+
+    def test_a_speed_out_of_range_is_brought_in(self) -> None:
+        self.assertEqual(wallshow.set_speed(99)["speed"], wallshow.SPEED_MAX)
+        self.assertEqual(wallshow.set_speed(0)["speed"], wallshow.SPEED_MIN)
+        self.assertEqual(wallshow.set_speed("fast")["speed"], 1.0)
+        self.assertEqual(wallshow.set_speed(float("nan"))["speed"], 1.0)
+        with self.assertRaises(ValueError):
+            wallshow.set_speed(2, "bedroom")
+
+    def test_a_file_that_is_not_a_speed_is_the_plain_speed(self) -> None:
+        wallshow.SPEED_FILE.write_text("not json")
+        self.assertEqual(wallshow.speed(), 1.0)
+        wallshow.SPEED_FILE.write_text(json.dumps({LIVING: "quick"}))
+        self.assertEqual(wallshow.speed(), 1.0)
+
+    def test_a_show_that_is_playing_takes_the_new_speed_and_nothing_jumps(self) -> None:
+        """The picture goes on from where it is, at the new pace."""
+        wallshow.start("sunset")
+        run = wallshow._runs[LIVING]
+        spot = (-0.5, 0.3)
+        with mock.patch.object(wallshow, "FADE_IN_S", 0.0):
+            t = time.time() - run.began
+            before = run._colour(*spot, t, time.time())
+            wallshow.set_speed(4)
+            after = run._colour(*spot, time.time() - run.began, time.time())
+            self.assertLess(max(abs(a - b) for a, b in zip(before, after)), 0.02, "the moment of the change")
+            # From here the picture runs four times as fast.
+            since, where, pace = run.clock
+            self.assertEqual(pace, 4.0)
+            self.assertEqual(run._colour(*spot, since + 5.0, time.time()), wallshow.SHOWS["sunset"]["fn"](*spot, where + 20.0))
+            wallshow.set_speed(0.25)
+            since, where, pace = run.clock
+            self.assertEqual(run._colour(*spot, since + 8.0, time.time()), wallshow.SHOWS["sunset"]["fn"](*spot, where + 2.0))
+        self.assertTrue(wallshow.status()["running"])
+
+    def test_the_wall_moves_faster_at_a_faster_speed(self) -> None:
+        """Seen on the lights themselves: how far the strip's colours get in
+        the same time."""
+        fade = mock.patch.object(wallshow, "FADE_IN_S", 0.0)     # the fade in is a change too
+        fade.start()
+        self.addCleanup(fade.stop)
+
+        def travelled(pace: float) -> float:
+            wallshow.set_speed(pace)
+            wallshow.start("sunset")
+            time.sleep(0.5)
+            first = [d for d in devmode.snapshot()["lights"] if d["name"] == STRIP][0]["segments"]
+            time.sleep(1.2)
+            then = [d for d in devmode.snapshot()["lights"] if d["name"] == STRIP][0]["segments"]
+            wallshow.stop()
+            wallshow.wait()
+            return sum(max(abs(a - b) for a, b in zip(p, q)) for p, q in zip(first, then))
+        slow, fast = travelled(0.25), travelled(4)
+        self.assertGreater(fast, slow * 4, (slow, fast))
+
+    def test_the_phone_slider_sets_it_through_the_server(self) -> None:
+        import server
+        self.assertEqual(server._wallshow_speed({"speed": 2, "room": LIVING})["speed"], 2.0)
+        self.assertEqual(server._wallshow({"action": "speed", "speed": 0.5, "room": LIVING})["speed"], 0.5)
+        self.assertEqual(server._wallshow_status(LIVING)["speed"], 0.5)
+        out = server._wallshow({"show": "Aurora", "room": LIVING, "speed": 3})
+        self.assertEqual((out["running"], out["speed"]), (True, 3.0))
+
+
 class ThroughTheServerTests(_Wall):
 
     def test_the_phone_starts_one_and_stops_it(self) -> None:
@@ -842,7 +946,8 @@ class ThroughTheServerTests(_Wall):
         self.assertIn("/wallshow", server.ROUTES["GET"])
         self.assertIn("/wallshow", server.ROUTES["POST"])
         self.assertIn("/wallshow/stop", server.ROUTES["POST"])
-        self.assertTrue({"/wallshow", "/wallshow/stop"} <= server.REMOTE_PATHS)
+        self.assertIn("/wallshow/speed", server.ROUTES["POST"])
+        self.assertTrue({"/wallshow", "/wallshow/stop", "/wallshow/speed"} <= server.REMOTE_PATHS)
 
     def test_light_sync_on_the_living_room_tv_ends_the_show(self) -> None:
         """Both stream to the one strip, and two streams on a strip flicker."""
@@ -865,6 +970,7 @@ class ThroughTheServerTests(_Wall):
             self.assertIn(name, tool.group(1))
         self.assertIn('"/wallshow"', tool.group(1))
         self.assertIn('"/wallshow/stop"', tool.group(1))
+        self.assertIn('"/wallshow/speed"', tool.group(1))
 
     def test_the_phone_page_has_the_shows_and_folds_a_lamp_into_one_row(self) -> None:
         web = config.APP_DIR / "web"
@@ -872,6 +978,8 @@ class ThroughTheServerTests(_Wall):
         self.assertIn('id="shows"', page)
         self.assertIn("call('/wallshow'", script)
         self.assertIn("call('/wallshow/stop'", script)
+        self.assertIn('id="show-speed"', page)
+        self.assertIn("call('/wallshow/speed'", script)
         self.assertIn("function rowsOf(", script)
 
 

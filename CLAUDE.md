@@ -250,18 +250,24 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   `matter.GAP_S` between (`matter.both` and `lights._apply_matter` do). To
   know what a bulb really shows, read Govee's state
   (`cloud._call_v2("/device/state")`), not Matter's.
-- **A show is one soft gradient that slides up and down both lamps.** Chris,
+- **A show is one soft gradient that flows down both lamps.** Chris,
   2026-10-11: no flashing, no colour hops, nothing like "the basic RGB
-  setup". The strip wears the same colours at the same height. A new show
-  is a row of close colours in `SHOWS` (`homectl/wallshow.py`), never a new
-  kind of motion. The tests fail a show that jumps or goes around the
+  setup". 2026-10-12: top bulb to bottom bulb, one way ("goes up to down for
+  each lamp"). The strip wears the same colours at the same height. A new
+  show is a row of close colours in `SHOWS` (`homectl/wallshow.py`), never
+  a new kind of motion. The tests fail a show that jumps or goes around the
   rainbow.
+- **How fast a show moves is his.** The phone has a Speed bar under the
+  shows (0.25× to 4×, `wallshow.set_speed`, kept in
+  `var/wallshow_speed.json`). Two paces he was given were "too slow". Do
+  not pick a pace for him: change what 1× means only if he asks.
 - **A show feeds a lamp bulb plain colours only.** The level once at the
-  start, then colours, no fade, at most two hues a change. Three other ways
-  looked wrong to Chris on 2026-10-11 ("sit on one color", "jagged ...
-  flicker"). The pace is his: a swing of a minute (150 s was "too slow").
-  Play a change on the real lamps from a copy before a push
-  (`design/LAMPS.md`, "How fast a light can follow").
+  start, then colours, no fade, a few hues a change. Four other ways
+  failed: three by his eyes on 2026-10-11 ("sit on one color", "jagged ...
+  flicker"), and a short fade by the bulbs' own read on 2026-10-12 (they
+  fell far behind and dropped the put-back). Play a change on the real
+  lamps from a copy before a push (`design/LAMPS.md`, "How fast a light can
+  follow").
 - **A light on Govee's cloud cannot be sent a picture.** In a show it takes
   one colour about every 8 seconds. Never fix it with faster cloud calls:
   Govee stops answering after ten a minute for a light. No show starts a

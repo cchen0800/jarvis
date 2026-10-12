@@ -14,9 +14,12 @@ for "really vivid and cool light animations".
 - **Two lamps, not six bulbs.** The phone shows "Left lamp" and "Right lamp".
   A change to a lamp goes to its three bulbs.
 - **Shows.** Nine of them: Aurora, Sunset, Ocean, Ember, Dusk, Rose, Forest,
-  Glacier, Candle. Each is one soft gradient that slides up and down both
-  lamps, and the strip behind the TV wears the same colours at the same
-  height. They are on the phone remote, under Lights, in the living room.
+  Glacier, Candle. Each is one soft gradient that flows down both lamps,
+  top bulb to bottom bulb, and the strip behind the TV wears the same
+  colours at the same height. They are on the phone remote, under Lights,
+  in the living room.
+- **A Speed bar under the shows.** He sets how fast the shows move, and a
+  show that is playing follows his finger. See "How fast a show moves".
 - **Looks that use the lamps.** Movie, Hangout, Chill, Game, Party, Bright and
   Off say what the lamps do. A coloured look gives a lamp a gradient, both
   lamps the same. The bottom bulb is a plain warm white, the white of a
@@ -82,14 +85,15 @@ kind of thing, and only the colours differ.
   `homectl/wallshow.py` lists them.
 - **A lamp shows a short piece of the row.** Its three bulbs are three
   neighbours on it, so a lamp is always a gradient, never three blocks.
-- **The piece slides along the row and back.** One swing takes a minute
-  (Candle, 80 seconds). That is the colours moving up the lamp, then down.
-  The pace is Chris's, 2026-10-11: two and a half minutes was "too slow".
-  The slide keeps a steady pace and turns softly (`_slide`), because a
-  plain sine hurries through its middle and a lamp bulb draws a hurry as
-  bigger steps.
-- **It also drifts on slowly**, one full row in about fifteen minutes, so an
-  hour of a show is never the same two swings.
+- **The row flows down the lamp.** A colour comes in at the top bulb,
+  reaches the middle bulb 4 seconds later and the bottom bulb 4 seconds
+  after that (`PASS_S`, 8 seconds from top to bottom at speed 1; Candle is
+  a quarter slower). It never turns round. Chris, 2026-10-12, of a row that
+  slid up and came back in a minute: "Too slow still", and "adjust it more
+  so that the transition goes up to down for each lamp". A swing that
+  turned round looked like three bulbs changing together.
+- **The colours change at one steady pace** along the row (`_blend` mixes
+  in a straight line), so a lamp bulb is asked for steps of one size.
 - **The row runs out and back, not around.** Its last colour never meets its
   first, so nothing jumps.
 - **Both lamps are alike.** The left lamp and the right lamp wear the same
@@ -118,6 +122,28 @@ are in `data/strips.json`.
 The TV itself is not part of a show. Nothing opens a page, wakes the screen or
 changes its input. The lights play under whatever he is watching.
 
+## How fast a show moves
+
+Chris, 2026-10-12: "Put a slider so I can adjust the speed in the app for
+the light lamps."
+
+- **The Speed bar is on the phone**, under the show tiles (Lights, living
+  room). Its middle is 1×, the pace a show is written for. The left end is
+  0.25× (32 seconds from a lamp's top to its bottom) and the right end is
+  4× (2 seconds). Each step along the bar is the same share faster.
+- **The room keeps the speed**, for every show, in `var/wallshow_speed.json`
+  on the Mini. A deploy does not forget it.
+- **A show that is playing takes a new speed at once**, from the place in
+  the picture where it is, so nothing jumps (`wallshow.set_speed`, and the
+  show's own clock in `_Run.clock`).
+- **`POST /wallshow/speed {speed, room}`** is the call. `GET /wallshow`
+  answers with `speed`, `speed_min` and `speed_max`. Aaron may use it too,
+  with the rest of the living room remote.
+- **A faster show has bigger steps on the lamps.** A lamp bulb takes about
+  three colours a second at any speed. At 1× a step is about 2 hues (3
+  degrees of the colour wheel). At 4× it is about 8 hues (11 degrees), and
+  the steps can be seen. The strip has no such limit.
+
 ## The rules a show keeps
 
 - **The room comes back.** The look from before the show is read first and
@@ -141,7 +167,7 @@ changes its input. The lights play under whatever he is watching.
 | --- | --- | --- |
 | The local network, a strip | A colour for each piece, 20 times a second | The picture, smooth |
 | The local network, a bulb | A colour 10 times a second | The picture, smooth |
-| Matter (the lamp bulbs) | A new colour two or three times a second, no fade, the level once at the start | The picture, in the smallest steps the bulb has |
+| Matter (the lamp bulbs) | A new colour about three times a second, no fade, the level once at the start | The picture, in small steps: about 2 hues at speed 1, more when he sets it faster |
 | Govee's cloud only (the Arch lamp) | A colour about every 8 seconds | A slow drift |
 
 **How a lamp bulb is fed, and why.** Three ways failed on the real lamps on
@@ -156,25 +182,39 @@ changes its input. The lights play under whatever he is watching.
 3. The first shows (2026-10-10): short fades back to back, colour and level
    together. Chris: "the colors dont move fluidly".
 
+4. A short fade on each colour (0.3 s), tried from a copy on 2026-10-12 at
+   speed 4, with no level beside it. Each new colour cut the fade before it
+   off. The bulbs fell up to 68 degrees of colour behind the picture (plain
+   steps: 25 at the worst). Then two bulbs dropped the colour that put the
+   room back. So a fade is not the way to smooth a fast show.
+
 So a show now sends a lamp bulb its level once (100 percent), waits 1.5
 seconds, and then sends plain colours only: no fade, no level, each one
 after the last was answered and no sooner than 0.2 seconds after it. A
 colour goes only when it is new to the bulb. A bulb knows 254 hues, so its
-smallest step is 1.4 degrees of the colour wheel. At a swing of one minute
-most steps are that one, and a bulb gets two or three colours a second
-(`MATTER_EVERY_S` and the rest in `homectl/wallshow.py`).
+smallest step is 1.4 degrees of the colour wheel. With six bulbs fed
+together an answer takes about 0.35 seconds, so a bulb gets about three
+colours a second (`MATTER_EVERY_S` and the rest in `homectl/wallshow.py`).
+
+**A bulb is fed the picture 0.6 seconds ahead** (`MATTER_LEAD_S`). A bulb
+shows a colour about that long after it is sent. With a lead of 0.2
+seconds the lamps ran half a second behind the strip, which is 15 degrees
+of colour at speed 4.
 
 **A bulb that fell behind is walked, not thrown.** An answer can take most
-of a second, and the picture has moved on by then. The bulb goes at most two
-hues in one change (`MATTER_STEP`), the short way round the wheel, until it
-is where the picture is. So one show also glides into the next.
+of a second, and the picture has moved on by then. The bulb goes at most a
+few hues in one change, the short way round the wheel, until it is where
+the picture is: 3 hues at speed 1, and more in step with the speed
+(`_Run._most`), or a fast show would leave the bulb behind for good. So
+one show also glides into the next.
 
-Played on the real lamps from a copy of this code before each push
-(2026-10-11, Sunset): each bulb's own read matched the picture within about
-two degrees of the colour wheel (worst nine, after the first three
-seconds), both lamps alike, and the room went back exactly. Chris's eyes on
-the first one, at a swing of two and a half minutes: "too slow", and no
-word of steps or flicker.
+Played on the real lamps from a copy of this code before each push. On
+2026-10-12 (Sunset, the flow down, each bulb's own read against the
+picture): at speed 1 the bulbs were off by 1.7 degrees of the colour wheel
+in the middle case, and at speed 4 by 2.4. Both lamps were alike and the
+room went back exactly, both times. Chris's eyes so far: a swing of two and
+a half minutes was "too slow" (2026-10-11), a swing of one minute was "Too
+slow still" (2026-10-12), and no word of steps or flicker on either.
 
 Govee's cloud stops answering a light that gets more than ten changes a
 minute, and all cloud calls together are capped at 10,000 a day. So a picture
@@ -349,7 +389,8 @@ is what the six bulbs wear, kept by name (`homectl/lampthemes.py`).
 He called the tab "way too crowded" (2026-10-11) and picked layout A from
 three wireframes.
 
-- **Looks are one row and shows are one row.** Each slides sideways.
+- **Looks are one row and shows are one row.** Each slides sideways. The
+  Speed bar sits under the shows (2026-10-12).
 - **The lamps are the Lamps card.** They are not rows in the list as well.
 - **A light's colour is behind a tap.** A tap on a row opens a sheet with its
   colour bar, white bar and swatches. A slide on the row is still brightness,
@@ -440,8 +481,10 @@ The simulated room has the six bulbs whether or not the Govee account does.
   opens a new one today.
 - **Light sync into the lamps.** The animation on the TV reaches the strip.
   It could reach the lamps too, as two columns beside the screen.
-- **Things to judge by eye** on the real lamps: each show's colours, its
-  speed (one minute a swing) and whether the steps can be seen.
+- **Things to judge by eye** on the real lamps: each show's colours, the
+  flow down the lamp, and where on the Speed bar the steps begin to show.
+- **The Speed bar on the living room TV's Lamps menu.** It is on the phone
+  only.
 - **A look costs about four cloud calls for each bulb** (a read, on, level,
   colour), so a look takes a few seconds to reach all six. The read could be
   dropped for a lamp.
