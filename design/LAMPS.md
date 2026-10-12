@@ -135,16 +135,17 @@ changes its input. The lights play under whatever he is watching.
 | --- | --- | --- |
 | The local network, a strip | A colour for each piece, 20 times a second | The picture, smooth |
 | The local network, a bulb | A colour 10 times a second | The picture, smooth |
-| Matter (the lamp bulbs) | A colour to fade to, every 2.5 seconds, with a 2.8 second fade | One long glide, no steps |
+| Matter (the lamp bulbs) | A colour twice a second, each with a 0.4 second fade | The picture, in steps too small to see |
 | Govee's cloud only (the Arch lamp) | A colour about every 8 seconds | A slow drift |
 
-**A lamp bulb is told where to go, not each step.** It took about three
-colours a second before, and the steps showed. Now the Mini sends the colour
-the picture has 2.5 seconds from now and asks the bulb to fade there over
-2.8 seconds. The bulb makes the glide itself, and the next colour arrives
-before it stops. Not yet proven on the real bulbs: that an H600B honours a
-fade this long for a colour over Matter. If the lamps step every 2.5
-seconds, that is the cause, and `MATTER_FADE_S` is the number to look at.
+**A fade ends before the next one is sent.** A lamp bulb gets a colour, fades
+to it over 0.4 seconds, and gets the next one half a second after the last.
+On 2026-10-11 the shows first sent one long fade (2.8 seconds) and a new one
+every 2.5 seconds, so no fade ever reached its end. The bulbs reported a
+colour that moved, and the lamps in the room sat on one colour. Chris: "they
+sit on one color, when i start an animation i dont see it". So what a bulb
+reports over Matter is not proof of what it shows. A show moves slowly, and
+a step of half a second is a few degrees of colour.
 
 Govee's cloud stops answering a light that gets more than ten changes a
 minute, and all cloud calls together are capped at 10,000 a day. So a picture

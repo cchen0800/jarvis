@@ -251,9 +251,11 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   is a row of close colours in `SHOWS` (`homectl/wallshow.py`), never a new
   kind of motion. The tests fail a show that jumps or goes around the
   rainbow.
-- **A lamp bulb in a show gets a place to fade to, not a stream.** One
-  colour every 2.5 seconds with a 2.8 second fade, and the bulb glides
-  there by itself. Do not send it faster to make it smoother.
+- **A lamp bulb's fade must end before the next one is sent.** A show sends
+  a colour twice a second with a 0.4 second fade. On 2026-10-11 a long fade
+  that was replaced before its end left the real lamps on one colour, while
+  the bulbs reported a colour that moved. A Matter read is what the bulb
+  says, not what the room shows. Ask Chris what he sees.
 - **A light on Govee's cloud cannot be sent a picture.** In a show it takes
   one colour about every 8 seconds. Never fix it with faster cloud calls:
   Govee stops answering after ten a minute for a light. No show starts a

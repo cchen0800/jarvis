@@ -68,14 +68,16 @@ CROSS_S = 2.0           # one show fades into the next
 CLOUD_EACH_S = 8.0      # one cloud light gets a new colour at most this often
 CLOUD_GAP_S = 1.5       # and all the cloud lights together, one call per this
 CLOUD_FLOOR = 1500      # cloud calls left today below which a show spends no more
-# A Matter bulb is not fed frames. It is told where the picture will be a
-# few seconds from now and given that long to fade there, and the bulb draws
-# every colour in between by itself. That is what makes a lamp move like a
-# gradient and not in steps: sent a new colour as fast as it answers (about
-# three a second, each with a short fade) it visibly ticks.
-MATTER_EVERY_S = 2.5    # a Matter bulb gets a new place to fade to this often
-MATTER_FADE_S = 2.8     # and fades there over this long: a little more, so it never stands still
-MATTER_LEAD_S = 2.5     # the place is the picture this far ahead
+# A Matter bulb is fed the picture in small steps: a colour, a short fade to
+# it, and the next colour only when that fade is over. On 2026-10-11 a bulb
+# was sent one long fade (2.8 s) and a new one every 2.5 s, before the last
+# had ended. The bulbs reported a hue that moved, and the lamps in the room
+# sat on one colour: Chris, "they sit on one color, when i start an animation
+# i dont see it". So a fade always ends before the next one is sent. A show
+# moves slowly, so a step is too small to see.
+MATTER_FADE_S = 0.4     # a Matter bulb fades to each new colour over this long
+MATTER_EVERY_S = 0.5    # and gets the next one this long after: never before the fade is over
+MATTER_LEAD_S = 0.4     # the colour is the picture this far ahead: its answer takes that long
 MATTER_LEVEL_STEP = 2   # a change in level smaller than this is not worth a command
 MATTER_MISSES = 4       # this many commands with no answer, and the bulb goes back to the cloud
 MATTER_REST_S = 9.0     # the longest a bulb's last command is waited for when the show lets go
@@ -494,22 +496,19 @@ class _Run:
                 if not any(m is member for m in self.live):
                     return
             now = time.time()
-            lead = FADE_IN_S if last_rgb is None else MATTER_LEAD_S
-            rgb, level = _split(self._colour(*member["point"], now - self.began + lead, now))
+            rgb, level = _split(self._colour(*member["point"], now - self.began + MATTER_LEAD_S, now))
             rgb = rgb or last_rgb or (255, 255, 255)
             new_rgb = rgb if rgb != last_rgb else None
             new_level = level if last_level is None or abs(level - last_level) >= MATTER_LEVEL_STEP else None
             if new_rgb is None and new_level is None:
                 self.halt.wait(0.1)
                 continue
-            # The first colour comes up quickly. After that each one is a
-            # long fade, and the next is sent as this one ends.
-            first = last_rgb is None
-            if matter.both(node, new_rgb, new_level, fade_s=FADE_IN_S if first else MATTER_FADE_S):
+            if matter.both(node, new_rgb, new_level, fade_s=MATTER_FADE_S):
                 misses = 0
                 last_rgb = new_rgb or last_rgb
                 last_level = new_level if new_level is not None else last_level
-                self.halt.wait(max(0.0, (FADE_IN_S if first else MATTER_EVERY_S) - (time.time() - now)))
+                # The fade must be over before the next one is sent.
+                self.halt.wait(max(0.0, MATTER_EVERY_S - (time.time() - now)))
                 continue
             misses += 1
             if misses >= MATTER_MISSES:

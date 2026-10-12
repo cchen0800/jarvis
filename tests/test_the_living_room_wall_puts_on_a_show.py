@@ -587,7 +587,7 @@ class ABulbPairedOverMatterTests(_Wires):
         colours = [rgb for rgb, _, _ in self.sent if rgb]
         self.assertGreater(len(set(colours)), 2, "the colour moves")
         self.assertTrue(all(max(rgb) == 255 for rgb in colours), "the brightness is the level's job")
-        self.assertTrue(all(fade == wallshow.MATTER_FADE_S for _, _, fade in self.sent[1:]), "the bulb fades between")
+        self.assertTrue(all(fade == wallshow.MATTER_FADE_S for _, _, fade in self.sent), "the bulb fades between")
         self.wire["scene"].assert_not_called()
         self.wire["control"].assert_not_called()
         self.wire["apply"].assert_not_called()
@@ -603,18 +603,28 @@ class ABulbPairedOverMatterTests(_Wires):
         still = {"fn": lambda x, y, t: (1.0, 0.0, 0.0), "label": "Still", "colours": ("ff0000",) * 3}
         with mock.patch.dict(wallshow.SHOWS, {"still": still}):
             self.play("still", 0.7)
-        self.assertEqual(self.sent, [((255, 0, 0), 100, wallshow.FADE_IN_S)])
+        self.assertEqual(self.sent, [((255, 0, 0), 100, wallshow.MATTER_FADE_S)])
 
-    def test_it_is_given_a_place_to_fade_to_and_not_a_stream_of_colours(self) -> None:
-        """Chris, 2026-10-11: "the colors dont move fluidly". A bulb sent a
-        new colour as fast as it answers moves in steps. It is sent where the
-        picture will be in a few seconds, with that long to fade there, and
-        it draws the colours in between by itself."""
-        self.play("sunset", 0.9)
-        self.assertEqual(len(self.sent), 2, "the colour it comes up in, then one long fade")
-        self.assertEqual(self.sent[1][2], wallshow.MATTER_FADE_S)
-        self.assertGreaterEqual(wallshow.MATTER_FADE_S, wallshow.MATTER_EVERY_S, "the fade lasts until the next one starts")
-        self.assertGreaterEqual(wallshow.MATTER_EVERY_S, 2.0)
+    def test_a_fade_is_over_before_the_next_one_is_sent(self) -> None:
+        """2026-10-11: each bulb was sent a 2.8 second fade and a new one
+        every 2.5 seconds. The bulbs reported a hue that moved, and the real
+        lamps sat on one colour. Chris: "they sit on one color, when i start
+        an animation i dont see it". A fade that is replaced before it ends
+        never shows, so the next colour waits for it."""
+        self.assertGreater(wallshow.MATTER_EVERY_S, wallshow.MATTER_FADE_S)
+        self.assertLessEqual(wallshow.MATTER_FADE_S, 0.5, "the short fade the first shows used, which he could see")
+        times: list[float] = []
+        real = self.wire["m_both"].side_effect
+
+        def both(node, rgb, pct, fade_s=0.0):
+            times.append(time.time())
+            return real(node, rgb, pct, fade_s)
+
+        self.wire["m_both"].side_effect = both
+        self.play("sunset", 2.2)
+        self.assertGreater(len(times), 2, "the colour keeps coming")
+        gaps = [b - a for a, b in zip(times, times[1:])]
+        self.assertGreaterEqual(min(gaps), wallshow.MATTER_FADE_S, gaps)
 
     def test_the_status_does_not_call_it_slow(self) -> None:
         run = wallshow._Run(LIVING, "ocean", 60.0)
