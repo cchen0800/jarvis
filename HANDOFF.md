@@ -6,7 +6,9 @@ then goes back to the home screen. [...] TikTok, I want the ability to open
 up comments. In reels [...] comments as well, but then there's also the
 issue of the audio being muted from the get go when I open up reels."
 
-**Built and checked on the laptop. Not pushed. No real TV has had a press.**
+**Live on the Mini since 2026-10-11 (main `f1fba0a6`; Chris: "push it").
+The living room P3 still has its old files. No press on a real TV has been
+read back yet.**
 
 - **Home flicker.** The phone draws Home at the press and reads the TV 300
   ms later. The TV had not closed its app yet, so the read named the app and
@@ -40,10 +42,11 @@ issue of the audio being muted from the get go when I open up reels."
   in `livingroom/test/media.test.mjs`, and steps 13b and 13c in
   `tools/remote_rpa.mjs`. 13b serves the phone an old read for 1.2 seconds
   after Home; with the hold turned off it fails ("home then browse").
-- **To go live.** The bedroom needs a push only: the TV page reads
-  `media.js` again within a minute, with no restart of the TV app. The
-  living room needs `media.js` and `server.mjs` on the P3, which is Chris's
-  step.
+- **Still to do for the living room.** `media.js` and `server.mjs` go on
+  the P3, which is Chris's step. Until then its phone page shows no feed
+  row, and Home there has the hold already (the phone page is the Mini's).
+  The bedroom needed the push only: its TV page reads `media.js` again
+  within a minute, with no restart of the TV app.
 
 # Handoff: the living room TV changes input faster (2026-10-11, 01:45)
 
