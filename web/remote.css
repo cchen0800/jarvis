@@ -363,7 +363,7 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 .song-title { font-size: 19px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acts { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .act { height: 56px; border-radius: 20px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 15px; font-weight: 600; color: var(--ink); padding: 0 12px; }
-.act[aria-pressed="true"] { background: var(--white); color: var(--dark); border-color: transparent; }
+.act[aria-pressed="true"], .tool[aria-pressed="true"] { background: var(--white); color: var(--dark); border-color: transparent; }
 .act.offer { grid-column: 1 / -1; background: var(--accent); color: var(--dark); border-color: transparent; font-weight: 700; }
 .act.offer span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

@@ -57,8 +57,9 @@ WHEEL_SCREEN = 600     # the phone's scroll units in one screenful
 # and unlike "toggle" it cannot start a video that was already paused.
 MEDIA_VERBS = ("status", "toggle", "pause", "seek", "back", "forward", "next", "previous", "skip",
                "captions", "fullscreen", "exit_fullscreen", "like", "shuffle",
-               # TikTok's and Reels' own buttons, on the clip on screen.
-               "comments", "save")
+               # TikTok's and Reels' own buttons, on the clip on screen, and
+               # the feed at 2x.
+               "comments", "save", "speed")
 LONGEST_S = 86400      # a jump past a day is a mistake, not a film
 # The Fire TV's sockets the remote may ask for. HDMI 2 is the Mini ("mini").
 TV_INPUTS = ("mini", "hdmi1", "hdmi3")
@@ -69,7 +70,8 @@ SLEEP_MINUTES = (0, 15, 30, 45, 60, 90, 120)
 # Jarvis app.
 FEATURES = ("volume", "volume_level", "ambient", "fullscreen", "standby", "lights", "looks",
             "tv_power", "tv_input", "sleep", "search", "lightsync", "ultra", "media",
-            "themes", "picture", "links", "arrows", "feed", "feed_buttons", "games", "island")
+            "themes", "picture", "links", "arrows", "feed", "feed_buttons", "feed_speed",
+            "games", "island")
 VOLUME_TOP = 100       # the slider's range: 0 to this
 # An app with `arrows` in apps.json moves its own highlight with the arrow
 # keys (HBO Max). It does so only once something on its page is selected,

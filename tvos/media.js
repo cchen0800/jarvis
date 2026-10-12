@@ -27,8 +27,9 @@
 // there, so the phone keeps its arrows, which are the feed's own next and
 // previous. A press (toggle, mute) acts on the clip in the middle of the screen.
 // There `like`, `comments` and `save` press the site's own buttons on that
-// clip, and `comments` pressed again closes them. A feed also plays with its
-// sound on (see soundOn, below).
+// clip, and `comments` pressed again closes them. `speed` plays the feed at
+// 2x, and pressed again at 1x. A feed also plays with its sound on (see
+// soundOn, below).
 //
 // Music is read off the player's own bar, not a video element: Spotify and
 // Apple Music keep their audio out of the page. `kind` says which it is.
@@ -361,10 +362,35 @@
     if (own) pressOwn(own);
     else { v.muted = false; v.volume = Math.max(v.volume || 0, 0.3); }
   }
+  // A feed at 2x (Chris, 2026-10-12: "a button for speed control for 2x
+  // speed on tik tok"). The speed is the video's own. TikTok puts each new
+  // clip back to 1x as it starts (the real site, the same day), so the page
+  // keeps the speed that was asked for and gives it to a clip the moment it
+  // plays, and once a second to any it missed. Nothing is kept at 1x: the
+  // site's own speed stands until 2x is asked for.
+  function speedKeep() {
+    var w = window.__jarvisSpeed;
+    if (!w || w.rate === 1) return;
+    all('video, audio').forEach(function (m) {
+      if (m.playbackRate !== w.rate) { m.defaultPlaybackRate = w.rate; m.playbackRate = w.rate; }
+    });
+  }
+  function speedPress() {
+    var w = window.__jarvisSpeed;
+    if (!w) {
+      w = window.__jarvisSpeed = {rate: 1, timer: setInterval(speedKeep, 1000)};
+      if (document.addEventListener) document.addEventListener('playing', speedKeep, true);
+    }
+    w.rate = w.rate === 1 ? 2 : 1;
+    if (w.rate === 1) all('video, audio').forEach(function (m) { m.defaultPlaybackRate = 1; m.playbackRate = 1; });
+    else speedKeep();
+    return {ok: true, verb: 'speed', say: w.rate === 1 ? 'Normal speed' : '2x speed'};
+  }
   if (feed) {
     if (!window.__jarvisSound) window.__jarvisSound = {quiet: false, clip: null, tries: 0, timer: setInterval(soundOn, 1000)};
     if (verb !== 'mute') soundOn();
     if (verb === 'like' || verb === 'comments' || verb === 'save') return feedPress(verb);
+    if (verb === 'speed') return speedPress();
   }
 
   // ------------------------------------------------------------------ video
@@ -561,7 +587,7 @@
     }
   }
   else if (verb === 'like' || verb === 'shuffle') return {ok: false, why: 'Only the music apps have ' + verb};
-  else if (verb === 'comments' || verb === 'save') return {ok: false, why: 'Only TikTok and Reels have ' + verb + ' here'};
+  else if (verb === 'comments' || verb === 'save' || verb === 'speed') return {ok: false, why: 'Only TikTok and Reels have ' + verb + ' here'};
   else return {ok: false, why: 'I do not know how to ' + verb};
   return {ok: true, verb: verb, say: say};
 })

@@ -275,6 +275,40 @@ test('A feed plays with its sound on: Reels by its own speaker button', () => {
   film.call('status'); assert.equal(film.clocks.length, 0); assert.equal(film.videos[0].muted, true);
 });
 
+test('A feed plays at 2x, and each new clip gets the speed as it starts', () => {
+  // Chris, 2026-10-12: "a button for speed control for 2x speed on tik tok".
+  // The real TikTok, the same day: a new clip starts at 1x, so the page
+  // keeps the speed and gives it to the clip when it plays.
+  const clip = () => ({at: [534, 16, 468, 832], playbackRate: 1, defaultPlaybackRate: 1});
+  const p = site({host: 'www.tiktok.com', path: '/foryou', videos: [clip(), {...clip(), at: [534, 880, 468, 832]}]});
+  const heard = [];
+  p.page.addEventListener = (type, f, capture) => heard.push([type, f, capture]);
+  p.call('status'); p.tick();
+  assert.deepEqual(p.videos.map(v => v.playbackRate), [1, 1], 'nothing changes the speed before 2x is asked for');
+  assert.deepEqual(p.call('speed'), {ok: true, verb: 'speed', say: '2x speed'});
+  assert.deepEqual(p.videos.map(v => v.playbackRate), [2, 2], 'the clip on screen and the one loaded under it');
+  assert.equal(heard.length, 1); assert.deepEqual([heard[0][0], heard[0][2]], ['playing', true]);
+  // TikTok puts the next clip back to 1x as it starts: the page hears it play.
+  p.videos[1].playbackRate = 1;
+  heard[0][1]();
+  assert.equal(p.videos[1].playbackRate, 2);
+  // And the once-a-second watch catches one that was missed.
+  p.videos[0].playbackRate = 1; p.tick();
+  assert.equal(p.videos[0].playbackRate, 2);
+  // Pressed again: normal speed, and it stays there.
+  assert.equal(p.call('speed').say, 'Normal speed');
+  assert.deepEqual(p.videos.map(v => v.playbackRate), [1, 1]);
+  p.tick(); heard[0][1]();
+  assert.deepEqual(p.videos.map(v => v.playbackRate), [1, 1]);
+  assert.equal(p.call('speed').say, '2x speed');
+  assert.equal(heard.length, 1, 'one listener, however many presses');
+  // Reels takes it too, and a film does not.
+  assert.equal(site({host: 'www.instagram.com', videos: [clip()]}).call('speed').say, '2x speed');
+  assert.deepEqual(site({host: 'www.youtube.com', path: '/watch', videos: [{}]}).call('speed'),
+    {ok: false, why: 'Only TikTok and Reels have speed here'});
+  assert.equal(validateAction({type: 'media', verb: 'speed'}).verb, 'speed');
+});
+
 test('Full screen on a YouTube menu is refused, and a page left pinned is let go', () => {
   // The results page keeps the big player in the page with no size, with
   // its buttons. A press on its hidden Full screen button pinned the whole

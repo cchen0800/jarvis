@@ -35,6 +35,14 @@ read back yet.**
   press and every clip's button then reads "Audio is playing"; the next clip
   played with sound. Instagram's Comment button opens a sign-in box for a
   visitor. TikTok's Comments opened 17 comments and its "exit" closed them.
+- **2x (2026-10-12).** Chris: "a button for speed control for 2x speed on
+  tik tok". A 2x key sits beside Type and Full screen while TikTok or
+  Instagram is open, lit while the TV plays at 2x. It is the media verb
+  `speed`, which the page switches between 2x and 1x, and a room lists
+  `feed_speed`. TikTok puts each new clip back to 1x as it starts (the real
+  site, 2026-10-12), so `tvos/media.js` keeps the speed on the page and
+  gives it to a clip the moment it plays (`speedKeep`). An app that opens
+  again starts at the site's own speed, and the key goes dark.
 - **Not proven:** Reels' comments and Save for a signed in person (the same
   gap `tvos/feed.js` has), and the sound in the bedroom's own engine
   (WebKit). `tools/panel_probe` mutes every video, so it cannot prove it.

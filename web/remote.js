@@ -768,6 +768,7 @@
       // Something new on the TV puts away the apps or the pad the phone had
       // up over the old face.
       if (face && shown) shown = '';
+      if (next !== 'browse') speedOff();
       face = next;
     }
     padForApp();
@@ -1866,6 +1867,10 @@
   // ---------------------------------------------------------- Browse face
   // The pad, Type, a search inside the app when it has a search page, and
   // full screen.
+  // An app that opens, opens at the site's own speed: another app, the same
+  // one opened again, or the TV back from Home. The lit key goes dark then.
+  let speedFor = '';
+  function speedOff() { $('#feed-speed').setAttribute('aria-pressed', 'false'); }
   function paintBrowse() {
     const x = here().status, a = x && BY_ID[here().opening?.app || x.app];
     const b = $('#app-search');
@@ -1874,6 +1879,10 @@
     // A feed of short videos gets the site's own buttons under the pad, in
     // a room whose TV can press them.
     $('#feed-tools').hidden = !(a && a.feed && features().has('feed_buttons'));
+    // 2x for the feed. The key is lit while the TV plays at 2x.
+    const on = a && a.feed && features().has('feed_speed') ? room.key + ' ' + a.id : '';
+    $('#feed-speed').hidden = !on;
+    if (on !== speedFor) { speedFor = on; speedOff(); }
   }
   // Like, Comments, Save and Pause on TikTok and Reels (tvos/media.js). They
   // act on the clip on screen, and Comments pressed again closes them. The
@@ -1882,6 +1891,7 @@
     const verb = b.dataset.feedDo;
     try {
       const out = await tvAction({type: 'media', verb});
+      if (verb === 'speed') b.setAttribute('aria-pressed', String(/^2x/.test(out.message || '')));
       if (verb !== 'toggle' && out.message && !PLAIN.has(out.message)) say(out.message);
     } catch (e) { say(e.message, true); }
   });
@@ -2224,6 +2234,7 @@
     if (!send(action)) return;
     s.opening = {app: id, until: Date.now() + 9000};
     s.media = null; s.mediaMiss = 0; shown = '';
+    speedOff();
     paintStatus();
     pollSoon(350, 1500, 3500);
     setTimeout(() => readMediaSoon(0), 2500);

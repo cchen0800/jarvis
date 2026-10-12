@@ -48,7 +48,16 @@ PORT = int(args[0]) if args else 18147
 # What a feed page answers to the ultra remote's buttons (tvos/feed.js).
 PRETEND_SAYS = {"like": "Liked", "comments": "Comments open", "save": "Saved", "pause": "Paused"}
 # The same three buttons on TikTok or Reels open as one app (tvos/media.js).
-FEED_APPS, FEED_VERBS = ("tiktok", "instagram"), ("like", "comments", "save")
+FEED_APPS, FEED_VERBS = ("tiktok", "instagram"), ("like", "comments", "save", "speed")
+
+
+def feed_says(room, verb: str) -> str:
+    """Speed is a switch the page keeps: 2x, then normal again. A page that
+    opens starts at normal speed (the rooms set `fast` back)."""
+    if verb != "speed":
+        return PRETEND_SAYS[verb]
+    room.fast = not getattr(room, "fast", False)
+    return "2x speed" if room.fast else "Normal speed"
 # The picture of the TV the phone taps on: any still from the repo.
 SHOT = (Path(__file__).resolve().parents[1] / "design/screensavers/shots/00-example.jpg").read_bytes()
 SONGS = [("Pink + White", "Frank Ocean", 184), ("Nights", "Frank Ocean", 307), ("Ivy", "Frank Ocean", 249)]
@@ -153,7 +162,7 @@ class PretendP3:
 
     FEATURES = ["pairing", "lights", "looks", "fullscreen", "right_click", "standby", "search",
                 "volume", "volume_level", "lightsync", "ultra", "media", "themes", "links", "picture", "island",
-                "feed_buttons", "games"]
+                "feed_buttons", "feed_speed", "games"]
 
     def __init__(self) -> None:
         self.title, self.app = "Home", None
@@ -227,7 +236,7 @@ class PretendP3:
                 return {"ok": True, "message": f"{t['name']} · {t['n']} of {t['of']}", "theme": t}
             if kind == "media":
                 if a.get("verb") in FEED_VERBS and self.app in FEED_APPS:
-                    return {"ok": True, "message": PRETEND_SAYS[a["verb"]], "media": None}
+                    return {"ok": True, "message": feed_says(self, a["verb"]), "media": None}
                 if a.get("verb") == "status" or not self.video:
                     return {"ok": True, "media": self.video.read() if self.video else None}
                 got = self.video.press(a["verb"], 10, a.get("to"))
@@ -258,7 +267,7 @@ class PretendP3:
                 self.ambient["sleeping"] = False
                 return {"ok": True, "woke": True, "message": "Living room is awake."}
             if kind in ("home", "ultra", "launch", "open", "standby", "lightsync"):
-                self.game = None
+                self.game, self.fast = None, False
             if kind == "game":
                 self.game, self.app, self.ultra = a.get("id") or "menu", None, None
                 self.title = message = (a.get("id") or "games").capitalize()
@@ -347,11 +356,13 @@ class PretendHands:
             self.state = {"open": True, "src": url, "title": ""}
             self.set_saver(False)
             self.playing = pretend_video(tvos.app_for(url)) if "/watch" in url else None
+            self.fast = False
             return {"ok": True}
 
         def home():
             self.state = {"open": False}
             self.playing = None
+            self.fast = False
             return {"ok": True}
 
         def app():
@@ -388,7 +399,7 @@ class PretendHands:
             if app() in MUSIC:
                 return music.press(verb, seconds, to)
             if verb in FEED_VERBS and app() in FEED_APPS:
-                return {"ok": True, "found": False, "say": PRETEND_SAYS[verb]}
+                return {"ok": True, "found": False, "say": feed_says(self, verb)}
             if not self.playing:
                 return {"ok": True, "found": False} if verb == "status" else \
                     {"ok": False, "why": "Nothing is playing on this page"}

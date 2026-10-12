@@ -694,7 +694,7 @@ async function phoneRoom(browser, room, path, dark = false) {
 
   // 13c. TikTok and Reels: the site's own buttons under the pad, and on no
   // other app. A press is the clip's own Like, Comments or Save.
-  ok(await page.locator('#feed-tools').isHidden(), 'Netflix has no feed buttons');
+  ok(await page.locator('#feed-tools').isHidden() && await page.locator('#feed-speed').isHidden(), 'Netflix has no feed buttons and no 2x key');
   for (const [id, name] of [['tiktok', 'TikTok'], ['instagram', 'Reels']]) {
     await tap('#dock [data-home]');
     await waitFace('home', 4000);
@@ -714,6 +714,32 @@ async function phoneRoom(browser, room, path, dark = false) {
     ok(/Comments open/.test(word), 'and the phone says what the TV did', word);
     const fits = await page.evaluate(() => { const r = document.querySelector('#feed-tools'), f = document.querySelector('.face-browse'); return r.scrollWidth <= r.clientWidth && f.scrollHeight <= f.clientHeight + 1; });
     ok(fits, 'the row fits the face');
+    // 2x (Chris, 2026-10-12): one key, lit while the TV plays at 2x.
+    const speed = () => page.evaluate(() => { const b = document.querySelector('#feed-speed'), r = b.parentElement;
+      return {up: !b.hidden && b.getClientRects().length > 0, lit: b.getAttribute('aria-pressed'), word: document.querySelector('#toast-text')?.textContent || '',
+        fits: r.scrollWidth <= r.clientWidth && [...r.children].every(k => k.hidden || k.scrollWidth <= k.clientWidth)}; });
+    let sp = await speed();
+    ok(sp.up && sp.lit === 'false' && sp.fits, `${name} has a 2x key beside Type, dark at first, and the row still fits`, JSON.stringify(sp));
+    posts.length = 0;
+    await tap('#feed-speed');
+    await sleep(700);
+    sp = await speed();
+    ok(posts.some(p => /"type":"media","verb":"speed"/.test(p)) && sp.lit === 'true' && /2x speed/.test(sp.word), 'a press plays the feed at 2x and lights the key', JSON.stringify(sp));
+    if (id === 'tiktok') await shot('9-tiktok-2x');
+    if (id === 'instagram') {
+      await tap('#feed-speed');
+      await sleep(700);
+      sp = await speed();
+      ok(sp.lit === 'false' && /Normal speed/.test(sp.word), 'a second press goes back to normal speed', JSON.stringify(sp));
+    } else {
+      // Left at 2x: the app opened again starts at the site's own speed.
+      await tap('#dock [data-home]');
+      await waitFace('home', 4000);
+      await tap(`#apps [data-app="${id}"]`);
+      await waitFace('browse', 3000);
+      await sleep(400);
+      ok((await speed()).lit === 'false', 'the key is dark when the app opens again');
+    }
     if (await page.locator('#all-apps[aria-expanded="true"]').count()) { await tap('#dock [data-home]'); await waitFace('home', 4000); await tap('#all-apps'); }
   }
 

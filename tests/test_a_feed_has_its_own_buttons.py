@@ -21,7 +21,12 @@ both rooms, and tvos/media.js presses the button on the clip on screen.
 every clip muted until its own speaker button is pressed. tvos/media.js now
 keeps a watch on a feed's page that turns the sound on.
 
-The robot's taps for all three are in tools/remote_rpa.mjs (steps 13b and
+The day after: "I also want a button for speed control for 2x speed on tik
+tok." A 2x key sits beside Type and Full screen on a feed. It is one more
+media verb, `speed`, that the page switches between 2x and 1x. TikTok puts
+each new clip back to 1x, so tvos/media.js keeps the speed on the page.
+
+The robot's taps for all of it are in tools/remote_rpa.mjs (steps 13b and
 13c), and the TV script's own tests are in livingroom/test/media.test.mjs.
 """
 from __future__ import annotations
@@ -43,7 +48,7 @@ REELS = "https://www.instagram.com/reels/"
 
 class TheRoomTakesThePressTests(unittest.TestCase):
     def test_comments_and_save_are_presses_the_room_knows(self) -> None:
-        for verb in ("comments", "save", "like"):
+        for verb in ("comments", "save", "like", "speed"):
             self.assertEqual(tvos.validate({"type": "media", "verb": verb}), {"type": "media", "verb": verb})
             self.assertIn(verb, server.MEDIA_VERBS, "the stage must pass it to the TV page")
         with self.assertRaises(ValueError):
@@ -66,10 +71,12 @@ class TheRoomTakesThePressTests(unittest.TestCase):
         self.assertEqual(got, {"ok": False, "error": "No comments button on screen"})
 
     def test_the_room_says_it_has_the_buttons(self) -> None:
-        self.assertIn("feed_buttons", remote(FakeHands()).status()["features"])
+        features = remote(FakeHands()).status()["features"]
+        self.assertIn("feed_buttons", features)
+        self.assertIn("feed_speed", features)
         mjs = (ROOT / "livingroom" / "server.mjs").read_text()
-        self.assertIn("...(browser.media?['feed_buttons']:[])", mjs)
-        self.assertRegex(mjs, r"MEDIA_VERBS=\[[^\]]*'comments','save'\]")
+        self.assertIn("...(browser.media?['feed_buttons','feed_speed']:[])", mjs)
+        self.assertRegex(mjs, r"MEDIA_VERBS=\[[^\]]*'comments','save','speed'\]")
 
     def test_the_press_has_a_name_in_the_record(self) -> None:
         self.assertEqual(activity.press_names([{"type": "media", "verb": "comments"},
@@ -98,6 +105,38 @@ class ThePhoneShowsTheRowTests(unittest.TestCase):
     def test_only_on_a_feed_and_only_where_the_tv_can_press_them(self) -> None:
         self.assertIn("$('#feed-tools').hidden = !(a && a.feed && features().has('feed_buttons'));", self.JS)
         self.assertIn("await tvAction({type: 'media', verb})", self.JS)
+
+
+class TheFeedPlaysAtTwiceTheSpeedTests(unittest.TestCase):
+    PAGE = (ROOT / "web" / "remote.html").read_text()
+    JS = (ROOT / "web" / "remote.js").read_text()
+    TV = (ROOT / "tvos" / "media.js").read_text()
+
+    def test_the_press_reaches_the_page_and_the_words_come_back(self) -> None:
+        tv = FakeHands(src=TIKTOK, title="TikTok")
+        tv.answers["media"] = {"ok": True, "found": False, "say": "2x speed"}
+        got = remote(tv).run_all([{"type": "media", "verb": "speed"}])
+        self.assertEqual([c[:2] for c in tv.calls if c[0] == "media"], [("media", "speed")])
+        self.assertEqual(got["message"], "2x speed")
+        self.assertEqual(activity.press_names([{"type": "media", "verb": "speed"}]), ["media:speed"])
+
+    def test_the_key_sits_with_type_and_full_screen_and_shows_only_on_a_feed(self) -> None:
+        tools = self.PAGE.split('id="browse-tools"', 1)[1].split("</div>", 1)[0]
+        self.assertIn('id="feed-speed" data-feed-do="speed" aria-pressed="false"', tools)
+        self.assertIn(" hidden>", tools.split('id="feed-speed"', 1)[1].split("</button>", 1)[0])
+        self.assertIn("a && a.feed && features().has('feed_speed')", self.JS)
+        self.assertIn('id="i-speed"', self.PAGE)
+
+    def test_the_key_is_lit_from_the_tvs_own_answer(self) -> None:
+        self.assertIn("if (verb === 'speed') b.setAttribute('aria-pressed', String(/^2x/.test(out.message || '')));", self.JS)
+        self.assertIn('.tool[aria-pressed="true"]', (ROOT / "web" / "remote.css").read_text())
+        # An app that opens again starts at the site's own speed.
+        self.assertGreaterEqual(self.JS.count("speedOff();"), 3)
+        self.assertEqual(self.JS.count("function speedOff("), 1)
+
+    def test_the_page_keeps_the_speed_for_each_new_clip(self) -> None:
+        self.assertIn("document.addEventListener('playing', speedKeep, true)", self.TV)
+        self.assertIn("if (!w || w.rate === 1) return;", self.TV, "nothing is held at 1x")
 
 
 class HomeStaysHomeTests(unittest.TestCase):

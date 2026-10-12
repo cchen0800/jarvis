@@ -4429,8 +4429,8 @@ MEDIA_VERBS = ("play", "pause", "toggle", "forward", "back", "restart",
                # screen buttons, plus the music player's heart and shuffle.
                "status", "seek", "next", "previous", "skip", "captions", "fullscreen",
                "exit_fullscreen", "like", "shuffle",
-               # TikTok's and Reels' own comments and save buttons.
-               "comments", "save")
+               # TikTok's and Reels' own comments and save buttons, and 2x.
+               "comments", "save", "speed")
 NAV_WAYS = ("back", "forward", "reload")
 
 
