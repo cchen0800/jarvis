@@ -578,6 +578,7 @@
     catch (e) { s.status = null; s.err = e.message; }
     finally { polling[r.key] = false; }
     saverHeld(s);
+    homeHeld(s);
     volHear(r, s.status && s.status.volume);
     volWarm(r);
     const x = s.status, o = s.opening;
@@ -607,6 +608,26 @@
     if (!said) return;
     if (!a || Date.now() > said.until || Boolean(a.sleeping) === said.on) s.saverSaid = null;
     else s.status = {...s.status, ambient: {...a, sleeping: said.on}};
+  }
+  // Home is the same. The phone draws Home at the press, and the TV closes
+  // its app a moment later. A read made in between, or one that left before
+  // the press, still names the app, so the phone went back to the app's
+  // buttons and then to Home again (Chris, 2026-10-11: "it flicks to the
+  // home screen, then back to the playback controls, then home"). The phone
+  // keeps Home until the TV agrees, for six seconds at most. The hold is
+  // only for what was on the TV at the press: anything opened after it,
+  // from this phone or another, shows at once.
+  const tvShows = x => [x.app || '', x.ultra ? 'ultra' : '', x.game || ''].join(' ');
+  function homeSaid(s = here()) {
+    if (!s.status) return;
+    s.homeSaid = {was: tvShows(s.status), until: Date.now() + 6000};
+    s.status = {...s.status, app: null, title: 'Home', url: null, ultra: null, game: null};
+  }
+  function homeHeld(s) {
+    const said = s.homeSaid, x = s.status;
+    if (!said) return;
+    if (!x || s.opening || Date.now() > said.until || tvShows(x) !== said.was || (atHome(x) && !x.ultra && !x.game)) s.homeSaid = null;
+    else s.status = {...x, app: null, title: 'Home', url: null, ultra: null, game: null};
   }
   // A press changes the TV a moment later, so the phone looks again soon
   // after it, instead of at the next three-second read.
@@ -939,7 +960,7 @@
       forget(); say(e.message, true);
       if (actions.some(a => a.type === 'launch' || a.type === 'open')) st[r.key].opening = null;
       // A press the TV refused changed nothing: the TV's word counts again.
-      st[r.key].saverSaid = null;
+      st[r.key].saverSaid = st[r.key].homeSaid = null;
       poll(r);
     }
     finally { busy = false; if (queue.length) queueMicrotask(flush); else moveOn(); }
@@ -1273,7 +1294,7 @@
   function goHome() {
     const s = here();
     if (!send({type: 'home'})) return;
-    if (s.status) s.status = {...s.status, app: null, title: 'Home', url: null, ultra: null, game: null};
+    homeSaid(s);
     if (s.status?.ambient) saverSaid(false, s);
     s.opening = null; s.media = null; shown = '';
     paintStatus();
@@ -1850,7 +1871,20 @@
     const b = $('#app-search');
     b.hidden = !(a && a.search && features().has('search'));
     if (!b.hidden) b.setAttribute('aria-label', 'Search ' + a.name);
+    // A feed of short videos gets the site's own buttons under the pad, in
+    // a room whose TV can press them.
+    $('#feed-tools').hidden = !(a && a.feed && features().has('feed_buttons'));
   }
+  // Like, Comments, Save and Pause on TikTok and Reels (tvos/media.js). They
+  // act on the clip on screen, and Comments pressed again closes them. The
+  // TV answers in the page's words: Liked, Comments open, Saved.
+  for (const b of $$('[data-feed-do]')) b.addEventListener('click', async () => {
+    const verb = b.dataset.feedDo;
+    try {
+      const out = await tvAction({type: 'media', verb});
+      if (verb !== 'toggle' && out.message && !PLAIN.has(out.message)) say(out.message);
+    } catch (e) { say(e.message, true); }
+  });
   $('#app-search').addEventListener('click', () => {
     shown = 'apps'; paintFace();
     const s = $('#search');
@@ -2092,6 +2126,7 @@
     const r = room, s = here();
     // Drawn at once: the ultra face comes up before the TV has the feeds.
     if (s.status) s.status = {...s.status, ultra: {service, count}};
+    s.homeSaid = null;
     $('#ultra-start').hidden = true;
     paintStatus();
     try {
@@ -2349,7 +2384,7 @@
     // Drawn at once: the game pad comes up before the TV has the page.
     if (s.status) s.status = {...s.status, game: id || 'menu', app: null, ultra: null, title: GAME_NAMES[id] || 'Games'};
     if (s.status?.ambient) saverSaid(false, s);
-    s.opening = null; s.media = null; shown = '';
+    s.opening = null; s.media = null; s.homeSaid = null; shown = '';
     $('#games-start').hidden = true;
     paintStatus();
     try {

@@ -175,7 +175,7 @@ export function appFor(url) {
   return catalog.find(s=>{try {const h=new URL(s.url).hostname.replace(/^www\./,'');return host===h || host.endsWith('.'+h);} catch {return false;}})?.id || null;
 }
 const SESSION_AGE=30*24*3600*1000;
-export const MEDIA_VERBS=['status','toggle','pause','seek','back','forward','next','previous','skip','captions','fullscreen','exit_fullscreen','like','shuffle'];
+export const MEDIA_VERBS=['status','toggle','pause','seek','back','forward','next','previous','skip','captions','fullscreen','exit_fullscreen','like','shuffle','comments','save'];
 // The video or the song, the way the phone reads it in both rooms
 // (homectl/tvos.py _media_row is the same shape).
 const mediaRow=got=>got?{app:got.app || null,kind:got.kind==='music'?'music':'video',title:got.title || '',artist:got.artist || '',
@@ -666,7 +666,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         const state=await enqueue(()=>browser.status());
         // What this room can do, so the shared remote shows only real controls.
-        const features=['pairing','lights','looks','lamps','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(browser.volumeHasLevel?['volume_level']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[]),...(browser.selected && browser.media?['feed']:[]),...(existsSync(join(ROOT,'public','games','game.html'))?['games']:[]),...(browser.island && existsSync(join(ROOT,'public','games','island.html'))?['island']:[])];
+        const features=['pairing','lights','looks','lamps','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(browser.volumeHasLevel?['volume_level']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[]),...(browser.selected && browser.media?['feed']:[]),...(browser.media?['feed_buttons']:[]),...(existsSync(join(ROOT,'public','games','game.html'))?['games']:[]),...(browser.island && existsSync(join(ROOT,'public','games','island.html'))?['island']:[])];
         const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
         const game=state.connected && state.url?gameAt(state.url,server.address().port):null;
         const atHome=state.connected && browser.home && state.url===browser.home;

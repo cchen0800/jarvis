@@ -26,6 +26,9 @@
 // TikTok and Instagram are feeds of short videos. `status` never finds a film
 // there, so the phone keeps its arrows, which are the feed's own next and
 // previous. A press (toggle, mute) acts on the clip in the middle of the screen.
+// There `like`, `comments` and `save` press the site's own buttons on that
+// clip, and `comments` pressed again closes them. A feed also plays with its
+// sound on (see soundOn, below).
 //
 // Music is read off the player's own bar, not a video element: Spotify and
 // Apple Music keep their audio out of the page. `kind` says which it is.
@@ -281,6 +284,89 @@
     return {ok: true, verb: verb, say: said};
   }
 
+  // ------------------------------------------------------------------- feed
+  // TikTok's and Reels' own buttons, found the way ultra scroll finds them
+  // (tvos/feed.js, which runs in ultra scroll's own pages): the one nearest
+  // the middle of the screen. TikTok marks its buttons with data-e2e and
+  // closes its comments with an "exit" button. Instagram labels its icons.
+  // Checked on both real sites at the TV's width on 2026-10-11, signed out.
+  // Reels' comments and Save for a signed in person are not proven.
+  function nearest(q) {
+    var mid = innerHeight / 2, best = null, gap = Infinity;
+    all(q).forEach(function (el) {
+      if (!shown(el)) return;
+      var r = el.getBoundingClientRect(), d = Math.abs(r.top + r.height / 2 - mid);
+      if (d < gap) { gap = d; best = el; }
+    });
+    return best;
+  }
+  // An icon sits inside the button that takes the press.
+  function pressOwn(el) {
+    return press(el && ((el.closest && el.closest('button, [role="button"], a')) || el));
+  }
+  function tiktokButton(name) {
+    var mid = innerHeight / 2, q = '[data-e2e="' + name + '"]';
+    var item = all('[data-e2e="recommend-list-item-container"]').filter(function (el) {
+      var r = el.getBoundingClientRect();
+      return r.top <= mid && r.bottom >= mid;
+    })[0];
+    var own = item ? [].slice.call(item.querySelectorAll(q)).filter(shown)[0] : null;
+    return own || nearest(q);
+  }
+  function igIcon() {
+    return nearest([].slice.call(arguments).map(function (l) { return 'svg[aria-label="' + l + '"]'; }).join(', '));
+  }
+  function feedPress(what) {
+    var b, was;
+    if (what === 'like') {
+      b = app === 'tiktok' ? tiktokButton('like-icon') : igIcon('Like', 'Unlike');
+      if (!b) return {ok: false, why: 'No like button on screen'};
+      was = app === 'tiktok' ? b.getAttribute('aria-pressed') === 'true' : label(b) === 'Unlike';
+      pressOwn(b);
+      return {ok: true, verb: what, say: was ? 'Like taken back' : 'Liked'};
+    }
+    if (what === 'save') {
+      b = app === 'tiktok' ? tiktokButton('favorite-icon') : igIcon('Save', 'Remove');
+      if (!b) return {ok: false, why: 'No save button on screen'};
+      was = app === 'tiktok' ? /^remove/i.test(label(b)) || b.getAttribute('aria-pressed') === 'true' : label(b) === 'Remove';
+      pressOwn(b);
+      return {ok: true, verb: what, say: was ? 'Taken out of your saves' : 'Saved'};
+    }
+    // Comments: the way out first, so a second press closes them.
+    b = app === 'tiktok' ? all('aside button[aria-label="exit"]').filter(shown)[0]
+      : nearest('[role="dialog"] svg[aria-label="Close"], svg[aria-label="Close"]');
+    if (b) { pressOwn(b); return {ok: true, verb: what, say: 'Comments closed'}; }
+    b = app === 'tiktok' ? tiktokButton('comment-icon') : igIcon('Comment');
+    if (!b) return {ok: false, why: 'No comments button on screen'};
+    pressOwn(b);
+    return {ok: true, verb: what, say: 'Comments open'};
+  }
+  // Reels starts every clip with its sound off, and keeps it off until its
+  // own speaker button is pressed (Chris, 2026-10-11: "the audio being muted
+  // from the get go when I open up reels"). A feed on the TV is for
+  // watching, so each time this script runs in one it makes sure a watch is
+  // on the page. Once a second the watch turns the sound on for the clip on
+  // screen, if it plays muted. On Instagram it presses the site's own
+  // speaker button first: that turns the sound on for every clip after it
+  // (the real site, 2026-10-11). A clip still muted a second later is
+  // unmuted itself. A clip that goes quiet again after three tries is left
+  // alone, and a "mute" from the room stops the watch until an "unmute".
+  function soundOn() {
+    var w = window.__jarvisSound, v = film();
+    if (!w || w.quiet || !v || v.tagName !== 'VIDEO' || !v.muted || v.paused) return;
+    if (w.clip !== v) { w.clip = v; w.tries = 0; }
+    if (w.tries >= 3) return;
+    w.tries++;
+    var own = app === 'instagram' && w.tries === 1 ? igIcon('Audio is muted') : null;
+    if (own) pressOwn(own);
+    else { v.muted = false; v.volume = Math.max(v.volume || 0, 0.3); }
+  }
+  if (feed) {
+    if (!window.__jarvisSound) window.__jarvisSound = {quiet: false, clip: null, tries: 0, timer: setInterval(soundOn, 1000)};
+    if (verb !== 'mute') soundOn();
+    if (verb === 'like' || verb === 'comments' || verb === 'save') return feedPress(verb);
+  }
+
   // ------------------------------------------------------------------ video
   function title(v) {
     var t = '';
@@ -398,8 +484,8 @@
     seekTo(read(v).at + (verb === 'back' ? -step : step));
   }
   else if (verb === 'restart') { seekTo(0); if (p) p.play(); else if (y) y.playVideo(); else v.play(); }
-  else if (verb === 'mute') v.muted = true;
-  else if (verb === 'unmute') { v.muted = false; v.volume = Math.max(v.volume, 0.3); }
+  else if (verb === 'mute') { v.muted = true; if (window.__jarvisSound) window.__jarvisSound.quiet = true; }
+  else if (verb === 'unmute') { v.muted = false; v.volume = Math.max(v.volume, 0.3); if (window.__jarvisSound) window.__jarvisSound.quiet = false; }
   else if (verb === 'skip') {
     var s = skipButton();
     if (!s) return {ok: false, why: 'Nothing to skip right now'};
@@ -475,6 +561,7 @@
     }
   }
   else if (verb === 'like' || verb === 'shuffle') return {ok: false, why: 'Only the music apps have ' + verb};
+  else if (verb === 'comments' || verb === 'save') return {ok: false, why: 'Only TikTok and Reels have ' + verb + ' here'};
   else return {ok: false, why: 'I do not know how to ' + verb};
   return {ok: true, verb: verb, say: say};
 })

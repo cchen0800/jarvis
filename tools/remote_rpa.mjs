@@ -670,6 +670,53 @@ async function phoneRoom(browser, room, path, dark = false) {
   t = await waitFace('video', 8000);
   ok(t >= 0, 'back in this room, the video is still on the playback buttons', `${t} ms`);
 
+  // 13b. Home stays Home. Chris, 2026-10-11: "it flicks back to the home
+  // screen, then back to the playback controls, then home". The TV closes
+  // its app a moment after the press, so the phone's next read (or one that
+  // left before the press) still names the app. Here every read for the
+  // next 1.2 seconds is the one from before the press.
+  const api = room === 'living' ? '/living-room/api' : '/tvos/api';
+  const before = await page.evaluate(async a => (await fetch(a + '/status', {credentials: 'same-origin'})).text(), api);
+  let staleUntil = 0;
+  const stale = route => Date.now() < staleUntil
+    ? route.fulfill({status: 200, contentType: 'application/json', body: before}) : route.continue();
+  await ctx.route('**' + api + '/status', stale);
+  ok(/"app": ?"youtube"/.test(before), 'the TV names YouTube before Home is pressed', before.slice(0, 80));
+  staleUntil = Date.now() + 1200;
+  await tap('#dock [data-home]');
+  const wobble = await holds('home', 3200);
+  ok(!wobble, 'Home stays on Home while the TV still names the app', wobble);
+  await ctx.unroute('**' + api + '/status', stale);
+  // An app opened in that time is not held back by the hold.
+  await tap('#apps [data-app="netflix"]');
+  ok(await waitFace('browse', 2000) >= 0, 'an app opened right after Home still comes up');
+  ok(!(await holds('browse', 1600)), 'and stays up');
+
+  // 13c. TikTok and Reels: the site's own buttons under the pad, and on no
+  // other app. A press is the clip's own Like, Comments or Save.
+  ok(await page.locator('#feed-tools').isHidden(), 'Netflix has no feed buttons');
+  for (const [id, name] of [['tiktok', 'TikTok'], ['instagram', 'Reels']]) {
+    await tap('#dock [data-home]');
+    await waitFace('home', 4000);
+    if (!(await page.locator(`#apps [data-app="${id}"]`).count())) await tap('#all-apps');
+    await tap(`#apps [data-app="${id}"]`);
+    t = await waitFace('browse', 3000);
+    const row = await page.locator('#feed-tools').isVisible();
+    ok(t >= 0 && row, `${name} shows Like, Comments, Save and Pause under the pad`, `face ${(await state()).up}`);
+    if (id === 'tiktok') await shot('8-tiktok');
+    await look();
+    posts.length = 0;
+    await tap('#feed-tools [data-feed-do="comments"]');
+    await sleep(700);
+    const sent = posts.some(p => /"type":"media","verb":"comments"/.test(p));
+    const word = await page.evaluate(() => document.querySelector('#toast')?.textContent || '');
+    ok(sent, `Comments on ${name} presses the site's own button`, posts.join(' ').slice(0, 120));
+    ok(/Comments open/.test(word), 'and the phone says what the TV did', word);
+    const fits = await page.evaluate(() => { const r = document.querySelector('#feed-tools'), f = document.querySelector('.face-browse'); return r.scrollWidth <= r.clientWidth && f.scrollHeight <= f.clientHeight + 1; });
+    ok(fits, 'the row fits the face');
+    if (await page.locator('#all-apps[aria-expanded="true"]').count()) { await tap('#dock [data-home]'); await waitFace('home', 4000); await tap('#all-apps'); }
+  }
+
   // 14. Music is not a video app: the song's buttons come up as before.
   await tap('#dock [data-home]');
   await waitFace('home', 4000);

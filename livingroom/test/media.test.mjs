@@ -146,9 +146,11 @@ function site({host, path = '/', videos = [], nodes = {}}) {
   // nodes: selector -> {at: [x, y, w, h], classes: [], label, inside: {selector: {...}}}
   const build = (q, o) => {
     const kids = Object.entries(o.inside || {}).map(([k, v]) => build(k, v));
-    return {q, ...box(...(o.at || [0, 0, 0, 0])), innerText: o.label || '', style: {}, getAttribute: () => null,
-      classList: {contains: c => (o.classes || []).includes(c)}, click: () => { clicked.push(q); o.onClick?.(state); },
+    const node = {q, ...box(...(o.at || [0, 0, 0, 0])), innerText: o.label || '', style: {},
+      getAttribute: name => o.attrs?.[name] ?? null, closest: () => null,
+      classList: {contains: c => (o.classes || []).includes(c)}, click: () => { clicked.push(q); o.onClick?.(state, node, o); },
       querySelectorAll: sel => kids.filter(k => sel.split(', ').includes(k.q)), kids};
+    return node;
   };
   const top = Object.entries(nodes).map(([k, v]) => build(k, v));
   const every = top.flatMap(n => [n, ...n.kids]);
@@ -160,10 +162,13 @@ function site({host, path = '/', videos = [], nodes = {}}) {
     querySelectorAll: q => q === 'video, audio' ? made : every.filter(n => q.split(', ').includes(n.q)),
     body: box(0, 0, W, H),
   };
-  const run = new Function('location', 'document', 'navigator', 'window', 'MouseEvent', 'innerWidth', 'innerHeight',
+  // The page's once-a-second clock is kept here, and a test turns it by hand.
+  const clocks = [];
+  const run = new Function('location', 'document', 'navigator', 'window', 'MouseEvent', 'innerWidth', 'innerHeight', 'setInterval',
     'return (' + mediaScript() + ')');
-  const fn = run({hostname: host, pathname: path, hash: ''}, document, {}, {}, class {}, W, H);
-  return {call: (verb, arg) => fn(verb, arg || {}), videos: made, clicked, state, page: document};
+  const fn = run({hostname: host, pathname: path, hash: ''}, document, {}, {}, class {}, W, H, f => clocks.push(f));
+  return {call: (verb, arg) => fn(verb, arg || {}), videos: made, clicked, state, page: document,
+    clocks, tick: () => clocks.forEach(f => f())};
 }
 
 test('A feed never shows playback buttons, and a press acts on the clip on screen', () => {
@@ -183,6 +188,91 @@ test('A feed never shows playback buttons, and a press acts on the clip on scree
   }
   // The same long video on any other site is still a film.
   assert.equal(site({host: 'www.example.com', videos: [{at: [355, 16, 832, 832], duration: 526}]}).call('status').found, true);
+});
+
+test('A feed has its own Like, Comments and Save, pressed on the clip on screen', () => {
+  // Chris, 2026-10-11: "TikTok, I want the ability to open up comments",
+  // and the same on Reels. The buttons are the site's own, the one nearest
+  // the middle of the screen: the next clip's sit just under it.
+  const tiktok = site({host: 'www.tiktok.com', path: '/foryou', videos: [{at: [534, 16, 468, 832]}], nodes: {
+    '[data-e2e="recommend-list-item-container"]': {at: [0, 0, 1536, 864], inside: {
+      '[data-e2e="like-icon"]': {at: [1020, 560, 48, 48]},
+      '[data-e2e="comment-icon"]': {at: [1020, 630, 48, 48], onClick: st => { st.comments = true; }},
+      '[data-e2e="favorite-icon"]': {at: [1020, 700, 48, 48]}}}}});
+  assert.deepEqual(tiktok.call('comments'), {ok: true, verb: 'comments', say: 'Comments open'});
+  assert.deepEqual(tiktok.call('like'), {ok: true, verb: 'like', say: 'Liked'});
+  assert.deepEqual(tiktok.call('save'), {ok: true, verb: 'save', say: 'Saved'});
+  assert.deepEqual(tiktok.clicked, ['[data-e2e="comment-icon"]', '[data-e2e="like-icon"]', '[data-e2e="favorite-icon"]']);
+  // With the comments open, the same press closes them (TikTok's "exit").
+  const open = site({host: 'www.tiktok.com', path: '/@a/video/1', videos: [{at: [200, 16, 468, 832]}], nodes: {
+    'aside button[aria-label="exit"]': {at: [1480, 20, 28, 28]}, '[data-e2e="comment-icon"]': {at: [700, 630, 48, 48]}}});
+  assert.equal(open.call('comments').say, 'Comments closed');
+  assert.deepEqual(open.clicked, ['aside button[aria-label="exit"]']);
+
+  // Reels labels its icons, one set for each clip in the page.
+  const icons = (y, like = 'Like') => ({at: [1015, y, 24, 24], attrs: {'aria-label': like}});
+  const reels = site({host: 'www.instagram.com', path: '/reels/abc/', videos: [{at: [552, 73, 432, 768]}, {at: [552, 877, 432, 768]}], nodes: {
+    'svg[aria-label="Unlike"]': icons(608, 'Unlike'), 'svg[aria-label="Comment"]': icons(672, 'Comment'),
+    'svg[aria-label="Save"]': icons(1540, 'Save')}});
+  assert.equal(reels.call('like').say, 'Like taken back');
+  assert.equal(reels.call('comments').say, 'Comments open');
+  assert.equal(reels.call('save').ok, true);
+  assert.deepEqual(reels.clicked, ['svg[aria-label="Unlike"]', 'svg[aria-label="Comment"]', 'svg[aria-label="Save"]']);
+  // A page with no such button says so, and a film has no comments at all.
+  assert.deepEqual(site({host: 'www.instagram.com', videos: [{}]}).call('comments'), {ok: false, why: 'No comments button on screen'});
+  assert.deepEqual(site({host: 'www.youtube.com', path: '/watch', videos: [{}]}).call('comments'),
+    {ok: false, why: 'Only TikTok and Reels have comments here'});
+  assert.equal(validateAction({type: 'media', verb: 'comments'}).verb, 'comments');
+  assert.equal(validateAction({type: 'media', verb: 'save'}).verb, 'save');
+});
+
+test('A feed plays with its sound on: Reels by its own speaker button', () => {
+  // Chris, 2026-10-11: "the audio being muted from the get go when I open up
+  // reels". The real Reels, the same day: every clip starts muted, and one
+  // press on its own speaker button turns the sound on for every clip after.
+  const speaker = {'svg[aria-label="Audio is muted"]': {at: [948, 807, 16, 16], attrs: {'aria-label': 'Audio is muted'},
+    onClick: (st, node, o) => { o.attrs['aria-label'] = 'Audio is playing'; node.q = 'svg[aria-label="Audio is playing"]'; reels.videos[0].muted = false; }}};
+  const reels = site({host: 'www.instagram.com', path: '/reels/', videos: [{at: [552, 73, 432, 768], muted: true}], nodes: speaker});
+  assert.equal(reels.call('status').found, false);
+  assert.deepEqual(reels.clicked, ['svg[aria-label="Audio is muted"]'], 'the first look presses the speaker');
+  assert.equal(reels.videos[0].muted, false);
+  assert.equal(reels.clocks.length, 1, 'and leaves one watch on the page');
+  reels.call('status'); reels.tick(); reels.tick();
+  assert.equal(reels.clocks.length, 1, 'a second look adds no second watch');
+  assert.equal(reels.clicked.length, 1, 'a clip with its sound on is left alone');
+
+  // A site with no speaker button of its own, or a button that did nothing:
+  // the clip itself is unmuted. A paused clip is not touched.
+  const tiktok = site({host: 'www.tiktok.com', path: '/foryou', videos: [{at: [534, 16, 468, 832], muted: true, volume: 0}]});
+  tiktok.call('status');
+  assert.equal(tiktok.videos[0].muted, false); assert.ok(tiktok.videos[0].volume >= 0.3);
+  const stuck = site({host: 'www.instagram.com', videos: [{at: [552, 73, 432, 768], muted: true}],
+    nodes: {'svg[aria-label="Audio is muted"]': {at: [948, 807, 16, 16]}}});
+  stuck.call('status'); assert.equal(stuck.videos[0].muted, true, 'the button was pressed, and did nothing');
+  stuck.tick(); assert.equal(stuck.videos[0].muted, false, 'a second later the clip is unmuted itself');
+  const still = site({host: 'www.instagram.com', videos: [{at: [552, 73, 432, 768], muted: true, paused: true}]});
+  still.call('status'); still.tick();
+  assert.equal(still.videos[0].muted, true);
+
+  // Something that mutes the clip again each time (a test laptop does) wins
+  // after three tries, so the two never trade places for ever.
+  const fight = site({host: 'www.tiktok.com', videos: [{at: [534, 16, 468, 832], muted: true}]});
+  let tries = 0;
+  for (let i = 0; i < 6; i++) { fight.tick(); fight.call('status'); if (!fight.videos[0].muted) { tries++; fight.videos[0].muted = true; } }
+  assert.equal(tries, 3);
+
+  // "Mute" from the room holds until "unmute".
+  const quiet = site({host: 'www.tiktok.com', videos: [{at: [534, 16, 468, 832]}]});
+  quiet.call('status');
+  assert.equal(quiet.call('mute').ok, true);
+  quiet.tick(); quiet.call('status');
+  assert.equal(quiet.videos[0].muted, true, 'the watch leaves a clip the room muted');
+  quiet.call('unmute');
+  assert.equal(quiet.videos[0].muted, false);
+
+  // No watch on a film: YouTube and Netflix keep their own sound.
+  const film = site({host: 'www.youtube.com', path: '/watch', videos: [{muted: true}]});
+  film.call('status'); assert.equal(film.clocks.length, 0); assert.equal(film.videos[0].muted, true);
 });
 
 test('Full screen on a YouTube menu is refused, and a page left pinned is let go', () => {

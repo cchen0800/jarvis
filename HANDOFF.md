@@ -1,3 +1,50 @@
+# Handoff: Home stays Home, and TikTok and Reels get their buttons and sound (2026-10-11, evening)
+
+Chris: "Whenever I press the home button, it always flicks back to the home
+screen and then back to the playback controls or whatever app I'm on and
+then goes back to the home screen. [...] TikTok, I want the ability to open
+up comments. In reels [...] comments as well, but then there's also the
+issue of the audio being muted from the get go when I open up reels."
+
+**Built and checked on the laptop. Not pushed. No real TV has had a press.**
+
+- **Home flicker.** The phone draws Home at the press and reads the TV 300
+  ms later. The TV had not closed its app yet, so the read named the app and
+  the phone went back to the app's buttons until the next read. Now the
+  phone keeps Home until the TV agrees, for six seconds at most (`homeSaid`
+  and `homeHeld` in `web/remote.js`, the same hold the screensaver has). An
+  app, a game or Ultra scroll opened in that time shows at once.
+- **Like, Comments, Save and Pause** sit under the pad while TikTok or
+  Instagram is the open app. They are media verbs (`comments` and `save`
+  are new, `like` and `toggle` were there), so they ride the road the video
+  buttons have in both rooms. `tvos/media.js` presses the site's own button
+  on the clip in the middle of the screen. Comments pressed again closes
+  them. A room says it can do this with the `feed_buttons` feature, so a
+  P3 with old files shows no row.
+- **Sound on Reels.** Reels starts every clip muted until its own speaker
+  button is pressed. `tvos/media.js` now leaves a watch on a feed's page
+  (`soundOn`). Once a second it turns the sound on for the clip on screen:
+  Instagram's own speaker button first, which also covers every clip after
+  it, and the clip itself if that did nothing. The watch starts with the
+  phone's first look at the page, about three seconds after the app opens,
+  so the phone's TV tab must be open then. A "mute" from the room stops it.
+- **Checked on the real sites, signed out, at the TV's width** (the Claude
+  browser, 2026-10-11): Instagram's "Audio is muted" button takes a scripted
+  press and every clip's button then reads "Audio is playing"; the next clip
+  played with sound. Instagram's Comment button opens a sign-in box for a
+  visitor. TikTok's Comments opened 17 comments and its "exit" closed them.
+- **Not proven:** Reels' comments and Save for a signed in person (the same
+  gap `tvos/feed.js` has), and the sound in the bedroom's own engine
+  (WebKit). `tools/panel_probe` mutes every video, so it cannot prove it.
+- **Tests:** `tests/test_a_feed_has_its_own_buttons.py` (13), two new tests
+  in `livingroom/test/media.test.mjs`, and steps 13b and 13c in
+  `tools/remote_rpa.mjs`. 13b serves the phone an old read for 1.2 seconds
+  after Home; with the hold turned off it fails ("home then browse").
+- **To go live.** The bedroom needs a push only: the TV page reads
+  `media.js` again within a minute, with no restart of the TV app. The
+  living room needs `media.js` and `server.mjs` on the P3, which is Chris's
+  step.
+
 # Handoff: the living room TV changes input faster (2026-10-11, 01:45)
 
 Chris: "the hdmi switch in the living room is way too slow".

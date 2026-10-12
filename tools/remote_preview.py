@@ -47,6 +47,8 @@ PORT = int(args[0]) if args else 18147
 
 # What a feed page answers to the ultra remote's buttons (tvos/feed.js).
 PRETEND_SAYS = {"like": "Liked", "comments": "Comments open", "save": "Saved", "pause": "Paused"}
+# The same three buttons on TikTok or Reels open as one app (tvos/media.js).
+FEED_APPS, FEED_VERBS = ("tiktok", "instagram"), ("like", "comments", "save")
 # The picture of the TV the phone taps on: any still from the repo.
 SHOT = (Path(__file__).resolve().parents[1] / "design/screensavers/shots/00-example.jpg").read_bytes()
 SONGS = [("Pink + White", "Frank Ocean", 184), ("Nights", "Frank Ocean", 307), ("Ivy", "Frank Ocean", 249)]
@@ -151,7 +153,7 @@ class PretendP3:
 
     FEATURES = ["pairing", "lights", "looks", "fullscreen", "right_click", "standby", "search",
                 "volume", "volume_level", "lightsync", "ultra", "media", "themes", "links", "picture", "island",
-                "games"]
+                "feed_buttons", "games"]
 
     def __init__(self) -> None:
         self.title, self.app = "Home", None
@@ -224,6 +226,8 @@ class PretendP3:
                 self.ambient["view"] = t["scene"]
                 return {"ok": True, "message": f"{t['name']} · {t['n']} of {t['of']}", "theme": t}
             if kind == "media":
+                if a.get("verb") in FEED_VERBS and self.app in FEED_APPS:
+                    return {"ok": True, "message": PRETEND_SAYS[a["verb"]], "media": None}
                 if a.get("verb") == "status" or not self.video:
                     return {"ok": True, "media": self.video.read() if self.video else None}
                 got = self.video.press(a["verb"], 10, a.get("to"))
@@ -383,6 +387,8 @@ class PretendHands:
         def media(verb, seconds=30, to=None):
             if app() in MUSIC:
                 return music.press(verb, seconds, to)
+            if verb in FEED_VERBS and app() in FEED_APPS:
+                return {"ok": True, "found": False, "say": PRETEND_SAYS[verb]}
             if not self.playing:
                 return {"ok": True, "found": False} if verb == "status" else \
                     {"ok": False, "why": "Nothing is playing on this page"}
