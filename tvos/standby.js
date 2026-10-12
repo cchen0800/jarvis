@@ -17,7 +17,7 @@
 // draws, and reads nothing from the network itself:
 //
 //   const saver = JarvisStandby.mount({onWake, onToggleLight});
-//   saver.update({room, weather, music, photos, lights, headlines});
+//   saver.update({room, weather, music, photos, lights, headlines, suggestions});
 //   saver.show({scene, photo}); saver.hide(); saver.key('left') -> true if used
 //   saver.configure({font, night})
 //
@@ -181,6 +181,43 @@
     node.replaceChildren(...[...String(text)].map(ch=>el('span',ch===':'?'jsb-colon':'jsb-cell',ch)));
   }
 
+  // What a sky is, from the words of a forecast ("partly cloudy", "light
+  // rain"), and whether it is night. The same reading as a theme's
+  // (design/screensavers/frame.js, Frame.sky).
+  const SKY_KINDS=[[/thunder|storm/,'storm'],[/snow|sleet|flurr|freezing/,'snow'],[/rain|drizzle|shower/,'rain'],
+    [/fog|mist|haze|smoke/,'fog'],[/partly|mostly/,'partly'],[/cloud|overcast|unsettled/,'cloud']];
+  const skyKind=text=>{const t=String(text||'').toLowerCase();for(const [re,k] of SKY_KINDS) if(re.test(t)) return k;return 'clear';};
+  // One drawn icon for each sky, 24 units square. Lines only: the colour
+  // and the weight are in standby.css (.jsb-ic).
+  const CLOUD='M7 15.5h10.2a4.3 4.3 0 0 0 .5-8.57A6 6 0 0 0 6.1 8 3.8 3.8 0 0 0 7 15.5z';
+  const SKY_ICONS={
+    clear:['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z','M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'],
+    moon:['M20 14.2A8 8 0 1 1 9.8 4a6.3 6.3 0 0 0 10.2 10.2z'],
+    partly:['M8 3v1.5M3.2 5.2l1 1M2 10h1.5M12.8 5.2l-1 1M5.2 11.5a3.6 3.6 0 0 1 6.3-3.3','M9.5 20h8a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 8.4 14 3 3 0 0 0 9.5 20z'],
+    cloud:['M7 18.5h10.2a4.3 4.3 0 0 0 .5-8.57A6 6 0 0 0 6.1 11 3.8 3.8 0 0 0 7 18.5z'],
+    rain:[CLOUD,'M8.5 18.5l-1 2.5M12.5 18.5l-1 2.5M16.5 18.5l-1 2.5'],
+    storm:[CLOUD,'M12.5 17l-2 3h3l-2 3'],
+    snow:[CLOUD,'M8 19h.01M12 19h.01M16 19h.01M10 22h.01M14 22h.01'],
+    fog:[CLOUD,'M5 19h14M7.5 22h9']};
+  const SVG='http://www.w3.org/2000/svg';
+  function skyIcon(kind) {
+    const svg=document.createElementNS(SVG,'svg');
+    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','jsb-ic '+kind);svg.setAttribute('aria-hidden','true');
+    for(const d of SKY_ICONS[kind]||SKY_ICONS.cloud) {const path=document.createElementNS(SVG,'path');path.setAttribute('d',d);svg.append(path);}
+    return svg;
+  }
+  // A colour for a temperature in Fahrenheit: blue when it is cold, through
+  // green and yellow, to red when it is hot.
+  const TEMP_STOPS=[[40,[111,177,255]],[58,[122,214,196]],[70,[240,216,120]],[82,[255,170,87]],[96,[255,104,74]]];
+  function tempColour(t) {
+    const last=TEMP_STOPS.length-1;
+    t=Math.max(TEMP_STOPS[0][0],Math.min(TEMP_STOPS[last][0],t));
+    for(let i=1;i<=last;i++) {
+      const [a,ca]=TEMP_STOPS[i-1],[b,cb]=TEMP_STOPS[i];
+      if(t<=b) {const k=(t-a)/(b-a);return `rgb(${ca.map((v,j)=>Math.round(v+(cb[j]-v)*k)).join(' ')})`;}
+    }
+    return 'rgb(255 104 74)';
+  }
   const ago=at=>{if(!at) return '';const m=Math.max(1,Math.round((Date.now()/1000-at)/60));return m<60?`${m} min ago`:m<1440?`${Math.round(m/60)} hr ago`:`${Math.round(m/1440)} d ago`;};
   const lightValue=l=>!l.on?'Off':l.dimmable===false||l.brightness==null?'On':Math.round(l.brightness)+'%';
   // The list of themes is a script beside them (themes.js sets
@@ -425,7 +462,7 @@
   function mount(opts={}) {
     const settings={font:'Condensed bold',night:false,...load()};
     delete settings.layout;
-    let data={room:'',weather:null,music:null,photos:[],lights:[],headlines:[]};
+    let data={room:'',weather:null,music:null,photos:[],lights:[],headlines:[],suggestions:[]};
     const warm=new Map();
     let themes=[],frame=null,nameTimer=0,island=null;
     let shown=false,scene='flow',pinnedScene=null,sceneAt=0,timers=[],pinnedPhoto=null,photoAt=-1,story=0,lastText='';
@@ -543,12 +580,21 @@
     const newsText=el('div','jsb-news-text',newsSrc,newsTitle);
     const cNews=el('div','jsb-card jsb-c-news',newsPic,newsText);
     const cards=el('div','jsb-cards');
+    // The side panels, at the top right: the forecast for the next days,
+    // and what Jarvis would say unasked ("For you", homectl/suggest.py).
+    // They stand over a scene of ours and over a theme alike: a theme draws
+    // its own clock and small cards, never these.
+    const fcIcon=el('span','jsb-fc-icon'),fcTemp=el('span','jsb-fc-temp'),fcSky=el('span','jsb-fc-sky'),fcRange=el('span','jsb-fc-range'),fcDays=el('div','jsb-fc-days');
+    const pForecast=el('div','jsb-panel jsb-p-forecast',el('div','jsb-fc-head',fcIcon,fcTemp,el('div','jsb-fc-words',fcSky,fcRange)),fcDays);
+    const fyRows=el('div','jsb-fy-rows');
+    const pForYou=el('div','jsb-panel jsb-p-foryou',el('span','jsb-label','For you'),fyRows);
+    const side=el('div','jsb-side');
     const pager=el('div','jsb-pager',...SCENES.map(()=>el('i')));
     // The scene's name, for a few seconds after left or right, so a theme
     // worth keeping can be named: "Moon sea · 12 of 50".
     const label=el('div','jsb-name');
 
-    drift.append(top,cards,credit,pager);stage.append(drift,label);
+    drift.append(top,cards,side,credit,pager);stage.append(drift,label);
     const nightLayers=[el('div','jsb-night-red'),el('div','jsb-night-dim')];
     root.append(veil,stage,...nightLayers);
     cLights.addEventListener('click',e=>e.stopPropagation());
@@ -653,6 +699,191 @@
       if(shown) for(const c of list) if(!had.includes(c) && moves(c))
         c.animate([{opacity:0,transform:'translateY(28px)'},{opacity:1,transform:'none'}],{duration:520,easing:EASE}).finished.catch(()=>{});
     }
+    // ------------------------------------------------- the side panels
+    // The forecast: now, then the next four days. Each day has its low and
+    // high on one bar, placed on the range of the whole week, so a warm day
+    // sits to the right of a cold one. A forecast with fewer than two days
+    // to come shows no panel: the small weather card already says today.
+    const dayStamp=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    let forecastSaid='',forYouSaid='';
+    function drawForecast() {
+      const w=data.weather,now=new Date(),today=dayStamp(now),h=now.getHours(),night=h<6||h>=18;
+      // A forecast kept from yesterday starts on yesterday: only today on.
+      const days=(w?.days||[]).filter(d=>d && Number.isFinite(d.high) && Number.isFinite(d.low) && (!d.date || d.date>=today));
+      const next=days.slice(1,5);
+      const key=w && next.length>=2?JSON.stringify([Math.round(w.temp),w.sky,night,days.slice(0,5)]):'';
+      if(key===forecastSaid) return;
+      forecastSaid=key;
+      if(!key) return;
+      const kind=skyKind(w.sky);
+      fcIcon.replaceChildren(skyIcon(kind==='clear' && night?'moon':kind));
+      fcTemp.textContent=Math.round(w.temp)+'°';
+      fcSky.textContent=cap(w.sky);
+      fcRange.textContent=`H ${Math.round(days[0].high)}°  L ${Math.round(days[0].low)}°`;
+      const lo=Math.min(...days.slice(0,5).map(d=>d.low)),hi=Math.max(...days.slice(0,5).map(d=>d.high)),span=Math.max(1,hi-lo);
+      fcDays.replaceChildren(...next.map((d,i)=>{
+        const [y,m,dd]=String(d.date||'').split('-').map(Number);
+        const date=y?new Date(y,m-1,dd):new Date(now.getFullYear(),now.getMonth(),now.getDate()+i+1);
+        const fill=css(el('i'),{left:((d.low-lo)/span*100).toFixed(1)+'%',width:Math.max(4,(d.high-d.low)/span*100).toFixed(1)+'%',
+          background:`linear-gradient(90deg,${tempColour(d.low)},${tempColour(d.high)})`});
+        return el('div','jsb-fc-day',el('span','jsb-fc-name',date.toLocaleDateString('en-US',{weekday:'short'})),
+          skyIcon(skyKind(d.sky)),el('span','jsb-fc-rain',d.rain>=20?Math.round(d.rain)+'%':''),
+          el('span','jsb-fc-low',Math.round(d.low)+'°'),el('div','jsb-fc-bar',fill),el('span','jsb-fc-high',Math.round(d.high)+'°'));
+      }));
+    }
+    // For you: at most three lines, each a title and one sentence under it.
+    const FY_KINDS=['notice','reminder','weather','health','watch','task','money','date','idea'];
+    function drawForYou() {
+      const list=(data.suggestions||[]).filter(x=>x && typeof x.title==='string' && x.title.trim()).slice(0,3);
+      const key=JSON.stringify(list.map(x=>[x.title,x.body,x.kind]));
+      if(key===forYouSaid) return;
+      forYouSaid=key;
+      fyRows.replaceChildren(...list.map(x=>el('div','jsb-fy-row',el('i','jsb-fy-dot '+(FY_KINDS.includes(x.kind)?x.kind:'idea')),
+        el('div','jsb-fy-text',el('span','jsb-fy-title',x.title),...(typeof x.body==='string' && x.body?[el('span','jsb-fy-body',x.body)]:[])))));
+    }
+    // Only a panel with something to say is shown. One that joins the
+    // column while the screensaver shows rises into its place. The column
+    // ends above the row of cards: a line of For you that would not fit is
+    // left out, last one first.
+    const SIDE_MAX=704;
+    function fitSide() {
+      // Over a theme, fewer lines may be all that stands clear of its words
+      // (placeSide sets sideRows).
+      while(fyRows.children.length>Math.max(1,sideRows)) fyRows.lastChild.remove();
+      while(fyRows.children.length>1 && side.offsetHeight>SIDE_MAX) fyRows.lastChild.remove();
+    }
+    function drawSide() {
+      drawForecast();drawForYou();
+      const list=[];
+      if(forecastSaid) list.push(pForecast);
+      if(fyRows.children.length) list.push(pForYou);
+      const had=[...side.children];
+      if(!(had.length===list.length && had.every((c,i)=>c===list[i]))) {
+        side.replaceChildren(...list);
+        if(shown) for(const c of list) if(!had.includes(c) && moves(c))
+          c.animate([{opacity:0,transform:'translateY(28px)'},{opacity:1,transform:'none'}],{duration:520,easing:EASE}).finished.catch(()=>{});
+      }
+      root.classList.toggle('has-side',list.length>0);
+      fitSide();
+    }
+    // ------------------------------------------- where the panels stand
+    // A theme lays its own words out, and no two themes do it the same way.
+    // So the panels look where a theme's words are (its page is ours, on
+    // the same address) and stand clear of them, down the right edge or the
+    // left: top, middle or bottom. The top right is first choice. Where no
+    // place is clear with three lines of For you, they try two lines, then
+    // one. Where nothing is clear at all, they cover the fewest words they
+    // can. Once they stand clear they stay, so a headline that grows by a
+    // line never makes them hop. They never stand in the middle: that is
+    // the picture. Over a scene of our own they are always at the top
+    // right. Words a theme draws on a canvas cannot be seen from here.
+    const SIDE_W=540,SIDE_PAD=18,SIDE_CLEAR=400,SIDE_X={right:1920-96-SIDE_W,left:96};
+    const SIDE_SPOTS=[['right','top'],['right','mid'],['right','bottom'],['left','mid'],['left','bottom'],['left','top']];
+    function themeWords() {
+      let doc=null,win=null;
+      try {doc=frame?.contentDocument;win=frame?.contentWindow;} catch {}
+      if(!doc?.body || !win) return null;
+      const st=stage.getBoundingClientRect(),fr=frame.getBoundingClientRect(),unit=st.width/1920;
+      if(!unit) return null;
+      const seen=n=>{
+        for(let p=n;p && p.nodeType===1;p=p.parentElement) {const c=win.getComputedStyle(p);if(c.display==='none' || c.visibility==='hidden' || Number(c.opacity)<.05) return false;}
+        return true;
+      };
+      const out=[],range=doc.createRange();
+      const add=r=>{
+        if(r.width<2 || r.height<2) return;
+        const x=(fr.left+r.left-st.left)/unit,y=(fr.top+r.top-st.top)/unit,w=r.width/unit,h=r.height/unit;
+        // A wall of type is the picture, not words.
+        if(w*h<1920*1080*.4 && x<1920 && y<1080 && x+w>0 && y+h>0) out.push([x,y,w,h]);
+      };
+      for(const n of doc.body.querySelectorAll('*')) {
+        if(n.id==='fr-error') continue;
+        if(n.classList.contains('fr-card')) {if(seen(n)) add(n.getBoundingClientRect());continue;}
+        const texts=[...n.childNodes].filter(k=>k.nodeType===3 && k.nodeValue.trim());
+        if(!texts.length || !seen(n)) continue;
+        for(const t of texts) {range.selectNodeContents(t);add(range.getBoundingClientRect());}
+      }
+      return out;
+    }
+    function sideHit(x,y,h,words) {
+      let hit=0;
+      for(const [wx,wy,ww,wh] of words) {
+        const ox=Math.min(x+SIDE_W+SIDE_PAD,wx+ww)-Math.max(x-SIDE_PAD,wx),oy=Math.min(y+h+SIDE_PAD,wy+wh)-Math.max(y-SIDE_PAD,wy);
+        if(ox>0 && oy>0) hit+=ox*oy;
+      }
+      return hit;
+    }
+    let sideSpot='',sideRows=3,sideMove=0;
+    const sideY=(sy,h)=>sy==='top'?72:sy==='bottom'?1080-72-h:Math.round((1080-h)/2);
+    // `quiet`: the panels are not on the screen yet, so they are put with no fade.
+    function placeSide(quiet=false) {
+      let spot=null,rows=sideRows;
+      const words=isTheme(scene) && frame && side.children.length?themeWords():null;
+      if(words) {
+        const lines=[...fyRows.children],n=lines.length,full=side.offsetHeight||0;
+        // How tall the column is with only the first k lines of For you.
+        const tall=k=>Math.max(200,full-lines.slice(k).reduce((sum,r)=>sum+r.offsetHeight,0));
+        const hit=(sp,k)=>sideHit(SIDE_X[sp[0]],sideY(sp[1],tall(k)),tall(k),words);
+        const now=sideSpot?sideSpot.split(','):SIDE_SPOTS[0];
+        spot=now;
+        if(hit(now,n)>SIDE_CLEAR) {
+          let found=null,least=Infinity;
+          for(let k=n;k>=Math.min(1,n) && !found;k--) for(const sp of SIDE_SPOTS) if(hit(sp,k)<=SIDE_CLEAR) {found=[sp,k];break;}
+          // Nothing is clear: the place and the count of lines that cover
+          // the least. A line is given up only for a real gain.
+          if(!found) for(let k=n;k>=Math.min(1,n);k--) for(const sp of SIDE_SPOTS) {const h=hit(sp,k);if(h<least*.6) {least=h;found=[sp,k];}}
+          if(found) {spot=found[0];rows=n?found[1]:sideRows;}
+        }
+        if(spot[0]==='right' && spot[1]==='top') spot=null;
+      }
+      const key=spot?spot.join(','):'';
+      if(key===sideSpot && rows===sideRows) return;
+      sideSpot=key;sideRows=rows;
+      const mine=++sideMove;
+      const put=()=>{
+        fitSide();
+        side.dataset.at=key||'right,top';
+        for(const k of ['left','top','right','bottom']) side.style.removeProperty(k);
+        if(!spot) return;
+        css(side,{left:SIDE_X[spot[0]]+'px',right:'auto'});
+        if(spot[1]==='bottom') css(side,{top:'auto',bottom:'72px'});
+        else if(spot[1]==='mid') css(side,{top:sideY('mid',side.offsetHeight||320)+'px'});
+      };
+      if(quiet || !shown || !moves(side)) return put();
+      const out=side.animate([{opacity:1},{opacity:0}],{duration:200,easing:FADE,fill:'forwards'});
+      out.finished.then(()=>{
+        if(mine===sideMove) put();
+        side.animate([{opacity:0},{opacity:1}],{duration:320,easing:EASE}).finished.catch(()=>{});
+        out.cancel();
+      },()=>{});
+    }
+    // A theme that has just opened has not drawn its words yet. The panels
+    // wait out of sight until it has, so they never stand on a word first
+    // and step aside after.
+    let sideDue=0,sideLooks=[];
+    // A theme goes on drawing after its first words (a story fades in, a
+    // font arrives), so the panels look again a little later, twice.
+    function lookAgain() {
+      sideLooks.forEach(clearTimeout);
+      sideLooks=[2500,6000].map(ms=>setTimeout(()=>{if(shown && !side.classList.contains('hold')) placeSide();},ms));
+    }
+    function settleSide(wait=1100) {
+      clearTimeout(sideDue);
+      const themed=isTheme(scene);
+      // A scene of ours, and the panels are already at the top right with
+      // every line: there is nothing to put right.
+      if(!themed && !sideSpot && sideRows===3) {side.classList.remove('hold');return;}
+      side.classList.add('hold');
+      sideDue=setTimeout(()=>{
+        // Out of sight: back to the top right, with every line of For you,
+        // for the new picture to be tried with.
+        sideRows=3;forYouSaid='';sideSpot='';side.dataset.at='right,top';
+        for(const k of ['left','top','right','bottom']) side.style.removeProperty(k);
+        drawSide();
+        if(themed) {placeSide(true);lookAgain();}
+        side.classList.remove('hold');
+      },themed?wait:240);
+    }
     function drawPhoto(force) {
       const list=data.photos;
       scenes.photos.classList.toggle('empty',!list.length);
@@ -741,6 +972,9 @@
       frame=el('iframe');frame.dataset.id=id;frame.tabIndex=-1;
       frame.setAttribute('aria-hidden','true');frame.setAttribute('scrolling','no');
       frame.addEventListener('load',postTheme);
+      // The panels wait for the theme's page, then for its words (and four
+      // seconds at most, for a page that never loads).
+      settleSide(4000);frame.addEventListener('load',()=>settleSide());
       // The layout goes in the address too, so the theme opens in it and
       // its own layout never shows first.
       frame.src=BASE+id+'.html'+(layoutOf(id)?'?layout='+encodeURIComponent(layoutOf(id)):'');
@@ -753,7 +987,7 @@
       themeKeys='';
       frame.remove();frame=null;under.hidden=true;island=null;feedIsland();
       frameType=null;wear(null);
-      tellUnder();
+      tellUnder();settleSide();
     }
     // What runs under the page: a theme's id, the scene resting there, or
     // nothing.
@@ -889,7 +1123,11 @@
       const lying=rested || root.classList.contains('low');rested=false;root.classList.remove('rested');
       root.hidden=false;void root.offsetWidth;root.classList.add('on');root.classList.remove('bare','leaving');
       if(fresh) step();
-      drawCards();
+      drawCards();drawSide();
+      // A theme under the home screen had its words put away. They are
+      // back before the panels rise, and that is when the panels look.
+      placeSide(true);
+      if(isTheme(scene) && !side.classList.contains('hold')) {sideDue=setTimeout(()=>placeSide(true),1350);lookAgain();}
       const atop=()=>{if(shown) {root.classList.remove('low');tellUnder();}};
       if(!able(root)) {land('own');land('home');carry(null);cover(true);atop();tick('roll');return;}
       // A screen that asks for less motion gets the plain fade.
@@ -914,6 +1152,9 @@
       // all until their turn.
       if(fresh) cards.style.visibility='hidden';
       [...cards.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(36px)'},true,{duration:800,delay:1300+Math.min(i,4)*120}));
+      // The side panels rise after the cards. They have no blur, so they
+      // need no hiding before their turn.
+      [...side.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(36px)'},true,{duration:800,delay:1500+i*160}));
       for(const n of [pager,credit]) fly('own',n,GONE,true,{duration:600,delay:1700,easing:FADE});
       // The home screen's half: only what is in the big clock's way fades,
       // and only when the big clock stands on the home clock.
@@ -934,6 +1175,8 @@
     // presses from the first moment.
     function goAway() {
       clearTimeout(gone);clearTimeout(cardsDue);cards.style.visibility='';
+      if(!side.classList.contains('hold')) clearTimeout(sideDue);
+      sideLooks.forEach(clearTimeout);
       // Whether the picture had covered the home screen, or was fading it:
       // only then does the home screen fade back in over a picture that
       // stays. A wake in the first moment of coming up leaves the home
@@ -952,6 +1195,7 @@
       const mine=hold();
       // Cards already put away with down stay away: no flash back to view.
       [...cards.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(24px)'},false,{duration:320,delay:Math.min(i,4)*50,easing:FADE}));
+      [...side.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(24px)'},false,{duration:320,delay:i*50,easing:FADE}));
       for(const n of [pager,credit]) fly('own',n,GONE,false,{duration:300,easing:FADE});
       if(at) {
         fly('own',top,{transform:at},false,{duration:AWAY_MS,easing:SETTLE});
@@ -989,7 +1233,10 @@
         // blank square while its picture is still on the way.
         for(const h of data.headlines) if(h.photo && !warm.has(h.photo)) {const i=new Image();i.src=h.photo;warm.set(h.photo,i);}
         while(warm.size>12) warm.delete(warm.keys().next().value);
-        drawWeather();drawMusic();drawLights();drawStory();drawCards();
+        drawWeather();drawMusic();drawLights();drawStory();drawCards();drawSide();
+        // A theme's words may have moved (a song started, the phone chose
+        // another layout): the panels look again once the theme has drawn.
+        if(shown && isTheme(scene) && !side.classList.contains('hold')) {clearTimeout(sideDue);sideDue=setTimeout(()=>placeSide(),1200);}
         if(shown) {tick();if(scene==='photos') drawPhoto();if(!available().includes(scene) && !isTheme(scene)) setScene('flow');}
         postTheme();
       },
@@ -1084,7 +1331,7 @@
       },
     };
     root.classList.toggle('night',settings.night);
-    applyFont();drawWeather();drawCards();setScene('flow');
+    applyFont();drawWeather();drawCards();drawSide();setScene('flow');
     return api;
   }
 

@@ -48,7 +48,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      firetv, initiative, keys, lanepick, lights, presets, scenes, settings, speech,
                      doodle as doodle_mod, shape as shape_mod, today,
                      tvlock, wallpapers,
-                     maps, projects, spotify, stage, standby, tvqueue,
+                     maps, projects, spotify, stage, standby, suggest, tvqueue,
                      voice_intents, voices, weather)
 from homectl import airmusic
 from homectl import tvos as tvos_mod
@@ -6458,13 +6458,18 @@ def _tvos_look(body: dict) -> dict:
 
 
 def _tvos_weather() -> dict:
-    """Now, for the home screen's weather card: the room's own forecast."""
-    got = weather.forecast(1)
+    """Now, for the home screen's weather card: the room's own forecast.
+    `days` is today and the four days after it, for the screensaver's
+    forecast panel (tvos/standby.js)."""
+    got = weather.forecast(5)
     if not got.get("now"):
         return {"ok": False, "error": got.get("why") or "no forecast"}
-    today = (got.get("days") or [{}])[0]
+    days = [{k: d.get(k) for k in ("date", "high", "low", "sky", "rain")}
+            for d in (got.get("days") or [])[:5] if isinstance(d, dict)]
+    today = days[0] if days else {}
     return {"ok": True, "temp": got["now"].get("temp"), "sky": got["now"].get("sky"),
-            "wind": got["now"].get("wind"), "high": today.get("high"), "low": today.get("low")}
+            "wind": got["now"].get("wind"), "high": today.get("high"), "low": today.get("low"),
+            "days": days}
 
 
 def _tvos_headlines() -> dict:
@@ -6517,7 +6522,21 @@ def _tvos_standby() -> dict:
     except Exception:
         pass
     out["headlines"] = _tvos_headlines()["headlines"]
+    # The lines for the screensaver's "For you" panel (homectl/suggest.py).
+    # What is kept comes back at once; the next read runs behind it.
+    try:
+        out["suggestions"] = _tvos_suggestions()["suggestions"]
+    except Exception:
+        pass
     return out
+
+
+def _tvos_suggestions(fresh: bool = False) -> dict:
+    """What Jarvis would tell Chris unasked. `fresh` waits for the model
+    (up to a few minutes), for a look at what it writes."""
+    if fresh:
+        return suggest.refresh(force=True)
+    return suggest.current(watching=_tvos_standby_now()["on"])
 
 
 # Whether the bedroom's screensaver is up. Only the TV page knows (the
@@ -7169,6 +7188,8 @@ ROUTES = {
         "/tvos/api/volume": lambda q, b: _tvos_volume_read(),
         "/tvos/api/weather": lambda q, b: _tvos_weather(),
         "/tvos/api/standby": lambda q, b: _tvos_standby(),
+        "/tvos/api/suggestions": lambda q, b: _tvos_suggestions(
+            fresh=q.get("fresh") in ("1", "true")),
         "/tvos/api/headlines": lambda q, b: _tvos_headlines(),
         "/tvos/api/strip/layout": lambda q, b: strip_mod.page_layout(),
         "/tvos/api/strip/status": lambda q, b: strip_mod.SYNC.status(),

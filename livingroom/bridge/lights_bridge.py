@@ -241,9 +241,15 @@ def ambient(call):
         w = call("/weather", None)
         now, day = w.get("now") or {}, (w.get("days") or [{}])[0]
         if w.get("ok") and type(now.get("temp")) in (int, float):
+            num = lambda v: v if type(v) in (int, float) else None
+            # Today and the four days after it, for the screensaver's forecast panel.
+            days = [{"date": str(d.get("date", ""))[:10], "high": num(d.get("high")), "low": num(d.get("low")),
+                     "sky": str(d.get("sky", ""))[:40], "rain": num(d.get("rain"))}
+                    for d in (w.get("days") or [])[:5] if isinstance(d, dict)]
             out["weather"] = {"temp": now["temp"], "sky": str(now.get("sky", ""))[:40],
-                              "low": day.get("low"), "at": w.get("at"),
-                              "fresh": bool(w.get("fresh")), "place": str(w.get("place", ""))[:80]}
+                              "high": day.get("high"), "low": day.get("low"), "at": w.get("at"),
+                              "fresh": bool(w.get("fresh")), "place": str(w.get("place", ""))[:80],
+                              "days": days}
     except Exception:
         pass
     try:

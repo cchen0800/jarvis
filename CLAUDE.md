@@ -291,6 +291,34 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   `/room-sim#living` draws the wall from what the lights were sent.
 - **A show is not a reason to touch the TV.** It moves lights only.
 
+## The screensaver's side panels
+
+Since 2026-10-12 every screensaver has two panels at the top right: the
+forecast for the next four days, and "For you", a few lines Jarvis would say
+unasked. `tvos/README.md` ("The side panels") has the whole story.
+
+- **"For you" must never be empty because a model is down.**
+  `homectl/suggest.py` keeps three kinds of line: what the agent sent on
+  purpose (a notice at rung 1, a reminder due soon), a model's lines, and
+  the same facts read by plain rules. The rules are the floor. Do not make
+  a line depend on the model alone.
+- **A TV is a screen a guest can see.** No amount of money, no drinks and no
+  knee score reach it. Drinks and the knee never reach the model, and
+  `_clean` drops a line with an amount in it. Put a new limit there, in
+  code, not in the prompt.
+- **The model has no room in reach.** It is asked through the brain's
+  `personal` profile, which has no light, speaker or TV behind it. The
+  plain background profile is not that: its tools are only unlisted, and it
+  can still call them.
+- **Each ask starts a `claude` process on a Mini that is short of memory.**
+  The model is asked only while the screensaver is up, only when the facts
+  or the part of the day changed, and at most once in twenty minutes.
+- **"For you" is the bedroom's only.** The living room is shared. Its bridge
+  never asks for it.
+- **The panels have no blur, and they move out of a theme's way.** Look at a
+  new theme with the panels on it before a push: `placeSide` reads the
+  theme's words from its page, and words drawn on a canvas cannot be read.
+
 ## Deploying
 
 `git push` goes to two places at once: GitHub, and the Mini's bare repo, whose

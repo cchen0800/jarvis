@@ -30,6 +30,10 @@ CACHE = config.APP_DIR / "var" / "weather.json"
 # every time somebody glances at it costs a request for nothing.
 FRESH_S = 900.0
 TIMEOUT_S = 8.0
+# Every fetch asks for the whole week and a caller is handed the days it
+# asked for. The file on disk is shared: when the home screen asked for one
+# day and that was what was kept, the TV's forecast panel got one day too.
+WEEK = 7
 
 # Open-Meteo's WMO codes, in the words a person uses. Grouped on purpose:
 # "light drizzle" and "dense drizzle" are both "drizzle" to somebody deciding
@@ -64,7 +68,7 @@ def _fetch(days: int) -> dict:
                   "precipitation_probability_max"),
         "temperature_unit": "fahrenheit",
         "wind_speed_unit": "mph",
-        "forecast_days": max(1, min(int(days), 7)),
+        "forecast_days": max(1, min(int(days), WEEK)),
     })
     url = f"https://api.open-meteo.com/v1/forecast?{query}"
     with urllib.request.urlopen(url, timeout=TIMEOUT_S) as r:
@@ -78,19 +82,23 @@ def forecast(days: int = 5, force: bool = False) -> dict:
     approximately today's high, and "the internet was slow" is not weather.
     The age rides along so nothing downstream has to pretend it is fresh.
     """
+    want = max(1, min(int(days), WEEK))
+    cut = lambda data: {**data, "days": (data.get("days") or [])[:want]}
     cached = {}
     try:
         cached = json.loads(CACHE.read_text())
     except Exception:
         cached = {}
     age = time.time() - float(cached.get("at") or 0)
-    if cached.get("days") and age < FRESH_S and not force:
-        return {**cached, "age_s": round(age), "fresh": True}
+    # A file kept by older code may hold fewer days than this caller wants.
+    enough = len(cached.get("days") or []) >= want
+    if enough and age < FRESH_S and not force:
+        return {**cut(cached), "age_s": round(age), "fresh": True}
     try:
-        raw = _fetch(days)
+        raw = _fetch(WEEK)
     except Exception as e:
         if cached.get("days"):
-            return {**cached, "age_s": round(age), "fresh": False,
+            return {**cut(cached), "age_s": round(age), "fresh": False,
                     "why": f"{type(e).__name__}: {e}"}
         return {"ok": False, "why": f"could not reach the forecast: {e}",
                 "days": []}
@@ -135,7 +143,7 @@ def forecast(days: int = 5, force: bool = False) -> dict:
         CACHE.write_text(json.dumps(out))
     except Exception:
         pass
-    return {**out, "age_s": 0, "fresh": True}
+    return {**cut(out), "age_s": 0, "fresh": True}
 
 
 def spoken(data: dict | None = None) -> str:

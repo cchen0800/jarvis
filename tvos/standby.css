@@ -134,6 +134,62 @@
 .jsb-news-title{font-size:23px;line-height:1.15;letter-spacing:-.015em;text-wrap:pretty;
   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;text-shadow:0 1px 10px rgb(0 0 0 / .5)}
 
+/* The side panels, at the top right: the forecast for the next days, and
+   "For you" (what Jarvis would say unasked). They show over a scene of ours
+   and over a theme alike, and go with the cards on Down. No blur: two
+   panels this size over a theme that moves would be blurred again on every
+   picture, the kind of load that made the bedroom TV lag. A denser tint
+   stands in for the frost. */
+.jsb-side{position:absolute;right:96px;top:72px;width:540px;display:flex;flex-direction:column;gap:20px;
+  transition:opacity .4s cubic-bezier(.2,.8,.2,1),transform .45s cubic-bezier(.2,.8,.2,1)}
+.jsb.bare .jsb-side{opacity:0;transform:translateX(28px);transition-duration:.25s,.3s}
+/* A theme that has just opened: the panels wait out of sight until its
+   words are drawn, then stand clear of them (standby.js, placeSide). */
+.jsb-side.hold{opacity:0;transition-duration:.2s}
+.jsb-panel{position:relative;border-radius:28px;padding:24px 30px 22px;background:rgb(12 13 19 / .7);border:1px solid var(--line);
+  box-shadow:0 24px 60px rgb(0 0 0 / .35);display:flex;flex-direction:column;font-variant-numeric:tabular-nums}
+.jsb-ic{flex:none;width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;color:rgb(255 252 225 / .86)}
+.jsb-ic.clear{color:#ffc46b}
+.jsb-ic.moon{color:#f2e3c4}
+.jsb-ic.rain,.jsb-ic.storm{color:#8fc4ff}
+.jsb-ic.snow path:last-child{stroke-width:2.6}
+/* the photo's credit steps down out of the panels' way */
+.jsb.has-side .jsb-credit{top:auto;bottom:32px}
+
+/* the forecast */
+.jsb-fc-head{display:flex;align-items:center;gap:18px}
+.jsb-fc-icon{display:flex}
+.jsb-fc-icon .jsb-ic{width:68px;height:68px;stroke-width:1.4}
+.jsb-fc-temp{font-size:84px;line-height:.95;letter-spacing:-.06em}
+.jsb-fc-words{margin-left:auto;display:flex;flex-direction:column;gap:6px;min-width:0;text-align:right}
+.jsb-fc-sky{font-size:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jsb-fc-range{font-size:21px;color:var(--muted);white-space:pre}
+.jsb-fc-days{margin-top:14px;display:flex;flex-direction:column}
+.jsb-fc-day{display:grid;grid-template-columns:70px 30px 56px 50px 1fr 50px;align-items:center;column-gap:12px;height:42px;
+  border-top:1px solid rgb(255 252 225 / .08);font-size:23px}
+.jsb-fc-rain{font-size:18px;color:#8fc4ff}
+.jsb-fc-low{text-align:right;color:var(--muted)}
+.jsb-fc-high{text-align:right}
+.jsb-fc-bar{position:relative;height:6px;border-radius:3px;background:rgb(255 252 225 / .12)}
+.jsb-fc-bar i{position:absolute;top:0;bottom:0;border-radius:3px}
+
+/* for you */
+.jsb-fy-rows{margin-top:14px;display:flex;flex-direction:column}
+.jsb-fy-row{display:flex;gap:16px;padding:10px 0;border-top:1px solid rgb(255 252 225 / .08)}
+.jsb-fy-row:first-child{border-top:0;padding-top:0}
+.jsb-fy-row:last-child{padding-bottom:0}
+.jsb-fy-dot{flex:0 0 10px;width:10px;height:10px;margin-top:10px;border-radius:50%;background:rgb(255 252 225 / .7)}
+.jsb-fy-dot.notice,.jsb-fy-dot.reminder{background:#f07a52;box-shadow:0 0 10px rgb(240 122 82 / .7)}
+.jsb-fy-dot.weather{background:#8fc4ff}
+.jsb-fy-dot.health{background:#8fe0a8}
+.jsb-fy-dot.watch{background:#c3a6ff}
+.jsb-fy-dot.money,.jsb-fy-dot.date{background:#f0d878}
+.jsb-fy-text{display:flex;flex-direction:column;gap:5px;min-width:0}
+.jsb-fy-title{font-size:25px;line-height:1.18;letter-spacing:-.015em;font-weight:500;text-wrap:pretty;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.jsb-fy-body{font-size:19px;line-height:1.26;color:var(--muted);text-wrap:pretty;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+
 /* which scene, and night */
 .jsb-pager{position:absolute;left:0;right:0;bottom:26px;display:flex;justify-content:center;gap:10px}
 .jsb-pager i{width:8px;height:8px;border-radius:4px;background:rgb(255 252 225 / .28);transition:width .3s ease}

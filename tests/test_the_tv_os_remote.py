@@ -298,8 +298,12 @@ class TheRoomsRulesTests(unittest.TestCase):
 
     def test_the_weather_card_reads_the_rooms_forecast(self) -> None:
         # The wind rides along since 2026-10-05: a living theme spins its windmill with it.
-        with patch.object(server.weather, "forecast", return_value={"now": {"temp": 66, "sky": "clear", "wind": 7}, "days": [{"high": 81, "low": 64}]}):
-            self.assertEqual(server._tvos_weather(), {"ok": True, "temp": 66, "sky": "clear", "wind": 7, "high": 81, "low": 64})
+        # The days ride along since 2026-10-12: the screensaver's forecast panel draws them.
+        day = {"date": "2026-10-12", "high": 81, "low": 64, "sky": "clear", "rain": 0}
+        with patch.object(server.weather, "forecast", return_value={"now": {"temp": 66, "sky": "clear", "wind": 7}, "days": [day, {**day, "date": "2026-10-13", "extra": 1}]}) as read:
+            self.assertEqual(server._tvos_weather(), {"ok": True, "temp": 66, "sky": "clear", "wind": 7, "high": 81, "low": 64,
+                                                      "days": [day, {**day, "date": "2026-10-13"}]})
+            self.assertEqual(read.call_args.args, (5,))
         with patch.object(server.weather, "forecast", return_value={"ok": False, "why": "offline", "days": []}):
             self.assertFalse(server._tvos_weather()["ok"])
 
