@@ -125,6 +125,18 @@ class TheHandIsNotInTheDataTests(unittest.TestCase):
             self.assertEqual(len(kept), len(strokes),
                              f"{name}: a stroke it wrote was undrawable")
 
+    def test_every_recipe_draws_on_any_day(self) -> None:
+        """The idle screen seeds a recipe with the clock, so one seed proves
+        little. The fern failed on one seed in five until 2026-10-12: its
+        last leaf sat a hair past the tip, and the leaf's length came out as
+        a complex number."""
+        for recipe in doodle.RECIPES:
+            for seed in range(200):
+                name, strokes = recipe(random.Random(seed))
+                kept = doodle.normalize({"strokes": strokes})["strokes"]
+                self.assertEqual(len(kept), len(strokes),
+                                 f"{name}, seed {seed}: a stroke it wrote was undrawable")
+
     def test_a_recipe_is_repeatable(self) -> None:
         """Same seed, same drawing. A recipe that rolls its own wobble would
         fail this, and it is the wobble the renderer is there to add."""

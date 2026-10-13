@@ -509,10 +509,14 @@ def _d_fern(r: random.Random):
     strokes = [{"d": _curve(stem), "width": 5.5}]
     n = r.randrange(9, 13)
     gaps = [r.uniform(0.7, 1.3) for _ in range(n)]
+    total = sum(gaps)
     run = 0.0
     for i in range(n):
         run += gaps[i]
-        f = run / sum(gaps)                  # uneven rungs, not a ladder
+        # The last rung is the tip, so f stops at 1. Added one at a time, the
+        # gaps can come out a hair over `sum(gaps)`, and then `1 - f` is below
+        # zero and its power is a complex number that no path can hold.
+        f = min(1.0, run / total)            # uneven rungs, not a ladder
         y = 92 - 82 * f
         x = 50 + lean * f + 3 * math.sin(f * 6 - 1)
         reach = 34 * (1 - f) ** 0.75 * min(1.0, 0.35 + f * 5) * r.uniform(0.88, 1.12) + 3
