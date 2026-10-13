@@ -72,6 +72,10 @@
   const LOCK = filled(body.dataset.lock) && ROOMS[body.dataset.lock] ? body.dataset.lock : '';
   body.classList.toggle('one-room', Boolean(LOCK));
   let room = ROOMS[LOCK || body.dataset.room] || ROOMS.bedroom;
+  function nextRoom() {
+    const keys = Object.keys(ROOMS);
+    return ROOMS[keys[(keys.indexOf(room.key) + 1) % keys.length]];
+  }
 
   // What the page arrived with (server.py _remote_boot): the apps, as tiles
   // look (never where they go), the bedroom's status and the scenes. The
@@ -213,7 +217,7 @@
   // clear and snaps back to frosted when the fade ends. So a box that holds
   // glass but is not glass itself moves as one, and each glass piece in it
   // fades on its own.
-  const isGlass = n => n.matches('.glass, .menu');
+  const isGlass = n => n.matches('.glass');
   const faders = n => isGlass(n) || !n.querySelector('.glass') ? [n]
     : [...n.children].filter(k => !k.hidden).flatMap(faders);
   function playSplit(node, frames, opts = {}) {
@@ -383,7 +387,7 @@
   // down at least 90 ms, so a quick tap shows too. iOS only applies :active
   // to a page that listens for touches, hence the empty listener.
   addEventListener('pointerdown', e => {
-    const b = e.target.closest && e.target.closest('button, .menu a');
+    const b = e.target.closest && e.target.closest('button, a.row.link');
     if (!b || b.disabled) return;
     const t0 = performance.now();
     b.classList.add('is-pressed');
@@ -440,7 +444,7 @@
   // Every button taps, not only the ones that remember to call haptic().
   // Keys that act when the finger goes down tap then, so they are left out.
   addEventListener('click', e => {
-    const b = e.target.closest && e.target.closest('button, .menu a');
+    const b = e.target.closest && e.target.closest('button, a.row.link');
     if (b && !b.disabled && !tapsOnDown.has(b) && !b.matches('[data-arrow], [data-press], [data-media-press]')) haptic();
   }, true);
 
@@ -664,7 +668,6 @@
     const x = s.status, o = s.opening;
     // An app pressed a moment ago stays drawn until the TV shows it.
     if (o && (!x || Date.now() > o.until || (o.app ? x.app === o.app : (x.url || '') !== o.was))) s.opening = null;
-    paintMenu();
     if (s.again) { s.again = false; poll(r); }
     if (r !== room) return;
     paintStatus();
@@ -782,8 +785,10 @@
   };
   function paintStatus() {
     const s = here(), ok = Boolean(s.status && s.status.connected);
-    $('#alive').classList.toggle('up', ok);
-    $('#alive').classList.toggle('bad', !ok && Boolean(s.err || s.status));
+    for (const dot of $$('.alive')) {
+      dot.classList.toggle('up', ok);
+      dot.classList.toggle('bad', !ok && Boolean(s.err || s.status));
+    }
     const awake = s.pending ? s.pending.on : tvIsOn(s.tv);
     // The LG's state is known only once it is connected and has said, or
     // we turned it off ourselves.
@@ -1138,7 +1143,6 @@
     segue(prev, next);
     for (const b of $$('[data-tab]')) b.setAttribute('aria-expanded', String(b.dataset.tab === next));
     glideBar(before, prev);
-    toggleMenu(false);
     const box = $('#type-text');
     if (next === 'typing') {
       // The TV's box is a new one each time, so the phone's starts empty too.
@@ -1260,11 +1264,15 @@
     clearSearch();
     body.dataset.room = room.key;
     if (APP) try { APP.postMessage({room: room.key}); } catch { /* the app went away */ }
-    $('#room-name').textContent = room.name;
+    setText($('#room-name'), room.name);
+    // The key at the bottom right wears the room it is in, and says where
+    // one tap goes.
+    $('#room-key-name').textContent = room.name;
+    setIcon($('#room-icon'), {bedroom: 'bed', living: 'sofa'}[room.key] || 'home');
+    $('#room-button').setAttribute('aria-label', room.name + '. Change to ' + nextRoom().name);
     document.title = room.name + ' remote';
     $('#page-title').textContent = room.name + ' remote';
     $('#reconnect').textContent = 'Reconnect the ' + room.device;
-    for (const b of $$('[data-room-pick]')) b.setAttribute('aria-checked', String(b.dataset.roomPick === room.key));
     const q = new URLSearchParams(location.search), oldRoom = q.has('room');
     q.delete('room');
     if (oldRoom || !room.paths.includes(location.pathname)) {
@@ -1283,21 +1291,14 @@
     // An app open on arrival: its video face comes with the first answer.
     readMediaSoon(0);
   }
-  // The menu grows out of the room button and shrinks back into it.
-  let menuOpen = false;
-  function toggleMenu(open = !menuOpen, instant = false) {
-    if (LOCK) return;
-    menuOpen = open;
-    reveal($('#menu'), open, 'menu', {instant});
-    $('#room-button').setAttribute('aria-expanded', String(open));
-    if (open) { paintMenu(); poll(ROOMS.bedroom); poll(ROOMS.living); }
-  }
+  // The room key, at the bottom right: one tap goes to the next room and
+  // opens nothing (Chris, 2026-10-12). The rooms take turns in the order
+  // ROOMS lists them. A page fixed to one room has no key.
   // A room switch is a view transition where Safari has one (iOS 18): the
   // old room fades into the new, then the new room's panel arrives. Without
   // one, the panel fades and rises in on its own.
   function changeRoom(key) {
     const swap = () => {
-      toggleMenu(false, true);
       setRoom(key);
       const boxes = boxesOf(panel);
       boxes.forEach(begin);
@@ -1311,27 +1312,13 @@
     swap();
     playSplit($('.stage'), [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 320});
   }
-  function paintMenu() {
-    for (const r of Object.values(ROOMS)) {
-      const s = st[r.key];
-      const how = s.status ? (s.status.connected ? 'connected' : 'not connected') : s.err ? 'not answering' : 'checking';
-      $('#menu-' + r.key).textContent = r.device + ' · ' + how;
-    }
-  }
-  $('#room-button').addEventListener('click', () => toggleMenu());
-  // One room: the button is the room's name and opens nothing.
-  if (LOCK) for (const a of ['aria-haspopup', 'aria-expanded', 'aria-controls']) $('#room-button').removeAttribute(a);
-  for (const b of $$('[data-room-pick]')) b.addEventListener('click', () => {
+  $('#room-button').addEventListener('click', () => {
+    if (LOCK) return;
     haptic();
-    if (b.dataset.roomPick !== room.key) changeRoom(b.dataset.roomPick);
-    else toggleMenu(false);
+    changeRoom(nextRoom().key);
   });
-  document.addEventListener('pointerdown', e => {
-    if (menuOpen && !e.target.closest('#menu,#room-button')) toggleMenu(false);
-  });
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && menuOpen) toggleMenu(false);
-  });
+  // The old Jarvis app, from Settings. Not on a page fixed to one room.
+  if (LOCK) $('#app-link').hidden = true;
   if (TOKEN && location.origin !== PUBLIC) $('#app-link').href = '/app?token=' + encodeURIComponent(TOKEN);
   // The iPhone app on the Wi-Fi has a device key, not the token: the old app opens through the public door.
   else if (location.origin !== PUBLIC) $('#app-link').href = PUBLIC + '/app';
@@ -1857,7 +1844,7 @@
   document.addEventListener('keydown', e => {
     const key = BOARD[e.key], t = e.target, arrow = key && e.key.startsWith('Arrow');
     if (!key || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
-    if (!tvOpen() || face === 'off' || menuOpen || $('dialog[open]')) return;
+    if (!tvOpen() || face === 'off' || $('dialog[open]')) return;
     if (t.closest?.('input, textarea, select, [role="slider"], [contenteditable]')) return;
     if (!arrow && t.matches?.('button:focus-visible, a:focus-visible')) return;
     e.preventDefault();

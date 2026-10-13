@@ -66,11 +66,10 @@ button:disabled { cursor: default; }
    remote.js adds .is-pressed for at least 90 ms, so a quick tap still shows.
    Wide rows sink less, so they do not look like they shrink. */
 button { --press: .95; }
-.row.link, .plug, .feed, .menu button, .menu a, .look, .wall-pick, .pill.big, .now, .search, .power-row, .scene-row { --press: .975; }
+.row.link, .plug, .feed, .look, .wall-pick, .pill.big, .now, .search, .power-row, .scene-row { --press: .975; }
 @media (prefers-reduced-motion: no-preference) {
-  button:active:not(:disabled), button.is-pressed:not(:disabled), .menu a.is-pressed { transform: scale(var(--press)); }
+  button:active:not(:disabled), button.is-pressed:not(:disabled), a.row.link.is-pressed { transform: scale(var(--press)); }
 }
-.menu a { transition: transform var(--t-press) var(--ease-out); }
 textarea, input[type="text"], input[type="search"], input:not([type]) { -webkit-user-select: text; user-select: text; }
 h2, h3 { margin: 0; }
 h2 { font-size: 18px; font-weight: 700; }
@@ -119,29 +118,16 @@ body[data-open="none"] .scrim { opacity: 0; }
 /* ----------------------------------------------------------------- header */
 .top { position: fixed; top: calc(var(--top) + 2px); left: 16px; right: 16px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
 .top > * { pointer-events: auto; }
-.capsule { height: 44px; padding: 0 14px; border-radius: 22px; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; --press: .97; }
-.capsule .ic { transition: transform .26s var(--ease-out); }
-.capsule[aria-expanded="true"] .ic { transform: rotate(180deg); }
-/* A page fixed to one room (remote.js LOCK): the name, with no menu to open. */
-.one-room #room-button { pointer-events: none; }
-.one-room #room-button .ic { display: none; }
+/* The room's name, where the room button used to be. It is not a key:
+   the key that changes room is at the bottom right (.room-key). */
+#power { margin-left: auto; }
+.room-title { height: 44px; display: flex; align-items: center; gap: 9px; padding: 0 4px; font-size: 20px; font-weight: 800; letter-spacing: -.01em; text-shadow: 0 1px 12px rgba(0, 0, 0, .45); pointer-events: none; }
 .alive { width: 8px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .4); transition: background .3s, box-shadow .3s; }
 .alive.up { background: #7ef0a8; box-shadow: 0 0 8px rgba(126, 240, 168, .9); }
 .alive.bad { background: #ff8f7a; box-shadow: 0 0 8px rgba(255, 143, 122, .7); }
 .round { width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: var(--ink-2); transition: transform var(--t-press) var(--ease-out), color .25s ease, background-color .2s ease; }
 #power.off { color: var(--ink-3); }
 #power.on { color: var(--accent); }
-
-.menu { position: fixed; top: calc(var(--top) + 52px); left: 16px; width: min(276px, calc(100vw - 32px)); padding: 6px; border-radius: 26px; display: flex; flex-direction: column; gap: 2px; -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 18px 40px rgba(0, 0, 0, .35); transform-origin: 30px 0; }
-.menu button { height: 58px; padding: 0 14px; border-radius: 20px; display: flex; align-items: center; gap: 12px; text-align: left; transition: transform var(--t-press) var(--ease-out), background-color .2s ease; }
-.menu button[aria-checked="true"] { background: rgba(255, 255, 255, .12); }
-.menu .tick { opacity: 0; transform: scale(.6); transition: opacity .2s ease, transform .26s var(--ease-out); }
-.menu button[aria-checked="true"] .tick { opacity: 1; transform: none; }
-.menu .names { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.menu .name { font-size: 16px; font-weight: 600; }
-.menu .sub { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.menu .rule { display: block; height: .5px; margin: 4px 12px; background: rgba(255, 255, 255, .16); }
-.menu a { height: 48px; padding: 0 14px; border-radius: 20px; display: flex; align-items: center; justify-content: space-between; color: var(--ink); font-size: 15px; font-weight: 600; text-decoration: none; }
 
 /* ------------------------------------------------------------- the panels */
 .stage { position: fixed; top: calc(var(--top) + 56px); left: 16px; right: 16px; bottom: calc(var(--bottom) + 66px); }
@@ -725,6 +711,7 @@ body[data-face="ultra"] #pad-key, body[data-face="game"] #pad-key, body[data-fac
 .row.column { flex-direction: column; align-items: stretch; justify-content: center; gap: 8px; padding: 12px 0; }
 .row.slim { border-top: 0; min-height: 44px; font-size: 15px; }
 .row.link { width: 100%; text-align: left; }
+a.row.link { color: inherit; text-decoration: none; -webkit-tap-highlight-color: transparent; }
 .row.link { transition: transform var(--t-press) var(--ease-out), color .16s ease; }
 .row.link:active, .row.link.is-pressed { color: var(--accent); }
 .lines { display: flex; flex-direction: column; gap: 2px; }
@@ -766,7 +753,7 @@ textarea::placeholder, .sheet input::placeholder, .look-dialog input::placeholde
 /* The header's buttons fade one by one, not the header as a whole: glass
    inside a see-through box stops blurring until the fade ends. */
 .top > * { transition: opacity .24s var(--ease-out), visibility 0s, transform var(--t-press) var(--ease-out), color .25s ease; }
-body[data-open="typing"] .bar, body[data-open="typing"] .top > * { opacity: 0; visibility: hidden; transition: opacity .16s ease, visibility 0s .16s; }
+body[data-open="typing"] .bar, body[data-open="typing"] .room-key, body[data-open="typing"] .top > * { opacity: 0; visibility: hidden; transition: opacity .16s ease, visibility 0s .16s; }
 
 /* ------------------------------------------------------- picture, toast, bar */
 .credit { position: fixed; left: 24px; right: 24px; bottom: calc(var(--bottom) + 74px); display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; text-shadow: 0 1px 12px rgba(0, 0, 0, .55); pointer-events: none; }
@@ -780,7 +767,18 @@ body[data-open="typing"] .bar, body[data-open="typing"] .top > * { opacity: 0; v
 .toast > span > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast.bad .ic { color: var(--bad); }
 
-.bar { position: fixed; left: 50%; bottom: var(--bottom); transform: translateX(-50%); display: flex; gap: 2px; padding: 4px; border-radius: 28px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 10px 30px rgba(0, 0, 0, .25); transition: opacity .24s var(--ease-out), visibility 0s; }
+/* The foot of the screen: the tabs in the middle of the room that is left,
+   then the room key at the bottom right (Chris, 2026-10-12: "put it on the
+   right side not left"). One tap on the key goes to the
+   next room; it opens nothing. */
+.foot { position: fixed; left: 16px; right: 16px; bottom: var(--bottom); display: flex; align-items: center; gap: 8px; pointer-events: none; }
+.foot > * { pointer-events: auto; }
+.room-key { position: relative; flex: none; width: 54px; height: 54px; border-radius: 27px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--ink); font-size: 16px; font-weight: 700; --press: .9; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 10px 30px rgba(0, 0, 0, .25); transition: transform var(--t-press) var(--ease-out), opacity .24s var(--ease-out), visibility 0s; }
+/* On a phone the name is at the top of the page, and so is its dot. */
+.room-key .name, .room-key .alive { display: none; }
+/* A page fixed to one room has no other room to go to. */
+.one-room .room-key { display: none; }
+.bar { margin: 0 auto; display: flex; gap: 2px; padding: 4px; border-radius: 28px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 10px 30px rgba(0, 0, 0, .25); transition: opacity .24s var(--ease-out), visibility 0s; }
 /* The bar's white pill is one thumb that slides between tabs (remote.js),
    and the icons slide over to make room for the open tab's name. */
 .bar button { position: relative; height: 44px; min-width: 52px; padding: 0; border-radius: 22px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; font-weight: 700; color: rgba(255, 255, 255, .86); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .26s ease; }
@@ -835,17 +833,22 @@ body[data-open="typing"] .bar, body[data-open="typing"] .top > * { opacity: 0; v
 /* Less motion: things still fade, quickly, and nothing slides or grows. */
 @media (prefers-reduced-motion: reduce) {
   .look-dialog[open], .sheet[open] { animation: fade .15s ease; }
-  .thumb, .capsule .ic, .menu .tick, .swatch::after, .wall-pick::before, .bar-light .fill { transition-property: opacity; transition-duration: .15s; }
-  .menu .tick, .swatch::after, .wall-pick::before, .capsule .ic { transform: none; }
+  .thumb, .swatch::after, .wall-pick::before, .bar-light .fill { transition-property: opacity; transition-duration: .15s; }
+  .swatch::after, .wall-pick::before { transform: none; }
   .touch-mark { scale: 1; }
   .drawn-switches .switch::after { transition: none; }
   .power-big.waking .ic { animation: none; }
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .15s; }
 }
+/* A narrow phone: the tabs draw in a little, so the key and the widest
+   tab name (Settings) still fit side by side. */
+@media (max-width: 389px) {
+  .bar button { min-width: 46px; }
+  .bar button[aria-expanded="true"] { padding: 0 12px; }
+}
 @media (min-width: 560px) {
-  .stage, .top, .menu { max-width: 440px; margin: 0 auto; }
-  .stage, .top { left: 0; right: 0; }
-  .menu { left: calc(50% - 220px); }
+  .stage, .top, .foot { max-width: 440px; margin: 0 auto; }
+  .stage, .top, .foot { left: 0; right: 0; }
   .panel.typing { left: calc(50% - 220px); right: calc(50% - 220px); }
   /* The column has air on both sides here, so Home and its rows end at the
      column's edges, and still nothing inside is wider than the face. */
@@ -870,13 +873,19 @@ body[data-open="typing"] .bar, body[data-open="typing"] .top > * { opacity: 0; v
   .panel.leaving:not(.typing) { left: calc(var(--col) + var(--gap)); }
   .panel.typing { position: static; max-height: 100%; }
   .top { right: calc(var(--col) + var(--gap)); }
-  .menu { left: calc(50% - var(--col) - var(--gap) / 2); }
   /* The tabs: over the right column, every name shown, and no TV tab. */
-  .bar { top: calc(var(--top) - 2px); bottom: auto; left: calc(50% + (var(--col) + var(--gap)) / 2); }
+  /* The room key goes back to the top left, with its dot and the room's
+     name on it, and the plain name steps out. */
+  .foot { display: contents; }
+  .room-title { display: none; }
+  .one-room .room-title { display: flex; }
+  .room-key { position: fixed; top: calc(var(--top) + 2px); left: calc(50% - var(--col) - var(--gap) / 2); width: auto; height: 44px; padding: 0 14px; border-radius: 22px; --press: .97; }
+  .room-key .name, .room-key .alive { display: inline-block; }
+  .bar { position: fixed; top: calc(var(--top) - 2px); left: calc(50% + (var(--col) + var(--gap)) / 2); transform: translateX(-50%); margin: 0; }
   .bar [data-tab="tv"] { display: none; }
   .bar button { padding: 0 16px; }
   .bar button span { display: inline; }
-  body[data-open="typing"] .bar, body[data-open="typing"] .top > * { opacity: 1; visibility: visible; }
+  body[data-open="typing"] .bar, body[data-open="typing"] .room-key, body[data-open="typing"] .top > * { opacity: 1; visibility: visible; }
   .sheet { margin: auto; }
 }
 

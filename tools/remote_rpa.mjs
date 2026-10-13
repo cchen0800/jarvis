@@ -661,12 +661,14 @@ async function phoneRoom(browser, room, path, dark = false) {
 
   // 13. The other room keeps its own face, and this one comes back as it was.
   const other = room === 'living' ? 'bedroom' : 'living';
+  // The room key takes turns through the rooms: one tap, and no menu opens.
   await tap('#room-button');
-  await tap(`[data-room-pick="${other}"]`);
+  // The room changes inside a view transition, a frame or two after the tap.
+  const went = await page.waitForFunction(o => document.body.dataset.room === o && !document.querySelector('#menu'), other, {timeout: 2000}).then(() => true, () => false);
+  ok(went, `one tap on the room key goes to the ${other} remote`);
   t = await waitFace('home', 6000);
   ok(t >= 0, `the ${other} remote shows its own TV (Home), not this room's video`, (await state()).up);
   await tap('#room-button');
-  await tap(`[data-room-pick="${room}"]`);
   t = await waitFace('video', 8000);
   ok(t >= 0, 'back in this room, the video is still on the playback buttons', `${t} ms`);
 

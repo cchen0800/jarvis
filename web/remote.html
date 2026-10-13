@@ -55,6 +55,8 @@
     <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4z"/><path d="M16.5 9a4 4 0 0 1 0 6"/></symbol>
     <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4z"/><path d="M16.5 9.5l4.5 5M21 9.5l-4.5 5"/></symbol>
     <symbol id="i-keys" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></symbol>
+    <symbol id="i-bed" viewBox="0 0 24 24"><path d="M3 19v-9M3 15h18v4M21 15v-2a3 3 0 0 0-3-3h-7v5"/><circle cx="7" cy="11.5" r="1.5"/></symbol>
+    <symbol id="i-sofa" viewBox="0 0 24 24"><path d="M6 11V8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3"/><path d="M4 11a2 2 0 0 1 2 2v2h12v-2a2 2 0 1 1 4 0v4a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-4a2 2 0 0 1 2-2z"/><path d="M5 18v2M19 18v2"/></symbol>
     <symbol id="i-tv" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8"/></symbol>
     <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/></symbol>
     <symbol id="i-paw" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><ellipse cx="5.5" cy="10.5" rx="1.8" ry="2.3"/><ellipse cx="9" cy="6.8" rx="1.8" ry="2.3"/><ellipse cx="15" cy="6.8" rx="1.8" ry="2.3"/><ellipse cx="18.5" cy="10.5" rx="1.8" ry="2.3"/><path d="M12 11.8c-2.7 0-5.4 3.4-5.4 5.6 0 1.6 1.2 2.4 2.7 2.4 1.1 0 1.8-.6 2.7-.6s1.6.6 2.7.6c1.5 0 2.7-.8 2.7-2.4 0-2.2-2.7-5.6-5.4-5.6z"/></g></symbol>
@@ -90,9 +92,8 @@
 <h1 class="sr-only" id="page-title">Remote</h1>
 
 <header class="top">
-  <button type="button" id="room-button" class="glass capsule" aria-haspopup="menu" aria-expanded="false" aria-controls="menu">
-    <i id="alive" class="alive" aria-hidden="true"></i><span id="room-name">Bedroom</span><svg class="ic s14 bold" aria-hidden="true"><use href="#i-down"/></svg>
-  </button>
+  <!-- The room's name. The key that changes room is at the bottom right. -->
+  <span class="room-title"><i class="alive" aria-hidden="true"></i><span id="room-name">Bedroom</span></span>
   <button type="button" id="power" class="glass round" aria-label="TV power" aria-haspopup="dialog"><svg class="ic s20" aria-hidden="true"><use href="#i-power"/></svg></button>
 </header>
 
@@ -458,6 +459,7 @@
     <label class="row column"><span class="lines across"><span>Pointer speed</span><span class="sub" id="speed-text">1.5×</span></span><input type="range" id="speed" min="0.5" max="3" step="0.25" value="1.5"></label>
     <div class="row"><span>Connection</span><span class="sub" id="wifi-line">Internet</span></div>
     <button type="button" class="row link" id="reconnect">Reconnect</button>
+    <a class="row link" id="app-link" href="/app">Jarvis app<svg class="ic s16 bold" aria-hidden="true"><use href="#i-out"/></svg></a>
   </section>
 
   <!-- Typing: letters go to the TV as they are typed, or a request to Jarvis. -->
@@ -498,19 +500,17 @@
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden><span class="glass"><svg class="ic s16 heavy accent" aria-hidden="true"><use href="#i-check"/></svg><span id="toast-text"></span></span></div>
 
+<!-- The foot of the screen: the tabs, then the room key at the right. One
+     tap on the key goes to the next room (Chris, 2026-10-12: "dont make it
+     a popup, make it cycle rooms when i hit it"). -->
+<div class="foot">
 <nav id="bar" class="bar glass" aria-label="Remote">
   <button type="button" data-tab="tv" aria-label="TV" aria-expanded="true"><svg class="ic s20" aria-hidden="true"><use href="#i-tv"/></svg><span>TV</span></button>
   <button type="button" data-tab="lights" aria-label="Lights" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-bulb"/></svg><span>Lights</span></button>
   <button type="button" data-tab="tj" aria-label="TJ" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-paw"/></svg><span>TJ</span></button>
   <button type="button" data-tab="settings" aria-label="Settings" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-sliders"/></svg><span>Settings</span></button>
 </nav>
-
-<!-- Last but one, so it draws over the panels: the glass needs no z-index. -->
-<div id="menu" class="glass menu" role="menu" aria-label="Rooms" hidden>
-  <button type="button" role="menuitemradio" data-room-pick="living" aria-checked="false"><span class="names"><span class="name">Living room</span><span class="sub" id="menu-living">P3</span></span><svg class="ic s18 bold tick" aria-hidden="true"><use href="#i-check"/></svg></button>
-  <button type="button" role="menuitemradio" data-room-pick="bedroom" aria-checked="false"><span class="names"><span class="name">Bedroom</span><span class="sub" id="menu-bedroom">Mac Mini</span></span><svg class="ic s18 bold tick" aria-hidden="true"><use href="#i-check"/></svg></button>
-  <span class="rule" aria-hidden="true"></span>
-  <a id="app-link" role="menuitem" href="/app">Open the Jarvis app<svg class="ic s16 bold" aria-hidden="true"><use href="#i-out"/></svg></a>
+<button type="button" id="room-button" class="glass room-key" aria-label="Bedroom. Change room"><i class="alive" aria-hidden="true"></i><svg class="ic s24" aria-hidden="true"><use id="room-icon" href="#i-bed"/></svg><span class="name" id="room-key-name" aria-hidden="true">Bedroom</span></button>
 </div>
 
 <!-- Themes: every screensaver, big. Favorite one, delete one, use one.
