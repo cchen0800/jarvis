@@ -383,6 +383,8 @@ class Player:
         #    the loop at its own place. A link takes 2 to 10 seconds when six
         #    are made at once, and no bulb waits for another. Bulbs that play
         #    already (a new speed) all start at the one moment the show asked for.
+        #    A bulb that still takes the program before this one is waited
+        #    for too: it gets this one when it has said so.
         end, told = self.clock() + LINK_WAIT_S, []
         while not self.closed and self.job is None:
             with self.lock:
@@ -399,13 +401,20 @@ class Player:
                     told.append(name)
                 if tell and self._tell(tell) is None:
                     break
-                waiting = any(b["state"] == "linking" for b in self.bulbs.values())
+                waiting = any(b["state"] == "linking" or (b["state"] == "told" and n not in told)
+                              for n, b in self.bulbs.items())
             self._tell_show()
             if not waiting or self.clock() >= end:
                 break
             time.sleep(0.15)
             if self._tell() is None:
                 break
-        self._give_up(("linking",))
+        # A bulb whose link is not up in time goes back to the show. Not when
+        # the wait ended because the show asked for something new (another
+        # show, a new speed, a second tap): the next round goes on waiting
+        # for it. On 2026-10-13 a second tap five seconds after the first
+        # sent five bulbs of six back to the Matter feed for the whole show.
+        if self.job is None:
+            self._give_up(("linking",))
         # 3. Each bulb says it has the program, and then that it started.
         self._until(lambda: all(self.bulbs[n]["state"] != "told" for n in told) or self.job is not None, LOAD_WAIT_S)

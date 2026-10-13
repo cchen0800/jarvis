@@ -187,10 +187,19 @@ class PretendPC:
         self.seq, self.born = 0, 111
         self.deaf: set[str] = set()     # bulbs no link reaches
         self.dull: set[str] = set()     # bulbs that never say they have the program
+        self.slow: dict[str, float] = {}        # a bulb, and the seconds its link takes
+        self.heavy: dict[str, float] = {}       # a bulb, and the seconds it takes to say it has a program
+        self.later: list[tuple[float, str, str]] = []   # (when, bulb, what its sender prints then)
         self.away = False
         self.lock = threading.Lock()
 
     def say(self, addr: str, text: str) -> None:
+        wait = self.heavy.get(addr, 0.0) if text.split()[0] in ("loaded", "started") else 0.0
+        if text.startswith("up ") and addr in self.slow:
+            wait = self.slow[addr]
+        if wait > 0:
+            self.later.append((time.time() + wait, addr, text))
+            return
         self.seq += 1
         self.rows.setdefault(addr, []).append([self.seq, "%d %s" % ((time.time() + self.ahead) * 1000, text)])
 
@@ -198,6 +207,11 @@ class PretendPC:
         with self.lock:
             if self.away:
                 return None
+            due = [row for row in self.later if row[0] <= time.time()]
+            self.later = [row for row in self.later if row[0] > time.time()]
+            for _, addr, text in due:
+                self.seq += 1
+                self.rows.setdefault(addr, []).append([self.seq, "%d %s" % ((time.time() + self.ahead) * 1000, text)])
             for addr, lines in (bulbs or {}).items():
                 for line in lines:
                     self.told.append((addr, line))
@@ -266,6 +280,45 @@ class ThePlayerTests(unittest.TestCase):
             words = [line.split()[0] for a, line in self.pc.told if a == addr]
             self.assertEqual(words, ["fast", "load", "beat", "then", "load", "beat"])
         self.assertEqual((self.lost, self.taken), ([], []))
+
+    def test_a_second_ask_while_a_bulb_still_links_does_not_give_the_bulb_up(self) -> None:
+        """2026-10-13: a show was tapped twice, five seconds apart. Five of
+        the six bulbs had no link yet, and all five were sent back to the
+        Matter feed for the whole show. A second tap, another show or a move
+        of the Speed bar is a new ask, not the end of the wait."""
+        self.pc.slow[MID_AT] = 0.9
+        self.player.add(TOP, TOP_AT)
+        self.player.add(MID, MID_AT)
+        self.player.play(self.program, {TOP: 0.0, MID: 1.0}, time.time())
+        self.assertTrue(wait_for(lambda: self.player.playing() == [TOP]), self.pc.told)
+        self.player.play(self.program, {TOP: 0.0, MID: 1.0}, time.time())
+        self.assertTrue(wait_for(lambda: self.player.playing() == sorted([TOP, MID])), self.pc.told)
+        self.assertEqual(self.lost, [])
+        self.assertEqual(self.pc.said_to(MID_AT, "fast"), ["fast"], "it is linked once")
+
+    def test_a_bulb_whose_link_never_comes_is_still_given_up(self) -> None:
+        self.pc.slow[MID_AT] = 60.0
+        self.player.add(TOP, TOP_AT)
+        self.player.add(MID, MID_AT)
+        with mock.patch.object(lampble, "LINK_WAIT_S", 0.6):
+            self.player.play(self.program, {TOP: 0.0, MID: 1.0}, time.time())
+            self.assertTrue(wait_for(lambda: self.lost == [MID]), self.pc.told)
+        self.assertEqual(self.player.playing(), [TOP])
+
+    def test_a_new_program_reaches_a_bulb_that_still_takes_the_one_before(self) -> None:
+        """He taps a show and another one a moment later. A bulb that has
+        been sent the first program and has not said so yet must not be left
+        on it."""
+        self.pc.heavy[TOP_AT] = 0.7
+        self.player.add(TOP, TOP_AT)
+        self.player.play(self.program, {TOP: 0.0}, time.time())
+        self.assertTrue(wait_for(lambda: len(self.pc.said_to(TOP_AT, "load")) == 2), self.pc.told)
+        other = lampprog.compile_show(OCEAN, 5.0)
+        self.assertNotEqual(other.loop_ms, self.program.loop_ms)
+        self.player.play(other, {TOP: 0.0}, time.time())
+        self.assertTrue(wait_for(lambda: int(self.pc.said_to(TOP_AT, "beat")[-1].split()[2]) == other.loop_ms, 4.0), self.pc.told)
+        self.assertTrue(wait_for(lambda: self.player.playing() == [TOP]))
+        self.assertEqual(self.lost, [])
 
     def test_the_start_is_a_moment_on_the_pcs_clock_and_it_comes_again_every_round(self) -> None:
         self.player.add(TOP, TOP_AT)

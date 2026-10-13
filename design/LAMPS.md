@@ -651,9 +651,26 @@ sender, through a staging copy on the P3):
   packet was lost, and all six looks came back by each bulb's own answer.
   How the light looks is not measured: at 4x Lava's biggest step in one
   tick is the same size as Ocean's, by the numbers only.
+- **Lava on the live server, 14:38.** All six bulbs played their program
+  6 to 10 seconds after the start, each one's place in the loop as planned
+  (read from the P3's lines, with nothing sent to a sender).
 
 **Traps.**
 
+- **A second ask in a show's first ten seconds once cost every bulb that
+  had no link yet.** On 2026-10-13 a show was tapped twice, five seconds
+  apart: five bulbs of six went to the Matter feed for the whole show. The
+  player ended its wait for the links when the new ask came, and gave the
+  waiting bulbs up. It now goes on waiting (`Player._run`). The same for a
+  bulb that still takes the program before: it gets the new one when it
+  has said so. A show that looks jagged on some bulbs: read
+  `GET /wallshow`. A bulb that is not under `program` is on the Matter
+  feed, and a stop and a new start links it again.
+- **Do not tell a sender anything by hand while a show may be playing.**
+  A "quit" from a test ended the six links of a show Chris had started 25
+  seconds before, and his show fell back to the Matter feed. Ask the live
+  server first (`GET /wallshow`), right before, and only read
+  (`tell({}, mark)`) while a show plays.
 - **Two commands closer than 47 ms: the bulb drops one.** The sender keeps
   that gap (`Gap`), except before a start, whose moment is the point.
 - **A new program ends the starts of the one before.** One more of them
