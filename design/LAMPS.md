@@ -573,8 +573,8 @@ frames a second:
 - **A push does not deliver the P3's part.** That is Chris's step: copy
   `livingroom/lampble.mjs`, `server.mjs` and the `lampble` folder to the
   P3, then run `lampble\build.ps1` there (it uses the compiler Windows
-  has). Until then the P3 answers "not found", and the shows play over
-  Matter as before.
+  has). A P3 without it answers "not found", and the shows play over
+  Matter as before. He placed this version on 2026-10-13 at 09:39.
 
 **The bulb drops one sealed packet in 256.** Found 2026-10-13, after one
 program in fifty never reached its bulb:
@@ -604,7 +604,18 @@ sender, through a staging copy on the P3):
   new program and started within 5 ms of its moment. Asked what it showed,
   each bulb said "a program" during the show and its own look after the
   stop, colour and level, on 6 of 6.
-- **Not filmed:** the camera was down for the speed changes.
+- **The whole chain, filmed (09:42 and 09:49):** a copy of the code on
+  the Mini, the Mini's own key, and the P3's live server. Ocean at 4x,
+  then 1x, then 4x, then the stop. All six bulbs played 5 to 11 seconds
+  after the start. No hop at either speed change: the biggest change in
+  one frame there was 1.3 to 2.1 camera units, the same as inside the
+  loop. Two programs had a packet changed to dodge `a5`, and both were
+  taken at the first try. All six looks came back, by camera and by each
+  bulb's own answer.
+- **The strip moved with the lamps.** Its top led the top bulbs by about
+  half a second, which is what its height on the wall says. The right
+  lamp's bulbs were within 0.03 seconds of the left lamp's (the top pair
+  reads 0.06 to 0.13 apart in every film, old and new).
 
 **Traps.**
 
@@ -612,6 +623,12 @@ sender, through a staging copy on the P3):
   that gap (`Gap`), except before a start, whose moment is the point.
 - **A new program ends the starts of the one before.** One more of them
   would begin the new program at the old one's moment.
+- **A white sent over Bluetooth leaves Matter's numbers on the last
+  colour.** A show that starts next reads that bulb's look as a colour and
+  puts the wrong look back: two bulbs came back blue after a trial that
+  had set them white over Bluetooth alone. A show's own stop is followed
+  by the Matter restore, which puts the numbers right. A tool that sets a
+  white over Bluetooth must set it over Matter too.
 - **A "quit" once threw away the colour and level sent just before it.**
   One bulb played on after the show and three kept the show's level. A
   bulb that leaves now loses only the show's own lines.
@@ -881,11 +898,8 @@ The simulated room has the six bulbs whether or not the Govee account does.
 - **Things to judge by eye** on the real lamps: each show's colours, the
   flow down the lamp, and whether the feed that keeps time with the bulb
   is smooth at the fast end.
-- **The P3's own copy of the lamp sender.** The code is in the repo. The
-  P3's live folder is Chris's step ("A show is a program inside each
-  bulb", "The pieces").
-- **A film of the strip beside the lamps.** The strip follows the same
-  program by arithmetic. Nobody has filmed the two in step.
+- **His eye on the slow speeds.** Below 1x a bulb holds one level for up
+  to three seconds. The camera cannot say how that looks.
 - **The Speed bar on the living room TV's Lamps menu.** It is on the phone
   only.
 - **A look costs about four cloud calls for each bulb** (a read, on, level,
