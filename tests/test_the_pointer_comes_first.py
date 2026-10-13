@@ -85,8 +85,10 @@ class ThePhoneOpensOnThePointer(unittest.TestCase):
 
     def test_the_phone_looks_again_soon_after_a_click_ok_or_back(self) -> None:
         # Four presses can start or leave a video: a tap on the pad, a tap
-        # on the picture, OK, and Back.
-        self.assertEqual(PAGE.count("mediaAfterPress();"), 3)
+        # on the picture, OK, and Back. OK has two doors since 2026-10-07:
+        # the button in the ring of arrows, and Enter on a laptop's keyboard.
+        self.assertEqual(PAGE.count("mediaAfterPress();"), 4)
+        self.assertEqual(PAGE.count("if (key === 'enter') mediaAfterPress();"), 2)
         self.assertEqual(PAGE.count("mediaAfterPress(true);"), 1)       # Back
 
     def test_the_phone_keeps_looking_until_the_tv_has_followed(self) -> None:
