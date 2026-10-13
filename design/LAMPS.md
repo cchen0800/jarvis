@@ -269,7 +269,9 @@ the bulb's own grain:
   a bulb drifts through the blues and then goes to pale aqua and back in
   about two seconds. Not fixed yet: pace the row by the eye's distance.
 
-**Finer ways to send a colour, all closed (2026-10-12):**
+**Finer ways to send a colour over Matter and Govee's cloud, all closed
+(2026-10-12). Bluetooth is the one that works, see "Bluetooth to the lamp
+bulbs":**
 
 - **Colour as x and y** (Matter MoveToColor, 65,000 steps). The bulb says
   it can, answers "ok", and its Matter numbers move. Its light does not
@@ -426,6 +428,63 @@ directly, with no cloud. It is the local way to these bulbs, built on
 
 The Arch lamp is cloud only, so in a show it takes one colour of the
 picture about every 8 seconds.
+
+## Bluetooth to the lamp bulbs (a trial, 2026-10-12)
+
+Over Matter a lamp bulb draws 254 hues, and its light changes about 5 times
+a second in a fade (read from the bulb itself, see below). Over Bluetooth
+the same bulb takes a colour in red, green and blue, 256 steps each, 25
+times a second. Chris asked for the trial: "try the bluetooth commands".
+
+**What is known.**
+
+- **The P3 reaches all six bulbs.** It sits beside the lamps and has a
+  Bluetooth radio. A bulb's Bluetooth name is `GVH600B` and four characters,
+  and its address is its Govee id without the first two bytes, plus 2 (id
+  `1B:EA:68:EE:8F:18:90:C4` is address `68:EE:8F:18:90:C6`).
+- **The bulb takes no plain command.** Govee's old commands are accepted by
+  the link and change nothing. Each link starts with a start-up exchange
+  that gives a key for that link, and every command is sealed with the key.
+  The way was worked out by others (github.com/bartekpacia/govee, openHAB's
+  Govee binding) and `tools/lamp_ble/blepipe.cs` does it.
+- **The commands** (20 bytes, the last is the XOR of the rest, then sealed):
+  a colour is `33 05 0d R G B`, a level is `33 04` and a percent, a white is
+  `33 05 0d ff ff ff` and the kelvin in two bytes. `aa 05 01` asks for the
+  colour, `aa 04` for the level, `aa 01` for the power. The bulb answers in
+  about 30 ms.
+- **A bulb keeps up with 25 colours a second.** In 40 seconds each of three
+  bulbs took about 950 colours and answered every one. At 50 a second a
+  quarter of the answers were missing.
+- **Three links at once work**, one program for each bulb. A bulb takes one
+  Bluetooth link at a time, so the Govee app cannot reach a bulb by
+  Bluetooth while the P3 holds it.
+- **A link that says nothing for a few seconds is dropped.** A keep-alive
+  every second or two holds it. A new link takes 2 to 4 seconds.
+- **A change over Bluetooth shows everywhere.** The bulb's Matter numbers
+  and Govee's cloud both follow it, so the three reads stay in step.
+- **The bulb can be asked its colour 20 times a second.** This is the first
+  real-time read of what the light is told to show. In the Matter show of
+  that evening (Ocean at 4x) the light changed 28 times in 6 seconds, in
+  jumps of up to 13 of 255 in one channel. The Bluetooth play of the same
+  picture changes 25 times a second in jumps of 3 at most.
+
+**The trial tool.** `blepipe.exe` holds one bulb and reads commands on
+standard input (the list is at the top of `blepipe.cs`). `build.ps1` builds
+it on the P3 with the compiler Windows already has. PowerShell alone cannot
+do it: it cannot hear a bulb's answers. A Mac cannot do it from a shell:
+macOS gives a shell no Bluetooth (over ssh the radio reads "not allowed").
+
+**The side by side Chris was shown** (19:41 to 19:49): the left lamp played
+Ocean at 4x from three files of colours over Bluetooth, the right lamp and
+the strip played the live show over Matter, lined up in time. The left
+lamp's bulbs were taken out of the live show first with a plain colour set
+(`POST /set`), the way a change by hand does it. Each player watched its
+bulb's power and level and let the bulb go if somebody changed them.
+
+**Not built.** A sender on the P3 that the show feeds (the picture is made
+on the Mini), a way to hold six links and get them back when one drops, what
+a stop, a look and a change by hand do to a bulb the sender holds, and the
+P3 being off. And his word on how it looks.
 
 ## The Lamps screen
 
@@ -629,26 +688,9 @@ The simulated room has the six bulbs whether or not the Govee account does.
 - **Things to judge by eye** on the real lamps: each show's colours, the
   flow down the lamp, and whether the feed that keeps time with the bulb
   is smooth at the fast end.
-- **Bluetooth to the lamp bulbs.** The one road left to a smooth lamp.
-  The Govee app moves these bulbs over Bluetooth. Found on 2026-10-12:
-  - The P3 hears all six bulbs. A bulb's Bluetooth name is `GVH600B` and
-    the last four characters of its Govee id plus 2 (id `...90:C4` is
-    `GVH600B90C6`).
-  - The P3 connects to a bulb in under 3 seconds, and the bulb offers
-    Govee's usual control channel (service `00010203-...-1910`, write to
-    `...2b11`, answers on `...2b10`).
-  - Govee's old plain commands (colour `33 05 0D`, `33 05 15 01`,
-    `33 05 02`, level `33 04`) are taken by the link, and the light does
-    not change. So this bulb most likely wants Govee's newer start-up
-    exchange, which scrambles the commands. Not tried yet.
-  - PowerShell on the P3 cannot hear a bulb's answers (it cannot subscribe
-    to them). The next step needs a small compiled program there, or
-    Python with `bleak`.
-  - A Mac refuses Bluetooth to a shell: over ssh on the Mini the radio
-    reads "not allowed", and on the laptop the program is stopped.
-  - Not known: whether the bulb draws a stream of colours smoothly. Ask
-    Chris to drag the colour wheel in the Govee app and say what he sees,
-    before any build.
+- **Bluetooth to the lamp bulbs.** The road to a smooth lamp. It works
+  from the P3 as a trial (2026-10-12, `tools/lamp_ble/`), and it is not in
+  the shows yet. See "Bluetooth to the lamp bulbs" below.
 - **The Speed bar on the living room TV's Lamps menu.** It is on the phone
   only.
 - **A look costs about four cloud calls for each bulb** (a read, on, level,

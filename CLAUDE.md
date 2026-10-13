@@ -279,8 +279,10 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   try again: a colour as x and y (the bulb answers "ok" and its light does
   not change), the 16-bit hue (it has none), a soft fade setting in
   Govee's cloud (none), the local network (no answer). Bluetooth from the
-  P3 is the road left, and Govee's old plain commands do not move the
-  light (`design/LAMPS.md`, "What is left to see" and "Not built").
+  P3 is the road: a bulb takes 25 colours a second that way, in 256 steps
+  a channel, but only after Govee's start-up exchange, and it ignores a
+  plain command. It is a trial (`tools/lamp_ble/`), not in the shows yet
+  (`design/LAMPS.md`, "Bluetooth to the lamp bulbs").
 - **Never send a level or a white into a fade.** It is lost, and the bulb
   still answers "ok". Stop the fade first (`matter.stop_colour`), wait
   `matter.GAP_S`, then send. `lights.apply` does this for a bulb in a show
