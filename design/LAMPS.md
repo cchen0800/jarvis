@@ -468,6 +468,21 @@ times a second. Chris asked for the trial: "try the bluetooth commands".
   jumps of up to 13 of 255 in one channel. The Bluetooth play of the same
   picture changes 25 times a second in jumps of 3 at most.
 
+**The eight minute run** (19:41 to 19:49): each of the three left bulbs took
+12,096 colours in 480 seconds. No colour was skipped and no link dropped.
+
+**Two things the run showed about the reads.**
+
+- **Govee's cloud falls behind a Bluetooth stream.** A minute after the
+  run its read of the three bulbs was still a colour from the middle of
+  the show, at the show's level. The bulb's own Matter numbers were right.
+  A real change sent the usual way brought the cloud back in step.
+- **The Bluetooth read is the light itself.** Putting one bulb back over
+  Matter, it took the hue and kept an old saturation ("numbers right,
+  light wrong", the known fault). Matter said (40,118,255). The Bluetooth
+  read said (2,99,255), and so did Govee. One colour sent over Bluetooth
+  put it right, and all three reads agreed.
+
 **The trial tool.** `blepipe.exe` holds one bulb and reads commands on
 standard input (the list is at the top of `blepipe.cs`). `build.ps1` builds
 it on the P3 with the compiler Windows already has. PowerShell alone cannot
