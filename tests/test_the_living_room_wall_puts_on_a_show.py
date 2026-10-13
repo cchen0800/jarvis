@@ -475,8 +475,10 @@ class ThePicturesTests(unittest.TestCase):
         """Chris, 2026-10-12: "adjust it more so that the transition goes up
         to down for each lamp". What the top bulb wears now, the middle bulb
         wears a few seconds later and the bottom bulb after that. It never
-        goes the other way."""
+        goes the other way. (Lava rises: he asked for that one by name.)"""
         for name, spec in wallshow.SHOWS.items():
+            if spec["up"]:
+                continue
             fn = spec["fn"]
             # How long a colour takes from one bulb to the next.
             gap = wallshow.PASS_S / 2 / spec["pace"]
@@ -488,6 +490,53 @@ class ThePicturesTests(unittest.TestCase):
                     self.assertLess(max(abs(a - b) for a, b in zip(top, fn(-0.5, y, t + later))), 0.03, (name, t, y))
             moved = [self.apart(wallshow.picture(name, t)[LEFT[0]], wallshow.picture(name, t + 2 * gap)[LEFT[0]]) for t in self.TIMES]
             self.assertGreater(max(moved), 25, name + ": the top bulb does not keep its colour")
+
+    def test_in_lava_the_colours_rise_and_the_two_lamps_take_turns(self) -> None:
+        """Chris, 2026-10-13: "can you make a lava lamp version where colors
+        go up and maybe alternate on both lights". What the bottom bulb wears
+        now, the middle bulb wears a few seconds later and the top bulb after
+        that. And the right lamp wears what the left lamp wears half a loop
+        later, so one lamp is warm while the other is cool."""
+        spec = wallshow.SHOWS["lava"]
+        fn, gap = spec["fn"], wallshow.PASS_S / 2 / spec["pace"]
+        half = wallshow.PASS_S / wallshow.SPAN / spec["pace"]      # the row, one way: half the loop
+        for t in self.TIMES:
+            bottom = fn(-0.5, 1.3, t)
+            for y, later in ((0.8, gap), (0.3, 2 * gap)):
+                self.assertLess(max(abs(a - b) for a, b in zip(bottom, fn(-0.5, y, t + later))), 0.03, (t, y))
+            for y in (0.3, 0.8, 1.3):
+                self.assertLess(max(abs(a - b) for a, b in zip(fn(-0.5, y, t), fn(1.46, y, t + half))), 0.03, (t, y))
+        # Half a loop apart is as far apart as two lamps can be: at the
+        # moment the left lamp's bottom bulb is on the row's first colour,
+        # the right lamp's is on its last.
+        first, last = (wallshow._full(wallshow._c(code)) for code in (spec["codes"][0], spec["codes"][-1]))
+        t = (wallshow._rows(-0.5, 1.3, True, True) % 2.0) / (spec["pace"] * wallshow.SPAN / wallshow.PASS_S)
+        self.assertLess(max(abs(a - b) for a, b in zip(fn(-0.5, 1.3, t), first)), 0.01)
+        self.assertLess(max(abs(a - b) for a, b in zip(fn(1.46, 1.3, t), last)), 0.01)
+        apart = [self.apart(wallshow.picture("lava", t)[LEFT[2]], wallshow.picture("lava", t)[RIGHT[2]]) for t in self.TIMES]
+        self.assertGreater(max(apart), 100, "the two lamps never differ")
+
+    def test_in_lava_the_strip_is_the_wall_between_the_two_lamps(self) -> None:
+        """One picture still: along the strip each piece is a neighbour of
+        the next one (the step is no bigger than in Sunset, and a seam would
+        be the whole row, over 200), and the middle of the TV is halfway
+        between the two lamps in time."""
+        spec = wallshow.SHOWS["lava"]
+        fn, half = spec["fn"], wallshow.PASS_S / wallshow.SPAN / spec["pace"]
+        for t in self.TIMES[::5]:
+            pieces = wallshow.picture("lava", t)[STRIP]
+            for a, b in zip(pieces, pieces[1:] + pieces[:1]):
+                self.assertLess(self.apart(a, b), 140, (t, a, b))
+            # Halfway, less the small lean that every show gives a place far from the TV's middle.
+            lean = 0.03 * 0.98 * half
+            for y in (0.3, 0.8):
+                self.assertLess(max(abs(a - b) for a, b in zip(fn(-0.5, y, t), fn(0.48, y, t + half / 2 - lean))), 0.03, (t, y))
+                self.assertLess(max(abs(a - b) for a, b in zip(fn(0.48, y, t), fn(1.46, y, t + half / 2 + lean))), 0.03, (t, y))
+
+    def test_only_lava_goes_its_own_way(self) -> None:
+        """Every other show flows down with both lamps alike. A new show is a
+        row of colours, not a new kind of motion, unless he asks for one."""
+        self.assertEqual([name for name, spec in wallshow.SHOWS.items() if spec["up"] or spec["turns"]], ["lava"])
 
     def test_nothing_jumps(self) -> None:
         """Fluid: in a tenth of a second no light changes by more than a hair,
@@ -513,7 +562,9 @@ class ThePicturesTests(unittest.TestCase):
         self.assertFalse({"rainbow", "party", "neon", "storm"} & set(wallshow.SHOWS))
 
     def test_both_lamps_wear_the_same_thing(self) -> None:
-        for name in wallshow.SHOWS:
+        for name, spec in wallshow.SHOWS.items():
+            if spec["turns"]:
+                continue
             for t in self.TIMES[::5]:
                 pic = wallshow.picture(name, t)
                 for left, right in zip(LEFT, RIGHT):
@@ -523,6 +574,8 @@ class ThePicturesTests(unittest.TestCase):
         """One picture on the wall: at the same height, the strip behind the
         TV wears what the lamps wear, at the same moment."""
         for name, spec in wallshow.SHOWS.items():
+            if spec["turns"]:
+                continue
             for t in self.TIMES[::5]:
                 for y in (0.3, 0.6, 0.97):
                     lamp = spec["fn"](-0.5, y, t)
@@ -536,8 +589,10 @@ class ThePicturesTests(unittest.TestCase):
             self.assertIsNone(spec["scene"], name)
 
     def test_a_show_that_was_replaced_still_answers_to_its_old_name(self) -> None:
-        self.assertEqual([wallshow.pick(n) for n in ("lava", "Fire", "neon", "rainbow", "storm", "party")],
-                         ["ember", "candle", "dusk", "aurora", "glacier", "rose"])
+        self.assertEqual([wallshow.pick(n) for n in ("Fire", "neon", "rainbow", "storm", "party")],
+                         ["candle", "dusk", "aurora", "glacier", "rose"])
+        # "Lava" was an old name for Ember until 2026-10-13. It is a show of its own now.
+        self.assertEqual(wallshow.pick("Lava"), "lava")
 
     def test_nothing_flashes_fast(self) -> None:
         """No jump in brightness at all, on any light."""

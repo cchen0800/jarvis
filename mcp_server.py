@@ -750,8 +750,9 @@ def wall_show(show: str = "", minutes: int = 0, stop: bool = False, speed: float
     for two hours (or `minutes`, up to 480), then the lights go back to how
     they were; a look, "all off" or a light set by hand ends it sooner. The
     TV itself is not touched. Shows: aurora (default), sunset, ocean, ember,
-    dusk, rose, forest, glacier, candle. Each is a gradient that flows down
-    the lamps, top bulb to bottom bulb; none flashes. `speed` sets how fast
+    dusk, rose, forest, glacier, candle, lava. Each is a gradient that flows
+    down the lamps, top bulb to bottom bulb; none flashes. Lava is the one
+    that rises, and its two lamps take turns. `speed` sets how fast
     the shows move, 0.25 (slow) to 4 (fast), 1 is the plain pace; with no
     `show` it only changes the speed, also of a show that is playing. The
     answer names any light that only follows slowly (`slow`)."""

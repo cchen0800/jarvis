@@ -49,6 +49,7 @@ The rules every borrower of the lights keeps (lightshow.py, fxlights.py):
 - A show has an end: two hours unless he says, eight at most.
 - Nothing flashes. A show is one row of close colours that flows down the
   lamps, at one brightness.
+  (Lava is the one show that rises, with the two lamps in turn: he asked for it.)
 - A show that died with the server (a deploy restarts it) is not left on the
   wall: the look from before is kept in var/wallshow.json and put back when
   the server starts.
@@ -177,9 +178,20 @@ def _mix(a: RGB, b: RGB, f: float) -> RGB:
 # transition goes up to down for each lamp". So a colour comes in at a lamp's
 # top bulb, reaches the middle bulb a few seconds later and then the bottom
 # one. A swing that turned round read as three bulbs changing together.
+#
+# One show goes the other way, because he asked for it. Chris, 2026-10-13:
+# "can you make a lava lamp version where colors go up and maybe alternate on
+# both lights". In Lava a colour comes in at a lamp's bottom bulb and rises,
+# and the two lamps take turns: the right lamp is half a loop behind the left
+# one, so one lamp is warm while the other is cool. The strip behind the TV
+# is the wall between them. Its left end is nearer the left lamp in time and
+# its right end nearer the right lamp, so the picture is still one piece and
+# a colour rises across the wall on a slant.
 
 PASS_S = 8.0            # at speed 1, a colour takes this long from a lamp's top bulb to its bottom one
 SPAN = 0.42             # how much of the row one lamp wears, top to bottom
+MIDDLE_X = 0.48         # halfway between the two lamps, with the TV as the ruler
+LAMPS_APART = 1.96      # the right lamp stands this far from the left one (-0.5 to 1.46)
 
 
 def _blend(stops: tuple[RGB, ...], u: float) -> RGB:
@@ -202,24 +214,34 @@ def _full(colour: RGB) -> RGB:
     return colour if top <= 0 else (colour[0] / top, colour[1] / top, colour[2] / top)
 
 
-def flow(*codes: str, pace: float = 1.0):
+def flow(*codes: str, pace: float = 1.0, up: bool = False, turns: bool = False):
     """A show: these colours, top to bottom, flowing down the lamps. `pace`
-    is for a show that is slower by nature (a candle)."""
+    is for a show that is slower by nature (a candle). With `up` the colours
+    rise. With `turns` the two lamps take turns (see _rows)."""
     stops = tuple(_full(_c(code)) for code in codes)
     rate = pace * SPAN / PASS_S         # rows of colour a second
 
     def picture(x: float, y: float, t: float) -> RGB:
-        return _full(_blend(stops, _rows(x, y) - t * rate))
+        return _full(_blend(stops, _rows(x, y, up, turns) - t * rate))
 
     return picture
 
 
-def _rows(x: float, y: float) -> float:
-    """How far down the row of colours a place on the wall is: a lamp's
-    top bulb is at the row's start. The second part is how far the place
-    is from the middle of the TV, so the two lamps match and the strip's
-    ends lean toward them."""
-    return (y - 0.3) * SPAN + 0.03 * abs(x - 0.48)
+def _rows(x: float, y: float, up: bool = False, turns: bool = False) -> float:
+    """How far along the row of colours a place on the wall is. A place
+    further along wears a colour later. In a show that flows down, a lamp's
+    top bulb is at the row's start. With `up` its bottom bulb is, so the
+    colours rise. The second part is how far the place is from the middle of
+    the TV, so the two lamps match and the strip's ends lean toward them.
+
+    With `turns` the right lamp is one whole row after the left one. The
+    row runs out and back, so that is half the loop: when one lamp is at
+    the row's start the other is at its end. A place between the lamps is
+    between them in time."""
+    rows = ((1.3 - y) if up else (y - 0.3)) * SPAN + 0.03 * abs(x - MIDDLE_X)
+    if turns:
+        rows += (x - MIDDLE_X) / LAMPS_APART
+    return rows
 
 
 # name -> the picture, the name on the phone's tile, and the tile's colours.
@@ -227,8 +249,9 @@ def _rows(x: float, y: float) -> float:
 # Govee's cloud. No show has one now: Govee's scenes move in their own way
 # and flash, which is what he asked to be rid of. A cloud light takes the
 # row's colour slowly instead.
-def _show(label: str, *codes: str, pace: float = 1.0) -> dict:
-    return {"fn": flow(*codes, pace=pace), "label": label, "scene": None, "pace": pace, "codes": codes,
+def _show(label: str, *codes: str, pace: float = 1.0, up: bool = False, turns: bool = False) -> dict:
+    return {"fn": flow(*codes, pace=pace, up=up, turns=turns), "label": label, "scene": None, "pace": pace,
+            "codes": codes, "up": up, "turns": turns,
             "colours": (codes[0], codes[len(codes) // 2], codes[-1])}
 
 
@@ -242,9 +265,11 @@ SHOWS: dict[str, dict] = {
     "forest":  _show("Forest", "0fb464", "3cc85a", "a0dc50", "e6d25a"),
     "glacier": _show("Glacier", "2864ff", "5ab4ff", "a0e6ff", "dcd2ff"),
     "candle":  _show("Candle", "ff6a1e", "ff9a45", "ffc27a", "ffdcaa", pace=0.75),
+    # A lava lamp: the colours rise, and the two lamps take turns.
+    "lava":    _show("Lava", "aa28ff", "ff2882", "ff4614", "ffa01e", up=True, turns=True),
 }
 # The shows these replaced, by the name someone may still say.
-OLD_NAMES = {"lava": "ember", "fire": "candle", "neon": "dusk", "rainbow": "aurora",
+OLD_NAMES = {"fire": "candle", "neon": "dusk", "rainbow": "aurora",
              "storm": "glacier", "party": "rose"}
 
 
@@ -747,7 +772,9 @@ class _Run:
     # colours (homectl/lampprog.py). So the show's row of colours is written
     # as one program, the loop down the row and back, and every bulb plays
     # that loop from its own place in it: a bulb lower in a lamp is a little
-    # behind the one above, so the colour flows down. The strip behind the TV
+    # behind the one above, so the colour flows down. (In a show that rises
+    # it is a little ahead, and in a show whose lamps take turns the right
+    # lamp is half a loop behind the left one: _rows.) The strip behind the TV
     # is fed the same loop by this machine, so the wall stays one picture.
     #
     # A "score" is that program with the moment it starts to count and where
@@ -804,24 +831,29 @@ class _Run:
         except ValueError:
             return False
         last = self.scores[-1] if self.scores else None
+        lay = (bool(SHOWS[self.name].get("up")), bool(SHOWS[self.name].get("turns")))
         rows = {}
         for m in self.cast:
             if "points" in m:
-                rows.update({(m["name"], j): _rows(x, y) for j, (x, y) in enumerate(m["points"])})
+                rows.update({(m["name"], j): _rows(x, y, *lay) for j, (x, y) in enumerate(m["points"])})
             else:
-                rows[m["name"]] = _rows(*m["point"])
+                rows[m["name"]] = _rows(*m["point"], *lay)
         base = {}
         for key, down in rows.items():
             if last is None or key not in last["base"]:
-                # A light this far down the row is this far behind in the loop.
+                # A light this far along the row is this far behind in the loop.
                 base[key] = (-down / 2.0 * program.loop_s) % program.loop_s
                 continue
             was = last["base"][key] + at - last["at"]
             if last["show"] == self.name and last["program"].points == program.points:
                 base[key] = program.when(*last["program"].place(was))      # the same place, at the new speed
             else:
-                base[key] = (was / last["program"].loop_s % 1.0) * program.loop_s
-        score = {"at": at, "program": program, "base": base, "show": self.name,
+                # Another show: the same part of the loop. A show that lays
+                # the lights along its row another way (Lava) moves each
+                # light to its place in the new lay.
+                moved = (last["rows"].get(key, down) - down) / 2.0
+                base[key] = ((was / last["program"].loop_s + moved) % 1.0) * program.loop_s
+        score = {"at": at, "program": program, "base": base, "show": self.name, "rows": rows,
                  "cross": last is not None and last["show"] != self.name}
         self.scores = self.scores[-2:] + [score]
         return True

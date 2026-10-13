@@ -13,11 +13,12 @@ for "really vivid and cool light animations".
 
 - **Two lamps, not six bulbs.** The phone shows "Left lamp" and "Right lamp".
   A change to a lamp goes to its three bulbs.
-- **Shows.** Nine of them: Aurora, Sunset, Ocean, Ember, Dusk, Rose, Forest,
-  Glacier, Candle. Each is one soft gradient that flows down both lamps,
-  top bulb to bottom bulb, and the strip behind the TV wears the same
-  colours at the same height. They are on the phone remote, under Lights,
-  in the living room.
+- **Shows.** Ten of them: Aurora, Sunset, Ocean, Ember, Dusk, Rose, Forest,
+  Glacier, Candle, Lava. Each is one soft gradient that flows down both
+  lamps, top bulb to bottom bulb, and the strip behind the TV wears the same
+  colours at the same height. Lava is the one that rises, and its two lamps
+  take turns (see "Lava goes its own way"). They are on the phone remote,
+  under Lights, in the living room.
 - **A Speed bar under the shows.** He sets how fast the shows move, and a
   show that is playing follows his finger. See "How fast a show moves".
 - **Looks that use the lamps.** Movie, Hangout, Chill, Game, Party, Bright and
@@ -97,7 +98,7 @@ kind of thing, and only the colours differ.
 - **The row runs out and back, not around.** Its last colour never meets its
   first, so nothing jumps.
 - **Both lamps are alike.** The left lamp and the right lamp wear the same
-  colours at the same moment.
+  colours at the same moment. (Not in Lava: see below.)
 - **The strip behind the TV is the same picture.** A piece of the strip takes
   the colour for its height on the wall, so the strip's top matches the lamp
   tops. It moves with the lamps.
@@ -105,13 +106,36 @@ kind of thing, and only the colours differ.
   a lamp bulb is set to 100 percent once, at the start. A pulse in
   brightness read as flicker.
 
+**Lava goes its own way.** Chris, 2026-10-13: "can you make a lava lamp
+version where colors go up and maybe alternate on both lights". It is the
+one show that does not flow down with both lamps alike, and it is so
+because he asked for it:
+
+- **The colours rise.** A colour comes in at a lamp's bottom bulb, reaches
+  the middle bulb 4 seconds later and the top bulb 4 seconds after that
+  (at speed 1, the same pace as the other shows).
+- **The two lamps take turns.** The right lamp is half a loop behind the
+  left one. The row runs from violet to amber, so one lamp is warm while
+  the other is cool, and then they trade.
+- **The strip is the wall between them.** Its left end is nearer the left
+  lamp in time and its right end nearer the right lamp. So the wall is
+  still one picture, and a colour rises across it on a slant.
+- **In the code it is two switches on a show**, `up` and `turns`
+  (`_show` and `_rows` in `homectl/wallshow.py`). A show that follows
+  another keeps each light's part of the loop, and a show with another
+  lay moves each light to its place in that lay (`_Run._score`).
+- **Do not give another show these switches unless he asks.** A new show
+  is still a row of close colours, and a test says only Lava goes its own
+  way.
+
 No show uses a bulb's own Govee scene now. Those move in their own way,
 and several of them flash. The code that starts one is still there
 (`"scene"` in `SHOWS`), with a test, in case a scene is wanted again.
 
-**The old names still answer.** Rainbow starts Aurora, Lava starts Ember,
-Fire starts Candle, Neon starts Dusk, Storm starts Glacier and Party starts
-Rose (`OLD_NAMES`).
+**The old names still answer.** Rainbow starts Aurora, Fire starts Candle,
+Neon starts Dusk, Storm starts Glacier and Party starts Rose
+(`OLD_NAMES`). Lava was an old name for Ember until 2026-10-13. It is a
+show of its own now.
 
 The TV is the ruler for "where it sits", the same as for Light sync: the
 screen is 0 to 1 across and 0 to 1 down. The left lamp stands at -0.5 (half a
@@ -616,6 +640,17 @@ sender, through a staging copy on the P3):
   half a second, which is what its height on the wall says. The right
   lamp's bulbs were within 0.03 seconds of the left lamp's (the top pair
   reads 0.06 to 0.13 apart in every film, old and new).
+- **Lava, 14:21, not filmed** (the spare phone faced the bedroom that
+  afternoon, so there was no camera on the lamps). Lava from nothing, then
+  Ocean, then Lava again, then the stop, at 4x, from a copy on the Mini.
+  All six bulbs played 6 to 12 seconds after the start. By the moments the
+  P3 really started each bulb, the middle bulb was 0.10 of the loop ahead
+  of the top bulb and the bottom bulb 0.21, and the right lamp was 0.50 of
+  the loop from the left one: the plan, within 0.002 of the loop (20 ms).
+  Ocean after it was back to the flow down with both lamps alike. No
+  packet was lost, and all six looks came back by each bulb's own answer.
+  How the light looks is not measured: at 4x Lava's biggest step in one
+  tick is the same size as Ocean's, by the numbers only.
 
 **Traps.**
 
@@ -900,6 +935,8 @@ The simulated room has the six bulbs whether or not the Govee account does.
   is smooth at the fast end.
 - **His eye on the slow speeds.** Below 1x a bulb holds one level for up
   to three seconds. The camera cannot say how that looks.
+- **His eye on Lava.** It was not filmed. Its colours, the rise, the two
+  lamps in turn and the slant on the strip are his to judge.
 - **The Speed bar on the living room TV's Lamps menu.** It is on the phone
   only.
 - **A look costs about four cloud calls for each bulb** (a read, on, level,

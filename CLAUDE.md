@@ -260,6 +260,11 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   show is a row of close colours in `SHOWS` (`homectl/wallshow.py`), never
   a new kind of motion. The tests fail a show that jumps or goes around the
   rainbow.
+- **Lava is the one show that goes its own way, because he asked.**
+  2026-10-13: "a lava lamp version where colors go up and maybe alternate
+  on both lights". Its colours rise, and the right lamp is half a loop
+  behind the left one (`up` and `turns` in `SHOWS`). Do not give another
+  show these switches unless he asks.
 - **How fast a show moves is his.** The phone has a Speed bar under the
   shows (0.25× to 4×, `wallshow.set_speed`, kept in
   `var/wallshow_speed.json`). Two paces he was given were "too slow". Do

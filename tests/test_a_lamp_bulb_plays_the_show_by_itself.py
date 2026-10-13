@@ -546,6 +546,60 @@ class TheShowUsesTheProgramTests(unittest.TestCase):
         self.assertTrue(run.scores[-1]["cross"], "the strip fades from the old picture into the new")
         self.assertEqual(run.scores[-1]["program"].points[0], lampprog.levels(lampprog._full(stops("ember")[0])))
 
+    def wall(self) -> None:
+        """A strip with a piece at the left lamp's top bulb, one at its
+        bottom bulb, and one at the right lamp's top bulb."""
+        members = [{"light": self.strip, "name": self.strip["name"], "fast": True,
+                    "points": [(-0.5, 0.3), (-0.5, 1.3), (1.46, 0.3)]},
+                   {"light": self.lamp, "name": TOP, "fast": False, "matter": self.node, "point": (-0.5, 0.3)}]
+        self.wire["cast"].side_effect = lambda room: [dict(m) for m in members]
+
+    def ahead(self, score: dict, a: int, b: int) -> float:
+        """How far strip piece a is ahead of piece b, as a part of the loop."""
+        name, loop = self.strip["name"], score["program"].loop_s
+        part = ((score["base"][(name, a)] - score["base"][(name, b)]) % loop) / loop
+        return part - 1.0 if part > 0.75 else part      # a hair behind is not a whole loop ahead
+
+    def test_in_lava_the_bottom_is_ahead_and_the_other_lamp_is_half_a_loop_behind(self) -> None:
+        """Chris, 2026-10-13: "a lava lamp version where colors go up and
+        maybe alternate on both lights"."""
+        self.wall()
+        run = self.begin("lava")
+        self.assertTrue(wait_for(lambda: wallshow.status()["program"] == [TOP]), self.pc.told)
+        score = run.scores[-1]
+        self.assertAlmostEqual(self.ahead(score, 1, 0), wallshow.SPAN / 2, places=3,
+                               msg="the bottom bulb wears a colour before the top bulb does: it rises")
+        self.assertAlmostEqual(self.ahead(score, 0, 2), 0.5, places=3, msg="the right lamp is half a loop behind the left one")
+        self.assertAlmostEqual(score["base"][TOP], score["base"][(self.strip["name"], 0)])
+
+    def test_every_other_show_flows_down_with_both_lamps_alike(self) -> None:
+        self.wall()
+        run = self.begin("ocean")
+        self.assertTrue(wait_for(lambda: wallshow.status()["program"] == [TOP]), self.pc.told)
+        score = run.scores[-1]
+        self.assertAlmostEqual(self.ahead(score, 0, 1), wallshow.SPAN / 2, places=3)
+        self.assertAlmostEqual(self.ahead(score, 0, 2), 0.0, places=3)
+
+    def test_a_change_to_lava_and_back_lays_the_lights_out_again(self) -> None:
+        """A show that follows another keeps each light's part of the loop.
+        Lava lays the lights along its row another way, so each light moves
+        to its place in that lay, and back when a plain show follows."""
+        self.wall()
+        run = self.begin("ocean")
+        self.assertTrue(wait_for(lambda: wallshow.status()["program"] == [TOP]), self.pc.told)
+        wallshow.start("lava", LIVING)
+        self.assertTrue(wait_for(lambda: len(self.pc.said_to(TOP_AT, "beat")) == 4), self.pc.told)
+        score = run.scores[-1]
+        self.assertEqual(score["show"], "lava")
+        self.assertAlmostEqual(self.ahead(score, 1, 0), wallshow.SPAN / 2, places=3)
+        self.assertAlmostEqual(self.ahead(score, 0, 2), 0.5, places=3)
+        wallshow.start("ember", LIVING)
+        self.assertTrue(wait_for(lambda: len(self.pc.said_to(TOP_AT, "beat")) == 6), self.pc.told)
+        score = run.scores[-1]
+        self.assertEqual(score["show"], "ember")
+        self.assertAlmostEqual(self.ahead(score, 0, 1), wallshow.SPAN / 2, places=3)
+        self.assertAlmostEqual(self.ahead(score, 0, 2), 0.0, places=3)
+
     def test_a_pc_that_is_away_leaves_the_bulb_to_matter(self) -> None:
         self.wire["door"].side_effect = lambda: None
         run = self.begin()
