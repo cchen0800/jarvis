@@ -309,13 +309,30 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   `/room-sim#living` draws the wall from what the lights were sent.
 - **A show is not a reason to touch the TV.** It moves lights only.
 
-## The screensaver's side panels
+## The screensaver says each thing once
 
-Since 2026-10-12 every screensaver has three panels down its right side:
-the forecast for the next four days, "For you" (a few lines Jarvis would say
-unasked), and News (the stories after the ones on the cards).
-`tvos/README.md` ("The side panels") has the whole story.
+On 2026-10-12 every screensaver got three panels down its right side: a
+forecast, "For you" (a few lines Jarvis would say unasked) and News. Chris
+took two of them out the same evening: "there's like two news for a lot of
+them", "i want the weather integrated with every theme and not covering up
+stuff", "Ensure no redundancy". `tvos/README.md` ("For you, the one side
+panel") has the whole story.
 
+- **Never lay a box over a theme for something the theme can say.** A theme
+  shows the weather and one story its own way. Give it the data
+  (`Frame.days()` in `design/screensavers/frame.js`) and draw it in that
+  theme's own weather. "For you" is the one panel.
+- **Nothing is on the screen twice:** the time, the date, the weather, the
+  story, the song. With the days on the screen, "For you" drops its own
+  line about the weather.
+- **"More news" means a longer rotation,** not a list. One story shows at a
+  time, from sixteen real ones and three jokes (`STANDBY_STORIES`).
+- **Look at a theme before a push, as a TV shows it.**
+  `node tools/theme_audit.mjs OUT_DIR [id ...]` takes the pictures. The
+  panel cannot read words drawn on a canvas, so a theme names where the
+  panel may stand (`data-for-you` on its frame.js tag).
+- **"Audit every theme" meant the themes of the last week** (71 to 98).
+  The first fifty keep the frame's small weather card, with no days.
 - **"For you" must never be empty because a model is down.**
   `homectl/suggest.py` keeps three kinds of line: what the agent sent on
   purpose (a notice at rung 1, a reminder due soon), a model's lines, and
@@ -334,9 +351,7 @@ unasked), and News (the stories after the ones on the cards).
   or the part of the day changed, and at most once in twenty minutes.
 - **"For you" is the bedroom's only.** The living room is shared. Its bridge
   never asks for it.
-- **The panels have no blur, and they move out of a theme's way.** Look at a
-  new theme with the panels on it before a push: `placeSide` reads the
-  theme's words from its page, and words drawn on a canvas cannot be read.
+- **The panel has no blur.**
 
 ## Deploying
 

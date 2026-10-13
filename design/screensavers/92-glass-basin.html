@@ -16,7 +16,8 @@
   window now and then. Nothing is a film, so it never repeats.
 
   The words are light and clean, in one face (Jost). The time, the date and
-  the weather are white on the blue sky, as if on the window glass. The
+  the weather are white on the blue sky, as if on the window glass, and the
+  next four days are one more line under the weather, short of the cloud. The
   story is in dark ink on the white tiles at the left.
 
   The remote: Up takes hold. Then OK turns the tap off, and it drips; OK
@@ -32,6 +33,10 @@
 .gb .fr-ampm{font-family:"Jost",sans-serif;font-weight:400;font-size:20px;letter-spacing:.14em;color:#fff;opacity:.82;margin-left:11px}
 .gb-date{font-size:24px;font-weight:400;margin-top:8px;white-space:nowrap}
 .gb-wx{font-size:24px;font-weight:400;margin-top:3px;opacity:.86;line-height:1.28}
+/* Small and close set: the cloud leans as far left as 800, and the line must end short of it. */
+.gb-days{display:flex;gap:12px;font-size:20px;font-weight:400;margin-top:6px;line-height:1.28;white-space:nowrap}
+.gb-days i{font-style:normal;opacity:.74;margin-right:5px}
+.gb-days[hidden]{display:none}
 .gb-tile{position:absolute;left:48px;bottom:44px;width:416px;color:var(--slate);
   text-shadow:0 0 3px rgb(250 252 252 / .95),0 0 12px rgb(250 252 252 / .8)}  /* the tile's own white, so its lines stop at the letters */
 .gb-tile[hidden],.gb-song[hidden],.gb-story[hidden]{display:none}
@@ -54,7 +59,7 @@
 .fr-home .gb-hud,.fr-home .gb-hint,.fr-bare .gb-hint{display:none}
 </style>
 </head><body>
-<script src="frame.js" data-id="92-glass-basin" data-name="Glass basin"></script>
+<script src="frame.js" data-id="92-glass-basin" data-name="Glass basin" data-for-you="right,top"></script>
 <script src="picture.js"></script>
 <script>
 Picture({
@@ -75,12 +80,12 @@ Picture({
   // ---------------------------------------------------------- the words
   const clock = Frame.overlay.querySelector('.fr-clock');
   clock.dataset.clock = '';
-  const date = el('div', 'gb-date'), wx = el('div', 'gb-wx');
+  const date = el('div', 'gb-date'), wx = el('div', 'gb-wx'), ahead = el('div', 'gb-days');
   date.dataset.date = '';
   const src = el('div', 'gb-src'), title = el('div', 'gb-title'), story = el('div', 'gb-story', src, title);
   const song = el('div', 'gb-song'), tile = el('div', 'gb-tile', story, song);
   const hud = el('div', 'gb-hud'), hint = el('div', 'gb-hint', '▲  Turn the tap');
-  Frame.scene.append(el('div', 'pic-ui gb', el('div', 'gb-sky', clock, date, wx), tile, hud, hint));
+  Frame.scene.append(el('div', 'pic-ui gb', el('div', 'gb-sky', clock, date, wx, ahead), tile, hud, hint));
 
   Frame.onMinute(d => { date.textContent = d.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'}); });
   Frame.onData((d, changed) => {
@@ -89,6 +94,9 @@ Picture({
       const low = w && Number.isFinite(Number(w.low)) ? 'low ' + Math.round(w.low) + '°' : '';
       const sky = w && w.sky ? String(w.sky) : '';
       wx.textContent = [[sky, temp].filter(Boolean).join(', '), low].filter(Boolean).join(' · ');
+      const days = Frame.days();
+      ahead.replaceChildren(...days.map(k => el('span', '', el('i', '', k.name), k.high + '°')));
+      ahead.hidden = !days.length;
     }
     if (changed.has('music')) {
       const m = d.music;

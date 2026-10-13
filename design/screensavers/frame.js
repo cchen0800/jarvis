@@ -7,6 +7,13 @@
   A theme page loads frame.css, then this file, then its own script:
     <script src="frame.js" data-id="07-liquid-chrome" data-name="Liquid chrome"></script>
 
+  data-for-you="left,bottom" says where the TV's one panel ("For you", a
+  few lines Jarvis says unasked, 460 wide and up to 330 tall) may stand over
+  this theme: right or left, then top, mid or bottom. Name the place where
+  the picture is calm and nothing of the theme is covered. Two places, with
+  a space between, are tried in that order. The TV still steps aside from
+  any of the theme's words it can read (it cannot read a canvas).
+
   What a theme gets:
     Frame.stage        the 1920x1080 element; put the scene in #scene
     Frame.loop(fn)     calls fn(t, dt) in seconds, at most 60 times a second,
@@ -26,6 +33,20 @@
                        leaves and the new one arrives inside the scene.
     Frame.sky(w)       {kind, night, wind} from a weather reading: kind is
                        one of clear, cloud, rain, snow, fog, storm
+    Frame.days(n)      the next n days (four when n is left out, and never
+                       more): [{name: 'Tue', high: 72, low: 58, sky: 'Clear',
+                       kind: 'clear', rain: 0}], whole numbers, rain in
+                       percent. [] when the forecast has not come. A theme
+                       shows these days in its own weather, in its own type:
+                       there is no forecast panel over a theme (Chris,
+                       2026-10-12). The frame's own small card (the first
+                       fifty themes) does not show them. It changes with
+                       'weather' in onData.
+    Frame.daysLine(o)  the same days as one line of text, for a theme whose
+                       weather is a line: "Tue 72° · Wed 70° · Thu 66°".
+                       o = {n, sep, low} (low: true adds each low, "72/58°")
+    Frame.dayIcon(kind)  a small line drawing of a sky as an SVG node, 24
+                       units square, in the text's colour (class fr-ic)
     Frame.home         true while the theme runs under the TV's home screen
                        (the clock and cards are hidden then; the scene goes
                        on, and the news still arrives inside it)
@@ -72,8 +93,13 @@
     return n;
   };
 
+  // The sample forecast: the four days after today, by name.
+  const sampleDays = [[72, 58, 'Clear', 0], [70, 57, 'Partly cloudy', 10], [66, 55, 'Rain', 60], [69, 56, 'Clear', 0]].map(([high, low, sky, rain], i) => {
+    const d = new Date(); d.setDate(d.getDate() + i + 1);
+    return {name: d.toLocaleDateString('en-US', {weekday: 'short'}), high, low, sky, rain};
+  });
   const data = {
-    weather: {temp: 68, low: 58, sky: 'Clear', where: 'West LA'},
+    weather: {temp: 68, low: 58, sky: 'Clear', where: 'West LA', days: sampleDays},
     music: {track: 'Midnight City', artist: 'M83', progress: .42},
     lights: [
       {name: 'Lamp', on: true, value: '62%', color: '#ffb36b'},
@@ -141,6 +167,8 @@
   stage.append(scene, shade, overlay);
   document.body.prepend(stage);
   document.documentElement.dataset.theme = me?.dataset.id || '';
+  // Read by the TV page (tvos/standby.js, placeSide and drawForYou).
+  document.documentElement.dataset.forYou = me?.dataset.forYou || '';
 
   const fit = () => {
     const s = Math.min(innerWidth / 1920, innerHeight / 1080);
@@ -297,6 +325,34 @@
     const h = new Date().getHours();
     return {kind, night: h < 6 || h >= 18, wind: Number(w && w.wind) || 0};
   }
+  // ------------------------------------------------------------ the days
+  const DAY_ICONS = {
+    clear: ['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', 'M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'],
+    cloud: ['M7 18.5h10.2a4.3 4.3 0 0 0 .5-8.57A6 6 0 0 0 6.1 11 3.8 3.8 0 0 0 7 18.5z'],
+    rain: ['M7 15.5h10.2a4.3 4.3 0 0 0 .5-8.57A6 6 0 0 0 6.1 8 3.8 3.8 0 0 0 7 15.5z', 'M8.5 18.5l-1 2.5M12.5 18.5l-1 2.5M16.5 18.5l-1 2.5'],
+    storm: ['M7 15.5h10.2a4.3 4.3 0 0 0 .5-8.57A6 6 0 0 0 6.1 8 3.8 3.8 0 0 0 7 15.5z', 'M12.5 17l-2 3h3l-2 3'],
+    snow: ['M7 15.5h10.2a4.3 4.3 0 0 0 .5-8.57A6 6 0 0 0 6.1 8 3.8 3.8 0 0 0 7 15.5z', 'M8 19h.01M12 19h.01M16 19h.01M10 22h.01M14 22h.01'],
+    fog: ['M7 15.5h10.2a4.3 4.3 0 0 0 .5-8.57A6 6 0 0 0 6.1 8 3.8 3.8 0 0 0 7 15.5z', 'M5 19h14M7.5 22h9'],
+  };
+  function dayIcon(kind) {
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('class', 'fr-ic ' + kind);
+    svg.setAttribute('aria-hidden', 'true');
+    for (const d of DAY_ICONS[kind] || DAY_ICONS.cloud) { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); svg.append(p); }
+    return svg;
+  }
+  function days(n = 4) {
+    // The theme shows the days: the TV's panel then leaves its own line
+    // about the weather out, so nothing is said twice.
+    document.documentElement.dataset.days = '1';
+    const list = Array.isArray(data.weather && data.weather.days) ? data.weather.days : [];
+    return list.filter(d => d && Number.isFinite(Number(d.high)) && Number.isFinite(Number(d.low))).slice(0, Math.max(0, Math.min(4, n))).map(d => (
+      {name: String(d.name || '').slice(0, 3), high: Math.round(d.high), low: Math.round(d.low), sky: String(d.sky || ''),
+       kind: sky({sky: d.sky}).kind, rain: Math.round(Number(d.rain) || 0)}));
+  }
+  const daysLine = ({n = 4, sep = ' · ', low = false} = {}) =>
+    days(n).map(d => d.name + ' ' + d.high + (low ? '/' + d.low : '') + '°').join(sep);
   function live(d) {
     set(d);
     const w = d.weather;
@@ -446,6 +502,7 @@
     remote(fn) { keyFn = fn; tellKeys(); },
     take(mode) { if (mode !== keyMode) { keyMode = mode; tellKeys(); } },
     nextStory() { if (framed) post({story: 1}); else turn(); },
+    days, daysLine, dayIcon,
     face(clock, text) { ownFace = clock ? {clock, text: text || clock} : null; typeSoon(); },
     sky,
     gl,

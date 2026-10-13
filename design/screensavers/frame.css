@@ -56,6 +56,8 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none}
 .fr-wx-orb.sun{background:radial-gradient(circle at 35% 35%,#fff3c4,#ffb347 60%,#f07a52)}
 .fr-wx-orb.moon{background:radial-gradient(circle at 38% 34%,#fffce1,#e6dde0 60%,#bdb4b8)}
 .fr-wx-line{font-size:22px}
+/* a sky drawn small, for a theme that shows the days to come (Frame.dayIcon) */
+.fr-ic{width:30px;height:30px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 
 .fr-c-music{display:flex;gap:20px;align-items:center}
 .fr-art{width:132px;height:132px;flex:none;border-radius:16px;

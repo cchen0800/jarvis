@@ -18,13 +18,16 @@
 .gd-grain{position:absolute;inset:0;opacity:.07;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='120' height='120' filter='url(%23n)' opacity='.9'/></svg>")}
 .pane{position:absolute;border-radius:22px;background:var(--glass);border:1px solid var(--glass-line);box-shadow:0 30px 80px rgb(0 0 0 / .28),inset 0 1px 0 rgb(255 255 255 / .08);color:var(--ink)}
 .pane.light{background:var(--light);border-color:var(--light-line);color:#14161c}
-/* The toolbar: pills across the top. */
+/* The toolbar: pills across the top. Today's weather first, then a thin
+   rule and one pill for each of the days to come. */
 .gd-bar{left:50%;top:48px;transform:translateX(-50%);height:56px;border-radius:28px;display:flex;align-items:center;gap:8px;padding:0 10px}
 .gd-chip{display:flex;align-items:center;gap:8px;height:38px;padding:0 16px;border-radius:19px;background:rgb(255 255 255 / .1);font-size:16px;white-space:nowrap}
 .gd-chip.key{background:#f3f1ec;color:#14161c;font-weight:600}
 .gd-chip svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.gd-chip .n{color:var(--muted)}
+.gd-bar .rule{width:1px;height:24px;margin:0 6px;background:var(--glass-line)}
 /* The main canvas: the story. */
-.gd-main{left:440px;top:150px;width:1040px;height:620px;overflow:hidden;padding:28px 34px;display:flex;flex-direction:column}
+.gd-main{left:440px;top:150px;width:900px;height:620px;overflow:hidden;padding:28px 34px;display:flex;flex-direction:column}
 .gd-main .eyebrow{display:flex;justify-content:space-between;font-size:14px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 .gd-main .eyebrow b{color:var(--ink);font-weight:600}
 .gd-main h1{font:400 56px/1.08 "Instrument Serif",Georgia,serif;letter-spacing:-.01em;margin:22px 0 0;text-wrap:balance;max-width:20ch}
@@ -36,16 +39,17 @@
 .gd-main .tools{margin-top:auto;display:flex;gap:8px;align-items:center}
 .gd-main .tools .gd-chip{background:rgb(16 18 24 / .55);border:1px solid var(--glass-line);height:34px;font-size:14px}
 .gd-main .tools .sw{width:14px;height:14px;border-radius:50%;background:var(--sw,#999)}
-/* The layers panel on the right: the last stories as rows, newest first. */
-.gd-layers{left:1500px;top:150px;width:356px;height:620px;padding:18px 16px;display:flex;flex-direction:column;gap:6px;overflow:hidden}
+/* The layers panel on the right: the stories before this one as rows of
+   words, newest first. The story on the canvas is not said again here.
+   The panel is short, so the corner under it stays empty desk (the TV's
+   "For you" panel stands there). */
+.gd-layers{left:1364px;top:150px;width:460px;padding:18px 16px;display:flex;flex-direction:column;gap:6px;overflow:hidden}
+.gd-layers[hidden]{display:none}
 .gd-layers .head{display:flex;justify-content:space-between;align-items:center;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:0 6px 10px}
 .gd-layers .head b{color:var(--ink);font-weight:600}
-.gd-row{display:grid;grid-template-columns:52px 1fr;gap:12px;align-items:center;padding:8px;border-radius:14px}
-.gd-row.now{background:rgb(255 255 255 / .1)}
-.gd-row .th{width:52px;height:52px;border-radius:10px;overflow:hidden;position:relative;background:#222}
-.gd-row .th canvas,.gd-row .th img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.gd-row .tt{font-size:14px;line-height:1.3;font-weight:500;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.gd-row .ag{font-size:12px;color:var(--muted);margin-top:3px}
+.gd-row{padding:10px 14px;border-radius:14px;background:rgb(255 255 255 / .06)}
+.gd-row .tt{font-size:17px;line-height:1.3;font-weight:500;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.gd-row .ag{font-size:13px;color:var(--muted);margin-top:4px}
 /* Breadcrumbs under the clock. */
 .gd-crumbs{position:absolute;left:64px;top:176px;display:flex;gap:6px;align-items:center;font-size:14px;color:var(--muted)}
 .gd-crumbs span{padding:6px 12px;border-radius:999px;background:var(--glass);border:1px solid var(--glass-line)}
@@ -61,18 +65,21 @@
 .night .gd-tag{background:rgb(22 24 32 / .74);color:#f3f1ec;border-color:rgb(255 255 255 / .12)}
 .night .gd-grid .gd-tag.a{background:rgb(90 120 80 / .7)}.night .gd-grid .gd-tag.b{background:rgb(70 95 150 / .7)}.night .gd-grid .gd-tag.c{background:rgb(70 72 80 / .7)}.night .gd-grid .gd-tag.d{background:rgb(150 110 70 / .7)}
 .night .gd-tile.add{background:rgb(22 24 32 / .74);color:#f3f1ec}
-/* Under the TV's home screen the island and the grid give way to the app row. */
+/* Under the TV's home screen the island and the grid give way to the app row.
+   The day pills go too: with them the toolbar would reach under the home
+   screen's light chips at the top right. */
 .fr-home .gd-island,.fr-home .gd-grid,.fr-home .gd-tag,.fr-home .gd-crumbs,.fr-home .gd-cursor{display:none}
-/* The tile strip on the left: the stories before this one. */
+.fr-home .gd-bar .day,.fr-home .gd-bar .rule{display:none}
+/* The tile strip on the left: the pictures of the stories before this
+   one. Their words are in the layers panel, so a tile holds none. */
 .gd-strip{position:absolute;left:300px;top:150px;width:120px;display:flex;flex-direction:column;gap:14px}
 .gd-tile{width:120px;height:120px;border-radius:18px;overflow:hidden;position:relative;border:1px solid var(--glass-line);box-shadow:0 18px 40px rgb(0 0 0 / .25)}
 .gd-tile canvas,.gd-tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.gd-tile span{position:absolute;left:8px;right:8px;bottom:8px;font-size:11px;line-height:1.2;font-weight:600;color:#fff;text-shadow:0 1px 6px rgb(0 0 0 / .6);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .gd-tile.add{display:grid;place-items:center;background:var(--light);color:#14161c;font-size:28px;font-weight:300;box-shadow:none}
 /* Floating labels, like tool tips left open. */
 .gd-tag{position:absolute;padding:8px 14px;border-radius:999px;background:var(--light);color:#14161c;font-size:14px;font-weight:600;border:1px solid var(--light-line);box-shadow:0 10px 30px rgb(0 0 0 / .18)}
 /* The island at the bottom: the song, the lights, and a round key. */
-.gd-island{left:50%;bottom:56px;transform:translateX(-50%);width:1040px;padding:16px 18px 16px 16px;display:flex;align-items:center;gap:16px;border-radius:26px;background:var(--light);border-color:var(--light-line);color:#14161c}
+.gd-island{left:440px;bottom:56px;width:900px;padding:16px 18px 16px 16px;display:flex;align-items:center;gap:16px;border-radius:26px;background:var(--light);border-color:var(--light-line);color:#14161c}
 .gd-island .art{width:64px;height:64px;border-radius:14px;background:#2a2d33 center/cover;flex:none}
 .gd-island .song{min-width:0;flex:1}
 .gd-island .t{font-size:18px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -91,16 +98,18 @@
 .gd-grid .gd-tag.a{background:rgb(170 205 150 / .75)}.gd-grid .gd-tag.b{background:rgb(120 160 220 / .75)}
 .gd-grid .gd-tag.c{background:rgb(235 235 235 / .7)}.gd-grid .gd-tag.d{background:rgb(240 190 130 / .8)}
 </style></head><body>
-<script src="frame.js" data-id="72-glass-desk" data-name="Glass desk"></script>
+<script src="frame.js" data-id="72-glass-desk" data-name="Glass desk" data-for-you="right,bottom"></script>
 <script>
 // A whole desktop made of glass. Behind everything an atmosphere of soft
 // colour drifts: cool by day, amber at dusk, slate at night, greyer in rain
 // and fog. Over it float the panels of a design tool: a pill toolbar across
-// the top that holds the weather, a big dark canvas in the middle that holds
-// the story (its source as the file name, the headline in a serif, the
-// story's picture or a painted colour field below), a strip of small tiles
-// at the left with the stories before it, and a pale island along the
-// bottom with the song, its progress, and the room's lights as pills.
+// the top that holds the weather and the next four days, a big dark canvas
+// in the middle that holds the story (its source as the file name, the
+// headline in a serif, the story's picture or a painted colour field
+// below), a strip of small tiles at the left with the pictures of the
+// stories before it, a short panel at the right with their words, and a
+// pale island along the bottom with the song, its progress, and the room's
+// lights as pills. Each thing is on the desk once.
 // A new story comes in as a tile and grows into the canvas; the one that
 // was there shrinks back into the strip.
 Frame.fps = 30;
@@ -179,13 +188,23 @@ function setWeather(w) {
     if (w.wind) { const wi = el('div', 'gd-chip', ICON.wind); wi.append(document.createTextNode(Math.round(w.wind) + ' mph')); bar.append(wi); }
   }
   const where = el('div', 'gd-chip'); where.textContent = 'West LA'; bar.append(where);
+  // The days to come, each a pill like the others: its sky, its name, its
+  // high. With no forecast the bar ends at the place.
+  const days = Frame.days();
+  if (w && days.length) {
+    bar.append(el('i', 'rule'));
+    for (const d of days) {
+      const c = el('div', 'gd-chip day'), n = el('span', 'n'); n.textContent = d.name;
+      c.append(Frame.dayIcon(d.kind), n, document.createTextNode(d.high + '°')); bar.append(c);
+    }
+  }
   pickMood();
 }
 
 // ------------------------------------------------------------ the canvas and the strip
 const main = el('div', 'pane gd-main'); scene.append(main);
 const strip = el('div', 'gd-strip'); scene.append(strip);
-const tagA = el('div', 'gd-tag'); tagA.textContent = 'Headline'; tagA.style.cssText = 'left:1300px;top:124px'; scene.append(tagA);
+const tagA = el('div', 'gd-tag'); tagA.textContent = 'Headline'; tagA.style.cssText = 'left:1160px;top:124px'; scene.append(tagA);
 const tagB = el('div', 'gd-tag'); tagB.textContent = 'Add story'; tagB.style.cssText = 'left:300px;top:720px'; scene.append(tagB);
 const layers = el('div', 'pane gd-layers'); scene.append(layers);
 const crumbs = el('div', 'gd-crumbs'); scene.append(crumbs);
@@ -204,15 +223,18 @@ function glide(points, ms = 1800) {
   cursorAt = all[all.length - 1];
 }
 const seen = [];
+// The layers panel lists the stories before the one on the canvas, the
+// same three as the strip's tiles. With none before it, the panel is away.
 function renderLayers() {
   layers.replaceChildren();
-  const head = el('div', 'head'); const b = el('b'); b.textContent = 'Stories'; const n = el('span'); n.textContent = seen.length + ' today'; head.append(b, n); layers.append(head);
-  seen.slice(0, 7).forEach((h, i) => {
-    const r = el('div', 'gd-row' + (i === 0 ? ' now' : ''));
-    const th = el('div', 'th'); th.append(artFor(h, 26, 26));
-    const txt = el('div'); const tt = el('div', 'tt'); tt.textContent = h.title; const ag = el('div', 'ag'); ag.textContent = [h.source, h.ago].filter(Boolean).join(' · '); txt.append(tt, ag);
-    r.append(th, txt); layers.append(r);
-  });
+  const before = seen.slice(1, 4);
+  layers.hidden = !before.length;
+  const head = el('div', 'head'); const b = el('b'); b.textContent = 'Earlier'; const n = el('span'); n.textContent = before.length + (before.length === 1 ? ' story' : ' stories'); head.append(b, n); layers.append(head);
+  for (const h of before) {
+    const r = el('div', 'gd-row');
+    const tt = el('div', 'tt'); tt.textContent = h.title; const ag = el('div', 'ag'); ag.textContent = [h.source, h.ago].filter(Boolean).join(' · ');
+    r.append(tt, ag); layers.append(r);
+  }
 }
 function artFor(h, w, hh) {
   if (h.photo) { const i = document.createElement('img'); i.src = h.photo; i.alt = ''; return i; }
@@ -235,15 +257,16 @@ function renderMain(h) {
 function renderStrip() {
   strip.replaceChildren();
   for (const h of seen.slice(1, 4)) {
-    const tile = el('div', 'gd-tile'); tile.append(artFor(h, 60, 60)); const s = el('span'); s.textContent = h.title; tile.append(s); strip.append(tile);
+    const tile = el('div', 'gd-tile'); tile.append(artFor(h, 60, 60)); strip.append(tile);
   }
   strip.append(el('div', 'gd-tile add', '+'));
 }
 function arrive(h, first) {
   if (first) { renderMain(h); renderStrip(); renderLayers(); return; }
   renderLayers();
-  // The cursor goes to the new row in the layers, then to the canvas.
-  glide([{x: 1540, y: 230}, {x: 1540, y: 230}, {x: 700, y: 330}], 2400);
+  // The cursor goes to the top row in the layers (the story that just
+  // left the canvas), then to the canvas.
+  glide([{x: 1420, y: 240}, {x: 1420, y: 240}, {x: 700, y: 330}], 2400);
   // The story that was on the canvas shrinks into the strip's first tile;
   // the new one grows from the strip into the canvas.
   const from = strip.firstElementChild?.getBoundingClientRect(), to = main.getBoundingClientRect();
@@ -279,14 +302,20 @@ let first = true;
 Frame.onData((d, changed) => {
   if (changed.has('weather')) setWeather(d.weather);
   if (changed.has('headline') && d.headline && d.headline.title && (!seen.length || seen[0].title !== d.headline.title)) {
-    seen.unshift(d.headline); if (seen.length > 8) seen.pop(); arrive(d.headline, first);
+    // No story is on the desk twice: one that comes round again leaves its
+    // old place. The frame's sample story is not news, so on a TV it goes
+    // when the room's first story comes.
+    for (let i = seen.length - 1; i >= 0; i--) if (seen[i].sample || seen[i].title === d.headline.title) seen.splice(i, 1);
+    seen.unshift(first && window.parent !== window ? {...d.headline, sample: true} : d.headline); if (seen.length > 8) seen.pop(); arrive(d.headline, first);
   }
+  // A room with no news: the sample story does not stay on the canvas.
+  if (changed.has('headline') && !(d.headline && d.headline.title) && seen.some(h => h.sample)) { seen.length = 0; main.replaceChildren(); renderStrip(); renderLayers(); }
   if (changed.has('music') || changed.has('lights')) renderIsland(d);
   first = false;
 });
 Frame.onMinute(pickMood);
 // Now and then the cursor wanders to another panel, like a hand resting.
-setInterval(() => { if (document.hidden) return; const spots = [{x: 1180, y: 560}, {x: 980, y: 1000}, {x: 350, y: 300}, {x: 1600, y: 420}]; glide([spots[Math.floor(Math.random() * spots.length)]], 1400); }, 45000);
+setInterval(() => { if (document.hidden) return; const spots = [{x: 1180, y: 560}, {x: 980, y: 1000}, {x: 350, y: 300}, {x: 1600, y: 300}]; glide([spots[Math.floor(Math.random() * spots.length)]], 1400); }, 45000);
 Frame.loop(t => drawAir(t));
 </script>
 </body></html>

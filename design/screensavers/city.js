@@ -26,6 +26,13 @@
                  story's photo, the song's cover and the weather. The rest
                  of the time they run adverts.
     the weather  rain, snow, fog and storm fall over the city itself.
+    the days     the next four days (Frame.days) stand in the city's own
+                 weather, never in a box over it (Chris, 2026-10-12). The
+                 city's weather screen shows them, each day's name and
+                 high. The temperature now is said once, beside the time.
+                 A city with no weather screen puts the days under the
+                 time on its clock screen. A weather screen with no days
+                 to show is the sign of the sky alone.
     the lamps    lamps in the room are the room's real lights: lit in the
                  light's own colour, dim when it is off.
 
@@ -66,6 +73,10 @@
     places   [{name, at, zoom, role, lamp, text, act}]: where Up looks. role
              is news, weather, song, sky, rail, light or view.
     under    'cloud' for a city above the clouds: no rain falls there
+    days     where the next days stand: 'weather' (the weather screen),
+             'clock' (the clock screen) or 'board' (the paper board prints
+             them; the other boards do not). Left out, it is the weather
+             screen, or the clock screen in a city that has none.
 
   ?map draws every one of these over the picture with a grid, to measure a
   new city by. ?look=2 opens on the third place. ?sky=rain is frame.js's.
@@ -262,7 +273,6 @@
     x.drawImage(img, (w - iw) / 2, (h - ih) / 2, iw, ih);
   }
 
-  const KANJI = {clear: '晴', cloud: '曇', rain: '雨', snow: '雪', fog: '霧', storm: '雷'};
   const SKY_WORD = {clear: 'Clear', cloud: 'Cloud', rain: 'Rain', snow: 'Snow', fog: 'Fog', storm: 'Storm'};
   const AD_WORDS = ['ラーメン', 'コーヒー', 'ソーダ', 'レコード', 'カメラ', 'ミルク', 'おやすみ', 'いい天気'];
   const FLAPS = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:.,'-/&?!°%+$\"♪";
@@ -309,6 +319,9 @@
     // ---------------------------------------------------------- the room's data
     const now = {time: '', ampm: '', day: '', date: ''};
     let story = null, music = null, weather = null, lights = [], sky = {kind: 'clear', night: false, wind: 0};
+    let days = [];                             // the next days, from Frame.days()
+    const shows = name => (cfg.screens || []).some(s => s.show === name);
+    const daysOn = cfg.days || (shows('weather') ? 'weather' : shows('clock') ? 'clock' : 'board');
     let skyPick = null, skyPickUntil = 0;      // a weather chosen with the remote, for a while
     const kindNow = () => skyPick || sky.kind;
     const bare = () => root.classList.contains('fr-bare');
@@ -547,6 +560,18 @@
     const rings = [];
 
     // ---------------------------------------------------------- the city's screens
+    // The frame's small drawing of a sky (Frame.dayIcon), drawn on a sheet
+    // in the colour the sheet strokes with. s is its size.
+    const skyMarks = new Map();
+    function skyMark(x, kind, cx, cy, s) {
+      let paths = skyMarks.get(kind);
+      if (!paths) { paths = [...Frame.dayIcon(kind).querySelectorAll('path')].map(p => new Path2D(p.getAttribute('d'))); skyMarks.set(kind, paths); }
+      x.save();
+      x.translate(cx - s / 2, cy - s / 2); x.scale(s / 24, s / 24);
+      x.lineWidth = 2; x.lineCap = 'round'; x.lineJoin = 'round';
+      for (const p of paths) x.stroke(p);
+      x.restore();
+    }
     const repaint = () => { for (const s of screens) s.stale = true; board && board.touch(); };
     const ADS = [
       (x, w, h, t, s) => {            // a disc that crosses two colours
@@ -587,10 +612,12 @@
         x.fillStyle = gr; x.fillRect(0, 0, w, h);
         x.fillStyle = pal[2]; x.fillRect(0, 0, w, h * .035);
         x.textBaseline = 'alphabetic'; x.textAlign = 'center';
-        const px = h * .62;
+        // With the next days at its foot, the time stands a little smaller above them.
+        const list = daysOn === 'clock' ? days : [], n = list.length;
+        const px = h * (n ? .5 : .62);
         x.font = `800 ${px}px ${sign}`;
         const [hh, mm] = now.time.split(':'), wh = x.measureText(hh).width, wm = x.measureText(mm).width, gap = px * .2, all = wh + gap + wm;
-        const left = (w - all) / 2 - w * .04, base = h * .64;
+        const left = (w - all) / 2 - w * .04, base = h * (n ? .5 : .64);
         x.textAlign = 'left'; x.fillStyle = '#f7f3e6';
         x.fillText(hh, left, base); x.fillText(mm, left + wh + gap, base);
         x.globalAlpha = Math.floor(t) % 2 ? .25 : 1;
@@ -598,10 +625,23 @@
         x.globalAlpha = 1;
         x.font = `800 ${h * .15}px ${sign}`; x.fillStyle = pal[0];
         x.fillText(now.ampm, left + all + w * .02, base - px * .46);
-        x.font = `700 ${h * .125}px ${sign}`; x.fillStyle = '#b9c8de'; x.textAlign = 'center';
+        x.font = `700 ${h * (n ? .112 : .125)}px ${sign}`; x.fillStyle = '#b9c8de'; x.textAlign = 'center';
         const wx = weather ? '   ' + Math.round(weather.temp) + '° ' + (SKY_WORD[kindNow()] || '').toUpperCase() : '';
-        x.fillText(cut(x, now.day + wx, w * .92), w / 2, h * .9);
+        x.fillText(cut(x, now.day + wx, w * .92), w / 2, h * (n ? .67 : .9));
         x.textAlign = 'left';
+        if (n) {
+          // The next days in one row: each day's name, then its high.
+          x.globalAlpha = .3; x.fillRect(w * .06, h * .735, w * .88, Math.max(1, h * .008)); x.globalAlpha = 1;
+          const cell = w * .9 / n, small = `700 ${h * .1}px ${sign}`, big = `800 ${h * .15}px ${sign}`, between = h * .035;
+          list.forEach((d, i) => {
+            const name = d.name.toUpperCase(), high = d.high + '°';
+            x.font = small; const wn = x.measureText(name).width;
+            x.font = big; const wd = x.measureText(high).width;
+            const at = w * .05 + cell * (i + .5) - (wn + between + wd) / 2;
+            x.fillStyle = '#f7f3e6'; x.fillText(high, at + wn + between, h * .925);
+            x.font = small; x.fillStyle = '#b9c8de'; x.fillText(name, at, h * .925);
+          });
+        }
       },
       news(x, w, h, t, sc) {
         const img = story && photo(story.photo, repaint);
@@ -646,28 +686,50 @@
         const gr = x.createLinearGradient(0, 0, 0, h);
         gr.addColorStop(0, bg[0]); gr.addColorStop(1, bg[1]);
         x.fillStyle = gr; x.fillRect(0, 0, w, h);
-        if (kind === 'clear') { x.fillStyle = dark ? '#f4f0dc' : '#ffd84a'; x.beginPath(); x.arc(w * .76, Math.min(w, h) * .28, Math.min(w, h) * .19, 0, TAU); x.fill(); }
         if (kind === 'rain' || kind === 'storm') { x.strokeStyle = 'rgba(255,255,255,.5)'; x.lineWidth = h * .012; for (let i = 0; i < 14; i++) { const px = ((i * 73 + t * 90) % (w * 1.2)), py = (i * 41 + t * 260) % h; x.beginPath(); x.moveTo(px, py); x.lineTo(px - h * .05, py + h * .14); x.stroke(); } }
         if (kind === 'snow') { x.fillStyle = '#fff'; for (let i = 0; i < 16; i++) { x.beginPath(); x.arc((i * 67 + Math.sin(t + i) * 10) % w, (i * 37 + t * 30) % h, h * .018, 0, TAU); x.fill(); } }
-        x.fillStyle = '#fff'; x.textBaseline = 'alphabetic';
-        const deg = weather ? Math.round(weather.temp) + '°' : '--', word = (SKY_WORD[kind] || '').toUpperCase();
-        if (h > w * 1.1) {                   // a tall screen: the sign, the number, the word, one under the other
-          x.font = `${w * .3}px ${kana}`; x.globalAlpha = .92; x.fillText(KANJI[kind] || '', w * .1, h * .25); x.globalAlpha = 1;
-          let px = w * .62; x.font = `800 ${px}px ${sign}`;
-          const wide = x.measureText(deg).width; if (wide > w * .84) { px *= w * .84 / wide; x.font = `800 ${px}px ${sign}`; }
-          x.fillText(deg, w * .08, h * .66);
-          x.font = `700 ${w * .17}px ${sign}`; x.fillText(cut(x, word, w * .84), w * .1, h * .82);
-          if (weather && Number.isFinite(weather.low)) { x.globalAlpha = .8; x.fillText('LOW ' + Math.round(weather.low) + '°', w * .1, h * .93); x.globalAlpha = 1; }
-        } else {
-          x.font = `800 ${h * .56}px ${sign}`;
-          x.fillText(deg, w * .07, h * .62);
-          x.font = `${h * .2}px ${kana}`; x.globalAlpha = .9;
-          x.fillText(KANJI[kind] || '', w * .07, h * .9);
-          x.globalAlpha = 1;
-          x.font = `700 ${h * .13}px ${sign}`;
-          const low = weather && Number.isFinite(weather.low) ? '  LOW ' + Math.round(weather.low) + '°' : '';
-          x.fillText(cut(x, word + low, w * .62), w * .07 + h * .28, h * .88);
+        // The next days fill the screen: each day's name and its high. The
+        // temperature now is beside the time, so it is not here again.
+        const list = daysOn === 'weather' ? days : [], n = list.length;
+        x.fillStyle = x.strokeStyle = '#fff'; x.textBaseline = 'alphabetic';
+        if (!n) {
+          // No days to show: the sign of the sky alone, with no number and no word.
+          const s = Math.min(w, h);
+          if (kind === 'clear') { x.fillStyle = dark ? '#f4f0dc' : '#ffd84a'; x.beginPath(); x.arc(w / 2, h / 2, s * .26, 0, TAU); x.fill(); }
+          else skyMark(x, kind, w / 2, h / 2, s * .64);
+          return;
         }
+        x.fillStyle = 'rgba(10,18,38,.42)'; x.fillRect(0, 0, w, h);       // a darker sky, so the small numbers read
+        x.fillStyle = '#fff';
+        if (h > w * 1.1) {                   // a tall screen: one day to a row
+          const row = h / n;
+          list.forEach((d, i) => {
+            const base = row * (i + .5) + w * .13;
+            if (i) { x.globalAlpha = .26; x.fillRect(w * .08, row * i - .5, w * .84, 1); }
+            x.globalAlpha = .86; x.textAlign = 'left'; x.font = `700 ${w * .2}px ${sign}`;
+            x.fillText(d.name.toUpperCase(), w * .09, base - w * .02);
+            x.globalAlpha = 1; x.textAlign = 'right'; x.font = `800 ${w * .36}px ${sign}`;
+            x.fillText(d.high + '°', w * .95, base);
+          });
+        } else {                             // a wide screen: one day to a column, with its sky where there is room
+          const col = w / n, mark = col >= 46;
+          // One size for every high: the largest at which the widest fits its column.
+          let px = h * (mark ? .34 : .42);
+          x.font = `800 ${px}px ${sign}`;
+          const widest = Math.max(...list.map(d => x.measureText(d.high + '°').width));
+          if (widest > col * .8) px *= col * .8 / widest;
+          list.forEach((d, i) => {
+            const cx = col * (i + .5), high = d.high + '°';
+            if (i) { x.globalAlpha = .26; x.fillRect(col * i - .5, h * .12, 1, h * .76); }
+            x.globalAlpha = .86; x.textAlign = 'center'; x.font = `700 ${h * (mark ? .17 : .21)}px ${sign}`;
+            x.fillText(d.name.toUpperCase(), cx, h * (mark ? .24 : .32));
+            x.globalAlpha = 1;
+            if (mark) skyMark(x, d.kind, cx, h * .45, h * .27);
+            x.font = `800 ${px}px ${sign}`;
+            x.fillText(high, cx + px * .07, h * (mark ? .91 : .84));
+          });
+        }
+        x.textAlign = 'left';
       },
     };
     // Each screen is a sheet bent onto its four corners in the picture, like
@@ -690,7 +752,9 @@
           const key = show + (show === 'ads' ? ad : show === 'news' ? story.title : show === 'song' ? music.track : '');
           if (key !== was) { was = key; blink = t; s.stale = true; }
           const cutIn = clamp(1 - (t - blink) / .5, 0, 1);       // a new picture cuts in through a white flash
-          const every = cutIn > 0 ? 0 : show === 'clock' ? 1 : show === 'news' ? 4 : .12;
+          // A weather screen moves only while rain or snow falls on it.
+          const still = show === 'weather' && !['rain', 'storm', 'snow'].includes(kindNow());
+          const every = cutIn > 0 ? 0 : show === 'clock' ? 1 : show === 'news' || still ? 4 : .12;
           if (!s.stale && t - drawn < every) return;
           s.stale = false; drawn = t;
           x.setTransform(S, 0, 0, S, 0, 0); x.globalAlpha = 1; x.textAlign = 'left';
@@ -839,6 +903,15 @@
           x.font = type(22 * u); x.fillText(st.day, pad, y);
           if (st.wx) { const wx = st.wx.temp + ' ' + st.wx.sky.toUpperCase(); x.fillText(wx, w - pad - x.measureText(wx).width, y); }
           y += 36 * u;
+          if (st.days.length) {
+            // The next days, typed as a small table under the date: the names, then the highs.
+            const col = cw / st.days.length;
+            st.days.forEach((d, i) => {
+              x.font = type(18 * u); x.fillText(d.name.toUpperCase(), pad + i * col, y);
+              x.font = head(29 * u); x.fillText(d.high + '°', pad + i * col, y + 20 * u);
+            });
+            y += 60 * u;
+          }
         }
         x.fillRect(pad, y, cw, 5 * u); x.fillRect(pad, y + 9 * u, cw, 1.5 * u);
         y += 26 * u;
@@ -1014,6 +1087,7 @@
           st.time = now.time; st.ampm = now.ampm; st.day = now.day;
           st.wx = weather ? {temp: Math.round(weather.temp) + '°', sky: SKY_WORD[kindNow()] || '', low: Number.isFinite(weather.low) ? Math.round(weather.low) + '°' : ''} : null;
           st.song = music;
+          st.days = daysOn === 'board' ? days : [];
           x.setTransform(S, 0, 0, S, 0, 0);
           x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.shadowBlur = 0; x.textAlign = 'left';
           x.clearRect(0, 0, w, h);
@@ -1158,7 +1232,7 @@
     // ---------------------------------------------------------- what the room says
     let first = true;
     Frame.onData((data, changed) => {
-      if (changed.has('weather')) { weather = data.weather; sky = Frame.sky(data.weather); }
+      if (changed.has('weather')) { weather = data.weather; sky = Frame.sky(data.weather); days = Frame.days(); }
       if (changed.has('music')) music = data.music && data.music.track ? data.music : null;
       if (changed.has('lights')) { lights = (data.lights || []).map(l => ({...l})); lamps(); }
       if (changed.has('headline')) {
@@ -1179,7 +1253,7 @@
       repaint();
     });
     // A letter drawn before its font arrived is drawn again when it has.
-    for (const f of cfg.fonts || []) document.fonts.load(f, 'Aa09°♪ ニュース' + Object.values(KANJI).join('') + AD_WORDS.join('')).then(repaint, () => {});
+    for (const f of cfg.fonts || []) document.fonts.load(f, 'Aa09°♪ ニュース' + AD_WORDS.join('')).then(repaint, () => {});
     document.fonts.ready.then(repaint);
     setTimeout(repaint, 3000); setTimeout(repaint, 12000);
     new MutationObserver(repaint).observe(root, {attributes: true, attributeFilter: ['class']});

@@ -21,7 +21,7 @@
   italic grotesque. The song is the album's name in a pink script, with the
   artist above it; with no song, the album is the evening itself ("Friday
   Night") and the place. The date, the weather and the story are the track
-  list, side A and side B.
+  list, side A and side B. The next four days are more tracks on side A.
 */
 :root{--pink:#ffb9d6;--white:#fff}
 .fr-scene canvas.ps-palm,.fr-scene canvas.ps-pool{inset:auto}
@@ -49,7 +49,7 @@
 .fr-home .ps-cover,.fr-home .ps-tracks{display:none}
 </style>
 </head><body>
-<script src="frame.js" data-id="94-poolside" data-name="Poolside"></script>
+<script src="frame.js" data-id="94-poolside" data-name="Poolside" data-for-you="left,bottom"></script>
 <script src="picture.js"></script>
 <script>
 Picture({
@@ -330,6 +330,7 @@ Picture({
   const track = (n, ...kids) => el('li', '', el('b', '', String(n)), ...kids);
   const plain = s => String(s || '').replace(/\s+/g, ' ').trim();
   let wx = null, music = null, day = new Date();
+  const SKY_WORD = {clear: 'clear', cloud: 'cloudy', rain: 'rain', snow: 'snow', fog: 'fog', storm: 'storms'};
   // The evening as an album: "Friday Night", "Saturday Morning".
   function part(d) {
     const h = d.getHours(), name = d.toLocaleDateString('en-US', {weekday: 'long'});
@@ -347,7 +348,8 @@ Picture({
     artist.textContent = music ? plain(music.artist) || 'Now playing' : (wx && wx.where) || 'West LA';
   }
   function tracksA() {
-    const items = [day.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'})];
+    // With no song the album is the day itself ("Monday Night"), so the first track leaves the day's name out.
+    const items = [day.toLocaleDateString('en-US', music ? {weekday: 'long', month: 'long', day: 'numeric'} : {month: 'long', day: 'numeric'})];
     if (wx) {
       // A track title stays one line: "Thunderstorms and heavy rain" is sung as "thunderstorms".
       let sky = plain(wx.sky).toLowerCase();
@@ -355,6 +357,11 @@ Picture({
       items.push(Math.round(wx.temp) + '°' + (sky ? (sky.includes(' ') ? ', ' : ' and ') + sky : ''));
       if (Number.isFinite(wx.low)) items.push('Low of ' + Math.round(wx.low) + '°');
       if (Number(wx.wind) >= 15) items.push('Wind ' + Math.round(wx.wind) + ' mph');
+    }
+    // The next days, a track each: "Thu 66°, rain". A long sky is its kind in a word.
+    for (const d of Frame.days()) {
+      const sky = plain(d.sky).toLowerCase();
+      items.push(d.name + ' ' + d.high + '°, ' + (sky && sky.length <= 14 ? sky : SKY_WORD[d.kind] || 'clear'));
     }
     listA.replaceChildren(...items.map((text, i) => {
       const li = i ? el('li') : dateLi;
@@ -365,7 +372,7 @@ Picture({
   Frame.onMinute(d => { day = d; dark = darkness(); tracksA(); cover(); });
   Frame.onData((d, changed) => {
     if (changed.has('weather')) { wx = d.weather; const k = Frame.sky(wx); wind = k.wind; kind = k.kind; tracksA(); cover(); }
-    if (changed.has('music')) { music = d.music && d.music.track ? d.music : null; cover(); }
+    if (changed.has('music')) { music = d.music && d.music.track ? d.music : null; tracksA(); cover(); }
     if (changed.has('headline')) {
       const h = d.headline && d.headline.title ? d.headline : null;
       sideB.hidden = !h;

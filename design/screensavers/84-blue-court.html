@@ -10,7 +10,8 @@
   score. Nothing is a film, so no two points are the same.
 
   The words are in the shade of a building at the left: the time, the
-  score as the umpire calls it, and the news.
+  weather with the next four days under it, the score as the umpire calls
+  it, and the news.
 
   The remote: Up looks closer. Then Left and Right choose who to watch, OK
   slows the match down, Up goes closer again, Down or Back goes out.
@@ -31,6 +32,12 @@
 .tc-ap{font:800 30px/1 "Big Shoulders Display",sans-serif;letter-spacing:.08em;color:var(--ball)}
 .tc-date{position:absolute;left:0;top:214px;font:500 23px/1.3 "Geist",sans-serif;color:var(--muted);width:330px}
 .tc-date b{font-weight:600;color:var(--ink)}
+/* The next days, under the weather line: set like the score, the day in
+   yellow and its high in white, as wide as the score below. */
+.tc-days{position:absolute;left:0;top:302px;width:330px;display:flex;justify-content:space-between}
+.tc-days div{white-space:nowrap}
+.tc-days i{display:block;font:800 17px/1 "Big Shoulders Display",sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--ball)}
+.tc-days b{font:800 34px/1.25 "Big Shoulders Display",sans-serif;letter-spacing:.02em;font-variant-numeric:tabular-nums}
 
 .tc-board{position:absolute;left:0;top:424px;width:330px}
 .tc-set{font:800 20px/1 "Big Shoulders Display",sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--ball)}
@@ -51,7 +58,7 @@
 .tc-src{font:800 18px/1.25 "Big Shoulders Display",sans-serif;letter-spacing:.13em;text-transform:uppercase;color:var(--ball)}
 .tc-title{margin-top:10px;font:600 26px/1.22 "Geist",sans-serif;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
 .tc-song{margin-top:14px;font:500 19px/1.3 "Geist",sans-serif;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fr-home .tc-time,.fr-home .tc-date,.fr-home .tc-news{display:none}
+.fr-home .tc-time,.fr-home .tc-date,.fr-home .tc-days,.fr-home .tc-news{display:none}
 .fr-home .tc-board{top:300px}
 .fr-bare .tc-news{opacity:0}
 
@@ -65,12 +72,13 @@
   letter-spacing:.04em;text-transform:uppercase;color:#0d3340;background:rgb(246 251 248 / .86);border-radius:14px;padding:12px 18px}
 .tc-mini.on{opacity:1}
 .tc-mini em{font-style:normal;color:#17788a;margin-left:10px}
-.tc-hint{position:absolute;right:60px;bottom:48px;font:600 19px/1 "Geist",sans-serif;color:#0d3340;background:rgb(246 251 248 / .8);
+/* The hint stands over where the keys will, clear of the lamps: the bottom right is for the TV's "For you". */
+.tc-hint{position:absolute;left:50%;bottom:86px;transform:translateX(-50%);font:600 19px/1 "Geist",sans-serif;color:#0d3340;background:rgb(246 251 248 / .8);
   border-radius:99px;padding:10px 16px;opacity:0;transition:opacity .8s}
 .tc-hint.on{opacity:1}
 .fr-home .tc-hud,.fr-home .tc-mini,.fr-home .tc-hint,.fr-bare .tc-hint{display:none}
 </style></head><body>
-<script src="frame.js" data-id="84-blue-court" data-name="Blue court"></script>
+<script src="frame.js" data-id="84-blue-court" data-name="Blue court" data-for-you="right,bottom right,top"></script>
 <script src="court.js"></script>
 <script>
 (() => {
@@ -91,11 +99,11 @@
   // ---------------------------------------------------------- the layers
   const world = el('div', 'tc-world');
   const gcv = el('canvas'), scv = el('canvas', 'tc-shadow'), acv = el('canvas');
-  const hm = el('span', 'tc-hm'), ap = el('span', 'tc-ap'), date = el('div', 'tc-date');
+  const hm = el('span', 'tc-hm'), ap = el('span', 'tc-ap'), date = el('div', 'tc-date'), days = el('div', 'tc-days');
   const setLine = el('div', 'tc-set'), rows = el('div', 'tc-rows'), call = el('div', 'tc-call'), note = el('div', 'tc-note');
   const src = el('div', 'tc-src'), title = el('div', 'tc-title'), song = el('div', 'tc-song');
   const news = el('div', 'tc-news', src, title, song);
-  const col = el('div', 'tc-col', el('div', 'tc-time', hm, ap), date, el('div', 'tc-board', setLine, rows, call, note), news);
+  const col = el('div', 'tc-col', el('div', 'tc-time', hm, ap), date, days, el('div', 'tc-board', setLine, rows, call, note), news);
   world.append(gcv, col, scv, acv);
   Frame.scene.append(world);
   const hud = el('div', 'tc-hud'), mini = el('div', 'tc-mini'), hint = el('div', 'tc-hint', '▲  Look closer');
@@ -400,7 +408,11 @@
   }
   let story = '', swap = 0;
   Frame.onData((data, changed) => {
-    if (changed.has('weather')) { wx = data.weather; gust = 1 + clamp(Frame.sky(wx).wind / 12, 0, 2); words(); }
+    if (changed.has('weather')) {
+      wx = data.weather; gust = 1 + clamp(Frame.sky(wx).wind / 12, 0, 2); words();
+      // the next days; none when the forecast has not come
+      days.replaceChildren(...Frame.days().map(d => el('div', '', el('i', '', d.name), el('b', '', d.high + '°'))));
+    }
     if (changed.has('music')) song.textContent = data.music && data.music.track ? '♪  ' + data.music.track + (data.music.artist ? ' · ' + data.music.artist : '') : '';
     if (changed.has('headline')) {
       const hl = data.headline && data.headline.title ? data.headline : null, key = hl ? hl.title : '';

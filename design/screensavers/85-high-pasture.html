@@ -12,8 +12,9 @@
   Wind crosses the grass in slow waves, grass at the foot of the picture
   bends with it, and a hawk turns over the peak. Nothing is a film.
 
-  The time is in the dark sky at the left. The news is in the pale sky at
-  the right, in dark ink, set straight on the picture.
+  The time is in the dark sky at the left, with the date and the weather
+  under it, then the next four days. The news is in the pale sky at the
+  right, in dark ink, set straight on the picture.
 
   The remote: Up takes hold. Then Left and Right send the flock that way,
   OK sends a gust of wind, Down or Back lets go.
@@ -24,10 +25,13 @@
 .hp-pic{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .hp-wind{mix-blend-mode:soft-light}
 .fr-scene canvas.hp-fg{top:auto;bottom:0;height:170px;filter:blur(1.1px)}
-.hp-time{position:absolute;left:92px;top:46px;color:#fff;text-shadow:0 2px 30px rgb(10 40 110 / .35)}
-.hp-hm{font:italic 400 184px/.95 "Instrument Serif",serif;letter-spacing:-.02em}
+.hp-time{position:absolute;left:92px;top:36px;color:#fff;text-shadow:0 2px 30px rgb(10 40 110 / .35)}
+.hp-hm{font:italic 400 176px/.95 "Instrument Serif",serif;letter-spacing:-.02em}
 .hp-ap{font:600 24px/1 "Geist",sans-serif;letter-spacing:.14em;margin-left:14px;opacity:.85}
-.hp-date{margin-top:6px;font:500 25px/1.3 "Geist",sans-serif;opacity:.92}
+.hp-date{font:500 25px/1.3 "Geist",sans-serif;opacity:.92}
+/* The next days, a second line. Both lines stay in the sky, over the ridge. */
+.hp-days{font:500 25px/1.3 "Geist",sans-serif;opacity:.8}
+.hp-days:empty{display:none}
 .hp-news{position:absolute;right:92px;top:74px;width:560px;text-align:right;color:var(--navy);transition:opacity .6s,transform .6s}
 .hp-news.out{opacity:0;transform:translateY(-12px)}
 .hp-src{font:700 16px/1.2 "Geist",sans-serif;letter-spacing:.16em;text-transform:uppercase;opacity:.72}
@@ -45,7 +49,7 @@
 .hp-hint.on{opacity:1}
 .fr-home .hp-hud,.fr-home .hp-hint,.fr-bare .hp-hint{display:none}
 </style></head><body>
-<script src="frame.js" data-id="85-high-pasture" data-name="High pasture"></script>
+<script src="frame.js" data-id="85-high-pasture" data-name="High pasture" data-for-you="left,bottom"></script>
 <script>
 (() => {
   const el = Frame.el;
@@ -56,10 +60,10 @@
   pic.src = 'pictures/high-pasture.jpg';
   const wind = el('canvas', 'hp-wind'), cv = el('canvas'), fg = el('canvas', 'hp-fg');
   wind.width = 640; wind.height = 360;
-  const hm = el('span', 'hp-hm'), ap = el('span', 'hp-ap'), date = el('div', 'hp-date');
+  const hm = el('span', 'hp-hm'), ap = el('span', 'hp-ap'), date = el('div', 'hp-date'), days = el('div', 'hp-days');
   const src = el('div', 'hp-src'), title = el('div', 'hp-title'), song = el('div', 'hp-song');
   const news = el('div', 'hp-news', src, title, song);
-  Frame.scene.append(pic, wind, cv, fg, el('div', 'hp-time', el('div', '', hm, ap), date), news);
+  Frame.scene.append(pic, wind, cv, fg, el('div', 'hp-time', el('div', '', hm, ap), date, days), news);
   const hud = el('div', 'hp-hud'), hint = el('div', 'hp-hint', '▲  Move the flock');
   Frame.overlay.append(hud, hint);
   const w = wind.getContext('2d'), c = cv.getContext('2d'), f = fg.getContext('2d');
@@ -213,7 +217,7 @@
   });
   let story = null, swap = 0, now = 0;
   Frame.onData((data, changed) => {
-    if (changed.has('weather')) { wx = data.weather; breeze = 1 + clamp(Frame.sky(wx).wind / 10, 0, 2); words(); }
+    if (changed.has('weather')) { wx = data.weather; breeze = 1 + clamp(Frame.sky(wx).wind / 10, 0, 2); words(); days.textContent = Frame.daysLine({sep: '  ·  '}); }
     if (changed.has('music')) song.textContent = data.music && data.music.track ? '♪  ' + data.music.track + (data.music.artist ? ' · ' + data.music.artist : '') : '';
     if (changed.has('headline')) {
       const hl = data.headline && data.headline.title ? data.headline : null, key = hl ? hl.title : '';

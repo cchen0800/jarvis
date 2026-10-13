@@ -20,7 +20,8 @@
   time, and the small TV by the lamp flickers.
 
   The words: a quiet amber readout on the dark floor at the left, in the
-  monospace an old terminal would use. Under the TV's home screen the words
+  monospace an old terminal would use. The next four days are two rows of it
+  (NEXT), under the low. Under the TV's home screen the words
   go, and the screens show no words.
 */
 :root{--amber:#ffc06a;--amber-dim:rgb(255 192 106 / .62);--amber-faint:rgb(255 192 106 / .3)}
@@ -33,6 +34,11 @@
 .cr-words .fr-ampm{font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:500;font-size:19px;letter-spacing:.14em;color:var(--amber-dim);margin-left:14px}
 .cr-row{display:grid;grid-template-columns:62px 1fr;font-weight:500;font-size:15px;line-height:1.5;letter-spacing:.14em;text-transform:uppercase}
 .cr-row b{font-weight:500;color:var(--amber-dim)}
+.cr-row[hidden]{display:none}
+/* The next days: each day's name is dim like a label, its high is the value. */
+.cr-row em{font-style:normal;margin-right:1.3em;white-space:nowrap}
+.cr-row em:last-child{margin-right:0}
+.cr-row i{font-style:normal;color:var(--amber-dim)}
 .cr-rule{height:1px;width:46px;background:var(--amber-faint);margin:22px 0 18px}
 .cr-date{margin-top:20px}
 .cr-src{font-weight:500;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--amber-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -54,7 +60,7 @@
 .fr-home .cr-hud,.fr-home .cr-hint,.fr-bare .cr-hint{display:none}
 </style>
 </head><body>
-<script src="frame.js" data-id="93-capsule-room" data-name="Capsule room"></script>
+<script src="frame.js" data-id="93-capsule-room" data-name="Capsule room" data-for-you="right,top"></script>
 <script src="picture.js"></script>
 <script>
 Picture({
@@ -624,11 +630,11 @@ Picture({
   // ------------------------------------------------------------ the words
   const clock = Frame.overlay.querySelector('.fr-clock');
   clock.setAttribute('data-clock', '');
-  const date = el('div', 'cr-row cr-date'), air = el('div', 'cr-row'), low = el('div', 'cr-row');
+  const date = el('div', 'cr-row cr-date'), air = el('div', 'cr-row'), low = el('div', 'cr-row'), next = [el('div', 'cr-row'), el('div', 'cr-row')];
   const src = el('div', 'cr-src'), title = el('div', 'cr-title'), storyBox = el('div', 'cr-story', el('div', 'cr-rule'), src, title);
   const song = el('div', 'cr-song');
   date.setAttribute('data-date', '');
-  Frame.scene.append(el('div', 'pic-ui', el('div', 'cr-words', clock, date, air, low, storyBox, song)));
+  Frame.scene.append(el('div', 'pic-ui', el('div', 'cr-words', clock, date, air, low, ...next, storyBox, song)));
   const row = (node, label, value) => node.replaceChildren(el('b', '', label), el('span', '', value));
 
   Frame.onMinute(d => {
@@ -647,6 +653,13 @@ Picture({
         row(low, 'Low', (Number.isFinite(wx.low) ? Math.round(wx.low) + '°' : '--') + (Number.isFinite(wx.wind) ? '  Wind ' + Math.round(wx.wind) : ''));
       }
       air.hidden = low.hidden = !wx;
+      // The next days, two to a row: three do not fit the readout's width.
+      const days = Frame.days();
+      next.forEach((node, i) => {
+        const two = days.slice(i * 2, i * 2 + 2);
+        node.replaceChildren(el('b', '', i ? '' : 'Next'), el('span', '', ...two.map(k => el('em', '', el('i', '', k.name), ' ' + k.high + '°'))));
+        node.hidden = !two.length;
+      });
       if (!drops.length) seedDrops(true);
     }
     if (changed.has('music')) {

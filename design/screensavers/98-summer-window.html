@@ -16,9 +16,9 @@
   is a film, so it never repeats.
 
   The words are chalk, in a playful hand (Shantell Sans), written on the
-  wall under the windows the way a student would: the time and the day
-  under the middle window, the song on the pillar, the story under the
-  last window.
+  wall under the windows the way a student would: the time, the day, the
+  weather and the next days under the middle window, the song on the
+  pillar, the story under the last window.
 
   The remote: Up takes hold. Then OK sends a breeze through the room.
   Down or Back lets go.
@@ -28,14 +28,17 @@
 /* Chalk: the letters have the wall's grain in them (a mask made below), and a little dust round them. */
 .sw-chalk{text-shadow:0 0 1.5px rgb(255 255 255 / .45),0 0 10px rgb(255 252 240 / .1);
   -webkit-mask-image:var(--chalk);mask-image:var(--chalk);-webkit-mask-size:220px 220px;mask-size:220px 220px}
-.sw-day{position:absolute;left:884px;top:604px;transform:rotate(-1.4deg);transform-origin:0 0}
-.sw .fr-clock{font-family:inherit;font-weight:500;font-size:100px;line-height:1;letter-spacing:-.01em;color:inherit;gap:0;white-space:nowrap;font-variant-numeric:normal}
+/* The block fills the wall from the sill to the skirting board, so every line has its own height here. */
+.sw-day{position:absolute;left:856px;top:612px;transform:rotate(-1.4deg);transform-origin:0 0}
+.sw .fr-clock{font-family:inherit;font-weight:500;font-size:100px;line-height:.82;letter-spacing:-.01em;color:inherit;gap:0;white-space:nowrap;font-variant-numeric:normal}
 .sw .fr-ampm{font-family:inherit;font-weight:500;font-size:30px;letter-spacing:.02em;color:inherit;text-transform:lowercase;margin-left:10px}
-.sw-date{font-size:27px;font-weight:500;line-height:1.2;margin-top:-2px;white-space:nowrap}
-/* A long sky wraps under itself, so the line stays under its window and clear of the pillar. */
-.sw-wx{display:flex;align-items:center;gap:12px;font-size:24px;font-weight:450;line-height:1.12;margin-top:3px;max-width:368px}
-.sw-wx span{text-wrap:balance}
-.sw-wx svg{width:40px;height:40px;flex:none;overflow:visible;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.sw-date{font-size:27px;font-weight:500;line-height:1.2;margin-top:3px;white-space:nowrap}
+/* The weather is one line (a long sky is said in one word, below), so the days fit under it above the skirting board. */
+.sw-wx{display:flex;align-items:center;gap:10px;font-size:24px;font-weight:450;line-height:1.12;margin-top:1px;white-space:nowrap}
+/* The next days, smaller, in the same hand. */
+.sw-days{font-size:19px;font-weight:450;line-height:1.15;margin-top:2px;white-space:nowrap;opacity:.9}
+.sw-days[hidden]{display:none}
+.sw-wx svg{width:34px;height:34px;flex:none;overflow:visible;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .sw-story{position:absolute;left:1530px;top:654px;width:350px;transform:rotate(-.9deg);transform-origin:0 0}
 .sw-story[hidden],.sw-song[hidden]{display:none}
 .sw-src{font-size:16px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;opacity:.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -55,7 +58,7 @@
 .fr-home .sw-hud,.fr-home .sw-hint,.fr-bare .sw-hint{display:none}
 </style>
 </head><body>
-<script src="frame.js" data-id="98-summer-window" data-name="Summer window"></script>
+<script src="frame.js" data-id="98-summer-window" data-name="Summer window" data-for-you="left,bottom"></script>
 <script src="picture.js"></script>
 <script>
 Picture({
@@ -100,13 +103,13 @@ Picture({
   // ---------------------------------------------------------- the words
   const clock = Frame.overlay.querySelector('.fr-clock');
   clock.dataset.clock = '';
-  const date = el('div', 'sw-date'), wx = el('div', 'sw-wx');
+  const date = el('div', 'sw-date'), wx = el('div', 'sw-wx'), days = el('div', 'sw-days');
   date.dataset.date = '';
   const src = el('div', 'sw-src'), title = el('div', 'sw-title');
   const story = el('div', 'sw-story sw-chalk', src, title), song = el('div', 'sw-song sw-chalk');
   const hud = el('div', 'sw-hud'), hint = el('div', 'sw-hint', '▲  A breeze');
   // The chalk is on the wall, so it rides with the picture as the picture breathes.
-  document.querySelector('.pic-world').append(el('div', 'pic-ui sw', el('div', 'sw-day sw-chalk', clock, date, wx), song, story));
+  document.querySelector('.pic-world').append(el('div', 'pic-ui sw', el('div', 'sw-day sw-chalk', clock, date, wx, days), song, story));
   Frame.scene.append(el('div', 'pic-ui sw', hud, hint));
 
   // Little chalk drawings for the weather, the way a student would draw them.
@@ -128,9 +131,14 @@ Picture({
     if (changed.has('weather')) {
       const w = d.weather, temp = w && Number.isFinite(Number(w.temp)) ? Math.round(w.temp) + '°' : '';
       const low = w && Number.isFinite(Number(w.low)) ? 'low ' + Math.round(w.low) + '°' : '';
-      const sky = w && w.sky ? String(w.sky).toLowerCase() : '';
+      // A sky too long for the wall is said in one word.
+      const said = w && w.sky ? String(w.sky).trim().toLowerCase() : '';
+      const sky = said.length <= 13 ? said : {clear: 'clear', cloud: 'cloudy', rain: 'rain', snow: 'snow', fog: 'fog', storm: 'storm'}[Frame.sky(w).kind];
       wx.innerHTML = w ? doodle(w) : '';
       wx.append(el('span', '', [[sky, temp].filter(Boolean).join(', '), low].filter(Boolean).join(' · ')));
+      // The next days under it. No forecast, no line.
+      days.textContent = Frame.daysLine();
+      days.hidden = !days.textContent;
     }
     if (changed.has('music')) {
       const m = d.music;

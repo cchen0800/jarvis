@@ -22,9 +22,14 @@
 .sky-date{display:flex;align-items:center;gap:16px;margin-top:52px;white-space:nowrap}
 .sky-date .n{font-size:50px;font-weight:700;letter-spacing:-.05em;line-height:.9}
 .sky-date .jp{margin-left:auto;margin-right:84px;font-size:23px;font-style:italic;transform:skewX(-8deg)}
-/* The second column: small notes at the head and the foot, the mark between. */
+/* The second column: small notes at the head and the foot, the mark between.
+   The note at the head is the low and the place, then the next days beside
+   them in the same two lines: a day's name over its high. */
 .sky-right{display:flex;flex-direction:column}
-.sky-note{margin-top:30px}
+.sky-note{margin-top:30px;display:flex;gap:44px;white-space:nowrap}
+.sky-days{display:flex;gap:26px}
+.sky-days[hidden]{display:none}
+.sky-days b{display:block}
 .sky-mark{font-size:96px;font-weight:700;line-height:.7;margin-top:58px;height:54px;letter-spacing:-.04em}
 .sky-song{margin-top:14px;max-width:400px}
 .sky-song[hidden]{display:none}
@@ -32,7 +37,7 @@
 .sky-from{margin-top:auto}
 </style>
 </head><body>
-<script src="frame.js" data-id="75-under-the-sky" data-name="Under the sky"></script>
+<script src="frame.js" data-id="75-under-the-sky" data-name="Under the sky" data-for-you="right,bottom left,bottom"></script>
 <script src="picture.js"></script>
 <script>
 // Tall storm clouds seen from below, from a poster Chris found on Pinterest
@@ -42,7 +47,8 @@
 // own words where the poster's were, in the poster's type: the time as the
 // title, the weather as a sentence under it, the story as the paragraph, the
 // day of the month beside the month, and the weekday in Japanese as the
-// poster had it. The whole picture is open air, so the weather falls across
+// poster had it. The low, the place and the next four days are the small
+// note at the head of the second column. The whole picture is open air, so the weather falls across
 // all of it. The clip is Chris's, from his Gemini account: the cloud billows
 // upward for ten seconds. It ends much taller than it began, so each round
 // fades slowly into the next.
@@ -60,7 +66,8 @@ Picture({
 const el = Frame.el;
 const say = el('div', 'sky-say'), story = el('div', 'sky-story');
 const day = el('span', 'n'), month = el('span'), jp = el('span', 'jp');
-const note = el('div', 'sky-note'), song = el('div', 'sky-song'), from = el('div', 'sky-from');
+const low = el('div'), ahead = el('div', 'sky-days'), note = el('div', 'sky-note', low, ahead);
+const song = el('div', 'sky-song'), from = el('div', 'sky-from');
 song.hidden = true;
 Frame.scene.append(el('div', 'pic-ui', el('div', 'sky',
   el('div', '', Frame.overlay.querySelector('.fr-clock'), say, story, el('div', 'sky-rule'), el('div', 'sky-date', day, month, jp)),
@@ -79,7 +86,11 @@ Frame.onData((d, changed) => {
   if (changed.has('weather')) {
     const w = d.weather;
     say.textContent = w ? String(w.sky || '').toLowerCase() + ', ' + Math.round(w.temp) + '°.' : '';
-    note.replaceChildren(...(w ? lines(Number.isFinite(w.low) ? 'Low ' + Math.round(w.low) + '°' : '', w.where) : []));
+    low.replaceChildren(...(w ? lines(Number.isFinite(w.low) ? 'Low ' + Math.round(w.low) + '°' : '', w.where) : []));
+    // The next days, beside the low. No forecast yet, no days.
+    const days = w ? Frame.days() : [];
+    ahead.hidden = !days.length;
+    ahead.replaceChildren(...days.map(d => el('div', '', d.name.toLowerCase(), el('b', '', d.high + '°'))));
   }
   if (changed.has('music')) {
     const m = d.music;

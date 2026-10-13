@@ -23,11 +23,14 @@
   transform-origin:0 50%;font-weight:800;font-size:52px;line-height:64px;letter-spacing:-.02em;color:#131313;white-space:nowrap}
 /* The pen's circle keeps its place and its size. The number sits in its middle. */
 .mk-deg{right:92px;top:36px;width:470px;height:280px;display:grid;place-items:center}
-.mk-deg[hidden],.mk-note[hidden],.mk-news[hidden],.mk-song[hidden]{display:none}
+.mk-deg[hidden],.mk-note[hidden],.mk-days[hidden],.mk-news[hidden],.mk-song[hidden]{display:none}
 .mk-deg b{font-weight:900;font-size:176px;line-height:1;letter-spacing:-8px;margin:0 0 6px 18px}
 .mk-deg.long b{font-size:136px;letter-spacing:-6px;margin-left:12px}  /* 104° or -12°: smaller, so the pen's circle still goes round it */
 .mk-deg svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.mk-note{right:104px;top:334px;font-family:var(--type);font-weight:500;font-size:30px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.mk-note{right:104px;top:320px;font-family:var(--type);font-weight:500;font-size:30px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+/* The next days: one more typewriter line under the note, to the same right
+   edge and no wider than it. Lower or wider and it would lie on the hill. */
+.mk-days{right:104px;top:364px;display:flex;gap:22px;font-family:var(--type);font-weight:500;font-size:22px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
 .mk-news{left:76px;bottom:70px;width:800px;background:var(--paper);padding:26px 34px 34px;box-shadow:10px 10px 0 var(--edge)}
 .mk-news i{display:block;font-style:normal;font-family:var(--type);font-weight:500;font-size:25px;letter-spacing:.1em;text-transform:uppercase;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -42,7 +45,7 @@
 .mk-song em{flex:none;max-width:240px;overflow:hidden;text-overflow:ellipsis;font-style:normal;font-family:var(--type);font-weight:500;font-size:28px;letter-spacing:.06em;text-transform:uppercase;margin-left:14px}
 </style>
 </head><body>
-<script src="frame.js" data-id="77-blue-hill-town" data-name="Blue hill town"></script>
+<script src="frame.js" data-id="77-blue-hill-town" data-name="Blue hill town" data-for-you="left,mid"></script>
 <script src="picture.js"></script>
 <script>
 // A town drawn in thin blue ink lines under a dark blue wooded hill, on plain cream paper. People walk and cars drive on its main street.
@@ -72,7 +75,7 @@ for (const [k, v] of Object.entries({fill: 'none', stroke: '#e4472b', 'stroke-wi
   stroke.setAttribute(k, v);
 ring.append(stroke);
 
-const date = el('div', 'mk-date'), temp = el('b'), deg = el('div', 'mk-deg', temp, ring), note = el('div', 'mk-note');
+const date = el('div', 'mk-date'), temp = el('b'), deg = el('div', 'mk-deg', temp, ring), note = el('div', 'mk-note'), ahead = el('div', 'mk-days');
 const from = el('i'), title = el('b'), news = el('div', 'mk-news', from, title), song = el('div', 'mk-song');
 // The pen underlines the end of the story: its last third, two to four words.
 // A story too long for three lines loses words from its end until it fits.
@@ -89,8 +92,8 @@ function setStory() {
 }
 // The heavy font is wider than the one that stands in before it loads.
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(setStory, () => {});
-deg.hidden = note.hidden = news.hidden = song.hidden = true;
-Frame.scene.append(el('div', 'pic-ui mk', Frame.overlay.querySelector('.fr-clock'), date, deg, note, news, song));
+deg.hidden = note.hidden = ahead.hidden = news.hidden = song.hidden = true;
+Frame.scene.append(el('div', 'pic-ui mk', Frame.overlay.querySelector('.fr-clock'), date, deg, note, ahead, news, song));
 
 Frame.onMinute(d => { date.textContent = d.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'}); });
 Frame.onData((d, changed) => {
@@ -102,6 +105,10 @@ Frame.onData((d, changed) => {
     const words = w ? [w.sky, Number.isFinite(Number(w.low)) ? 'Low ' + Math.round(w.low) + '°' : ''].filter(Boolean) : [];
     note.hidden = !words.length;
     note.textContent = words.join(' · ');
+    // The next days, under the note. No forecast yet, no line.
+    const days = known ? Frame.days() : [];
+    ahead.hidden = !days.length;
+    ahead.replaceChildren(...days.map(d => el('span', '', d.name + ' ' + d.high + '°')));
   }
   if (changed.has('music')) {
     const m = d.music;

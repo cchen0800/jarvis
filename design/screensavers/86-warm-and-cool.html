@@ -12,8 +12,9 @@
   shape between them changes all the time. A new story makes them swell
   once. Nothing is a film.
 
-  The time is in the dark corner at the top right and the news is in the
-  dark corner at the bottom left, set straight on the picture.
+  The time is in the dark corner at the top right, with the date and the
+  weather under it, then the next four days, two to a row. The news is in
+  the dark corner at the bottom left, set straight on the picture.
 
   The remote: Up takes hold. Then Left and Right change the colours (the
   TV remembers), OK makes a wave, Down or Back lets go.
@@ -23,11 +24,17 @@
 :root{--ink:#fff;--muted:rgb(255 255 255 / .7);--hot:#ffb27a}
 .fr-top,.fr-cards,.fr-shade{display:none}
 .fr-stage{background:#151a7c}
-.wc-time{position:absolute;right:92px;top:62px;text-align:right;color:var(--ink)}
-.wc-hm{font:600 148px/.95 "Unbounded",sans-serif;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+.wc-time{position:absolute;right:92px;top:44px;text-align:right;color:var(--ink)}
+.wc-hm{font:600 136px/.95 "Unbounded",sans-serif;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
 .wc-ap{font:600 26px/1 "Unbounded",sans-serif;letter-spacing:.06em;color:var(--hot);margin-left:14px}
-.wc-date{margin-top:14px;font:500 25px/1.3 "Geist",sans-serif;color:var(--muted)}
-.wc-date b{font-weight:600;color:var(--ink)}
+.wc-date{margin-top:4px;font:500 25px/1.24 "Geist",sans-serif;color:var(--muted)}
+.wc-date b,.wc-days b{font-weight:600;color:var(--ink)}
+/* The next days, two to a row at the right edge. The dark corner is widest
+   there, so the warm wheel's rim passes under none of them. */
+.wc-days{display:grid;grid-template-columns:auto auto;justify-content:end;justify-items:end;column-gap:24px;
+  font:500 25px/1.24 "Geist",sans-serif;color:var(--muted);font-variant-numeric:tabular-nums}
+.wc-days span:last-child:nth-child(odd){grid-column:2}
+.wc-days:empty{display:none}
 .wc-news{position:absolute;left:92px;bottom:64px;width:700px;color:var(--ink);transition:opacity .5s,transform .5s}
 .wc-news.out{opacity:0;transform:translateY(16px)}
 .wc-src{font:600 17px/1.2 "Unbounded",sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--hot)}
@@ -45,7 +52,7 @@
 .wc-hint.on{opacity:1}
 .fr-home .wc-hud,.fr-home .wc-hint,.fr-bare .wc-hint{display:none}
 </style></head><body>
-<script src="frame.js" data-id="86-warm-and-cool" data-name="Warm and cool"></script>
+<script src="frame.js" data-id="86-warm-and-cool" data-name="Warm and cool" data-for-you="left,top"></script>
 <script>
 (() => {
   const el = Frame.el, q = new URLSearchParams(location.search);
@@ -69,11 +76,11 @@
   const cv = el('canvas');
   Frame.scene.append(cv);
   const c = cv.getContext('2d');
-  const hm = el('span', 'wc-hm'), ap = el('span', 'wc-ap'), date = el('div', 'wc-date');
+  const hm = el('span', 'wc-hm'), ap = el('span', 'wc-ap'), date = el('div', 'wc-date'), days = el('div', 'wc-days');
   const src = el('div', 'wc-src'), title = el('div', 'wc-title'), song = el('div', 'wc-song');
   const news = el('div', 'wc-news', src, title, song);
   const hud = el('div', 'wc-hud'), hint = el('div', 'wc-hint', '▲  Change the colours');
-  Frame.scene.append(el('div', 'wc-time', el('div', '', hm, ap), date), news);
+  Frame.scene.append(el('div', 'wc-time', el('div', '', hm, ap), date, days), news);
   Frame.overlay.append(hud, hint);
 
   let k = 0, lower = 1, grain = null;
@@ -183,7 +190,11 @@
   });
   let story = null, swap = 0, now = 0;
   Frame.onData((data, changed) => {
-    if (changed.has('weather')) { wx = data.weather; words(); }
+    if (changed.has('weather')) {
+      wx = data.weather; words();
+      // the next days, each name in white like today's
+      days.replaceChildren(...Frame.days().map(d => el('span', '', el('b', '', d.name), ' ' + d.high + '°')));
+    }
     if (changed.has('music')) song.textContent = data.music && data.music.track ? '♪  ' + data.music.track + (data.music.artist ? ' · ' + data.music.artist : '') : '';
     if (changed.has('headline')) {
       const hl = data.headline && data.headline.title ? data.headline : null, key = hl ? hl.title : '';

@@ -206,18 +206,6 @@
     for(const d of SKY_ICONS[kind]||SKY_ICONS.cloud) {const path=document.createElementNS(SVG,'path');path.setAttribute('d',d);svg.append(path);}
     return svg;
   }
-  // A colour for a temperature in Fahrenheit: blue when it is cold, through
-  // green and yellow, to red when it is hot.
-  const TEMP_STOPS=[[40,[111,177,255]],[58,[122,214,196]],[70,[240,216,120]],[82,[255,170,87]],[96,[255,104,74]]];
-  function tempColour(t) {
-    const last=TEMP_STOPS.length-1;
-    t=Math.max(TEMP_STOPS[0][0],Math.min(TEMP_STOPS[last][0],t));
-    for(let i=1;i<=last;i++) {
-      const [a,ca]=TEMP_STOPS[i-1],[b,cb]=TEMP_STOPS[i];
-      if(t<=b) {const k=(t-a)/(b-a);return `rgb(${ca.map((v,j)=>Math.round(v+(cb[j]-v)*k)).join(' ')})`;}
-    }
-    return 'rgb(255 104 74)';
-  }
   const ago=at=>{if(!at) return '';const m=Math.max(1,Math.round((Date.now()/1000-at)/60));return m<60?`${m} min ago`:m<1440?`${Math.round(m/60)} hr ago`:`${Math.round(m/1440)} d ago`;};
   const lightValue=l=>!l.on?'Off':l.dimmable===false||l.brightness==null?'On':Math.round(l.brightness)+'%';
   // The list of themes is a script beside them (themes.js sets
@@ -567,7 +555,9 @@
 
     // weather card
     const wxWhen=el('span','jsb-label'),wxTemp=el('span','jsb-wx-temp'),wxLine=el('span','jsb-wx-line'),wxOrb=el('i','jsb-wx-orb');
-    const cWeather=el('div','jsb-card jsb-c-weather',wxOrb,wxWhen,wxTemp,wxLine);
+    // The days to come stand in the same card, at its right (drawWeather).
+    const wxDays=el('div','jsb-wx-days');
+    const cWeather=el('div','jsb-card jsb-c-weather',el('div','jsb-wx-now',wxOrb,wxWhen,wxTemp,wxLine),wxDays);
     // now playing card
     const art=el('img','jsb-art');art.alt='';
     const npTitle=el('span','jsb-np-title'),npArtist=el('span','jsb-np-artist'),npBar=el('i');
@@ -576,25 +566,16 @@
     const lightsRoom=el('span','jsb-label'),rows=el('div','jsb-rows');
     const cLights=el('div','jsb-card jsb-c-lights',lightsRoom,rows);
     // headline card
-    // Two of them: the second takes the place the weather card leaves when
-    // the forecast panel is up (drawCards), and shows the story after.
-    const storyCards=[0,1].map(()=>{
-      const pic=el('div','jsb-news-pic'),src=el('span','jsb-label jsb-news-src'),title=el('span','jsb-news-title');
-      const text=el('div','jsb-news-text',src,title);
-      return {pic,src,title,text,card:el('div','jsb-card jsb-c-news',pic,text)};
-    });
-    let storiesOn=0;
+    const newsPic=el('div','jsb-news-pic'),newsSrc=el('span','jsb-label jsb-news-src'),newsTitle=el('span','jsb-news-title');
+    const newsText=el('div','jsb-news-text',newsSrc,newsTitle);
+    const cNews=el('div','jsb-card jsb-c-news',newsPic,newsText);
     const cards=el('div','jsb-cards');
-    // The side panels, at the top right: the forecast for the next days,
-    // and what Jarvis would say unasked ("For you", homectl/suggest.py).
-    // They stand over a scene of ours and over a theme alike: a theme draws
-    // its own clock and small cards, never these.
-    const fcIcon=el('span','jsb-fc-icon'),fcTemp=el('span','jsb-fc-temp'),fcSky=el('span','jsb-fc-sky'),fcRange=el('span','jsb-fc-range'),fcDays=el('div','jsb-fc-days');
-    const pForecast=el('div','jsb-panel jsb-p-forecast',el('div','jsb-fc-head',fcIcon,fcTemp,el('div','jsb-fc-words',fcSky,fcRange)),fcDays);
+    // The side panel, at the top right: what Jarvis would say unasked
+    // ("For you", homectl/suggest.py). It stands over a scene of ours and
+    // over a theme alike. The weather and the news are never in a panel:
+    // every theme shows them its own way (Chris, 2026-10-12).
     const fyRows=el('div','jsb-fy-rows');
     const pForYou=el('div','jsb-panel jsb-p-foryou',el('span','jsb-label','For you'),fyRows);
-    const nwRows=el('div','jsb-nw-rows');
-    const pNews=el('div','jsb-panel jsb-p-news',el('span','jsb-label','News'),nwRows);
     const side=el('div','jsb-side');
     const pager=el('div','jsb-pager',...SCENES.map(()=>el('i')));
     // The scene's name, for a few seconds after left or right, so a theme
@@ -637,6 +618,20 @@
       sub.textContent=now.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
       drawMusicBar();
     }
+    // The next four days, as every screen shows them: a short name, the
+    // high, the low, the sky and the chance of rain. A forecast kept from
+    // yesterday starts on yesterday, so only the days after today count.
+    const dayStamp=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    function nextDays() {
+      const now=new Date(),today=dayStamp(now);
+      const days=(data.weather?.days||[]).filter(d=>d && Number.isFinite(d.high) && Number.isFinite(d.low) && (!d.date || d.date>=today));
+      return days.slice(1,5).map((d,i)=>{
+        const [y,m,dd]=String(d.date||'').split('-').map(Number);
+        const date=y?new Date(y,m-1,dd):new Date(now.getFullYear(),now.getMonth(),now.getDate()+i+1);
+        return {name:date.toLocaleDateString('en-US',{weekday:'short'}),high:Math.round(d.high),low:Math.round(d.low),sky:cap(d.sky||''),rain:Math.round(Number(d.rain)||0)};
+      });
+    }
+    let daysSaid='';
     function drawWeather() {
       const w=data.weather,h=new Date().getHours(),night=h<6||h>=18;
       wxOrb.className='jsb-wx-orb '+(night?'moon':'sun');
@@ -644,6 +639,12 @@
       wxTemp.textContent=w?Math.round(w.temp)+'°':'--°';
       wxLine.replaceChildren();
       if(w) wxLine.append(cap(w.sky),el('span','jsb-muted',Number.isFinite(w.low)?` · low ${Math.round(w.low)}°`:''));
+      const days=w?nextDays():[],key=JSON.stringify(days);
+      if(key===daysSaid) return;
+      daysSaid=key;
+      cWeather.classList.toggle('has-days',days.length>=2);
+      wxDays.replaceChildren(...(days.length>=2?days:[]).map(d=>el('div','jsb-wx-day',el('span','jsb-wx-name',d.name),skyIcon(skyKind(d.sky)),
+        el('span','jsb-wx-high',d.high+'°'),el('span','jsb-wx-low',d.low+'°'))));
     }
     function drawMusic() {
       const m=data.music;if(!m) return;
@@ -669,33 +670,26 @@
     }
     function drawStory() {
       const list=data.headlines;if(!list.length) return;
+      const h=list[story%list.length];
       postTheme();
-      storyCards.forEach((c,i)=>{
-        const h=list[(story+i)%list.length];
-        c.src.textContent=[h.source,ago(h.at)].filter(Boolean).join(' · ');
-        c.title.textContent=h.title;
-        c.card.classList.toggle('has-pic',!!h.photo);
-        c.pic.style.backgroundImage=h.photo?url(h.photo):'none';
-      });
-      drawSide();
+      newsSrc.textContent=[h.source,ago(h.at)].filter(Boolean).join(' · ');
+      newsTitle.textContent=h.title;
+      cNews.classList.toggle('has-pic',!!h.photo);
+      newsPic.style.backgroundImage=h.photo?url(h.photo):'none';
     }
-    // How many stories one turn moves on by: every card shows a new one.
-    // A theme shows one story at a time.
-    const storyStep=()=>isTheme(scene)?1:Math.max(1,storiesOn);
     // The next headline: the old one fades down, the new one rises in.
     let storyTurn=null;
     function turnStory() {
-      story+=storyStep();
-      const on=storyCards.slice(0,Math.max(1,storiesOn));
-      if(!shown || !moves(on[0].text) || data.headlines.length<2) return drawStory();
+      story++;
+      if(!shown || !moves(newsText) || data.headlines.length<2) return drawStory();
       storyTurn?.forEach(a=>a.cancel());
-      const out=on.flatMap(c=>[c.text,c.pic]).map(n=>n.animate([{opacity:1},{opacity:0}],{duration:220,easing:EASE,fill:'forwards'}));
+      const out=[newsText,newsPic].map(n=>n.animate([{opacity:1},{opacity:0}],{duration:220,easing:EASE,fill:'forwards'}));
       storyTurn=out;
       out[0].finished.then(()=>{
         if(storyTurn!==out) return;
         drawStory();
-        const back=on.flatMap(c=>[c.text.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:480,easing:EASE}),
-          c.pic.animate([{opacity:0},{opacity:1}],{duration:640,easing:EASE})]);
+        const back=[newsText.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:480,easing:EASE}),
+          newsPic.animate([{opacity:0},{opacity:1}],{duration:640,easing:EASE})];
         for(const a of out) a.cancel();
         storyTurn=back;
       },()=>{});
@@ -703,107 +697,47 @@
     // Only cards with something to say are shown, in this order. A card
     // that joins the row while the screensaver shows rises into its place.
     function drawCards() {
-      // The forecast panel says the weather now, so the small card steps out.
-      const list=forecastSaid?[]:[cWeather];
+      const list=[cWeather];
       if(data.music?.art) list.push(cMusic);
       if(data.lights.length) list.push(cLights);
-      // A second story where the row has room for it and the feed has
-      // enough stories to fill two cards and the News panel.
-      storiesOn=!data.headlines.length?0:list.length<2 && data.headlines.length>=4?2:1;
-      list.push(...storyCards.slice(0,storiesOn).map(c=>c.card));
+      if(data.headlines.length) list.push(cNews);
       const had=[...cards.children];
       if(had.length===list.length && had.every((c,i)=>c===list[i])) return;
       cards.replaceChildren(...list);
       if(shown) for(const c of list) if(!had.includes(c) && moves(c))
         c.animate([{opacity:0,transform:'translateY(28px)'},{opacity:1,transform:'none'}],{duration:520,easing:EASE}).finished.catch(()=>{});
     }
-    // ------------------------------------------------- the side panels
-    // The forecast: now, then the next four days. Each day has its low and
-    // high on one bar, placed on the range of the whole week, so a warm day
-    // sits to the right of a cold one. A forecast with fewer than two days
-    // to come shows no panel: the small weather card already says today.
-    const dayStamp=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-    let forecastSaid='',forYouSaid='';
-    function drawForecast() {
-      const w=data.weather,now=new Date(),today=dayStamp(now),h=now.getHours(),night=h<6||h>=18;
-      // A forecast kept from yesterday starts on yesterday: only today on.
-      const days=(w?.days||[]).filter(d=>d && Number.isFinite(d.high) && Number.isFinite(d.low) && (!d.date || d.date>=today));
-      const next=days.slice(1,5);
-      const key=w && next.length>=2?JSON.stringify([Math.round(w.temp),w.sky,night,days.slice(0,5)]):'';
-      if(key===forecastSaid) return;
-      forecastSaid=key;
-      if(!key) return;
-      const kind=skyKind(w.sky);
-      fcIcon.replaceChildren(skyIcon(kind==='clear' && night?'moon':kind));
-      fcTemp.textContent=Math.round(w.temp)+'°';
-      fcSky.textContent=cap(w.sky);
-      fcRange.textContent=`H ${Math.round(days[0].high)}°  L ${Math.round(days[0].low)}°`;
-      const lo=Math.min(...days.slice(0,5).map(d=>d.low)),hi=Math.max(...days.slice(0,5).map(d=>d.high)),span=Math.max(1,hi-lo);
-      fcDays.replaceChildren(...next.map((d,i)=>{
-        const [y,m,dd]=String(d.date||'').split('-').map(Number);
-        const date=y?new Date(y,m-1,dd):new Date(now.getFullYear(),now.getMonth(),now.getDate()+i+1);
-        const fill=css(el('i'),{left:((d.low-lo)/span*100).toFixed(1)+'%',width:Math.max(4,(d.high-d.low)/span*100).toFixed(1)+'%',
-          background:`linear-gradient(90deg,${tempColour(d.low)},${tempColour(d.high)})`});
-        return el('div','jsb-fc-day',el('span','jsb-fc-name',date.toLocaleDateString('en-US',{weekday:'short'})),
-          skyIcon(skyKind(d.sky)),el('span','jsb-fc-rain',d.rain>=20?Math.round(d.rain)+'%':''),
-          el('span','jsb-fc-low',Math.round(d.low)+'°'),el('div','jsb-fc-bar',fill),el('span','jsb-fc-high',Math.round(d.high)+'°'));
-      }));
-    }
+    // ---------------------------------------------------- the side panel
     // For you: at most three lines, each a title and one sentence under it.
     const FY_KINDS=['notice','reminder','weather','health','watch','task','money','date','idea'];
+    let forYouSaid='';
+    // What the theme's page says of itself (design/screensavers/frame.js).
+    const themeSays=name=>{try {return frame?.contentDocument?.documentElement?.dataset?.[name]||'';} catch {return '';}};
+    // The days to come are on the screen already: in our own weather card,
+    // or in a theme that shows them. A line about the weather would say
+    // them a second time, so it is left out.
+    const daysShown=()=>nextDays().length>=2 && (!isTheme(scene) || themeSays('days')==='1');
     function drawForYou() {
-      const list=(data.suggestions||[]).filter(x=>x && typeof x.title==='string' && x.title.trim()).slice(0,3);
+      const said=daysShown();
+      const list=(data.suggestions||[]).filter(x=>x && typeof x.title==='string' && x.title.trim() && !(said && x.kind==='weather')).slice(0,3);
       const key=JSON.stringify(list.map(x=>[x.title,x.body,x.kind]));
       if(key===forYouSaid) return;
-      forYouSaid=key;newsSaid='';newsKeep=NEWS_ROWS;
+      forYouSaid=key;
       fyRows.replaceChildren(...list.map(x=>el('div','jsb-fy-row',el('i','jsb-fy-dot '+(FY_KINDS.includes(x.kind)?x.kind:'idea')),
         el('div','jsb-fy-text',el('span','jsb-fy-title',x.title),...(typeof x.body==='string' && x.body?[el('span','jsb-fy-body',x.body)]:[])))));
     }
-    // News: the stories that come after the ones on the cards (or the one
-    // a theme shows), so the list and a card never say the same thing. It
-    // turns when the cards turn. With fewer than two stories left over,
-    // there is no panel.
-    const NEWS_ROWS=4;
-    let newsSaid='',newsKeep=NEWS_ROWS;
-    function drawNews() {
-      const all=data.headlines,n=all.length;
-      const first=storyStep(),list=n-first>=2?Array.from({length:Math.min(NEWS_ROWS,newsKeep,n-first)},(_,i)=>all[(story+first+i)%n]):[];
-      const key=JSON.stringify(list.map(h=>[h.source,h.title]));
-      if(key===newsSaid) return;
-      const turned=newsSaid && key;
-      newsSaid=key;
-      nwRows.replaceChildren(...list.map(h=>el('div','jsb-nw-row',
-        el('span','jsb-label jsb-nw-src',[h.source,ago(h.at)].filter(Boolean).join(' · ')),el('span','jsb-nw-title',h.title))));
-      if(turned && shown && moves(nwRows))
-        nwRows.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:480,easing:EASE}).finished.catch(()=>{});
-    }
-    // Only a panel with something to say is shown. One that joins the
-    // column while the screensaver shows rises into its place. The column
-    // runs down the screen beside the row of cards, and stops above the
-    // row when a fourth card reaches under it. A line that would not fit
-    // is left out, last one first: the stories, then the lines of For you.
-    const SIDE_ALL=3+NEWS_ROWS;
-    const sideMax=()=>!isTheme(scene) && cards.children.length>3?704:936;
-    const sideLines=()=>[...fyRows.children,...nwRows.children];
+    // The panel shows only with something to say, and rises into its place
+    // when it joins while the screensaver shows. Over a theme, fewer lines
+    // may be all that stands clear of the theme's words (placeSide sets
+    // sideRows): the last line is left out first.
+    const SIDE_ALL=3;
+    const sideLines=()=>[...fyRows.children];
     function fitSide() {
-      const drop=()=>{
-        const last=sideLines().pop(),news=last.parentNode===nwRows;
-        last.remove();
-        if(news) newsKeep=nwRows.children.length;
-        if(!nwRows.children.length) pNews.remove();
-      };
-      // Over a theme, fewer lines may be all that stands clear of its words
-      // (placeSide sets sideRows).
-      while(sideLines().length>Math.max(1,sideRows)) drop();
-      const max=sideMax();
-      while(sideLines().length>1 && side.offsetHeight>max) drop();
+      while(fyRows.children.length>Math.max(1,sideRows)) fyRows.lastChild.remove();
     }
     function drawSide() {
-      drawForecast();drawForYou();drawCards();drawNews();
-      const list=[];
-      if(forecastSaid) list.push(pForecast);
-      if(fyRows.children.length) list.push(pForYou);
-      if(nwRows.children.length) list.push(pNews);
+      drawForYou();drawCards();
+      const list=fyRows.children.length?[pForYou]:[];
       const had=[...side.children];
       if(!(had.length===list.length && had.every((c,i)=>c===list[i]))) {
         side.replaceChildren(...list);
@@ -824,7 +758,7 @@
     // line never makes them hop. They never stand in the middle: that is
     // the picture. Over a scene of our own they are always at the top
     // right. Words a theme draws on a canvas cannot be seen from here.
-    const SIDE_W=516,SIDE_PAD=18,SIDE_CLEAR=400,SIDE_X={right:1920-96-SIDE_W,left:96};
+    const SIDE_W=460,SIDE_PAD=18,SIDE_CLEAR=400,SIDE_X={right:1920-96-SIDE_W,left:96};
     const SIDE_SPOTS=[['right','top'],['right','mid'],['right','bottom'],['left','mid'],['left','bottom'],['left','top']];
     function themeWords() {
       let doc=null,win=null;
@@ -867,21 +801,22 @@
       let spot=null,rows=sideRows;
       const words=isTheme(scene) && frame && side.children.length?themeWords():null;
       if(words) {
-        const lines=sideLines(),n=lines.length,own=fyRows.children.length,full=side.offsetHeight||0;
-        // The News panel without its stories, and the gap above it: what
-        // the column gives back when the last story is left out.
-        const shell=pNews.parentNode?pNews.offsetHeight-nwRows.offsetHeight+20:0;
-        // How tall the column is with only the first k lines.
-        const tall=k=>Math.max(200,full-lines.slice(k).reduce((sum,r)=>sum+r.offsetHeight,0)-(k<=own && k<n?shell:0));
+        const lines=sideLines(),n=lines.length,full=side.offsetHeight||0;
+        // How tall the panel is with only the first k lines.
+        const tall=k=>Math.max(120,full-lines.slice(k).reduce((sum,r)=>sum+r.offsetHeight,0));
         const hit=(sp,k)=>sideHit(SIDE_X[sp[0]],sideY(sp[1],tall(k)),tall(k),words);
-        const now=sideSpot?sideSpot.split(','):SIDE_SPOTS[0];
+        // A theme names the places where its picture is calm (data-for-you
+        // on its page): they are tried first, in its order.
+        const named=themeSays('forYou').split(/\s+/).map(t=>t.split(',')).filter(t=>SIDE_SPOTS.some(sp=>sp[0]===t[0] && sp[1]===t[1]));
+        const spots=[...named,...SIDE_SPOTS.filter(sp=>!named.some(t=>t[0]===sp[0] && t[1]===sp[1]))];
+        const now=sideSpot?sideSpot.split(','):spots[0];
         spot=now;
         if(hit(now,n)>SIDE_CLEAR) {
           let found=null,least=Infinity;
-          for(let k=n;k>=Math.min(1,n) && !found;k--) for(const sp of SIDE_SPOTS) if(hit(sp,k)<=SIDE_CLEAR) {found=[sp,k];break;}
+          for(let k=n;k>=Math.min(1,n) && !found;k--) for(const sp of spots) if(hit(sp,k)<=SIDE_CLEAR) {found=[sp,k];break;}
           // Nothing is clear: the place and the count of lines that cover
           // the least. A line is given up only for a real gain.
-          if(!found) for(let k=n;k>=Math.min(1,n);k--) for(const sp of SIDE_SPOTS) {const h=hit(sp,k);if(h<least*.6) {least=h;found=[sp,k];}}
+          if(!found) for(let k=n;k>=Math.min(1,n);k--) for(const sp of spots) {const h=hit(sp,k);if(h<least*.6) {least=h;found=[sp,k];}}
           if(found) {spot=found[0];rows=n?found[1]:sideRows;}
         }
         if(spot[0]==='right' && spot[1]==='top') spot=null;
@@ -927,7 +862,7 @@
       sideDue=setTimeout(()=>{
         // Out of sight: back to the top right, with every line of For you,
         // for the new picture to be tried with.
-        sideRows=SIDE_ALL;newsKeep=NEWS_ROWS;forYouSaid=newsSaid='';sideSpot='';side.dataset.at='right,top';
+        sideRows=SIDE_ALL;forYouSaid='';sideSpot='';side.dataset.at='right,top';
         for(const k of ['left','top','right','bottom']) side.style.removeProperty(k);
         drawSide();
         if(themed) {placeSide(true);lookAgain();}
@@ -972,7 +907,7 @@
       const m=data.music,h=data.headlines.length?data.headlines[story%data.headlines.length]:null,w=data.weather;
       const at=m?.duration_ms?((m.progress_ms||0)+Math.max(0,Date.now()-(m.at||Date.now()/1000)*1000))/m.duration_ms:0;
       return {room:data.room,
-        weather:w?{temp:w.temp,low:w.low,sky:cap(w.sky),wind:w.wind}:null,
+        weather:w?{temp:w.temp,low:w.low,sky:cap(w.sky),wind:w.wind,days:nextDays()}:null,
         music:m?.track?{track:m.track,artist:m.artist||'',art:m.art||'',progress:Math.min(1,at)}:null,
         lights:data.lights.slice(0,3).map(l=>({key:l.key,name:l.name,on:Boolean(l.on),color:l.color,value:lightValue(l)})),
         headline:h?{source:h.source||'',ago:ago(h.at),title:h.title,photo:h.photo||''}:null};
@@ -1282,7 +1217,7 @@
         // Fetch each story's picture now, so a card never turns over to a
         // blank square while its picture is still on the way.
         for(const h of data.headlines) if(h.photo && !warm.has(h.photo)) {const i=new Image();i.src=h.photo;warm.set(h.photo,i);}
-        while(warm.size>12) warm.delete(warm.keys().next().value);
+        while(warm.size>40) warm.delete(warm.keys().next().value);
         drawWeather();drawMusic();drawLights();drawStory();drawSide();
         // A theme's words may have moved (a song started, the phone chose
         // another layout): the panels look again once the theme has drawn.

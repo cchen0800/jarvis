@@ -6495,6 +6495,10 @@ def _tvos_weather() -> dict:
             "days": days}
 
 
+# How many real stories the screensaver turns through.
+STANDBY_STORIES = 16
+
+
 def _tvos_headlines() -> dict:
     """The screensaver's stories, real ones with two Onion stories among
     them (a gag Chris asked for). The living room asks through its bridge,
@@ -6504,9 +6508,12 @@ def _tvos_headlines() -> dict:
             joke = dashboard.onion()
         except Exception:
             joke = []
-        # Six real stories: one on the card, the rest down the News panel.
+        # A long rotation, one story at a time (Chris, 2026-10-12: "I want
+        # just more news in the rotation"): sixteen real stories and three
+        # jokes, about six minutes for the whole round.
         return {"ok": True, "headlines": tvos_mod.standby_headlines(
-            dashboard.news().get("items"), joke, hosts=PHOTO_HOSTS, count=6)}
+            dashboard.news(keep=dashboard.NEWS_POOL).get("items"), joke, hosts=PHOTO_HOSTS,
+            count=STANDBY_STORIES, jokes=3)}
     except Exception as e:
         print(f"tvos headlines: {e}", file=sys.stderr)
         return {"ok": True, "headlines": []}

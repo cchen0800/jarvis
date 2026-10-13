@@ -55,6 +55,14 @@
 .city-cap-a:empty{display:none}
 .city-cap-a b{display:grid;place-items:center;width:62px;height:62px;border-radius:50%;border:3px solid var(--city-ink);font-weight:500;font-size:22px;letter-spacing:0}
 
+/* The TV's "For you" panel (460 wide) stands where the page says (data-for-you, frame.js). At
+   the bottom left it would lie on these words, and at the bottom right on the dots, so they
+   stand beside it. Nearer the middle the words are under the place looked at, so they
+   stand a little lower, and a page keeps its place high enough to clear them. */
+:root[data-for-you^="left,bottom"] .city-cap{left:600px;bottom:62px;width:1224px}
+:root[data-for-you^="right,bottom"] .city-cap{width:1224px}
+:root[data-for-you^="right,bottom"] .city-pips{right:600px}
+
 .city-pips{position:absolute;right:96px;bottom:96px;display:flex;gap:14px;opacity:0;transition:opacity .5s ease-in-out}
 .city-looking .city-pips{opacity:1}
 .city-pips i{width:14px;height:14px;border-radius:50%;border:2px solid var(--city-ink);opacity:.7}

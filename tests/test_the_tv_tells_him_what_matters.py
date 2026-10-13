@@ -269,7 +269,7 @@ class ThePagesDrawThem(unittest.TestCase):
 
     def test_the_tv_page_passes_both_to_the_screensaver(self) -> None:
         self.assertIn("suggestions:extras.suggestions || []", self.os)
-        self.assertIn("drawForecast();drawForYou();drawCards();drawNews();", self.saver)
+        self.assertIn("drawForYou();drawCards();", self.saver)
 
     def test_the_panels_show_over_a_theme_too(self) -> None:
         hidden = next(l for l in self.css.splitlines() if l.startswith(".jsb.themed .jsb-shade"))
@@ -279,7 +279,7 @@ class ThePagesDrawThem(unittest.TestCase):
         """Two panels this size, blurred again on every picture of a theme
         that moves, is the load that made the bedroom TV lag."""
         for line in self.css.splitlines():
-            if line.startswith((".jsb-panel", ".jsb-side", ".jsb-fc", ".jsb-fy", ".jsb-nw")):
+            if line.startswith((".jsb-panel", ".jsb-side", ".jsb-fy")):
                 self.assertNotIn("backdrop-filter", line)
 
     def test_the_panels_stand_clear_of_a_themes_words(self) -> None:
@@ -296,41 +296,87 @@ class ThePagesDrawThem(unittest.TestCase):
         self.assertIn("[...side.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(36px)'},true", self.saver)
         self.assertIn("[...side.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(24px)'},false", self.saver)
 
-    def test_the_news_panel_lists_the_stories_after_the_cards(self) -> None:
-        """Chris, 2026-10-12: "more news". The list starts after the
-        stories the cards show, so no story is on the screen twice."""
-        self.assertIn("el('span','jsb-label','News')", self.saver)
-        self.assertIn("all[(story+first+i)%n]", self.saver)
-        self.assertIn("const storyStep=()=>isTheme(scene)?1:Math.max(1,storiesOn);", self.saver)
-        self.assertIn("story+=storyStep();", self.saver)
+    def test_for_you_is_the_one_panel(self) -> None:
+        """Chris, 2026-10-12, on the forecast and News panels: "I don't like
+        the new news page ... there's like two news for a lot of them" and
+        "i want the weather integrated with every theme and not covering up
+        stuff". A theme says the weather and the news its own way."""
+        for gone in ("pNews", "pForecast", "jsb-p-news", "jsb-p-forecast", "drawNews", "drawForecast"):
+            self.assertNotIn(gone, self.saver)
+        for gone in (".jsb-nw-", ".jsb-fc-"):
+            self.assertNotIn(gone, self.css)
+        self.assertIn("const list=fyRows.children.length?[pForYou]:[];", self.saver)
 
-    def test_a_story_leaves_before_a_line_of_for_you(self) -> None:
-        """Where the column must be shorter, a reminder outlasts a
-        headline."""
-        self.assertIn("const sideLines=()=>[...fyRows.children,...nwRows.children];", self.saver)
-        self.assertIn("const last=sideLines().pop()", self.saver)
+    def test_one_story_shows_at_a_time(self) -> None:
+        """ "I want just more news in the rotation because I notice you
+        rotate three news all at the same time." One card, one story."""
+        self.assertEqual(self.saver.count("'jsb-card jsb-c-news'"), 1)
+        self.assertIn("story++;", self.saver)
+        self.assertNotIn("storyCards", self.saver)
 
-    def test_the_column_stops_above_a_fourth_card(self) -> None:
-        self.assertIn("const sideMax=()=>!isTheme(scene) && cards.children.length>3?704:936;", self.saver)
-        # Three cards end at 96 + 3 * 384 + 2 * 20 = 1288. The column starts 20 on.
-        self.assertIn("const SIDE_W=516,", self.saver)
+    def test_the_days_stand_in_our_weather_card(self) -> None:
+        self.assertIn("const cWeather=el('div','jsb-card jsb-c-weather',el('div','jsb-wx-now',wxOrb,wxWhen,wxTemp,wxLine),wxDays);", self.saver)
+        self.assertIn("cWeather.classList.toggle('has-days',days.length>=2);", self.saver)
+        self.assertIn("const list=[cWeather];", self.saver)
+        # The row of four cards still ends inside the screen:
+        # 96 + 560 + 3 * 384 + 3 * 20 = 1868.
+        wide = next(l for l in self.css.splitlines() if l.startswith(".jsb-c-weather.has-days{"))
+        self.assertIn("width:560px", wide)
+
+    def test_a_theme_gets_the_days_to_show_itself(self) -> None:
+        self.assertIn("wind:w.wind,days:nextDays()}", self.saver)
+        frame = (ROOT / "design" / "screensavers" / "frame.js").read_text()
+        for part in ("function days(n = 4)", "days, daysLine, dayIcon,", "document.documentElement.dataset.days = '1';"):
+            self.assertIn(part, frame)
+
+    def test_the_first_fifty_themes_keep_their_small_card(self) -> None:
+        """He asked for the themes of the last week only. The frame's own
+        weather card, which the first fifty wear, is as it was."""
+        frame = (ROOT / "design" / "screensavers" / "frame.js").read_text()
+        self.assertNotIn("fr-wx-days", frame)
+        self.assertNotIn("fr-wx-days", (ROOT / "design" / "screensavers" / "frame.css").read_text())
+
+    def test_the_weather_is_not_said_twice(self) -> None:
+        """With the days on the screen, For you leaves its line about the
+        weather out."""
+        self.assertIn("const daysShown=()=>nextDays().length>=2 && (!isTheme(scene) || themeSays('days')==='1');", self.saver)
+        self.assertIn("!(said && x.kind==='weather')", self.saver)
+
+    def test_a_theme_names_where_the_panel_may_stand(self) -> None:
+        """Words on a canvas cannot be read from the TV page, so the panel
+        once stood on a city's news board."""
+        self.assertIn("const named=themeSays('forYou')", self.saver)
+        self.assertIn("for(const sp of spots) if(hit(sp,k)<=SIDE_CLEAR)", self.saver)
+        frame = (ROOT / "design" / "screensavers" / "frame.js").read_text()
+        self.assertIn("document.documentElement.dataset.forYou = me?.dataset.forYou || '';", frame)
+
+    def test_the_panel_is_as_wide_as_it_was_before_the_news(self) -> None:
+        self.assertIn("const SIDE_W=460,", self.saver)
         side = next(l for l in self.css.splitlines() if l.startswith(".jsb-side{"))
-        self.assertIn("right:96px;top:72px;width:516px", side)
+        self.assertIn("right:96px;top:72px;width:460px", side)
 
-    def test_the_weather_card_steps_out_for_the_forecast(self) -> None:
-        self.assertIn("const list=forecastSaid?[]:[cWeather];", self.saver)
-
-    def test_the_bedroom_gets_six_real_stories(self) -> None:
+    def test_the_rotation_is_long(self) -> None:
         import server
         from homectl import dashboard
-        rows = [{"title": f"Story {i}", "source": "Paper", "published_at": 100 - i} for i in range(12)]
-        with mock.patch.object(dashboard, "news", return_value={"items": rows}), \
-                mock.patch.object(dashboard, "onion", return_value=[{"title": "A joke"}, {"title": "Another"}]):
+        rows = [{"title": f"Story {i}", "source": "Paper", "published_at": 100 - i} for i in range(24)]
+        jokes = [{"title": t} for t in ("A joke", "Another", "A third", "A fourth")]
+        with mock.patch.object(dashboard, "news", return_value={"items": rows}) as news, \
+                mock.patch.object(dashboard, "onion", return_value=jokes):
             got = server._tvos_headlines()["headlines"]
-        self.assertEqual(len(got), 8)
-        self.assertEqual(sum(1 for h in got if h["source"] == "Paper"), 6)
-        # The living room's bridge takes the first five: three real, two jokes.
-        self.assertEqual(sum(1 for h in got[:5] if h["source"] == "Paper"), 3)
+        news.assert_called_with(keep=dashboard.NEWS_POOL)
+        self.assertEqual(len(got), 19)
+        self.assertEqual(sum(1 for h in got if h["source"] == "Paper"), 16)
+        # No two jokes side by side.
+        funny = [i for i, h in enumerate(got) if h["source"] != "Paper"]
+        self.assertTrue(all(b - a > 1 for a, b in zip(funny, funny[1:])))
+
+    def test_the_briefing_keeps_its_twelve(self) -> None:
+        """The longer list is the screensaver's only."""
+        from homectl import dashboard
+        rows = [{"title": f"Story {i}"} for i in range(24)]
+        with mock.patch.object(dashboard, "_NEWS_ITEMS", rows), mock.patch.object(dashboard, "_NEWS_AT", time.time()):
+            self.assertEqual(len(dashboard.news()["items"]), 12)
+            self.assertEqual(len(dashboard.news(keep=dashboard.NEWS_POOL)["items"]), 24)
 
     def test_no_debug_hook_is_left_in(self) -> None:
         self.assertNotIn("window.__side", self.saver)

@@ -20,6 +20,7 @@
   The words are a film's title card: crisp white grotesque (Archivo) on the
   empty sky. The time is the title, with the day over it. The story is a
   credit at the left, and the weather and the song are credits at the right.
+  The next four days are one more credit there, under the low.
 
   To look at it: ?gust=3 sends a gust at 3 seconds, ?shadow=2 a cloud
   shadow at 2 seconds, ?birds=2 birds at 2 seconds.
@@ -52,10 +53,13 @@
 .fp-credits .fp-cap{text-align:right;font-size:12px;opacity:.86}
 .fp-credits b{font-size:20px;font-weight:400;line-height:1.1;white-space:nowrap;max-width:460px;overflow:hidden;text-overflow:ellipsis}
 .fp-credits b i{font-style:normal;opacity:.78}
+/* The next days: one credit, the days side by side. */
+.fp-credits .fp-days{display:flex;gap:22px;max-width:none;overflow:visible}
+.fp-days i{margin-right:7px}
 .fp-credits [hidden]{display:none}
 .fr-home .fp-words{display:none}
 </style></head><body>
-<script src="frame.js" data-id="90-flower-plain" data-name="Flower plain"></script>
+<script src="frame.js" data-id="90-flower-plain" data-name="Flower plain" data-for-you="right,bottom left,bottom"></script>
 <script>
 (() => {
   const el = Frame.el, q = new URLSearchParams(location.search);
@@ -214,8 +218,9 @@ void main(){
   time.dataset.clock = '';
   const src = el('div', 'fp-cap'), headline = el('div', 'fp-headline'), story = el('div', 'fp-story', src, headline);
   const row = (role) => { const r = el('div', 'fp-cap', role), v = el('b'); return [r, v]; };
-  const [wxR, wxV] = row('Weather'), [lowR, lowV] = row('Low'), [musR, musV] = row('Music'), [placeR, placeV] = row('Place');
-  const credits = el('div', 'fp-credits', wxR, wxV, lowR, lowV, musR, musV, placeR, placeV);
+  const [wxR, wxV] = row('Weather'), [lowR, lowV] = row('Low'), [dayR, dayV] = row('Forecast'), [musR, musV] = row('Music'), [placeR, placeV] = row('Place');
+  dayV.className = 'fp-days';
+  const credits = el('div', 'fp-credits', wxR, wxV, lowR, lowV, dayR, dayV, musR, musV, placeR, placeV);
   Frame.scene.append(el('div', 'fp-words', el('div', 'fp-title', date, time), story, credits));
   story.hidden = true;
 
@@ -234,6 +239,9 @@ void main(){
       wxR.hidden = wxV.hidden = !wxV.textContent;
       lowV.textContent = low === null ? '' : low + '°';
       lowR.hidden = lowV.hidden = low === null;
+      const days = Frame.days();
+      dayV.replaceChildren(...days.map(d => el('span', '', el('i', '', d.name), d.high + '°')));
+      dayR.hidden = dayV.hidden = !days.length;
       placeV.textContent = w.where || 'West LA';
       breeze = clamp(.7 + (Number(w.wind) || 0) / 14, .7, 2.2);
     }

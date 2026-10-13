@@ -107,6 +107,18 @@
 .jsb-wx-orb.moon{background:radial-gradient(circle at 38% 34%,#fffce1,#e7dedf 55%,#bdb5b8);box-shadow:0 0 30px rgb(255 236 200 / .35)}
 .jsb-wx-temp{margin-top:auto;font-size:92px;line-height:.95;letter-spacing:-.06em}
 .jsb-wx-line{margin-top:6px;font-size:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* The weather card: now at the left, the next four days at the right. With
+   no days to show it is the small card it always was. */
+.jsb-wx-now{flex:1;min-width:0;display:flex;flex-direction:column}
+.jsb-wx-days{display:none}
+.jsb-c-weather.has-days{flex-basis:560px;width:560px;flex-direction:row;gap:22px}
+.jsb-c-weather.has-days .jsb-wx-now{flex:0 0 232px}
+.jsb-c-weather.has-days .jsb-wx-orb{right:auto;left:204px}
+.jsb-c-weather.has-days .jsb-wx-days{flex:1;display:grid;grid-template-columns:repeat(4,1fr);padding-left:20px;border-left:1px solid rgb(255 252 225 / .12)}
+.jsb-wx-day{display:flex;flex-direction:column;align-items:center;justify-content:space-between;font-variant-numeric:tabular-nums}
+.jsb-wx-name{font-size:17px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.jsb-wx-high{font-size:27px;letter-spacing:-.02em}
+.jsb-wx-low{font-size:21px;color:var(--muted)}
 
 /* now playing */
 .jsb-c-music{flex-direction:row;gap:22px;padding:24px}
@@ -134,13 +146,12 @@
 .jsb-news-title{font-size:23px;line-height:1.15;letter-spacing:-.015em;text-wrap:pretty;
   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;text-shadow:0 1px 10px rgb(0 0 0 / .5)}
 
-/* The side panels, at the top right: the forecast for the next days, and
-   "For you" (what Jarvis would say unasked). They show over a scene of ours
-   and over a theme alike, and go with the cards on Down. No blur: two
-   panels this size over a theme that moves would be blurred again on every
-   picture, the kind of load that made the bedroom TV lag. A denser tint
-   stands in for the frost. */
-.jsb-side{position:absolute;right:96px;top:72px;width:516px;display:flex;flex-direction:column;gap:20px;
+/* The side panel, at the top right: "For you" (what Jarvis would say
+   unasked). It shows over a scene of ours and over a theme alike, and goes
+   with the cards on Down. No blur: a panel this size over a theme that
+   moves would be blurred again on every picture, the kind of load that
+   made the bedroom TV lag. A denser tint stands in for the frost. */
+.jsb-side{position:absolute;right:96px;top:72px;width:460px;display:flex;flex-direction:column;gap:20px;
   transition:opacity .4s cubic-bezier(.2,.8,.2,1),transform .45s cubic-bezier(.2,.8,.2,1)}
 .jsb.bare .jsb-side{opacity:0;transform:translateX(28px);transition-duration:.25s,.3s}
 /* A theme that has just opened: the panels wait out of sight until its
@@ -155,23 +166,6 @@
 .jsb-ic.snow path:last-child{stroke-width:2.6}
 /* the photo's credit steps down out of the panels' way */
 .jsb.has-side .jsb-credit{top:auto;bottom:32px}
-
-/* the forecast */
-.jsb-fc-head{display:flex;align-items:center;gap:18px}
-.jsb-fc-icon{display:flex}
-.jsb-fc-icon .jsb-ic{width:68px;height:68px;stroke-width:1.4}
-.jsb-fc-temp{font-size:84px;line-height:.95;letter-spacing:-.06em}
-.jsb-fc-words{margin-left:auto;display:flex;flex-direction:column;gap:6px;min-width:0;text-align:right}
-.jsb-fc-sky{font-size:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.jsb-fc-range{font-size:21px;color:var(--muted);white-space:pre}
-.jsb-fc-days{margin-top:14px;display:flex;flex-direction:column}
-.jsb-fc-day{display:grid;grid-template-columns:70px 30px 56px 50px 1fr 50px;align-items:center;column-gap:12px;height:42px;
-  border-top:1px solid rgb(255 252 225 / .08);font-size:23px}
-.jsb-fc-rain{font-size:18px;color:#8fc4ff}
-.jsb-fc-low{text-align:right;color:var(--muted)}
-.jsb-fc-high{text-align:right}
-.jsb-fc-bar{position:relative;height:6px;border-radius:3px;background:rgb(255 252 225 / .12)}
-.jsb-fc-bar i{position:absolute;top:0;bottom:0;border-radius:3px}
 
 /* for you */
 .jsb-fy-rows{margin-top:14px;display:flex;flex-direction:column}
@@ -190,14 +184,6 @@
 .jsb-fy-body{font-size:19px;line-height:1.26;color:var(--muted);text-wrap:pretty;
   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 
-/* news: the stories after the one on the card */
-.jsb-nw-rows{margin-top:14px;display:flex;flex-direction:column}
-.jsb-nw-row{display:flex;flex-direction:column;gap:5px;padding:9px 0;border-top:1px solid rgb(255 252 225 / .08)}
-.jsb-nw-row:first-child{border-top:0;padding-top:0}
-.jsb-nw-row:last-child{padding-bottom:0}
-.jsb-nw-src{color:#f07a52;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.jsb-nw-title{font-size:21px;line-height:1.18;letter-spacing:-.015em;text-wrap:pretty;
-  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 
 /* which scene, and night */
 .jsb-pager{position:absolute;left:0;right:0;bottom:26px;display:flex;justify-content:center;gap:10px}

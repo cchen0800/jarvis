@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 
 ROOM = "living room"
-PHOTO_STORIES = 5      # the screensaver's stories: three real, two Onion
+PHOTO_STORIES = 19     # the screensaver's stories: sixteen real, three Onion (server.py)
 PHOTO_MAX = 30000      # the P3 reads at most 32 KB from this script
 LOOK = re.compile(r"[a-z0-9_]{1,40}")
 NAMES = frozenset(("Living room lamp", "living room TV light", "Living room ikea lamp"))

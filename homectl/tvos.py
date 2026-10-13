@@ -226,7 +226,7 @@ def _byline(title: str) -> str:
 
 def standby_headlines(items, onion=(), hosts=(), count: int = 3, jokes: int = 2) -> list[dict]:
     """The screensaver's stories: the newest `count` real ones, with `jokes`
-    Onion stories slipped in between them under a serious paper's name.
+    Onion stories spread among them under a serious paper's name.
     A picture rides along only from one of `hosts` (the room's photo route
     fetches nothing else)."""
     def row(r, source):
@@ -240,9 +240,12 @@ def standby_headlines(items, onion=(), hosts=(), count: int = 3, jokes: int = 2)
     clean = lambda rows: [r for r in rows or [] if isinstance(r, dict) and str(r.get("title") or "").strip()]
     real = sorted(clean(items), key=lambda r: -(r.get("published_at") or 0))[:count]
     out = [row(r, str(r.get("source") or "News")) for r in real]
-    for i, r in enumerate(clean(onion)[:jokes]):
+    funny = clean(onion)[:jokes]
+    # Second in the list, then evenly on: never two jokes side by side.
+    gap = max(2, (len(out) + len(funny)) // max(1, len(funny)))
+    for i, r in enumerate(funny):
         title = str(r["title"]).strip()
-        out.insert(min(len(out), 1 + i * 2), row(r, _byline(title)))
+        out.insert(min(len(out), 1 + i * gap), row(r, _byline(title)))
     return out
 
 

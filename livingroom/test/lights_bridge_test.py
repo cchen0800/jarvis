@@ -222,11 +222,12 @@ class ScopedBridge(unittest.TestCase):
         self.assertNotIn("private", json.dumps(result))
 
     def test_a_photo_is_asked_for_by_number_only(self):
-        for body in ({"action": "photo"}, {"action": "photo", "index": "0"}, {"action": "photo", "index": 9},
+        for body in ({"action": "photo"}, {"action": "photo", "index": "0"}, {"action": "photo", "index": 19},
                      {"action": "photo", "index": 0, "src": "https://evil.example"}, {"action": "photo", "index": True}):
             with self.assertRaises(ValueError, msg=body):
                 bridge.validate(body)
-        self.assertIsNone(bridge.validate({"action": "photo", "index": 4}))
+        # Nineteen stories turn over on the screensaver: sixteen real, three jokes.
+        self.assertIsNone(bridge.validate({"action": "photo", "index": 18}))
 
     def test_a_photo_crosses_small_enough_for_the_p3(self):
         import shutil

@@ -8,7 +8,7 @@
 :root{--city-accent:#57e6c1}
 </style>
 </head><body>
-<script src="frame.js" data-id="79-high-window" data-name="High window"></script>
+<script src="frame.js" data-id="79-high-window" data-name="High window" data-for-you="left,bottom right,top"></script>
 <script src="city.js"></script>
 <script>
 // A room high above a crowded sunlit city, from the picture Chris sent on 2026-10-06.
@@ -16,9 +16,11 @@
 // whole city, an airship now and then, a flock of birds, sun glints on the roofs, steam from
 // three roofs, two lights on the spires, and dust in the sun on the sill.
 // The news: the green terminal on the left wall. A line wipes the old story and the new one
-// is typed. The city's big roof screen is the clock, the screen on the round building shows
-// the story's photo, the tall one beside it the weather, and the pink screen far down the
-// street shows the song's cover while a song plays.
+// is typed. The city's big roof screen is the clock, with the date and the temperature now
+// under the time. The screen on the round building shows the story's photo, the tall one
+// beside it the next four days, and the pink screen far down the street shows the song's
+// cover while a song plays.
+// "For you" stands at the bottom left, over the shelf under the terminal.
 // The weather falls over the city. The two teal lights on the walls are the room's lights.
 // Up on the remote looks closer at seven places.
 City({
@@ -51,7 +53,7 @@ City({
   dust: [1100, 880, 1750, 1070, 14],
   lamps: [{at: [1887, 997], r: 30}, {at: [407, 640], r: 44}],
   places: [
-    {name: 'The Circus', role: 'news', at: [1010, 768], zoom: 2.4},
+    {name: 'The Circus', role: 'news', at: [1010, 776], zoom: 2.4},
     {name: 'Clock Roof', role: 'weather', at: [1570, 545], zoom: 2.3},
     {name: 'Pink Row', role: 'song', at: [664, 582], zoom: 2.6},
     {name: 'The Avenue', role: 'view', at: [760, 830], zoom: 2.2, text: 'Rush hour, all day'},

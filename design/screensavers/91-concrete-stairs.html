@@ -27,7 +27,8 @@
   The words are a Japanese summer film poster: the time is the title, bold
   and white on the blue (Zen Kaku Gothic New), the date runs down the right
   edge in Japanese, the weekday in hiragana as 75 has it (Shippori Mincho),
-  and the weather is one short line. The story is the poster's tagline at
+  and the weather is one short line. The next four days are two short lines
+  under it, at the right, clear of the cloud. The story is the poster's tagline at
   the foot, over the dark stairs, and the song is its theme song (主題歌).
 
   To look at it: ?jet=2 sends a jet at 2 seconds.
@@ -47,6 +48,11 @@
 .cs-wx{margin-top:4px;font-size:27px;font-weight:700;letter-spacing:.02em;line-height:1.2}
 .cs-wx span{font-weight:500;opacity:.86}
 .cs-wx em{font-style:normal;font-family:"Shippori Mincho B1",serif;font-weight:800;margin-right:14px}
+/* The next days, two to a line: the cloud grows up under the left of the weather line. */
+.cs-days{display:inline-grid;grid-template-columns:auto auto;column-gap:30px;justify-items:end;margin-top:10px;
+  font-size:25px;font-weight:700;letter-spacing:.02em;line-height:1.32}
+.cs-days span{font-weight:500;opacity:.86}
+.cs-days[hidden]{display:none}
 /* The date runs down the right edge, the way a poster's vertical line does. */
 .cs-date{position:absolute;right:66px;top:40px;writing-mode:vertical-rl;text-orientation:upright;
   font-family:"Shippori Mincho B1",serif;font-weight:800;font-size:28px;letter-spacing:.12em;line-height:1;white-space:nowrap}
@@ -63,7 +69,7 @@
 .cs-song em{font-style:normal;font-family:"Shippori Mincho B1",serif;font-weight:800;margin-right:12px}
 .fr-home .cs-words{display:none}
 </style></head><body>
-<script src="frame.js" data-id="91-concrete-stairs" data-name="Summer stairs"></script>
+<script src="frame.js" data-id="91-concrete-stairs" data-name="Summer stairs" data-for-you="left,bottom left,mid"></script>
 <script>
 (() => {
   const el = Frame.el, q = new URLSearchParams(location.search);
@@ -227,8 +233,8 @@ void main(){
   const WEEKDAY = ['にちようび', 'げつようび', 'かようび', 'すいようび', 'もくようび', 'きんようび', 'どようび'];
   const SKY_JP = {clear: '晴れ', cloud: 'くもり', rain: '雨', snow: '雪', fog: '霧', storm: '雷雨'};
   const SKY_EN = {clear: 'Clear', cloud: 'Cloudy', rain: 'Rain', snow: 'Snow', fog: 'Fog', storm: 'Storms'};
-  const hm = el('span', 'cs-hm'), ap = el('span', 'cs-ap'), wx = el('div', 'cs-wx');
-  const time = el('div', 'cs-time', el('div', '', hm, ap), wx);
+  const hm = el('span', 'cs-hm'), ap = el('span', 'cs-ap'), wx = el('div', 'cs-wx'), ahead = el('div', 'cs-days');
+  const time = el('div', 'cs-time', el('div', '', hm, ap), wx, ahead);
   hm.dataset.clock = '';
   const md = el('b'), wd = el('span'), date = el('div', 'cs-date', md, wd);
   date.dataset.date = '';
@@ -254,6 +260,9 @@ void main(){
       const word = sky.length <= 15 ? sky : SKY_EN[kind];
       wx.replaceChildren(...[jp ? el('em', '', jp) : '', [word, temp === null ? '' : temp + '°'].filter(Boolean).join(', '),
         low === null ? '' : el('span', '', '  /  low ' + low + '°')].filter(Boolean));
+      const days = Frame.days();
+      ahead.replaceChildren(...days.map(d => el('div', '', el('span', '', d.name + ' '), d.high + '°')));
+      ahead.hidden = !days.length;
     }
     if (changed.has('music')) {
       const m = data.music, on = !!(m && m.track);

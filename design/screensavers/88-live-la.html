@@ -38,9 +38,22 @@
   font:700 24px/40px var(--ui-font);text-align:center;letter-spacing:-.01em}
 .ll-place{font-size:28px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ll-src{padding:0 22px 18px;font-size:15px;color:var(--muted);letter-spacing:.02em}
+/* The weather card holds the days to come as well: today at the left, a
+   thin rule, then one row for each day (its name, its sky, its high). The
+   card is wider for them, and its right edge ends the row under the camera
+   card's. With no forecast it is the frame's own card again. */
+.fr-c-weather.ll-wx{width:516px;display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto 1fr;column-gap:22px}
+.ll-wx .fr-wx-line{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ll-days{grid-column:2;grid-row:1 / 4;display:none;flex-direction:column;justify-content:space-between;
+  padding:2px 0 2px 22px;border-left:1px solid var(--card-line);font-size:22px}
+.ll-wx .ll-days{display:flex}
+.ll-day{display:grid;grid-template-columns:50px 26px 46px;column-gap:12px;align-items:center}
+.ll-day .n{color:var(--muted)}
+.ll-day .fr-ic{width:26px;height:26px;color:var(--muted)}
+.ll-day .h{text-align:right;font-variant-numeric:tabular-nums}
 </style>
 </head><body>
-<script src="frame.js" data-id="88-live-la" data-name="Live LA"></script>
+<script src="frame.js" data-id="88-live-la" data-name="Live LA" data-for-you="left,mid"></script>
 <script>
 /*
   Live LA. The backdrop is the real satellite picture of Southern California,
@@ -63,6 +76,7 @@
 
   The map moves a few pixels as one piece, so no bright pixel stands still.
   The clock and the weather, song, lights and news cards are the frame's own.
+  This page adds the next four days to the weather card.
   Only pictures come from outside: the TV's page allows https pictures and
   nothing else (no video, no fetch), and that is all this needs.
 */
@@ -151,6 +165,21 @@
   map.append(...sats, dots, card);
   Frame.scene.append(map);
   Frame.fps = 30;
+
+  // ---------------------------------------------------------------- the days
+  // The days to come stand in the frame's weather card, at the right of
+  // today. They are drawn again when the weather changes.
+  const wxCard = Frame.cards.querySelector('.fr-c-weather'), dayList = div('ll-days');
+  wxCard.append(dayList);
+  Frame.onData((d, changed) => {
+    if (!changed.has('weather')) return;
+    const days = Frame.days();
+    wxCard.classList.toggle('ll-wx', days.length > 0);
+    dayList.replaceChildren(...days.map(day => {
+      const n = div('n', day.name), h = div('h', day.high + '°');
+      return div('ll-day', n, Frame.dayIcon(day.kind), h);
+    }));
+  });
 
   let running = false, satAt = 0, sweptAt = 0;
 

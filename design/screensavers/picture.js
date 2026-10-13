@@ -85,13 +85,14 @@
   const ARRANGE = ['bl,bl,bl,br,bl', 'tl,tl,tl,br,bl', 'tr,tr,tr,bl,br', 'ml,ml,ml,ml,bl', 'mr,mr,mr,mr,br', 'tc,tc,tc,bc,bc',
     'bc,bc,bc,tc,tc', 'tl,tr,bl,br,bc', 'br,br,br,bl,tl', 'mc,mc,mc,bc,tc', 'bl,tl,tl,br,tr', 'tr,tr,br,bl,tl', 'tl,bl,bl,tr,br'];
   // About how much room a part takes in each look, [wide, high], and how
-  // far the look stands from the edge of the screen, [x, y].
+  // far the look stands from the edge of the screen, [x, y]. The weather
+  // is two rows: the weather now, and the next days under it.
   const ROOM = {
-    glass: {edge: [72, 72], time: [430, 150], date: [430, 54], weather: [430, 62], news: [520, 190], song: [430, 72]},
-    poster: {edge: [120, 104], time: [520, 140], date: [400, 96], weather: [520, 72], news: [440, 240], song: [400, 80]},
-    serif: {edge: [112, 96], time: [600, 190], date: [420, 50], weather: [420, 54], news: [560, 250], song: [420, 56]},
-    fine: {edge: [104, 92], time: [560, 180], date: [320, 44], weather: [320, 30], news: [480, 190], song: [360, 60]},
-    block: {edge: [100, 84], time: [620, 240], date: [460, 66], weather: [420, 40], news: [480, 200], song: [420, 60]},
+    glass: {edge: [72, 72], time: [430, 150], date: [430, 54], weather: [430, 100], news: [520, 190], song: [430, 72]},
+    poster: {edge: [120, 104], time: [520, 140], date: [400, 96], weather: [520, 114], news: [440, 240], song: [400, 80]},
+    serif: {edge: [112, 96], time: [600, 190], date: [420, 50], weather: [420, 98], news: [560, 250], song: [420, 56]},
+    fine: {edge: [104, 92], time: [560, 180], date: [320, 44], weather: [320, 118], news: [480, 190], song: [360, 60]},
+    block: {edge: [100, 84], time: [620, 240], date: [460, 66], weather: [420, 136], news: [480, 200], song: [420, 60]},
   };
   function hash(text) {
     let h = 2166136261;
@@ -318,6 +319,10 @@
       news: el('div', 'pic-p pic-story'), song: el('div', 'pic-p pic-track')};
     const src = el('div', 'src'), title = el('div', 'title');
     P.news.append(src, title);
+    // The weather part is two rows: the weather now, and the next days
+    // under it. The days are inside the part, so they go where it goes.
+    const now = el('div', 'pic-now'), ahead = el('div', 'pic-days');
+    P.weather.append(now, ahead);
     const ui = el('div', 'pic-ui pic-set');
     Frame.scene.append(ui);
     const map = PictureLayout.readMap(cfg.map), name = String(cfg.image || '').replace(/^.*\//, '');
@@ -392,11 +397,16 @@
       const look = layout.look, temp = Math.round(w.temp) + '°', sky = String(w.sky || ''), low = Number.isFinite(w.low) ? 'low ' + Math.round(w.low) + '°' : '';
       if (look === 'glass') {
         const s = Frame.sky(w), k = s.kind, name = k === 'storm' ? 'rain' : k === 'clear' ? (s.night ? 'moon' : 'sun') : k;
-        P.weather.innerHTML = '<svg viewBox="0 0 24 24">' + ICON[name] + '</svg>';
-        P.weather.append(el('b', '', temp), el('span', '', [sky, low].filter(Boolean).join(' · ')));
-      } else if (look === 'poster') P.weather.textContent = sky.toLowerCase() + ', ' + temp + '.';
-      else if (look === 'serif') P.weather.textContent = [sky + ', ' + temp, low].filter(Boolean).join(' · ');
-      else P.weather.replaceChildren(el('b', '', temp), ' ' + [sky, low].filter(Boolean).join(' · '));
+        now.innerHTML = '<svg viewBox="0 0 24 24">' + ICON[name] + '</svg>';
+        now.append(el('b', '', temp), el('span', '', [sky, low].filter(Boolean).join(' · ')));
+      } else if (look === 'poster') now.textContent = sky.toLowerCase() + ', ' + temp + '.';
+      else if (look === 'serif') now.textContent = [sky + ', ' + temp, low].filter(Boolean).join(' · ');
+      else now.replaceChildren(el('b', '', temp), ' ' + [sky, low].filter(Boolean).join(' · '));
+      // The next days: each one its name and its high. picture.css sets
+      // them in each look's own type. No forecast yet, no row.
+      const days = Frame.days();
+      ahead.hidden = !days.length;
+      ahead.replaceChildren(...days.map(d => el('span', 'd', el('i', '', d.name), el('b', '', d.high + '°'))));
     }
     function fillSong(m) {
       const on = Boolean(m && m.track);

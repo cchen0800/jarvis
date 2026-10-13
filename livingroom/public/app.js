@@ -1747,7 +1747,7 @@
           break;
         }
       }
-      while (storyPhotos.size > 20)
+      while (storyPhotos.size > 40)
         storyPhotos.delete(storyPhotos.keys().next().value);
       updateSaverData();
     } finally {

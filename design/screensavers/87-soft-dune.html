@@ -11,8 +11,9 @@
   the grains at its edge glitter as the edge moves through them. Nothing
   is a film, and it never comes back to the same picture.
 
-  The time is in the dark sky at the left and the news is in the dark sky
-  at the right, set straight on the picture.
+  The time is in the dark sky at the left, with the date and the weather
+  under it, then the next four days. The news is in the dark sky at the
+  right, set straight on the picture.
 
   The remote: Up takes hold. Then Left and Right change the colours (the
   TV remembers), OK sends a slow wave through it, Down or Back lets go.
@@ -26,6 +27,8 @@
 .sd-hm{font:200 168px/.95 "Geist",sans-serif;letter-spacing:-.055em;font-variant-numeric:tabular-nums}
 .sd-ap{font:500 24px/1 "Geist",sans-serif;letter-spacing:.16em;margin-left:16px;color:var(--hot)}
 .sd-date{margin-top:10px;font:400 25px/1.3 "Geist",sans-serif;color:var(--muted)}
+.sd-days{font:400 25px/1.3 "Geist",sans-serif;color:var(--muted)}
+.sd-days:empty{display:none}
 .sd-news{position:absolute;right:92px;top:78px;width:540px;text-align:right;color:var(--ink);transition:opacity .7s,filter .7s}
 .sd-news.out{opacity:0;filter:blur(8px)}
 .sd-src{font:600 15px/1.2 "Geist",sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--hot)}
@@ -38,12 +41,13 @@
   font:600 20px/1 "Geist",sans-serif;color:#1c3a4f}
 .sd-hud.on{opacity:1}
 .sd-hud span{background:rgb(255 255 255 / .88);border-radius:99px;padding:11px 18px}
-.sd-hint{position:absolute;right:60px;bottom:48px;font:600 19px/1 "Geist",sans-serif;color:#1c3a4f;background:rgb(255 255 255 / .85);
+/* The hint stands where the keys will: the bottom right is for the TV's "For you". */
+.sd-hint{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);font:600 19px/1 "Geist",sans-serif;color:#1c3a4f;background:rgb(255 255 255 / .85);
   border-radius:99px;padding:10px 16px;opacity:0;transition:opacity .8s}
 .sd-hint.on{opacity:1}
 .fr-home .sd-hud,.fr-home .sd-hint,.fr-bare .sd-hint{display:none}
 </style></head><body>
-<script src="frame.js" data-id="87-soft-dune" data-name="Soft dune"></script>
+<script src="frame.js" data-id="87-soft-dune" data-name="Soft dune" data-for-you="right,bottom"></script>
 <script>
 (() => {
   const el = Frame.el, q = new URLSearchParams(location.search);
@@ -66,10 +70,10 @@
 
   const cv = el('canvas');
   cv.width = 1920; cv.height = 1080;
-  const hm = el('span', 'sd-hm'), ap = el('span', 'sd-ap'), date = el('div', 'sd-date');
+  const hm = el('span', 'sd-hm'), ap = el('span', 'sd-ap'), date = el('div', 'sd-date'), days = el('div', 'sd-days');
   const src = el('div', 'sd-src'), title = el('div', 'sd-title'), song = el('div', 'sd-song');
   const news = el('div', 'sd-news', src, title, song);
-  Frame.scene.append(cv, el('div', 'sd-time', el('div', '', hm, ap), date), news);
+  Frame.scene.append(cv, el('div', 'sd-time', el('div', '', hm, ap), date, days), news);
   const hud = el('div', 'sd-hud'), hint = el('div', 'sd-hint', '▲  Change the colours');
   Frame.overlay.append(hud, hint);
 
@@ -174,7 +178,7 @@
   });
   let story = null, swap = 0, now = 0, waveAt = -99;
   Frame.onData((data, changed) => {
-    if (changed.has('weather')) { wx = data.weather; words(); }
+    if (changed.has('weather')) { wx = data.weather; words(); days.textContent = Frame.daysLine({sep: '  ·  '}); }
     if (changed.has('music')) song.textContent = data.music && data.music.track ? '♪  ' + data.music.track + (data.music.artist ? ' · ' + data.music.artist : '') : '';
     if (changed.has('headline')) {
       const hl = data.headline && data.headline.title ? data.headline : null, key = hl ? hl.title : '';

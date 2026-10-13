@@ -8,7 +8,7 @@
 :root{--city-accent:#ff7a59}
 </style>
 </head><body>
-<script src="frame.js" data-id="81-harbour-shop" data-name="Harbour shop"></script>
+<script src="frame.js" data-id="81-harbour-shop" data-name="Harbour shop" data-for-you="right,bottom right,top"></script>
 <script src="city.js"></script>
 <script>
 // A boat repair shop on the harbour, on a bright morning. The third of the five cities made
@@ -18,8 +18,11 @@
 // an airship cross the sky, the lighthouse turns its lamp, the kettle steams.
 // The news: the sheet of paper that hangs out of the teleprinter on the left wall. The old
 // sheet runs down and out, and the new one comes out of the machine a line at a time, with
-// the time printed at its head and the story's age stamped in red. The big screen on the
-// quay shows the story's photo, the tall narrow one beside it the weather.
+// the time printed at its head and the story's age stamped in red. The weather is on the
+// sheet too: the temperature now beside the date, and the next four days typed under it
+// (days: 'board'). The big screen on the quay shows the story's photo. The tall narrow one
+// beside it is too small for numbers, so it shows the sign of the sky alone.
+// "For you" stands at the bottom right, over the bench with the kettle.
 // The weather falls over the bay. The round teal light on the right wall is the room's
 // light. Up on the remote looks closer.
 City({
@@ -28,6 +31,7 @@ City({
   haze: '214,232,244',
   window: [[545, 172], [1200, 196], [1840, 214], [1880, 260], [1850, 440], [1800, 600], [1735, 640], [1735, 760], [1785, 780], [1778, 822],
     [450, 832], [440, 760], [410, 600], [396, 500], [400, 260], [470, 200]],
+  days: 'board',
   board: {kind: 'paper', quad: [[100, 372], [382, 366], [403, 872], [143, 905]]},
   screens: [
     {show: 'news', quad: [[1506, 468], [1680, 477], [1676, 668], [1506, 608]], haze: .06},

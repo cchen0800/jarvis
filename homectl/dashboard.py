@@ -55,6 +55,9 @@ NEWS_FEEDS = (
 # because the page caps the picture anyway.
 NEWS_IMAGE_MIN_W = 480
 NEWS_KEEP = 12
+# The TV's screensaver turns its stories over one at a time, so it takes a
+# longer list: every story the four feeds gave (six each).
+NEWS_POOL = 24
 MRSS = {"media": "http://search.yahoo.com/mrss/"}
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
       "(KHTML, like Gecko) Version/17.0 Safari/605.1.15")
@@ -181,12 +184,13 @@ def _fetch_feed(topic: str, source: str, url: str) -> list[dict]:
     return out
 
 
-def news(force: bool = False) -> dict:
+def news(force: bool = False, keep: int = NEWS_KEEP) -> dict:
+    """The briefing's stories: the first `keep` of the list."""
     global _NEWS_AT, _NEWS_ITEMS
     now = time.time()
     with _NEWS_LOCK:
         if _NEWS_ITEMS and not force and now - _NEWS_AT < NEWS_TTL_S:
-            return {"items": list(_NEWS_ITEMS), "updated_at": _NEWS_AT}
+            return {"items": list(_NEWS_ITEMS[:keep]), "updated_at": _NEWS_AT}
 
     batches: list[list[dict]] = []
     with ThreadPoolExecutor(max_workers=len(NEWS_FEEDS)) as pool:
@@ -210,15 +214,15 @@ def news(force: bool = False) -> dict:
                 continue
             seen.add(key)
             items.append(row)
-            if len(items) == NEWS_KEEP:
+            if len(items) == NEWS_POOL:
                 break
-        if len(items) == NEWS_KEEP:
+        if len(items) == NEWS_POOL:
             break
 
     with _NEWS_LOCK:
         if items:
             _NEWS_ITEMS, _NEWS_AT = items, now
-        return {"items": list(_NEWS_ITEMS), "updated_at": _NEWS_AT,
+        return {"items": list(_NEWS_ITEMS[:keep]), "updated_at": _NEWS_AT,
                 "stale": not bool(items)}
 
 

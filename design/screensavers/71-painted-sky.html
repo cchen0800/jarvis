@@ -33,9 +33,12 @@
 .ps-orb.play{animation:ps-spin 6s linear infinite}
 @keyframes ps-spin{to{transform:rotate(360deg)}}
 
-/* The feed: story cards stacked down the right, frosted. A new one drops
-   in at the top and the rest shift down; the last one goes. */
-.ps-feed{position:absolute;right:72px;top:150px;width:560px;display:flex;flex-direction:column;gap:18px}
+/* The feed: two story cards at the top right, frosted: the story of the
+   moment and the one before it. A new one drops in at the top, the old one
+   steps down and the last one goes. It starts level with the clock and
+   ends above the middle, so the foot of the right side stays open sky
+   (the TV's "For you" panel stands there). */
+.ps-feed{position:absolute;right:72px;top:64px;width:560px;display:flex;flex-direction:column;gap:18px}
 .ps-card{position:relative;border-radius:26px;padding:22px 26px 24px;background:rgb(244 241 234 / .62);
   border:1px solid rgb(255 255 255 / .55);box-shadow:0 18px 50px rgb(20 30 40 / .18);color:#1d2430;overflow:hidden}
 .ps-card.old{opacity:.78}
@@ -46,19 +49,25 @@
 .ps-card .pic{margin:16px -26px -24px;height:200px;background:center/cover;display:none}
 .ps-card.lead .pic.has{display:block}
 .ps-card .ago{margin-left:auto;letter-spacing:0;text-transform:none;font-size:14px}
-/* The island at the bottom: the song, and the weather in words. */
+/* The island at the bottom: the song, the weather in words, and the days
+   to come after it (a day's name in the quiet tone, its sky, its high). */
 .ps-island{position:absolute;left:150px;bottom:64px;display:flex;align-items:center;gap:16px;padding:12px 22px 12px 12px;border-radius:999px;
   background:#0f1114;color:#f4f1ea;box-shadow:0 18px 50px rgb(0 0 0 / .25);font-size:18px}
 .ps-island .art{width:46px;height:46px;border-radius:50%;background:#2a2d33 center/cover}
-.ps-island .t{font-weight:600}.ps-island .a{color:rgb(244 241 234 / .6);margin-left:8px}
+.ps-island .t{font-weight:600;max-width:340px}.ps-island .a{color:rgb(244 241 234 / .6);margin-left:8px;max-width:220px}
+.ps-island .t,.ps-island .a{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ps-island .sep{width:1px;height:28px;background:rgb(244 241 234 / .18)}
-.ps-island .wx{color:rgb(244 241 234 / .85)}
+.ps-island .wx{color:rgb(244 241 234 / .85);white-space:nowrap}
+.ps-island .days{display:flex;align-items:center;gap:20px;white-space:nowrap}
+.ps-island .day{display:flex;align-items:center;gap:7px}
+.ps-island .day .n{color:rgb(244 241 234 / .6)}
+.ps-island .day .fr-ic{width:20px;height:20px;stroke-width:2;color:rgb(244 241 234 / .6)}
 .ps-island[hidden]{display:none}
 /* Under the TV's home screen only the picture and the stories stay: the
    home screen has its own clock and chips where the rail and island sit. */
 .fr-home .ps-rail,.fr-home .ps-island,.fr-home .ps-feed{display:none}
 </style></head><body>
-<script src="frame.js" data-id="71-painted-sky" data-name="Painted sky"></script>
+<script src="frame.js" data-id="71-painted-sky" data-name="Painted sky" data-for-you="right,bottom left,mid"></script>
 <script>
 // A painted sky, drawn in dithered pixels like an old print: two banks of
 // cloud drift across at their own speeds, lit by the real hour (pink at
@@ -66,9 +75,10 @@
 // real weather (a grey ceiling and streaks of rain, a low white fog, soft
 // snow, a clear night of stars). Down the left is a dark rail with one
 // glyph for each thing in the room: the weather, the song, each light, the
-// news. On the right the stories stand in a frosted stack: a new one drops
-// in at the top, the others step down, the oldest leaves. At the bottom,
-// a dark island holds the song and the weather in words.
+// news. At the top right two stories stand in a frosted stack: a new one
+// drops in at the top, the one before it steps down, the oldest leaves. At
+// the bottom, a dark island holds the song, the weather in words, and the
+// next four days after it.
 Frame.fps = 30;
 const W = 1920, H = 1080, LW = 480, LH = 270, SC = 4;      // the sky is drawn at a quarter size and shown pixel for pixel
 const scene = Frame.scene;
@@ -265,7 +275,7 @@ function card(h, lead) {
 }
 function renderFeed(animate) {
   const old = [...feed.children];
-  const next = seen.slice(0, 3).map((h, i) => card(h, i === 0));
+  const next = seen.slice(0, 2).map((h, i) => card(h, i === 0));
   if (!animate || !old.length || !feed.animate) { feed.replaceChildren(...next); return; }
   // The old lead shrinks into an old card; the new lead drops in from
   // above; the last card fades out.
@@ -287,6 +297,18 @@ function setMusic(m) {
   }
   const w = Frame.data.weather;
   if (w) { if (on) island.append(el('span', 'sep')); const wx = el('span', 'wx'); wx.textContent = Math.round(w.temp) + '° · ' + w.sky; island.append(wx); }
+  // The days to come follow today's weather in the same island. With no
+  // forecast they are left out, and so is their rule.
+  const days = Frame.days();
+  if (w && days.length) {
+    const row = el('span', 'days');
+    for (const d of days) {
+      const one = el('span', 'day'), name = el('span', 'n'), high = el('span');
+      name.textContent = d.name; high.textContent = d.high + '°';
+      one.append(name, Frame.dayIcon(d.kind), high); row.append(one);
+    }
+    island.append(el('span', 'sep'), row);
+  }
 }
 function setWeatherGlyph() {
   const k = Frame.sky(Frame.data.weather);
@@ -300,8 +322,16 @@ function setLights(list) {
 let first = true;
 Frame.onData((d, changed) => {
   if (changed.has('headline') && d.headline && d.headline.title) {
-    if (!seen.length || seen[0].title !== d.headline.title) { seen.unshift(d.headline); if (seen.length > 6) seen.pop(); renderFeed(!first); }
+    if (!seen.length || seen[0].title !== d.headline.title) {
+      // No story stands in the stack twice: one that comes round again
+      // leaves its old place. The frame's sample story is not news, so on
+      // a TV it goes when the room's first story comes.
+      for (let i = seen.length - 1; i >= 0; i--) if (seen[i].sample || seen[i].title === d.headline.title) seen.splice(i, 1);
+      seen.unshift(first && window.parent !== window ? {...d.headline, sample: true} : d.headline); if (seen.length > 6) seen.pop(); renderFeed(!first);
+    }
   }
+  // A room with no news: the sample story does not stay in its place.
+  if (changed.has('headline') && !(d.headline && d.headline.title) && seen.some(h => h.sample)) { seen.length = 0; renderFeed(false); }
   if (changed.has('weather')) { repaint(); setWeatherGlyph(); setMusic(d.music); }
   if (changed.has('music')) setMusic(d.music);
   if (changed.has('lights')) setLights(d.lights);

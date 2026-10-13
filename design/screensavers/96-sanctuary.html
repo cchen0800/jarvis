@@ -10,8 +10,13 @@
   into one huge white cloud, a giant thin serif word, a letter-spaced line
   under it, a thin line of links at the top and one frosted panel of facts.
 
-  Here the giant word is the time, the letter-spaced line is the weather,
-  the top line is the date and the room, and the panel is the room's facts.
+  Here the giant word is the time, the letter-spaced line is the weather
+  now (the sky, the wind and the heat, said once), the top line is the date
+  and the room, and the panel is what comes next and the room's facts: the
+  low, the next days as rows, the song and the lights.
+
+  The words stand down the left with the foot of that side left open, which
+  is where the TV's "For you" panel stands. The cloud is never covered.
 
   What moves (one shader draws the picture, pictures/sanctuary-*.png say
   where): the smoke climbs out of the chimney, the cloud and the thin high
@@ -44,23 +49,25 @@
   font-weight:400;font-size:15px;line-height:1;letter-spacing:.24em;border-bottom:1px solid var(--line)}
 
 /* The title: the time, giant and thin. */
-.sa-time{left:70px;top:218px;display:flex;align-items:flex-start;white-space:nowrap}
+.sa-time{left:70px;top:132px;display:flex;align-items:flex-start;white-space:nowrap}
 .sa-hm{font-family:var(--serif);font-stretch:62.5%;font-weight:200;font-size:356px;line-height:.8;letter-spacing:.05em;
   font-variant-numeric:lining-nums;text-transform:none;text-shadow:0 4px 60px rgb(30 70 110 / .16)}
 .sa-ap{font-weight:400;font-size:17px;letter-spacing:.3em;margin:14px 0 0 0;text-shadow:0 0 3px rgb(30 52 74 / .35),0 0 16px rgb(30 52 74 / .45)}
-.sa-say{left:80px;top:532px;max-width:1080px;font-weight:300;font-size:21px;line-height:1.55;letter-spacing:.28em}
+/* The line's end can lie on the bright cloud, so it has a closer shadow, and the heat is said first, over the blue. */
+.sa-say{left:80px;top:446px;max-width:1080px;font-weight:400;font-size:21px;line-height:1.55;letter-spacing:.24em;
+  text-shadow:0 0 2px rgb(24 44 64 / .6),0 0 7px rgb(24 44 64 / .45),0 0 18px rgb(24 44 64 / .5)}
 
 /* The story, set like the page's paragraph, and its source as the link. */
-.sa-news{left:80px;top:614px;width:500px;transition:opacity .7s,transform .7s}
+.sa-news{left:80px;top:516px;width:640px;transition:opacity .7s,transform .7s}
 .sa-news.out{opacity:0;transform:translateY(8px)}
-.sa-title{font-family:var(--serif);font-stretch:62.5%;font-weight:300;font-size:38px;line-height:1.13;letter-spacing:.01em;text-transform:none;
-  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 0 22px rgb(24 54 82 / .3)}
+.sa-title{font-family:var(--serif);font-stretch:62.5%;font-weight:300;font-size:36px;line-height:1.13;letter-spacing:.01em;text-transform:none;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 0 3px rgb(24 54 82 / .25),0 0 22px rgb(24 54 82 / .4)}
 .sa-from{display:flex;align-items:center;gap:22px;margin-top:22px;font-weight:400;font-size:14px;letter-spacing:.24em;white-space:nowrap}
 .sa-from span{padding-bottom:9px;border-bottom:1px solid var(--soft);overflow:hidden;text-overflow:ellipsis;max-width:520px}
 .sa-from svg{flex:none;width:34px;height:12px;margin-top:-8px}
 
-/* Where we are, at the foot on the dark hill. */
-.sa-here{left:76px;bottom:62px;display:grid;grid-template-columns:24px auto;column-gap:12px;row-gap:8px;align-items:center}
+/* Where we are, in the open sky under the end of the top line. */
+.sa-here{right:76px;top:98px;display:grid;grid-template-columns:24px auto;column-gap:12px;row-gap:8px;align-items:center}
 .sa-here svg{width:20px;height:24px}
 .sa-here b{font-weight:400;font-size:16px;letter-spacing:.24em}
 .sa-here small{grid-column:2;font-weight:300;font-size:13px;letter-spacing:.18em;color:var(--soft)}
@@ -78,11 +85,14 @@
 .sa-row b{font-weight:400;font-size:15px;letter-spacing:.09em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sa-row b i{display:block;font-style:normal;font-weight:300;font-size:13px;letter-spacing:.14em;color:var(--soft);margin-top:5px;overflow:hidden;text-overflow:ellipsis}
 .sa-row b.none{color:var(--soft)}
+/* A day to come: a lower row, its sky as the mark, its low set soft after its high. */
+.sa-row.day{min-height:40px;padding:4px 0}
+.sa-row.day b em{font-style:normal;font-weight:300;letter-spacing:.14em;color:var(--soft);margin-left:16px}
 .sa-dots{display:inline-flex;gap:6px;margin-left:12px;vertical-align:1px}
 .sa-dots em{width:7px;height:7px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1px rgb(255 255 255 / .55)}
 .sa-dots em.off{background:transparent}
 </style></head><body>
-<script src="frame.js" data-id="96-sanctuary" data-name="Sanctuary"></script>
+<script src="frame.js" data-id="96-sanctuary" data-name="Sanctuary" data-for-you="left,bottom"></script>
 <script>
 (() => {
   const el = Frame.el, q = new URLSearchParams(location.search);
@@ -246,26 +256,36 @@ void main() {
   const NS = 'http://www.w3.org/2000/svg';
   const icon = (d, box = '0 0 24 24') => { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', box); s.innerHTML = d; return s; };
   const ICON = {
-    temp: '<path d="M10 14.5V5a2 2 0 0 1 4 0v9.5a4 4 0 1 1-4 0z"/><path d="M12 9v7"/>',
     low: '<path d="M8 14.5V5a2 2 0 0 1 4 0v9.5a4 4 0 1 1-4 0z"/><path d="M10 12v4"/><path d="M18 6v9M15.5 12.5L18 15l2.5-2.5"/>',
-    moon: '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5 7.5 7.5 0 1 0 19 14.5z"/>',
     clear: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
     cloud: '<path d="M7 18h10.5a3.5 3.5 0 0 0 .4-7 5.5 5.5 0 0 0-10.6 1A3 3 0 0 0 7 18z"/>',
     rain: '<path d="M7 14.5h10.5a3.5 3.5 0 0 0 .4-7 5.5 5.5 0 0 0-10.6 1A3 3 0 0 0 7 14.5z"/><path d="M9 17.5l-1 3M13 17.5l-1 3M17 17.5l-1 3"/>',
     snow: '<path d="M7 14.5h10.5a3.5 3.5 0 0 0 .4-7 5.5 5.5 0 0 0-10.6 1A3 3 0 0 0 7 14.5z"/><path d="M9 18.5h.01M13 20.5h.01M17 18.5h.01"/>',
     fog: '<path d="M4 9h16M6 13h14M4 17h12"/>',
     storm: '<path d="M7 14.5h10.5a3.5 3.5 0 0 0 .4-7 5.5 5.5 0 0 0-10.6 1A3 3 0 0 0 7 14.5z"/><path d="M12.5 15.5l-2 3.5h3l-2 3.5"/>',
-    wind: '<path d="M3 9h11a3 3 0 1 0-3-3"/><path d="M3 13h15a3 3 0 1 1-3 3"/><path d="M3 17h7"/>',
     song: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
     lights: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
   };
   const row = (key, label) => {
-    const value = el('b'), mark = icon(ICON[key]);
+    const value = el('b'), mark = icon(ICON[key] || ICON.cloud);
     return {node: el('div', 'sa-row', mark, el('span', '', label), value), value, mark};
   };
-  const R = {temp: row('temp', 'Air temp'), low: row('low', 'Low'), sky: row('clear', 'Sky'), wind: row('wind', 'Wind'),
-    song: row('song', 'Now playing'), lights: row('lights', 'Lights')};
+  // The line under the time says the sky, the wind and the heat now, so the
+  // panel does not say them again: it has the low and the days to come.
+  const R = {low: row('low', 'Low'), song: row('song', 'Now playing'), lights: row('lights', 'Lights')};
   const panel = el('div', 'sa-panel', el('i', 'sa-glass'), el('i', 'sa-tint'), ...Object.values(R).map(r => r.node));
+  // The next days: a row each, after the low. No forecast, no rows.
+  let dayRows = [];
+  function fillDays() {
+    for (const n of dayRows) n.remove();
+    dayRows = Frame.days().map(d => {
+      const r = row(d.kind, d.name);
+      r.node.classList.add('day');
+      r.value.append(d.high + '°', el('em', '', d.low + '°'));
+      return r.node;
+    });
+    R.low.node.after(...dayRows);
+  }
 
   const dayName = el('span', ''), dayDate = el('span', ''), week = el('span', ''), season = el('span', ''), room = el('span', '');
   dayName.dataset.date = '';
@@ -314,8 +334,7 @@ void main() {
 
   const num = v => v != null && v !== '' && Number.isFinite(Number(v));
   const put = (r, text, extra) => { r.value.classList.toggle('none', !text); r.value.replaceChildren(text || '—', ...(extra ? [extra] : [])); };
-  const SKYWORD = {clear: 'Clear', cloud: 'Cloudy', rain: 'Rain', snow: 'Snow', fog: 'Fog', storm: 'Storm'};
-  // The weather said as the page's line: the sky, the wind, the heat.
+  // The weather said as the page's line: the heat, the sky, the wind.
   const isNight = () => { const h = new Date(nowMs()).getHours(); return h < 6 || h >= 18; };
   function line(w) {
     if (!w) return '';
@@ -324,7 +343,7 @@ void main() {
       fog: 'Fog in the valley', storm: 'A storm overhead'}[s.kind];
     const mph = num(w.wind) ? Number(w.wind) : null;
     const air = mph === null ? '' : mph < 3 ? 'still air' : mph < 13 ? 'a light breeze' : mph < 25 ? 'a strong wind' : 'a gale';
-    return sky + (air ? ' and ' + air : '') + (num(w.temp) ? ', ' + Math.round(w.temp) + '°.' : '.');
+    return (num(w.temp) ? Math.round(w.temp) + '°. ' : '') + sky + (air ? ' and ' + air : '') + '.';
   }
   let story = null, swap = 0;
   // The words that turn with the hour (a clear night, the moon) are said again each minute.
@@ -334,15 +353,10 @@ void main() {
     saidNight = isNight(); fillWeather(Frame.data.weather || null);
   });
   function fillWeather(w) {
-    const s = Frame.sky(w);
     saidNight = isNight();
     say.textContent = line(w);
-    put(R.temp, w && num(w.temp) ? Math.round(w.temp) + '°F' : '');
     put(R.low, w && num(w.low) ? Math.round(w.low) + '°F' : '');
-    const text = w && w.sky ? String(w.sky).trim() : '';
-    put(R.sky, text ? (text.length <= 16 ? text : SKYWORD[s.kind]) : '');
-    R.sky.mark.innerHTML = ICON[s.kind === 'clear' && isNight() ? 'moon' : s.kind] || ICON.cloud;
-    put(R.wind, w && num(w.wind) ? Math.round(w.wind) + ' mph' : '');
+    fillDays();
   }
   Frame.onData((d, changed) => {
     if (changed.has('weather')) fillWeather(d.weather || null);

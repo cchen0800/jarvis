@@ -20,7 +20,13 @@
   The words are the harbour's log, "marked up" as 77 is: black letters,
   the colour only in the marks. The time is set big, the date has a yellow
   marker over it, the log is a ruled table with the temperature circled in
-  red pen, and the news is a notice to mariners on a slip of paper.
+  red pen, and the news is a notice to mariners on a slip of paper. The
+  next days are the log's "Outlook" row, as a shipping forecast calls it.
+
+  The log ends above the hill's crest, so a new row means lower rows, never
+  a longer table. The TV's "For you" panel stands at the top right, on the
+  empty sky and the wooded hill: every other place has the lighthouse, the
+  town, the boats or the notice under it.
 */
 :root{--ink:#131313;--paper:#fff7ea;--red:#e4472b;--yellow:#f4b93a;--blue:#2f3770;
   --news:"Schibsted Grotesk","Geist","Helvetica Neue",Arial,sans-serif;--type:"DM Mono",ui-monospace,Menlo,Consolas,monospace}
@@ -48,10 +54,10 @@
   transform-origin:0 50%;font-weight:800;font-size:48px;line-height:60px;letter-spacing:-.02em;white-space:nowrap}
 
 /* The log: a ruled table, as a tide table is printed. */
-.ih-log{left:808px;top:40px;width:452px}
+.ih-log{left:808px;top:32px;width:500px}
 .ih-cap{display:flex;justify-content:space-between;align-items:baseline;padding-bottom:9px;border-bottom:4px solid var(--ink);
   font-family:var(--type);font-weight:500;font-size:21px;letter-spacing:.12em;text-transform:uppercase}
-.ih-row{display:grid;grid-template-columns:132px minmax(0,1fr);align-items:baseline;height:44px;padding-top:7px;border-bottom:1.5px solid var(--ink)}
+.ih-row{display:grid;grid-template-columns:132px minmax(0,1fr);align-items:baseline;height:37px;padding-top:3px;border-bottom:1.5px solid var(--ink)}
 .ih-row>span{font-family:var(--type);font-weight:500;font-size:18px;letter-spacing:.1em;text-transform:uppercase}
 .ih-row>b{display:flex;align-items:baseline;gap:14px;min-width:0;font-weight:800;font-size:30px;line-height:1;letter-spacing:-.01em;white-space:nowrap}
 .ih-row>b>em{font-style:normal;flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis}
@@ -59,6 +65,10 @@
 .ih-row small{flex:none;font-family:var(--type);font-weight:500;font-size:15px;letter-spacing:.07em;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis}
 .ih-row small.long{flex:0 1 auto;min-width:0}
 .ih-row>b>em.song+small.long{flex-shrink:4}
+/* The outlook: each day's name in the small type, its high in the heavy type. */
+.ih-row>b.days{gap:13px;font-size:27px}
+.ih-day{display:flex;align-items:baseline;gap:5px;flex:none}
+.ih-day em{font-style:normal}
 /* The red pen goes round the temperature. */
 .ih-deg{position:relative;flex:none;padding:0 10px}
 .ih-deg svg{position:absolute;left:-10px;top:-14px;width:calc(100% + 20px);height:calc(100% + 26px);overflow:visible}
@@ -73,7 +83,7 @@
 .ih-news b{display:block;max-height:162px;overflow:hidden;margin-top:14px;font-weight:800;font-size:45px;line-height:54px;letter-spacing:-.03em}
 .ih-news svg{position:absolute;left:20px;top:76px;bottom:30px;width:18px;height:calc(100% - 106px);overflow:visible}
 </style></head><body>
-<script src="frame.js" data-id="97-ink-harbour" data-name="Ink harbour"></script>
+<script src="frame.js" data-id="97-ink-harbour" data-name="Ink harbour" data-for-you="right,top"></script>
 <script>
 (() => {
   const el = Frame.el, q = new URLSearchParams(location.search);
@@ -489,7 +499,9 @@
   date.dataset.date = '';
   const no = el('span'), capDay = el('span');
   const row = label => { const name = el('span', '', label), value = el('b'); return {node: el('div', 'ih-row', name, value), name, value}; };
-  const R = {sky: row('Sky'), wind: row('Wind'), sun: row('Sunset'), ferry: row('Ferry'), radio: row('Radio')};
+  const R = {sky: row('Sky'), wind: row('Wind'), days: row('Outlook'), sun: row('Sunset'), ferry: row('Ferry'), radio: row('Radio')};
+  R.days.value.className = 'days';
+  R.days.node.hidden = true;
   const log = el('div', 'ih-log', el('div', 'ih-cap', el('span', '', 'Harbour log'), no), ...Object.values(R).map(r => r.node));
   const from = el('span'), when = el('span'), title = el('b');
   const mark = svg('0 0 18 100', `<path ${RED} stroke-width="5" d="M16 3 C9 2 6 4 6 9 C5 36 7 64 6 91 C6 96 9 98 16 97"/>`);
@@ -567,6 +579,10 @@
       R.sky.value.replaceChildren(...(kids.length ? kids : [em('—')]));
       R.wind.value.replaceChildren(...(bf >= 0 ? [em(Math.round(w.wind) + ' mph'), small('Force ' + bf + ' · ' + BEAUFORT[bf][2] + ' sea', true)] : [em('—')]));
       boatsOut = kind === 'storm' || force >= 8 ? 0 : force >= 6 ? 1 : 2;
+      // The next days, in one row. No forecast, no row.
+      const days = Frame.days();
+      R.days.node.hidden = !days.length;
+      R.days.value.replaceChildren(...days.map(d => el('span', 'ih-day', small(d.name), em(d.high + '°'))));
     }
     if (changed.has('music')) {
       const m = d.music;
