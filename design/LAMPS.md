@@ -167,7 +167,7 @@ the light lamps."
 | --- | --- | --- |
 | The local network, a strip | A colour for each piece, 20 times a second | The picture, smooth |
 | The local network, a bulb | A colour 10 times a second | The picture, smooth |
-| Matter (the lamp bulbs) | A colour with a fade every 1.2 to 2.5 seconds, timed to the bulb's own rhythm, the level once at the start | The picture, as one glide: the bulb moves a small step ten times a second by itself and never stands still |
+| Matter (the lamp bulbs) | A colour with a fade every 1.2 to 2.5 seconds, timed to the bulb's own rhythm, the level once at the start | The picture, in small steps: the bulb moves one step about nine times a second by itself and never stands still. The steps show (see "What is left to see") |
 | Govee's cloud only (the Arch lamp) | A colour about every 8 seconds | A slow drift |
 
 **What a lamp bulb does.** Measured on the six H600B on 2026-10-12, from the
@@ -244,11 +244,42 @@ had ended and the next one had not begun, for longer than 0.15 seconds:
 | 6, a second by the clock | 64 | 28 to 32 | 0.69 s | 10 s of 70 |
 | Timed to the wakes | 52 | 0 or 1 | 0.13 s (once 1.3 s, a lost command) | 0.1 to 0.4 s |
 
-**What is left to see.** The bulb draws a fade as about ten small steps a
-second, and a bulb knows only 254 hues. At 4× a step is one or two hues
-(two or three degrees of the colour wheel). That is the bulb's own limit
-over Matter. If it still shows, the next road is Bluetooth: the Govee app
-moves these bulbs in real time that way. It is not built.
+**What is left to see.** Chris, 2026-10-12, of the feed that keeps time
+with the bulb: "Still kind of rough. Lights are moving kind of jagged still
+... it just looks like the lights are flickering kind of." The log of that
+show was clean: a colour every 1.23 seconds on every bulb, and a bulb stood
+still 2 to 8 times in 9 minutes. So the timing is right, and what he sees is
+the bulb's own grain:
+
+- **The bulb's light has coarse steps.** It turns a Matter hue into whole
+  degrees (the hue times 360 over 255, rounded down) and a saturation into
+  whole percent. Govee's read of two bulbs showed it. So a bulb has 254 hues
+  and 100 saturations, and nothing between.
+- **One hue step is easy to see.** By a model of the eye (the distance
+  between two colours in OKLab), one hue step is 0.010 to 0.015 in every
+  strong colour but pure red and pure green. Two patches side by side look
+  different from about 0.02, and a sudden change in one light is easier to
+  see than that. Pale colours have steps about half as big. This is a
+  model: nobody has filmed a lamp yet.
+- **So no speed is smooth.** A slow show is a small jump one to four times
+  a second. A fast show is a step at every tick, 9 a second, which is the
+  flicker. A new way to send the same numbers cannot fix it.
+- **The picture is uneven too.** A row is mixed at a steady pace in red,
+  green and blue, and that is not a steady pace to the eye. In Ocean at 4x
+  a bulb drifts through the blues and then goes to pale aqua and back in
+  about two seconds. Not fixed yet: pace the row by the eye's distance.
+
+**Finer ways to send a colour, all closed (2026-10-12):**
+
+- **Colour as x and y** (Matter MoveToColor, 65,000 steps). The bulb says
+  it can, answers "ok", and its Matter numbers move. Its light does not
+  change: Govee's read stayed on the old colour for three bulbs and nine
+  colours.
+- **The 16-bit hue** (Matter "enhanced hue"). The bulb does not have it.
+- **A soft fade setting.** Govee's cloud knows none for this bulb
+  ("devices not support this instance").
+- **The local network.** The bulbs still do not answer Govee's scan. Only
+  the two strips and the light bar do.
 
 **The last fade is stopped before a bulb is given back.** A bulb in a show
 is always in a fade. When a show stops, the follower stops the fade
@@ -598,11 +629,26 @@ The simulated room has the six bulbs whether or not the Govee account does.
 - **Things to judge by eye** on the real lamps: each show's colours, the
   flow down the lamp, and whether the feed that keeps time with the bulb
   is smooth at the fast end.
-- **Bluetooth to the lamp bulbs.** Over Matter a bulb takes a command only
-  every 0.41 seconds and draws a fade in steps of a tenth of a second. The
-  Govee app moves the same bulbs in real time over Bluetooth. A small
-  Bluetooth sender near the lamps (the P3 is beside them) could feed them
-  20 colours a second. The bulb's Bluetooth commands are not yet known.
+- **Bluetooth to the lamp bulbs.** The one road left to a smooth lamp.
+  The Govee app moves these bulbs over Bluetooth. Found on 2026-10-12:
+  - The P3 hears all six bulbs. A bulb's Bluetooth name is `GVH600B` and
+    the last four characters of its Govee id plus 2 (id `...90:C4` is
+    `GVH600B90C6`).
+  - The P3 connects to a bulb in under 3 seconds, and the bulb offers
+    Govee's usual control channel (service `00010203-...-1910`, write to
+    `...2b11`, answers on `...2b10`).
+  - Govee's old plain commands (colour `33 05 0D`, `33 05 15 01`,
+    `33 05 02`, level `33 04`) are taken by the link, and the light does
+    not change. So this bulb most likely wants Govee's newer start-up
+    exchange, which scrambles the commands. Not tried yet.
+  - PowerShell on the P3 cannot hear a bulb's answers (it cannot subscribe
+    to them). The next step needs a small compiled program there, or
+    Python with `bleak`.
+  - A Mac refuses Bluetooth to a shell: over ssh on the Mini the radio
+    reads "not allowed", and on the laptop the program is stopped.
+  - Not known: whether the bulb draws a stream of colours smoothly. Ask
+    Chris to drag the colour wheel in the Govee app and say what he sees,
+    before any build.
 - **The Speed bar on the living room TV's Lamps menu.** It is on the phone
   only.
 - **A look costs about four cloud calls for each bulb** (a read, on, level,

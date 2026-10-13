@@ -272,6 +272,15 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   second by this machine's clock, was "jagged ... a much faster dun dun dun"
   (2026-10-12). Play a change on the real lamps from a copy before a push
   (`design/LAMPS.md`, "How fast a light can follow").
+- **A lamp bulb's colour has coarse steps, and Matter has no finer way.**
+  The bulb draws 254 hues and 100 saturations, about nine steps a second
+  in a fade, and each hue step shows. Chris, 2026-10-12, of the feed that
+  keeps time with the bulb: "jagged still ... flickering kind of". Do not
+  try again: a colour as x and y (the bulb answers "ok" and its light does
+  not change), the 16-bit hue (it has none), a soft fade setting in
+  Govee's cloud (none), the local network (no answer). Bluetooth from the
+  P3 is the road left, and Govee's old plain commands do not move the
+  light (`design/LAMPS.md`, "What is left to see" and "Not built").
 - **Never send a level or a white into a fade.** It is lost, and the bulb
   still answers "ok". Stop the fade first (`matter.stop_colour`), wait
   `matter.GAP_S`, then send. `lights.apply` does this for a bulb in a show
