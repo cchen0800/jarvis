@@ -22,11 +22,17 @@ How fast each light can follow:
 - A strip on the local network takes a colour per piece twenty times a second
   (homectl/strip.py, the "razer" stream).
 - A bulb on the local network takes ten colours a second.
-- A bulb paired over Matter (homectl/matter.py) takes a command only when
-  its Wi-Fi wakes, every 0.41 s. It is sent a colour with a fade every
-  1.2 to 2.5 s, timed to a wake, and glides between them by itself in
-  steps of a tenth of a second. The six lamp bulbs are such lights since
-  2026-10-10 (they have no LAN Control). See MATTER_WAKE_S below.
+- A lamp bulb plays the show by itself, as a small program inside the bulb
+  (homectl/lampprog.py). It draws that about 36 times a second, one small
+  level at a time: the only motion on these bulbs Chris has called good
+  ("it looks good", 2026-10-12). The program reaches the bulb over
+  Bluetooth from the living room PC (homectl/lampble.py). See "The lamp
+  bulbs' own programs" in _Run.
+- When the PC cannot be reached, the bulb is fed over Matter
+  (homectl/matter.py) instead. It takes a command only when its Wi-Fi
+  wakes, every 0.41 s, so it is sent a colour with a fade every 1.2 to
+  2.5 s, timed to a wake, and glides between them in steps of a tenth of a
+  second. He called every feed "jagged". See MATTER_WAKE_S below.
 - A light that only answers through Govee's cloud cannot be sent a picture:
   Govee stops answering a light that gets more than ten changes a minute,
   and every cloud call comes out of the day's 10,000. It takes one colour of
@@ -54,7 +60,7 @@ import math
 import threading
 import time
 
-from . import cloud, config, devmode, express, lamps, lan, lights, matter, strip
+from . import cloud, config, devmode, express, lampble, lampprog, lamps, lan, lights, matter, strip
 
 TICK_S = 0.05           # a strip frame every tick: 20 a second
 BULB_EVERY = 2          # a bulb takes every second tick: 10 a second
@@ -109,6 +115,9 @@ MATTER_MISSES = 4       # this many commands with no answer, and the bulb goes b
 MATTER_REST_S = 9.0     # the longest a bulb's last command is waited for when the show lets go
 LOOK_AGAIN_S = (4.0, 12.0)  # after the room is put back, each lamp bulb's light is checked this long after
 SNAPSHOT_WAIT_S = 3.2    # a lamp bulb that does not answer is read from Govee, and that takes a second more
+# A lamp bulb that plays the show as its own program (see _Run._score).
+PROGRAM_AHEAD_S = 1.2   # a new speed or show starts on the bulbs this far ahead: the program has to reach them
+PACE_SETTLE_S = 0.3     # the Speed bar sends many values as it moves. The last one counts.
 DEFAULT_MIN, MIN_MIN, MAX_MIN = 120.0, 0.05, 480.0
 DEFAULT = "aurora"
 CENTRE = (0.5, 0.5)     # a light with no known place takes the middle of the picture
@@ -200,12 +209,17 @@ def flow(*codes: str, pace: float = 1.0):
     rate = pace * SPAN / PASS_S         # rows of colour a second
 
     def picture(x: float, y: float, t: float) -> RGB:
-        # How far a place is from the middle of the TV, so the two lamps
-        # match and the strip's ends lean toward them.
-        side = abs(x - 0.48)
-        return _full(_blend(stops, (y - 0.3) * SPAN - t * rate + 0.03 * side))
+        return _full(_blend(stops, _rows(x, y) - t * rate))
 
     return picture
+
+
+def _rows(x: float, y: float) -> float:
+    """How far down the row of colours a place on the wall is: a lamp's
+    top bulb is at the row's start. The second part is how far the place
+    is from the middle of the TV, so the two lamps match and the strip's
+    ends lean toward them."""
+    return (y - 0.3) * SPAN + 0.03 * abs(x - 0.48)
 
 
 # name -> the picture, the name on the phone's tile, and the tile's colours.
@@ -214,7 +228,7 @@ def flow(*codes: str, pace: float = 1.0):
 # and flash, which is what he asked to be rid of. A cloud light takes the
 # row's colour slowly instead.
 def _show(label: str, *codes: str, pace: float = 1.0) -> dict:
-    return {"fn": flow(*codes, pace=pace), "label": label, "scene": None, "pace": pace,
+    return {"fn": flow(*codes, pace=pace), "label": label, "scene": None, "pace": pace, "codes": codes,
             "colours": (codes[0], codes[len(codes) // 2], codes[-1])}
 
 
@@ -628,6 +642,14 @@ def recover() -> dict:
                         strip.end(member["light"]["ip"])
             except Exception:
                 pass
+            # A lamp bulb plays its program by itself, and the living room PC
+            # starts it again at every round. That must end before the room
+            # is put back.
+            try:
+                lampble.let_go([a for a in (lampble.address(b["device"]) for b in lamps.bulbs(room)
+                                            if b["name"] in saved) if a])
+            except Exception:
+                pass
         _restore(saved)
         back.append(room)
     try:
@@ -655,6 +677,10 @@ class _Run:
         self.sent: dict[str, tuple] = {}
         self.scened: dict[str, str] = {}        # a cloud light, and the show whose scene it plays
         self.followers: dict[str, threading.Thread] = {}    # a Matter bulb, and the thread that feeds it
+        self.player: lampble.Player | None = None           # the lamp bulbs that play the show by themselves
+        self.programmed: set[str] = set()       # the bulbs the player holds
+        self.scores: list[dict] = []            # the show as a program, and where each light is in its loop
+        self.score_due: float | None = None     # when the program is to be written again (a new speed, a new show)
         self.away: set[str] = set()             # cloud lights Govee says are off the Wi-Fi
         self.began = self.switched = time.time()
         self.until = self.began + seconds
@@ -686,6 +712,7 @@ class _Run:
         with self.mutex:
             self.saved.update(saved)
             _remember(self.room, self.saved)
+        own = self._programs(members)
         for m in members:
             light = m["light"]
             try:
@@ -696,6 +723,8 @@ class _Run:
                         strip.begin(light["ip"])
                 elif m["fast"] and not self.fake:
                     lan.turn(light["ip"], True)
+                elif m["name"] in own:
+                    pass                    # it plays the show by itself
                 elif m.get("matter"):
                     th = threading.Thread(target=self._follow, args=(m,), daemon=True,
                                           name="wallshow-matter")
@@ -711,6 +740,175 @@ class _Run:
             except Exception:
                 pass
         self._scenes(members)
+
+    # -- the lamp bulbs' own programs
+    #
+    # A lamp bulb draws a program of its own far finer than any feed of
+    # colours (homectl/lampprog.py). So the show's row of colours is written
+    # as one program, the loop down the row and back, and every bulb plays
+    # that loop from its own place in it: a bulb lower in a lamp is a little
+    # behind the one above, so the colour flows down. The strip behind the TV
+    # is fed the same loop by this machine, so the wall stays one picture.
+    #
+    # A "score" is that program with the moment it starts to count and where
+    # in the loop each light is at that moment. A new speed is a new score:
+    # the same colours with other speeds, begun at the place in the loop
+    # where each light is, so nothing jumps.
+    def _programs(self, members: list[dict]) -> set[str]:
+        """Hand the lamp bulbs among these lights to the living room PC,
+        which gives each bulb its program over Bluetooth. Answers the names
+        it took. None when the room is pretend, the show has no row of
+        colours, or this machine has no way to the PC: those bulbs are fed
+        over Matter. A bulb the PC cannot reach comes back through _feed."""
+        if self.fake or not SHOWS[self.name].get("codes"):
+            return set()
+        wanted = [(m, lampble.address(m["light"].get("id"))) for m in members if m.get("matter")]
+        wanted = [(m, addr) for m, addr in wanted if addr]
+        if not wanted:
+            return set()
+        if self.player is None:
+            way = lampble.door()
+            if way is None:
+                return set()
+            self.player = lampble.Player(way, self.until, on_lost=self._feed, on_taken=self._taken)
+        for m, addr in wanted:
+            self.player.add(m["name"], addr)
+            self.programmed.add(m["name"])
+            # The bulb is switched on and given the show's level the usual
+            # way. A program plays at the level the bulb has.
+            threading.Thread(target=matter.brightness, args=(m["matter"], MATTER_LEVEL), daemon=True,
+                             name="wallshow-level").start()
+            with self.mutex:
+                if m["name"] in self.saved:
+                    # A bulb that is only switched off keeps its program, and
+                    # the next plain "on" would start it again (see _still).
+                    self.saved[m["name"]]["_scene"] = True
+        with self.mutex:
+            _remember(self.room, self.saved)
+        self.score_due = 0.0
+        return {m["name"] for m, _ in wanted}
+
+    def _loop_s(self) -> float:
+        """How long the row takes to pass a bulb, down and back, at his speed."""
+        pace = self.clock[2] * SHOWS[self.name].get("pace", 1.0)
+        return 2.0 * PASS_S / (SPAN * max(pace, 0.01))
+
+    def _score(self, at: float) -> bool:
+        """Write the show as a program that counts from the moment `at`.
+        Each light goes on from the place in the loop where it is."""
+        codes = SHOWS[self.name].get("codes")
+        if not codes:
+            return False
+        try:
+            program = lampprog.compile_show([_bytes(_c(code)) for code in codes], self._loop_s())
+        except ValueError:
+            return False
+        last = self.scores[-1] if self.scores else None
+        rows = {}
+        for m in self.cast:
+            if "points" in m:
+                rows.update({(m["name"], j): _rows(x, y) for j, (x, y) in enumerate(m["points"])})
+            else:
+                rows[m["name"]] = _rows(*m["point"])
+        base = {}
+        for key, down in rows.items():
+            if last is None or key not in last["base"]:
+                # A light this far down the row is this far behind in the loop.
+                base[key] = (-down / 2.0 * program.loop_s) % program.loop_s
+                continue
+            was = last["base"][key] + at - last["at"]
+            if last["show"] == self.name and last["program"].points == program.points:
+                base[key] = program.when(*last["program"].place(was))      # the same place, at the new speed
+            else:
+                base[key] = (was / last["program"].loop_s % 1.0) * program.loop_s
+        score = {"at": at, "program": program, "base": base, "show": self.name,
+                 "cross": last is not None and last["show"] != self.name}
+        self.scores = self.scores[-2:] + [score]
+        return True
+
+    def _scored(self, key, moment: float) -> RGB | None:
+        """The colour a light shows at a moment, by the program. None for a
+        light the program does not know, and when there is no program."""
+        scores = self.scores
+        if not scores:
+            return None
+        at = len(scores) - 1
+        while at > 0 and scores[at]["at"] > moment:
+            at -= 1
+
+        def colour(score: dict) -> RGB:
+            got = score["program"].at(score["base"][key] + moment - score["at"])
+            return tuple(lampprog.plain(ch) / 255 for ch in got)   # type: ignore
+
+        if key not in scores[at]["base"]:
+            return None
+        now = colour(scores[at])
+        since = moment - scores[at]["at"]
+        if scores[at]["cross"] and at > 0 and since < CROSS_S and key in scores[at - 1]["base"]:
+            now = _mix(colour(scores[at - 1]), now, since / CROSS_S)
+        return now
+
+    def _conduct(self, now: float) -> None:
+        """The show's own thread calls this at every tick. When a program
+        is due (the show began, a new speed, another show, a bulb came
+        back) it is written and handed to the bulbs."""
+        due = self.score_due
+        if self.player is None or due is None or now < due:
+            return
+        self.score_due = None
+        again = bool(self.scores)
+        last = self.scores[-1] if again else None
+        same = (last is not None and last["show"] == self.name
+                and abs(last["program"].loop_s - self._loop_s()) < 0.02 * last["program"].loop_s)
+        at = None
+        if not same:
+            at = now + PROGRAM_AHEAD_S if again else self.began
+            if not self._score(at):
+                # A show with no row of colours: the bulbs are fed the old way.
+                for name in sorted(self.programmed):
+                    self._unprogram(name)
+                    self._feed(name)
+                return
+        score = self.scores[-1]
+        self.player.until = self.until
+        self.player.play(score["program"], {n: s for n, s in score["base"].items() if n in self.programmed},
+                         score["at"], at=at if again else None)
+
+    def _feed(self, name: str) -> None:
+        """The living room PC could not give this bulb its program. It is
+        fed over Matter instead, the way every lamp bulb was before."""
+        self.programmed.discard(name)
+        with self.mutex:
+            member = next((m for m in self.live if m["name"] == name and m.get("matter")), None)
+        if member is None or self.halt.is_set() or name in self.followers:
+            return
+        th = threading.Thread(target=self._follow, args=(member,), daemon=True, name="wallshow-matter")
+        self.followers[name] = th
+        th.start()
+
+    def _taken(self, name: str) -> None:
+        """Somebody set this bulb with something that is not Jarvis (the
+        Govee app): the bulb no longer plays its program. It is theirs, as
+        a light he sets by hand is his."""
+        self.programmed.discard(name)
+        with self.mutex:
+            member = next((m for m in self.live if m["name"] == name), None)
+            if member is None:
+                return
+            self.live.remove(member)
+            self.saved.pop(name, None)
+            _remember(self.room, self.saved)
+        self.yielded.add(name)
+
+    def _unprogram(self, name: str) -> bool | None:
+        """This bulb leaves the show on the colour it shows now. One plain
+        colour over Bluetooth ends its program, and the PC lets it go. None
+        for a bulb that plays no program, False when the PC did not answer."""
+        if self.player is None or name not in self.programmed:
+            return None
+        self.programmed.discard(name)
+        colour = self._scored(name, time.time())
+        return self.player.freeze(name, _bytes(colour) if colour else None)
 
     def _wakes(self) -> int:
         """How many wakes of a lamp bulb go by between two of its colours.
@@ -775,7 +973,7 @@ class _Run:
                         continue
                 over = land + steps * MATTER_TICK_S
                 rgb, _ = _split(self._colour(*member["point"], over + MATTER_TICK_S / 2 - self.began,
-                                             time.time()))
+                                             time.time(), name))
                 want = None if rgb is None else _hues(*rgb)
                 if want is None or want == last:
                     due = land + MATTER_WAKE_S
@@ -878,13 +1076,16 @@ class _Run:
         name, light = member["name"], member["light"]
         self.yielded.add(name)
         self._rest(name)
+        # A bulb in its own program keeps moving too, unless the plain
+        # colour that ends the program reached it.
+        moving = self._unprogram(name) is False
         if "points" in member:
             if self.fake:
                 devmode.end_segments([name])
             else:
                 strip.end(light["ip"])
         look = dict(lights.claimed_look(name) or {})
-        if (self.scened.pop(name, None) and look.get("on") is not False
+        if ((self.scened.pop(name, None) or moving) and look.get("on") is not False
                 and not (look.get("color") or look.get("color_temp"))):
             look.update(_plain(before))
         if look:
@@ -911,6 +1112,7 @@ class _Run:
             _remember(self.room, self.saved)
         self.yielded.add(name)
         self._rest(name)
+        self._unprogram(name)
 
     def _check_claims(self) -> None:
         with self.mutex:
@@ -934,6 +1136,8 @@ class _Run:
             staying = list(self.live)
             self.was, self.fn, self.name = self.fn, SHOWS[name]["fn"], name
             self.switched, self.until = now, now + seconds
+        if self.player is not None:
+            self.score_due = now
         self._scenes(staying)
         if back:
             self._take(back)
@@ -948,8 +1152,17 @@ class _Run:
         t = time.time() - self.began
         since, where, old = self.clock
         self.clock = (t, where + (t - since) * old, value)
+        if self.player is not None:
+            self.score_due = time.time() + PACE_SETTLE_S
 
-    def _colour(self, x: float, y: float, t: float, now: float) -> RGB:
+    def _colour(self, x: float, y: float, t: float, now: float, key=None) -> RGB:
+        """The picture at a place, t seconds into the show. `key` names the
+        light: when the lamp bulbs play a program, every light takes the
+        program's colour, so the wall stays one picture."""
+        if key is not None and self.scores:
+            scored = self._scored(key, self.began + t)
+            if scored is not None:
+                return _dim(scored, t / FADE_IN_S) if t < FADE_IN_S else scored
         since, where, pace = self.clock
         at = where + (t - since) * pace     # the picture's own time: it runs at his speed
         colour = self.fn(x, y, at)
@@ -975,6 +1188,7 @@ class _Run:
                     break
                 if tick % CHECK_EVERY == 0:
                     self._check_claims()
+                self._conduct(now)
                 with self.mutex:
                     live = list(self.live)
                 if not live:
@@ -983,13 +1197,13 @@ class _Run:
                 for m in live:
                     name, light = m["name"], m["light"]
                     if "points" in m:
-                        cols = [_bytes(self._colour(x, y, t, now)) for x, y in m["points"]]
+                        cols = [_bytes(self._colour(x, y, t, now, (name, j))) for j, (x, y) in enumerate(m["points"])]
                         if self.fake:
                             sim[name] = {"segments": cols, "points": m["points"]}
                         else:
                             strip.frame(light["ip"], cols)
                     elif m["fast"] and tick % BULB_EVERY == 0:
-                        rgb, level = _split(self._colour(*m["point"], t, now))
+                        rgb, level = _split(self._colour(*m["point"], t, now, name))
                         last = self.sent.get(name, (None, None, 0.0))
                         rgb = rgb or last[0] or (255, 255, 255)
                         stale = now - last[2] > RESEND_S
@@ -1030,7 +1244,7 @@ class _Run:
         # a moment that lasts a tenth of one (a lightning stroke). Of five
         # moments across the time it will hold, it gets the middle one by
         # brightness.
-        moments = sorted((self._colour(*member["point"], t + CLOUD_EACH_S * k / 4, now)
+        moments = sorted((self._colour(*member["point"], t + CLOUD_EACH_S * k / 4, now, member["name"])
                           for k in range(5)), key=max)
         rgb, _ = _split(moments[2])
         if rgb is None:
@@ -1045,6 +1259,14 @@ class _Run:
         with self.mutex:
             live, saved = list(self.live), dict(self.saved)
             self.live = []
+        if self.player is not None:
+            # Each bulb gets its look's colour over Bluetooth first. That
+            # ends its program for certain, and the PC lets the bulb go.
+            try:
+                self.player.stop({name: saved.get(name) for name in self.programmed}, leave=self.leave)
+            except Exception:
+                pass
+            self.programmed = set()
         for name in list(self.followers):
             self._rest(name)
         for m in live:
@@ -1159,6 +1381,8 @@ def status(room: str | None = None) -> dict:
                    yielded=sorted(run.yielded), frames=run.frames)
         if run.cloud_note:
             out["note"] = run.cloud_note
+        # The lamp bulbs that play the show by themselves, as a program.
+        out["program"] = run.player.playing() if run.player is not None else []
     else:
         try:
             members = cast(where)

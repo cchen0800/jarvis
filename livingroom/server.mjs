@@ -10,6 +10,7 @@ import { Browser, keys } from './browser.mjs';
 import { Lights, lightCommand, validateLight, validateGradient, validateTheme } from './lights.mjs';
 import { Ambient } from './ambient.mjs';
 import { LightSyncLauncher, MODES as LIGHTSYNC_MODES } from './lightsync.mjs';
+import { findLampBle, validateLampBle } from './lampble.mjs';
 
 const ROOT=dirname(fileURLToPath(import.meta.url));
 // The screensaver and its clock fonts are shared with the bedroom and live
@@ -383,7 +384,7 @@ export class Pairing {
   }
 }
 
-export function createApp({browser,lights=new Lights(),ambient=new Ambient({bridge:lights}),pairing=new Pairing(),port=18140,hosts,gateway,recent=new Recent(),lightsync=null}={}) {
+export function createApp({browser,lights=new Lights(),ambient=new Ambient({bridge:lights}),pairing=new Pairing(),port=18140,hosts,gateway,recent=new Recent(),lightsync=null,lampble=null}={}) {
   if(!browser) throw new Error('Browser adapter required.');
   const allowedHosts=new Set(hosts || ['localhost','127.0.0.1','[::1]',hostname().toLowerCase(),...addresses()]);
   let tail=Promise.resolve(),queued=0;
@@ -666,7 +667,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         const state=await enqueue(()=>browser.status());
         // What this room can do, so the shared remote shows only real controls.
-        const features=['pairing','lights','looks','lamps','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(browser.volumeHasLevel?['volume_level']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[]),...(browser.selected && browser.media?['feed']:[]),...(browser.media?['feed_buttons','feed_speed']:[]),...(existsSync(join(ROOT,'public','games','game.html'))?['games']:[]),...(browser.island && existsSync(join(ROOT,'public','games','island.html'))?['island']:[])];
+        const features=['pairing','lights','looks','lamps','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(browser.volumeHasLevel?['volume_level']:[]),...(lightsync?['lightsync']:[]),...(lampble?['lampble']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[]),...(browser.selected && browser.media?['feed']:[]),...(browser.media?['feed_buttons','feed_speed']:[]),...(existsSync(join(ROOT,'public','games','game.html'))?['games']:[]),...(browser.island && existsSync(join(ROOT,'public','games','island.html'))?['island']:[])];
         const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
         const game=state.connected && state.url?gameAt(state.url,server.address().port):null;
         const atHome=state.connected && browser.home && state.url===browser.home;
@@ -720,6 +721,13 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
           // The slider's levels need no page, so they never wait behind a press that does.
           const result=actions.every(a=>a.type==='volume')?await all():actions.every(a=>a.type==='island')?await islandPress(actions):await enqueue(all);
           return respond(200,{ok:true,...result});
+        }
+        // The lamp bulbs over Bluetooth (lampble.mjs). Only the Mini says what a bulb plays:
+        // a paired phone does not, and this PC's own pages do not.
+        if(path==='/api/lampble') {
+          if(!trustedGateway) return respond(403,{ok:false,error:'Only the Mini reaches the lamp bulbs.'});
+          if(!lampble) return respond(409,{ok:false,error:'This P3 has no lamp sender yet.'});
+          return respond(200,lampble.tell(validateLampBle(body)));
         }
         if(path==='/api/fx') {
           const spec=validateFx(body?.fx);
@@ -782,7 +790,8 @@ async function main() {
   const gatewayFile=process.env.JARVIS_GATEWAY_CONFIG || (process.platform==='win32'?join(process.env.ProgramData || 'C:\\ProgramData','JarvisLivingRoom','gateway.json'):null);
   if(gatewayFile && existsSync(gatewayFile))gateway=JSON.parse(readFileSync(gatewayFile,'utf8'));
   const browser=new Browser({home,profile:join(state,'browser'),port:cdpPort,headless:args.includes('--headless'),binary:option('--browser',undefined),volumeScript:join(ROOT,'volume.ps1')});
-  const {server}=createApp({browser,lights:Lights.fromFile(),pairing:new Pairing({file:join(state,'sessions.json')}),port,gateway,recent:new Recent(join(state,'recent.json')),lightsync:LightSyncLauncher.find()});
+  const lampble=findLampBle();
+  const {server}=createApp({browser,lights:Lights.fromFile(),pairing:new Pairing({file:join(state,'sessions.json')}),port,gateway,recent:new Recent(join(state,'recent.json')),lightsync:LightSyncLauncher.find(),lampble});
   await new Promise((resolve,reject)=> {server.once('error',reject);server.listen(port,option('--host','0.0.0.0'),resolve);});
   console.log('Jarvis living room: http://'+hostname().toLowerCase()+':'+port+'/remote');
   console.log('Open the TV screen at '+home+'. Pairing code appears there.');
@@ -790,7 +799,7 @@ async function main() {
   // and it tells the status whether this room's volume has a number.
   browser.volumeLevel().then(got=>console.log(got?'Volume: '+got.level+' of 100.':'Volume: keys only.')).catch(()=>{});
   let stopping=false;
-  const stop=async()=> {stopping=true;server.close();server.closeAllConnections();await browser.close();process.exit(0);};
+  const stop=async()=> {stopping=true;lampble?.close();server.close();server.closeAllConnections();await browser.close();process.exit(0);};
   process.on('SIGINT',stop);process.on('SIGTERM',stop);
   if(args.includes('--open-tv') || args.includes('--headless')) attachTv(browser,{stopped:()=>stopping});
 }

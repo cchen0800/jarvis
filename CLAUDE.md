@@ -264,25 +264,34 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   shows (0.25× to 4×, `wallshow.set_speed`, kept in
   `var/wallshow_speed.json`). Two paces he was given were "too slow". Do
   not pick a pace for him: change what 1× means only if he asks.
-- **A lamp bulb's Wi-Fi sleeps, and a show keeps time with it.** The bulb
-  takes a command only when it wakes, every 0.41 seconds, and nothing keeps
-  it awake. A show sends each colour to land at a wake, with a fade that is
-  still running when the next colour lands, so the light never stands
-  still (`_Run._follow`). Six other ways failed. The last one, a fade a
-  second by this machine's clock, was "jagged ... a much faster dun dun dun"
-  (2026-10-12). Play a change on the real lamps from a copy before a push
+- **In a show a lamp bulb plays a program stored inside it.** No feed of
+  colours glides on this bulb: Chris called seven of them jagged. A program
+  moves the light one level at a time, 36 times a second, and of that he
+  said "it looks good" (2026-10-12). The Mini writes the program from the
+  show's row of colours (`homectl/lampprog.py`). The living room PC gives
+  it to each bulb over Bluetooth and starts it again at every round, so
+  the six stay in step (`homectl/lampble.py`, `livingroom/lampble/`). Do
+  not go back to a feed. Play a change on the real lamps before a push,
+  and judge it with a camera, not by the bulb's answers
+  (`design/LAMPS.md`, "A show is a program inside each bulb").
+- **The bulb drops a sealed Bluetooth packet that begins with the byte
+  `a5`.** One packet in 256, and on one link the same one every time. It
+  looks like a lost command. The sender changes an empty byte so no packet
+  begins with it (`Sealed` and `Dodge` in `livingroom/lampble/lampble.cs`).
+  New code that sends a bulb anything over Bluetooth goes through them.
+- **The P3's part of the lamp programs does not arrive with a push.** It
+  is Chris's step: copy `livingroom/lampble.mjs`, `server.mjs` and the
+  `lampble` folder, and run `lampble\build.ps1` on the P3. A P3 without it
+  answers "not found", and the bulbs are fed over Matter.
+- **A lamp bulb the P3 cannot reach is fed over Matter, in time with its
+  Wi-Fi.** The bulb takes a command only when it wakes, every 0.41
+  seconds. The feed sends each colour to land at a wake, with a fade that
+  is still running when the next colour lands (`_Run._follow`). It shows
+  steps: "jagged still ... flickering kind of". Matter has no finer way.
+  Do not try again: a colour as x and y (the bulb answers "ok" and its
+  light does not change), the 16-bit hue (it has none), a soft fade
+  setting in Govee's cloud (none), the local network (no answer)
   (`design/LAMPS.md`, "How fast a light can follow").
-- **A lamp bulb's colour has coarse steps, and Matter has no finer way.**
-  The bulb draws 254 hues and 100 saturations, about nine steps a second
-  in a fade, and each hue step shows. Chris, 2026-10-12, of the feed that
-  keeps time with the bulb: "jagged still ... flickering kind of". Do not
-  try again: a colour as x and y (the bulb answers "ok" and its light does
-  not change), the 16-bit hue (it has none), a soft fade setting in
-  Govee's cloud (none), the local network (no answer). Bluetooth from the
-  P3 is the road: a bulb takes 25 colours a second that way, in 256 steps
-  a channel, but only after Govee's start-up exchange, and it ignores a
-  plain command. It is a trial (`tools/lamp_ble/`), not in the shows yet
-  (`design/LAMPS.md`, "Bluetooth to the lamp bulbs").
 - **Never send a level or a white into a fade.** It is lost, and the bulb
   still answers "ok". Stop the fade first (`matter.stop_colour`), wait
   `matter.GAP_S`, then send. `lights.apply` does this for a bulb in a show

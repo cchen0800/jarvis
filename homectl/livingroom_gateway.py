@@ -37,6 +37,9 @@ MAX_RESPONSE = 2 * 1024 * 1024
 FX_PATH = "/api/fx"
 FX_STOP_PATH = "/api/fx/stop"
 FX_MAX_BODY = 2 * 1024 * 1024
+# The lamp bulbs' Bluetooth senders (homectl/lampble.py). The phone never
+# posts here: a show on this machine writes each bulb's lines.
+LAMPBLE_PATH = "/api/lampble"
 
 
 def remote_path(path: str, method: str) -> str | None:
@@ -105,6 +108,27 @@ class Gateway:
         except Exception:
             return 503, b'{"error":"Living-room P3 is offline. Start Jarvis on its Windows desktop."}', "application/json", None
 
+
+    def lampble(self, body: bytes, timeout: float = 3.0) -> tuple[int, bytes]:
+        """Lines for the lamp bulbs' senders on the P3, and what they have
+        printed. Answers (status, body); 503 when the P3 is off. The wait
+        is short: a show must never stand still for a P3 that is away."""
+        if len(body) > MAX_BODY:
+            return 413, b'{"error":"Request too large."}'
+        headers = {"X-Jarvis-Gateway": self.key, "Accept": "*/*", "Origin": self.target,
+                   "Content-Type": "application/json", "X-Jarvis-Remote": "1"}
+        request = urllib.request.Request(self.target + LAMPBLE_PATH, data=body, method="POST", headers=headers)
+        try:
+            try:
+                response = self.opener(request, timeout=timeout)
+            except urllib.error.HTTPError as err:
+                response = err
+            with response:
+                if 300 <= response.code < 400:
+                    raise ValueError("Unexpected upstream redirect")
+                return response.code, response.read(MAX_RESPONSE + 1)[:MAX_RESPONSE]
+        except Exception:
+            return 503, b'{"error":"the P3 is off or not answering"}'
 
     def fx_stop(self) -> tuple[int, bytes]:
         """Stop whatever effect the living room TV is playing (server.py

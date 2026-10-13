@@ -139,10 +139,11 @@ the light lamps."
 - **`POST /wallshow/speed {speed, room}`** is the call. `GET /wallshow`
   answers with `speed`, `speed_min` and `speed_max`. Aaron may use it too,
   with the rest of the living room remote.
-- **The lamps glide at every speed.** A lamp bulb is always in a fade to
-  the colour the picture will have next, so a faster show is a faster
-  glide, not bigger hops. A new speed reaches a bulb within half a second.
-  See "How fast a light can follow".
+- **A new speed is a new program for each lamp bulb.** It starts on all
+  six a second and a half after his finger rests, from the place in the
+  picture where each bulb is. See "A show is a program inside each bulb".
+  A bulb the living room PC cannot reach is fed over Matter and takes a
+  new speed within half a second ("How fast a light can follow").
 
 ## The rules a show keeps
 
@@ -167,7 +168,8 @@ the light lamps."
 | --- | --- | --- |
 | The local network, a strip | A colour for each piece, 20 times a second | The picture, smooth |
 | The local network, a bulb | A colour 10 times a second | The picture, smooth |
-| Matter (the lamp bulbs) | A colour with a fade every 1.2 to 2.5 seconds, timed to the bulb's own rhythm, the level once at the start | The picture, in small steps: the bulb moves one step about nine times a second by itself and never stands still. The steps show (see "What is left to see") |
+| Bluetooth from the P3 (the lamp bulbs in a show) | A program once, and a start at every round | The picture, one level at a time, 36 times a second. "it looks good" (see "A show is a program inside each bulb") |
+| Matter (a lamp bulb the P3 cannot reach) | A colour with a fade every 1.2 to 2.5 seconds, timed to the bulb's own rhythm, the level once at the start | The picture, in small steps: the bulb moves one step about nine times a second by itself and never stands still. The steps show (see "What is left to see") |
 | Govee's cloud only (the Arch lamp) | A colour about every 8 seconds | A slow drift |
 
 **What a lamp bulb does.** Measured on the six H600B on 2026-10-12, from the
@@ -270,8 +272,8 @@ the bulb's own grain:
   about two seconds. Not fixed yet: pace the row by the eye's distance.
 
 **Finer ways to send a colour over Matter and Govee's cloud, all closed
-(2026-10-12). Bluetooth is the one that works, see "Bluetooth to the lamp
-bulbs":**
+(2026-10-12). What works is a program inside the bulb, sent over
+Bluetooth: see "A show is a program inside each bulb".**
 
 - **Colour as x and y** (Matter MoveToColor, 65,000 steps). The bulb says
   it can, answers "ok", and its Matter numbers move. Its light does not
@@ -429,103 +431,247 @@ directly, with no cloud. It is the local way to these bulbs, built on
 The Arch lamp is cloud only, so in a show it takes one colour of the
 picture about every 8 seconds.
 
-## Bluetooth to the lamp bulbs (a trial, 2026-10-12)
+## A show is a program inside each bulb
 
-Over Matter a lamp bulb draws 254 hues, and its light changes about 5 times
-a second in a fade (read from the bulb itself, see below). Over Bluetooth
-the same bulb takes a colour in red, green and blue, 256 steps each, 25
-times a second. Chris asked for the trial: "try the bluetooth commands".
+Chris called seven ways of feeding the lamps jagged. On 2026-10-12 he
+watched the six bulbs play Ocean from a small program stored in each bulb
+and said: "it looks good". It is the first lamp motion he accepted. So a
+lamp bulb in a show is not fed colours. It gets a program and plays it by
+itself.
 
-**What is known.**
+**Why a feed of colours cannot glide.** Filmed with a spare iPhone at 60
+frames a second:
+
+- **The bulb draws a small colour change at once, as one step.** It never
+  smooths it.
+- **Over Matter the light changes about 5 times a second.** Over Bluetooth
+  it changes up to 15 times a second, at uneven moments, with holds of up
+  to half a second. The bulb answers every colour, so its answers do not
+  show what it draws.
+- **The bulb's own program is fine-grained.** It moves the light one level
+  at a time, about 36 times a second. No radio is needed while it plays.
+
+**What a program is.** Read from Govee's public list of this bulb's scenes
+(`https://app2.govee.com/appsku/v1/light-effect-libraries?sku=H600B`):
+
+- **A loop of steps.** `93`, the number of steps, then 8 bytes a step:
+  `ff SPEED LEVEL HOLD 00 R G B`. The bulb fades to each step's colour in
+  turn and starts again. The shows use 12 steps at most, as Govee's own
+  scenes do.
+- **A step's speed is the speed at which the bulb leaves that step.**
+- **The bulb counts in ticks.** A tick is 27.06 ms while a quick Bluetooth
+  link is held to the bulb, and about 26.4 ms with no link (the radio
+  takes some of the bulb's time).
+- **Speed `e9` moves one level each tick.** Below it, one level every
+  (`ea` - speed) ticks: `e8` is 2 ticks, `e6` is 4. Above it, more levels
+  in one tick: `ea` 2, `eb` 3, `ec` 4. Above `f2` a fade is a flash: three
+  places refuse it (`lampprog.check`, `Fault` in `lampble.cs`, and the
+  compiler never writes one).
+- **How long a way takes.** A way of N levels at K ticks a level takes
+  (N + 1) x K + 1 ticks. A fast way at n levels a tick takes N / n ticks,
+  rounded up, plus 2. This fits every loop that was filmed within a fifth
+  of a tick (`_ticks` in `homectl/lampprog.py`).
+- **Red, green and blue each move by themselves** until they are there. A
+  way lasts as long as its biggest change.
+- **A program's numbers are plain light. A plain colour's numbers are
+  not.** The same light: plain 32, 64, 96, 128, 160, 192, 224, 255 is
+  program level 13, 24, 36, 63, 98, 141, 192, 255. Measured on green with
+  blue full. Red and blue are taken to be the same.
+
+**How a show becomes a program** (`homectl/lampprog.py`):
+
+- **The row of colours, out and back, is one loop.** At speed 1 a loop is
+  38 seconds. At 4x it is 9.5 seconds, at 0.25x it is 152.
+- **`compile_show` puts points on the row**: the show's own colours, then
+  more points on the longest ways. It gives each way the speed that fits
+  the loop's time.
+- **The loop's real time is what the bulb's ticks make it**
+  (`Program.loop_ms`). The strip behind the TV takes its colours from the
+  same program (`_Run._scored`), so the strip and the bulbs agree.
+- **A bulb lower in the lamp is later in the loop.** The middle bulb is a
+  tenth of the loop behind the top bulb, and the bottom bulb a fifth
+  (`wallshow._rows`).
+
+**How a program reaches a bulb.** Over Bluetooth from the living room PC
+(the P3), sealed like every command (see "Bluetooth to the lamp bulbs"):
+
+- **In packets of 17 bytes.** The data is `01`, the number of packets,
+  `01`, then the program. The packets are `a3 00 ...`, `a3 01 ...` and the
+  last one `a3 ff ...`.
+- **That third byte must be `01`.** With `02`, which open tools use for
+  light strips, the bulb restarted itself.
+- **The bulb answers only the last packet.** No answer means a packet was
+  lost and the bulb holds a damaged program. Every packet goes again, five
+  times at most. A damaged program is never started: one made two bulbs
+  flicker for a minute.
+- **A program that arrives does not disturb the one that plays.** The new
+  one starts at the start packet (`33 05 04 96 04`) and not before.
+- **A start jumps to the first step at once.**
+
+**How six bulbs move as one.**
+
+- **A bulb joins in two steps.** First it gets the loop written from the
+  colour it should show at that moment, and one start. So it joins
+  anywhere in the loop with no jump. That loop is one step longer than
+  the show's loop, so it must not go on. While it plays, the bulb gets the
+  show's loop, with a start at the moment the bulb comes to the loop's
+  first colour (`Player._lines` in `homectl/lampble.py`).
+- **The PC starts each bulb again at every round.** A bulb's own clock
+  runs a little fast or slow: two bulbs were 0.18 seconds apart after five
+  and a half minutes. At the loop's end the bulb stands on the first
+  colour for two ticks or more, so a start at that moment is not seen.
+- **Each start is a moment on the PC's clock.** The Mini learns how far
+  the PC's clock is from its own from each answer, and names every moment
+  in the PC's time.
+- **Filmed, Ocean at 4x on all six:** each bulb's loop was 10.01 seconds
+  against a planned 10.012. Every start was 1 to 5 ms late. No hop showed
+  at any round's start: the biggest change in one frame there was 0.9 to
+  1.9 camera units, the same as anywhere else in the loop.
+- **Each bulb joins as soon as its own link is up.** A new link takes 2
+  to 7 seconds, and no bulb waits for another.
+- **A bulb starts at the moment it is asked to, on the next whole level.**
+  It then runs ahead of the plan by less than one level. A bulb that
+  waited for the plan moved on in its old program and jumped back.
+
+**What the show does around it** (`_Run` in `homectl/wallshow.py`):
+
+- **At the start** the lamp bulbs are handed to a `Player`, which holds
+  them through the PC (`_programs`). Each bulb is switched on and set to
+  100 percent the usual way: a program plays at the level the bulb has.
+- **A bulb the PC cannot reach is fed over Matter**, the old way
+  (`_feed`). So is every bulb when the PC is off, has no sender, or the
+  room is pretend. The Mini asks a PC with no sender again after ten
+  minutes.
+- **A new speed** is a new program, from the place in the loop where each
+  bulb is. It is written 0.3 seconds after his finger rests on the Speed
+  bar and starts 1.2 seconds ahead, on all bulbs at one moment.
+- **A bulb he sets by hand leaves the show.** Before his change goes out,
+  the bulb gets one plain colour over Bluetooth, which ends its program,
+  and its sender ends (`Player.freeze`).
+- **A bulb somebody else set is theirs.** The sender asks the bulb what it
+  shows every second and a half. A bulb that no longer plays its program
+  gets no more starts ("taken").
+- **Matter and a program.** A level sent over Matter keeps the program
+  playing at the new level. A colour sent over Matter ends it.
+- **At the end** each bulb gets its look's colour over Bluetooth, which
+  ends the program whatever Matter does next, and then the usual restore.
+- **A server that starts and finds a show on the wall** tells the PC to
+  let every lamp bulb go (`lampble.let_go`) before it puts the room back.
+- **A sender with nothing to do for two minutes ends by itself**, so a
+  bulb is never held by a show that is gone.
+
+**The pieces.**
+
+- **On the Mini:** `homectl/lampprog.py` (the program, plain arithmetic),
+  `homectl/lampble.py` (the `Player` and the door to the PC),
+  `Gateway.lampble` in `homectl/livingroom_gateway.py`.
+- **On the P3:** `POST /api/lampble` in `livingroom/server.mjs`, for the
+  Mini's gateway key only. `livingroom/lampble.mjs` checks each line and
+  runs one `lampble/lampble.exe ADDRESS` for each bulb.
+  `livingroom/lampble/lampble.cs` is that program. Its commands are listed
+  at its top.
+- **A push does not deliver the P3's part.** That is Chris's step: copy
+  `livingroom/lampble.mjs`, `server.mjs` and the `lampble` folder to the
+  P3, then run `lampble\build.ps1` there (it uses the compiler Windows
+  has). Until then the P3 answers "not found", and the shows play over
+  Matter as before.
+
+**The bulb drops one sealed packet in 256.** Found 2026-10-13, after one
+program in fifty never reached its bulb:
+
+- **A sealed packet that begins with the byte `a5` gets no answer and does
+  nothing.** The link is fine: the bulb still answers the next question.
+  The proof: harmless questions sealed to begin with each of the 256
+  bytes. The bulb answered 255 of them and not `a5`.
+- **The first byte comes out of the sealing**, so it is chance, and on one
+  link the same packet is lost every time it is sent. A second try does
+  not help. A new link does, because it has a new key.
+- **A command has empty bytes at its end, and the bulb does not read
+  them.** A level, a colour and a start were all taken with one of them
+  set. So the sender changes one empty byte until the sealed packet begins
+  with another byte (`Sealed` in `lampble.cs`).
+- **A program's packets have no empty byte.** The sender lowers one step's
+  level from `ff` to `fe` in that packet, or changes a filler byte past
+  the program's end (`Dodge`). A test build that changed half of all
+  packets this way: 24 programs, each taken at the first try.
+
+**Tried on the real lamps, 2026-10-13** (the real builder, player and
+sender, through a staging copy on the P3):
+
+- **240 joins in a row, each over a new link: every program was taken.**
+  Before the `a5` fix about one join in 25 failed.
+- **Ocean at 4x, then 1x, then 2x, then the stop:** every bulb took each
+  new program and started within 5 ms of its moment. Asked what it showed,
+  each bulb said "a program" during the show and its own look after the
+  stop, colour and level, on 6 of 6.
+- **Not filmed:** the camera was down for the speed changes.
+
+**Traps.**
+
+- **Two commands closer than 47 ms: the bulb drops one.** The sender keeps
+  that gap (`Gap`), except before a start, whose moment is the point.
+- **A new program ends the starts of the one before.** One more of them
+  would begin the new program at the old one's moment.
+- **A "quit" once threw away the colour and level sent just before it.**
+  One bulb played on after the show and three kept the show's level. A
+  bulb that leaves now loses only the show's own lines.
+- **`ssh p3` runs PowerShell, and a program started that way gets no later
+  input lines.** Node on the P3 does. Drive the sender through Node.
+- **An ssh that is killed leaves `lampble.exe` on the P3**, still holding
+  its link. `ssh p3 'taskkill /im lampble.exe /f'`.
+- **A second link made inside the same program is unsure.** A new program
+  links every time.
+- **A link's key is not random.** Two bulbs linked in the same second got
+  the same key. No second key can be had on one link.
+
+**Not known yet.** Whether level `fe` changes a loop's time by a tick
+(the camera was down when it was to be filmed). A program longer than 12
+steps. The red and blue light tables. Speeds below `e6`. The slowest
+shows by camera: at 0.25x a level can stand for a second or more.
+
+## Bluetooth to the lamp bulbs
+
+The link under the programs. Chris asked for the first trial on
+2026-10-12: "try the bluetooth commands".
 
 - **The P3 reaches all six bulbs.** It sits beside the lamps and has a
-  Bluetooth radio. A bulb's Bluetooth name is `GVH600B` and four characters,
-  and its address is its Govee id without the first two bytes, plus 2 (id
-  `1B:EA:68:EE:8F:18:90:C4` is address `68:EE:8F:18:90:C6`).
-- **The bulb takes no plain command.** Govee's old commands are accepted by
-  the link and change nothing. Each link starts with a start-up exchange
-  that gives a key for that link, and every command is sealed with the key.
-  The way was worked out by others (github.com/bartekpacia/govee, openHAB's
-  Govee binding) and `tools/lamp_ble/blepipe.cs` does it.
-- **The commands** (20 bytes, the last is the XOR of the rest, then sealed):
-  a colour is `33 05 0d R G B`, a level is `33 04` and a percent, a white is
-  `33 05 0d ff ff ff` and the kelvin in two bytes. `aa 05 01` asks for the
-  colour, `aa 04` for the level, `aa 01` for the power. The bulb answers in
-  about 30 ms.
-- **A bulb keeps up with 25 colours a second.** In 40 seconds each of three
-  bulbs took about 950 colours and answered every one. At 50 a second a
-  quarter of the answers were missing.
-- **Three links at once work**, one program for each bulb. A bulb takes one
-  Bluetooth link at a time, so the Govee app cannot reach a bulb by
-  Bluetooth while the P3 holds it.
-- **A link that says nothing for a few seconds is dropped.** A keep-alive
-  every second or two holds it. A new link takes 2 to 4 seconds.
+  Bluetooth radio. A bulb's Bluetooth name is `GVH600B` and four
+  characters, and its address is its Govee id without the first two bytes,
+  plus 2 (id `1B:EA:68:EE:8F:18:90:C4` is address `68:EE:8F:18:90:C6`,
+  `lampble.address`).
+- **The bulb takes no plain command.** Govee's old commands are accepted
+  by the link and change nothing. Each link starts with a start-up
+  exchange that gives a key for that link, and every command is sealed
+  with the key: the first 16 bytes through AES, the last 4 through RC4.
+  The way was worked out by others (github.com/bartekpacia/govee,
+  openHAB's Govee binding).
+- **The commands** (20 bytes, the last is the XOR of the rest, then
+  sealed): a colour is `33 05 0d R G B`, a level is `33 04` and a percent,
+  a white is `33 05 0d ff ff ff` and the kelvin in two bytes. `aa 05 01`
+  asks what the bulb shows (`04 96 04` while a program plays), `aa 04` the
+  level, `aa 01` the power.
+- **One link a bulb.** The Govee app cannot reach a bulb by Bluetooth
+  while the P3 holds it.
+- **A link that says nothing for a few seconds is dropped.** The sender's
+  question every second and a half holds it.
+- **The link has turns.** Windows gives a link a turn every 45 ms. The
+  sender asks for a quick link (15 ms, `fast`), and a start is then 1 to
+  5 ms late.
 - **A change over Bluetooth shows everywhere.** The bulb's Matter numbers
-  and Govee's cloud both follow it, so the three reads stay in step.
-- **The bulb can be asked its colour 20 times a second.** This is the first
-  real-time read of what the light is told to show. In the Matter show of
-  that evening (Ocean at 4x) the light changed 28 times in 6 seconds, in
-  jumps of up to 13 of 255 in one channel. The Bluetooth play of the same
-  picture changes 25 times a second in jumps of 3 at most.
+  and Govee's cloud follow it. Govee's cloud falls behind a fast stream.
+- **The Bluetooth read is the light itself.** A bulb once held the right
+  Matter numbers and the wrong light. The Bluetooth read showed the wrong
+  light at once.
+- **A Mac cannot do this from a shell.** macOS gives a shell no Bluetooth.
+  PowerShell alone cannot either: it cannot hear a bulb's answers.
 
-**The eight minute run** (19:41 to 19:49): each of the three left bulbs took
-12,096 colours in 480 seconds. No colour was skipped and no link dropped.
-
-**Two things the run showed about the reads.**
-
-- **Govee's cloud falls behind a Bluetooth stream.** A minute after the
-  run its read of the three bulbs was still a colour from the middle of
-  the show, at the show's level. The bulb's own Matter numbers were right.
-  A real change sent the usual way brought the cloud back in step.
-- **The Bluetooth read is the light itself.** Putting one bulb back over
-  Matter, it took the hue and kept an old saturation ("numbers right,
-  light wrong", the known fault). Matter said (40,118,255). The Bluetooth
-  read said (2,99,255), and so did Govee. One colour sent over Bluetooth
-  put it right, and all three reads agreed.
-
-**His word on the first side by side** (2026-10-12, about 19:58), of the
-Bluetooth lamp: "still a bit jagged". Two causes were found in the feed, and
-a third in the picture:
-
-- **A Bluetooth link takes what was sent only at its own turns.** Windows
-  sets the link to a turn every 15 ms for its first seconds and every 45 ms
-  after that. Colours sent 25 a second by the PC's clock fall unevenly on
-  45 ms turns: about three times a second a turn gets two, and the light
-  takes a double step.
-- **A bulb answers about 25 colours a second and no more.** At 60 a second
-  it answered one in seven, and once it dropped the link. A quick link
-  (15 ms, asked for with `fast`) made it answer fewer, not more.
-- **So one colour goes out at each 45 ms turn, made for that moment**
-  (`glide` with rate 0). The bulb's answers come at the link's turns, so
-  they say when the turns are. In 40 seconds: 828 colours sent, 828
-  answered, and the answers fell 0.6 ms from where the turns were guessed.
-- **The picture had a jerk in it.** A row mixed evenly in red, green and
-  blue is not even to the eye: Ocean drifted through the blues and went to
-  pale and back in two seconds. The trial's second picture lays the row out
-  by the eye's distance (OKLab) and turns softly at each end (a cosine in
-  place of a zigzag). It is in the trial's files only, not in
-  `homectl/wallshow.py` yet.
-
-The second side by side (20:09 to 20:17) had both lamps on Bluetooth: the
-new feed on the left, the first feed on the right.
-
-**The trial tool.** `blepipe.exe` holds one bulb and reads commands on
-standard input (the list is at the top of `blepipe.cs`). `build.ps1` builds
-it on the P3 with the compiler Windows already has. PowerShell alone cannot
-do it: it cannot hear a bulb's answers. A Mac cannot do it from a shell:
-macOS gives a shell no Bluetooth (over ssh the radio reads "not allowed").
-
-**The side by side Chris was shown** (19:41 to 19:49): the left lamp played
-Ocean at 4x from three files of colours over Bluetooth, the right lamp and
-the strip played the live show over Matter, lined up in time. The left
-lamp's bulbs were taken out of the live show first with a plain colour set
-(`POST /set`), the way a change by hand does it. Each player watched its
-bulb's power and level and let the bulb go if somebody changed them.
-
-**Not built.** A sender on the P3 that the show feeds (the picture is made
-on the Mini), a way to hold six links and get them back when one drops, what
-a stop, a look and a change by hand do to a bulb the sender holds, and the
-P3 being off. And his word on how it looks.
+**The feeds that were tried first, and his words.** A colour 25 times a
+second by the PC's clock: "still a bit jagged" (19:58). One colour at each
+turn of the link, on a picture paced for the eye, beside the first feed:
+"they look the same smoothness" (20:20). A quick link with fewer holds, 17
+to 20 colours a second by the bulb's answers: "still looks kinda the same"
+(21:03). The camera then showed why (see "Why a feed of colours cannot
+glide" above). The feed tool (`tools/lamp_ble/`) is gone from the repo.
 
 ## The Lamps screen
 
@@ -704,6 +850,10 @@ The simulated room has the six bulbs whether or not the Govee account does.
 - `homectl/lamps.py`: reads that file. "Left lamp" means three bulbs.
 - `homectl/lampthemes.py`: the lamps' saved themes.
 - `homectl/wallshow.py`: the shows and the runner.
+- `homectl/lampprog.py`: a show's row of colours as a program for a bulb.
+- `homectl/lampble.py`: the lamp bulbs of one show, held through the P3.
+- `livingroom/lampble.mjs`, `livingroom/lampble/`: the P3's side, one
+  sender for each bulb.
 - `homectl/fxlights.py`: the effects' light patterns, and a bulb's feeder.
 - `homectl/lights.py`, "the lamps' power": the plug rules.
 - `homectl/scenes.py`: what each living room look does with the lamps.
@@ -716,7 +866,9 @@ The simulated room has the six bulbs whether or not the Govee account does.
 - Tests: `tests/test_the_floor_lamps_are_two_lamps.py`,
   `tests/test_the_living_room_wall_puts_on_a_show.py`,
   `tests/test_an_effect_plays_on_the_lamps.py`,
-  `tests/test_the_lamps_keep_themes.py`.
+  `tests/test_the_lamps_keep_themes.py`,
+  `tests/test_a_lamp_bulb_plays_the_show_by_itself.py`,
+  `livingroom/test/lampble.test.mjs`.
 
 ## Not built
 
@@ -729,9 +881,11 @@ The simulated room has the six bulbs whether or not the Govee account does.
 - **Things to judge by eye** on the real lamps: each show's colours, the
   flow down the lamp, and whether the feed that keeps time with the bulb
   is smooth at the fast end.
-- **Bluetooth to the lamp bulbs.** The road to a smooth lamp. It works
-  from the P3 as a trial (2026-10-12, `tools/lamp_ble/`), and it is not in
-  the shows yet. See "Bluetooth to the lamp bulbs" below.
+- **The P3's own copy of the lamp sender.** The code is in the repo. The
+  P3's live folder is Chris's step ("A show is a program inside each
+  bulb", "The pieces").
+- **A film of the strip beside the lamps.** The strip follows the same
+  program by arithmetic. Nobody has filmed the two in step.
 - **The Speed bar on the living room TV's Lamps menu.** It is on the phone
   only.
 - **A look costs about four cloud calls for each bulb** (a read, on, level,
