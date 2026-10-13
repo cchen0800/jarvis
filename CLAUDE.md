@@ -381,8 +381,20 @@ panel") has the whole story.
 ## Deploying
 
 `git push` goes to two places at once: GitHub, and the Mini's bare repo, whose
-hook restarts four daemons. **A push is a deploy.** Commit freely, push only
-when Chris asks. No PRs, this is a solo repo and the history has no merges.
+hook restarts four daemons. **A push is a deploy.** No PRs, this is a solo
+repo and the history has no merges.
+
+**Push without asking, once the work is tested.** Chris, 2026-10-13, during
+the lamp show work: "push and push automatically from now on". Until then
+the rule was "push only when Chris asks", and a finished fix sat and waited
+for the word. What a push still needs:
+
+- **The tests first,** and for a lamp change a run on the real lamps.
+- **One line to Chris** that says what went out.
+- **A look at what is playing.** The deploy restarts the server and ends a
+  light show. Read `GET /wallshow` before the push and start that show
+  again after it.
+- **His own hand for the P3.** A push does not reach the living room PC.
 
 ## The camera
 
