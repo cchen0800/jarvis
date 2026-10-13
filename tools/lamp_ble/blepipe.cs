@@ -24,6 +24,11 @@
 //   ramp R G B R G B SECONDS RATE   a glide between two colours
 //   at HH:MM:SS        wait for a moment on this PC's clock
 //   play FILE RATE SECONDS [START] [LEVEL]   a file of colours, round and round
+//   glide FILE PERIOD SECONDS START LEVEL RATE   a file that is one round of
+//                      the picture; each colour is made for the moment it
+//                      is sent. RATE 0 keeps time with the link (see Glide)
+//   link               the link's own rhythm
+//   fast               ask Windows for a quick link (15 ms a turn)
 //   s MS               wait
 //   q                  end
 //
@@ -49,8 +54,11 @@ static class BlePipe
     static GattCharacteristic writer;
     static byte[] key;
     static volatile int power = -1, level = -1;
+    static int answered;
+    static double heardAt;       // when the bulb last answered a colour
     static bool letGo;      // somebody else changed this bulb: send it nothing more
     static string folder;
+    static BluetoothLEPreferredConnectionParametersRequest quick;   // kept, or Windows takes the request back
 
     static void Say(string what)
     {
@@ -145,6 +153,7 @@ static class BlePipe
             var o = Crypt(k, b, false);
             if (o[0] == 0xaa && o[1] == 0x01) power = o[2];
             if (o[0] == 0xaa && o[1] == 0x04) level = o[2];
+            if (o[0] == 0x33 && o[1] == 0x05) { answered++; heardAt = Clock.Elapsed.TotalSeconds; }
         }
         Inbox.Add(b);
     }
@@ -328,6 +337,125 @@ static class BlePipe
         Say("play: " + sent + " colours in " + t.Elapsed.TotalSeconds.ToString("F1") + " s, " + skipped + " skipped, " + relinks + " new links");
     }
 
+    // Like Play, for a file that holds one whole round of the picture, PERIOD
+    // seconds long. A colour is made for the moment it is sent, between two
+    // lines of the file, so the steps are even.
+    //
+    // RATE 0 keeps time with the link. A Bluetooth link takes what was sent
+    // only at its own turns (every 45 ms as Windows sets it up). Colours sent
+    // by this PC's clock fall unevenly on those turns: now and then a turn
+    // gets two and the light takes a double step. The bulb's answers come at
+    // the link's turns, so they say when the turns are, and one colour goes
+    // out halfway between two turns, each turn.
+    static void Glide(string path, double period, double secs, double start, int holds, double rate)
+    {
+        var rows = System.IO.File.ReadAllLines(path);
+        var track = new double[rows.Length][];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            var p = rows[i].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            track[i] = new[] { double.Parse(p[0]), double.Parse(p[1]), double.Parse(p[2]) };
+        }
+        bool timed = rate <= 0;
+        double turn = dev.GetConnectionParameters().ConnectionInterval * 1.25 / 1000.0;
+        double grid = Clock.Elapsed.TotalSeconds, seen = heardAt, off = 0, offs = 0;
+        int marks = 0, every = Math.Max(1, (int)Math.Round(0.045 / turn));
+        double asAt = 0;
+        int sent = 0, same = 0, relinks = 0;
+        answered = 0;
+        long asked = 0, looked = 0, slot = -1;
+        byte lr = 0, lg = 0, lb = 0;
+        var flag = System.IO.Path.Combine(folder, "stop.flag");
+        power = -1; level = -1;
+        Drain();
+        var t = Stopwatch.StartNew();
+        while (t.Elapsed.TotalSeconds < secs)
+        {
+            double now = t.Elapsed.TotalSeconds;
+            if (timed)
+            {
+                double h = heardAt;
+                if (h != seen)
+                {
+                    // An answer: move the guess of where the turns are a little toward it.
+                    seen = h;
+                    off = ((h - grid) % turn + turn) % turn;
+                    if (off > turn / 2) off -= turn;
+                    grid += (marks < 8 ? 0.5 : 0.15) * off;
+                    offs += Math.Abs(off); marks++;
+                }
+                // Windows changes the link's rhythm by itself (15 ms at first,
+                // 45 ms later). A bulb answers about 25 colours a second and
+                // no more, so a colour goes out every 45 ms: each turn of a
+                // slow link, each third turn of a quick one.
+                double clock = Clock.Elapsed.TotalSeconds;
+                if (clock - asAt > 1.0)
+                {
+                    asAt = clock;
+                    double was = turn;
+                    turn = dev.GetConnectionParameters().ConnectionInterval * 1.25 / 1000.0;
+                    every = Math.Max(1, (int)Math.Round(0.045 / turn));
+                    if (Math.Abs(was - turn) > 0.0005) { Say("glide: a turn is now " + (turn * 1000).ToString("F1") + " ms"); marks = 0; }
+                }
+                long due = (long)Math.Floor((clock - grid) / (turn * every) - 0.5 / every);
+                if (due == slot) { Thread.Sleep(1); continue; }
+                slot = due;
+            }
+            else
+            {
+                long due = (long)(now * rate);
+                if (due == slot) { Thread.Sleep(1); continue; }
+                slot = due;
+            }
+            double at = ((start + now) % period) / period * track.Length;
+            int i0 = (int)at % track.Length, i1 = (i0 + 1) % track.Length;
+            double f = at - Math.Floor(at);
+            byte r = (byte)Math.Round(track[i0][0] + (track[i1][0] - track[i0][0]) * f);
+            byte g = (byte)Math.Round(track[i0][1] + (track[i1][1] - track[i0][1]) * f);
+            byte b = (byte)Math.Round(track[i0][2] + (track[i1][2] - track[i0][2]) * f);
+            try
+            {
+                if (sent > 0 && r == lr && g == lg && b == lb) same++;
+                else { Colour(r, g, b); sent++; lr = r; lg = g; lb = b; }
+                if (t.ElapsedMilliseconds - asked > 2000)
+                {
+                    asked = t.ElapsedMilliseconds;
+                    if (power == 0 || (level >= 0 && Math.Abs(level - holds) > 1))
+                    {
+                        Say("glide: somebody changed this bulb (power " + power + ", level " + level + "). Letting it go.");
+                        letGo = true;
+                        break;
+                    }
+                    Write(Crypt(key, Packet(0xaa, 0x01), true));
+                    Write(Crypt(key, Packet(0xaa, 0x04), true));
+                    Drain();
+                }
+            }
+            catch (Exception e)
+            {
+                Say("glide: link lost (" + e.GetType().Name + "), linking again");
+                relinks++;
+                if (!Up(40)) { Say("glide: the bulb is gone"); letGo = true; return; }
+            }
+            if (t.ElapsedMilliseconds - looked > 1000)
+            {
+                looked = t.ElapsedMilliseconds;
+                if (System.IO.File.Exists(flag))
+                {
+                    string why = "";
+                    try { why = System.IO.File.ReadAllText(flag).Trim(); } catch (Exception) { }
+                    Say("glide: told to stop (" + why + ")");
+                    if (why.StartsWith("leave")) letGo = true;
+                    break;
+                }
+                if (looked < 1100 || looked % 100000 < 1000) Say("glide: " + sent + " colours so far, " + same + " not sent (no change), " + relinks + " new links, level " + level);
+            }
+        }
+        Thread.Sleep(300);
+        Say("glide: " + sent + " colours in " + t.Elapsed.TotalSeconds.ToString("F1") + " s, " + answered + " answered, " + same + " not sent (no change), " + relinks + " new links"
+            + (timed ? ", a turn is " + (turn * 1000).ToString("F1") + " ms, answers fell " + (marks > 0 ? (offs / marks * 1000).ToString("F1") : "?") + " ms from the guess on average" : ""));
+    }
+
     static int Main(string[] args)
     {
         timeBeginPeriod(1);
@@ -412,6 +540,17 @@ static class BlePipe
                     Say("it is " + DateTime.Now.ToString("HH:mm:ss.fff"));
                 }
                 else if (w[0] == "play") Play(w[1], double.Parse(w[2]), double.Parse(w[3]), w.Length > 4 ? double.Parse(w[4]) : 0.0, w.Length > 5 ? int.Parse(w[5]) : 100);
+                else if (w[0] == "link")
+                {
+                    var cp = dev.GetConnectionParameters();
+                    Say("link: a turn every " + (cp.ConnectionInterval * 1.25).ToString("F2") + " ms, latency " + cp.ConnectionLatency + ", gives up after " + (cp.LinkTimeout * 10) + " ms");
+                }
+                else if (w[0] == "fast")
+                {
+                    quick = dev.RequestPreferredConnectionParameters(BluetoothLEPreferredConnectionParameters.ThroughputOptimized);
+                    Say("asked for a quick link: " + quick.Status);
+                }
+                else if (w[0] == "glide") Glide(w[1], double.Parse(w[2]), double.Parse(w[3]), double.Parse(w[4]), int.Parse(w[5]), double.Parse(w[6]));
                 else Say("what? " + line);
             }
             catch (Exception e) { Say("error: " + e.GetType().Name + " " + e.Message); }

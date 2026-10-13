@@ -483,6 +483,32 @@ times a second. Chris asked for the trial: "try the bluetooth commands".
   read said (2,99,255), and so did Govee. One colour sent over Bluetooth
   put it right, and all three reads agreed.
 
+**His word on the first side by side** (2026-10-12, about 19:58), of the
+Bluetooth lamp: "still a bit jagged". Two causes were found in the feed, and
+a third in the picture:
+
+- **A Bluetooth link takes what was sent only at its own turns.** Windows
+  sets the link to a turn every 15 ms for its first seconds and every 45 ms
+  after that. Colours sent 25 a second by the PC's clock fall unevenly on
+  45 ms turns: about three times a second a turn gets two, and the light
+  takes a double step.
+- **A bulb answers about 25 colours a second and no more.** At 60 a second
+  it answered one in seven, and once it dropped the link. A quick link
+  (15 ms, asked for with `fast`) made it answer fewer, not more.
+- **So one colour goes out at each 45 ms turn, made for that moment**
+  (`glide` with rate 0). The bulb's answers come at the link's turns, so
+  they say when the turns are. In 40 seconds: 828 colours sent, 828
+  answered, and the answers fell 0.6 ms from where the turns were guessed.
+- **The picture had a jerk in it.** A row mixed evenly in red, green and
+  blue is not even to the eye: Ocean drifted through the blues and went to
+  pale and back in two seconds. The trial's second picture lays the row out
+  by the eye's distance (OKLab) and turns softly at each end (a cosine in
+  place of a zigzag). It is in the trial's files only, not in
+  `homectl/wallshow.py` yet.
+
+The second side by side (20:09 to 20:17) had both lamps on Bluetooth: the
+new feed on the left, the first feed on the right.
+
 **The trial tool.** `blepipe.exe` holds one bulb and reads commands on
 standard input (the list is at the top of `blepipe.cs`). `build.ps1` builds
 it on the P3 with the compiler Windows already has. PowerShell alone cannot
