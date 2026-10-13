@@ -268,6 +268,86 @@
     if (!first) play(node, [{opacity: .2, transform: 'translateY(3px)'}, {opacity: 1, transform: 'none'}], {duration: 260});
   }
 
+  // What a thing pushed aside does: it glides to its new place, never
+  // jumps there. The places are read before the change and after it, and
+  // each node that moved plays the way back as a move that ends where it
+  // now stands (a change of size rides along, up to a third). The move is
+  // added on top of whatever else the node is doing, so a press or an
+  // entry it is in the middle of still shows. Returns how many moved.
+  const gliding = new WeakMap();
+  function glide(box, change) {
+    if (calm.matches || document.hidden || !box || !box.getClientRects().length) { change(); return 0; }
+    // The box's own things, and what stands beside the box and beside its
+    // parent: they move when the box grows.
+    const kids = [...box.children];
+    for (let n = box, up = 0; n.parentElement && up < 2 && n !== document.body; n = n.parentElement, up++)
+      for (const k of n.parentElement.children) if (k !== n) kids.push(k);
+    const was = new Map();
+    for (const k of kids.slice(0, 48)) {
+      if (k.hidden || k._leaving || !k.getClientRects().length) continue;
+      was.set(k, k.getBoundingClientRect());
+    }
+    for (const k of was.keys()) { gliding.get(k)?.cancel(); gliding.delete(k); }
+    change();
+    let moved = 0;
+    for (const [k, a] of was) {
+      if (k.hidden || !k.isConnected) continue;
+      const b = k.getBoundingClientRect();
+      if (!b.width || !b.height) continue;
+      const dx = a.left + a.width / 2 - b.left - b.width / 2, dy = a.top + a.height / 2 - b.top - b.height / 2;
+      let sx = a.width / b.width, sy = a.height / b.height;
+      if (sx < .75 || sx > 1.34 || sy < .75 || sy > 1.34) sx = sy = 1;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < .01 && Math.abs(sy - 1) < .01) continue;
+      if (Math.abs(dx) > innerWidth || Math.abs(dy) > innerHeight) continue;
+      try {
+        gliding.set(k, k.animate([{transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`},
+          {transform: 'translate(0px, 0px) scale(1, 1)'}], {duration: 300, easing: EASE, composite: 'add'}));
+        moved++;
+      } catch { /* an engine with no added moves: it jumps, as before */ }
+    }
+    return moved;
+  }
+  // A node comes into the page: it fades in where it now stands and what
+  // it pushed aside glides. One that pushed the rest down is uncovered
+  // from its top edge at the pace the rest moves away, so nothing slides
+  // across it. Not over glass: a clip, like a fade, turns glass clear.
+  function comeIn(node, look = 'fade') {
+    const moved = glide(node.parentElement, () => reveal(node, true, look));
+    if (!moved || calm.matches || isGlass(node) || node.querySelector('.glass')) return;
+    try { node.animate([{clipPath: 'inset(-24px -24px 100% -24px)'}, {clipPath: 'inset(-24px)'}], {duration: 300, easing: EASE}); } catch { /* it fades only */ }
+  }
+  // A node leaves the page. One that frees room goes at once and the rest
+  // glides into the room; one that frees none fades out.
+  function goOut(node, look = 'fade') {
+    if (node.hidden) return;
+    if (!glide(node.parentElement, () => reveal(node, false, look, {instant: true}))) { node.hidden = false; reveal(node, false, look); }
+  }
+  // Show or hide a node the TV's state decides (a Skip key, the feed's own
+  // buttons). The first call only sets it: that is how the page starts.
+  // So does a call made as its view comes up (another face, another tab,
+  // the other room): the view arrives whole, with nothing moving inside it.
+  let viewAt = 0;
+  const newView = () => { viewAt = performance.now(); };
+  function appear(node, on, look = 'fade') {
+    on = Boolean(on);
+    const first = node._shown === undefined, box = node.parentElement;
+    node._shown = on;
+    if (first || performance.now() - viewAt < 80 || !box || !box.getClientRects().length || document.hidden) { reveal(node, on, look, {instant: true}); return; }
+    if (on === (!node.hidden && !node._leaving)) return;
+    if (on) comeIn(node, look); else goOut(node, look);
+  }
+  // An icon that turns into another one (Play into Pause) does it with a
+  // small pop, never a blink.
+  function setIcon(use, name) {
+    const href = '#i-' + name;
+    if (!use || use.getAttribute('href') === href) return;
+    const first = !use.getAttribute('href');
+    use.setAttribute('href', href);
+    const svg = use.closest('svg');
+    if (!first && svg && svg.getClientRects().length)
+      play(svg, [{opacity: 0, transform: 'scale(.6)'}, {opacity: 1, transform: 'none'}], {duration: 200});
+  }
+
   // Lists arrive one item after another, 30 ms apart and never more than
   // 150 ms late. begin() opens a short window; anything drawn into the box
   // inside it joins the same stagger where it already stands, so a list
@@ -782,6 +862,7 @@
       if (on !== n.hidden) continue;
       n.hidden = !on;
       if (on) {
+        newView();
         if (swap) { n.classList.add('settling'); setTimeout(() => n.classList.remove('settling'), 350); }
         playSplit(n, [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 220});
         if (n.dataset.face === 'browse' && pad === 'picture') takeShot();
@@ -882,9 +963,9 @@
         sub = [m.kind === 'music' ? m.artist : '', m.paused ? 'Paused' : '', elsewhere || sleep].filter(Boolean).join(' · ');
       } else { title = x.title || (a ? a.name : 'A web page'); sub = elsewhere || sleep; }
     }
-    $('#now-top').textContent = top;
+    setText($('#now-top'), top);
     setText($('#now-title'), title);
-    $('#now-sub').textContent = sub || '';
+    setText($('#now-sub'), sub || '');
     paintBadge($('#now-badge'), a, ic);
     paintNowBar();
   }
@@ -1044,6 +1125,7 @@
     }
   }
   function show(next) {
+    newView();
     if (wide && (next === 'tv' || next === null)) {
       if (panel === side) return;
       next = side;
@@ -1168,6 +1250,7 @@
 
   // ------------------------------------------------------------ the rooms
   function setRoom(key) {
+    newView();
     volClose();
     room = ROOMS[LOCK || key] || ROOMS.bedroom;
     forget(); editing = false;
@@ -1919,14 +2002,15 @@
   function paintBrowse() {
     const x = here().status, a = x && BY_ID[here().opening?.app || x.app];
     const b = $('#app-search');
-    b.hidden = !(a && a.search && features().has('search'));
-    if (!b.hidden) b.setAttribute('aria-label', 'Search ' + a.name);
+    const search = Boolean(a && a.search && features().has('search'));
+    appear(b, search);
+    if (search) b.setAttribute('aria-label', 'Search ' + a.name);
     // A feed of short videos gets the site's own buttons under the pad, in
     // a room whose TV can press them.
-    $('#feed-tools').hidden = !(a && a.feed && features().has('feed_buttons'));
+    appear($('#feed-tools'), a && a.feed && features().has('feed_buttons'));
     // 2x for the feed. The key is lit while the TV plays at 2x.
     const on = a && a.feed && features().has('feed_speed') ? room.key + ' ' + a.id : '';
-    $('#feed-speed').hidden = !on;
+    appear($('#feed-speed'), on);
     if (on !== speedFor) { speedFor = on; speedOff(); }
   }
   // Like, Comments, Save and Pause on TikTok and Reels (tvos/media.js). They
@@ -2029,32 +2113,32 @@
   const playIcon = (b, paused) => {
     b.setAttribute('aria-label', paused ? 'Play' : 'Pause');
     const use = b.querySelector('use');
-    if (use.getAttribute('href') !== (paused ? '#i-play' : '#i-pause')) use.setAttribute('href', paused ? '#i-play' : '#i-pause');
+    setIcon(use, paused ? 'play' : 'pause');
   };
   function paintMedia() {
     const m = here().media;
     if (!m) return;
     if (m.kind === 'music') {
       setText($('#song-title'), m.title || 'Music');
-      $('#song-artist').textContent = m.artist || '';
+      setText($('#song-artist'), m.artist || '');
       $('#song-bar').classList.toggle('on', Boolean(m.length));
       playIcon($('#song-play'), m.paused);
       $('[data-media-press="previous"]').disabled = m.previous === false;
       $('[data-media-press="next"]').disabled = !m.next;
       const like = $('#song-like'), shuffle = $('#song-shuffle');
-      like.hidden = m.liked === null || m.liked === undefined;
+      appear(like, m.liked !== null && m.liked !== undefined);
       like.setAttribute('aria-pressed', String(Boolean(m.liked)));
-      shuffle.hidden = m.shuffle === null || m.shuffle === undefined;
+      appear(shuffle, m.shuffle !== null && m.shuffle !== undefined);
       shuffle.setAttribute('aria-pressed', String(Boolean(m.shuffle)));
     } else {
       playIcon($('#np-play'), m.paused);
       const skip = $('#np-skip');
-      skip.hidden = !m.skip;
+      appear(skip, m.skip, 'rise');
       if (m.skip) $('#np-skip-text').textContent = m.skip.length < 24 ? m.skip : 'Skip';
       const cc = $('#np-captions');
-      cc.hidden = m.captions === null || m.captions === undefined;
+      appear(cc, m.captions !== null && m.captions !== undefined);
       cc.setAttribute('aria-pressed', String(Boolean(m.captions)));
-      $('#np-next').hidden = !m.next;
+      appear($('#np-next'), m.next);
       // Two buttons, not one that flips: the one that is true now is lit.
       $('#np-full').setAttribute('aria-pressed', String(Boolean(m.fullscreen)));
       $('#np-window').setAttribute('aria-pressed', 'false');
@@ -2315,7 +2399,7 @@
     homeKey = key;
     refill($('#recent'), recent.map(id => appTile(BY_ID[id], () => openApp(id, {resume: Boolean(resume[id])}),
       {resume: resume[id] || null})));
-    $('#recent-head').hidden = !recent.length;
+    appear($('#recent-head'), recent.length);
     const grid = [];
     if (!allApps) for (const id of FIRST_APPS) grid.push(appTile(BY_ID[id], () => openApp(id)));
     else for (const g of GROUPS) {
@@ -2325,7 +2409,7 @@
       for (const a of list) grid.push(appTile(a, () => openApp(a.id)));
     }
     $('#apps').replaceChildren(...grid);
-    $('#apps').hidden = appsShut; $('#all-apps').hidden = appsShut;
+    appear($('#apps'), !appsShut); appear($('#all-apps'), !appsShut);
     $('#apps-fold').setAttribute('aria-expanded', String(!appsShut));
     $('#all-apps').textContent = allApps ? 'Fewer' : 'All ' + APPS.length;
     $('#all-apps').setAttribute('aria-expanded', String(allApps));
@@ -2345,8 +2429,15 @@
   let searchKind = '';
   function paintSearch() {
     const q = searchBox.value.trim();
-    searchIn.hidden = !q;
-    $('#home-body').hidden = Boolean(q);
+    // The first letter turns the page over to the places to search, and
+    // an empty box turns it back: whichever comes, comes with a short fade.
+    // After this function has drawn it, so its glass is counted.
+    if (searchIn.hidden === Boolean(q)) {
+      searchIn.hidden = !q;
+      $('#home-body').hidden = Boolean(q);
+      queueMicrotask(() => playSplit(q ? searchIn : $('#home-body'),
+        [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 200}));
+    }
     if (!q) { searchKind = ''; return; }
     const kind = looksLikeLink(q) ? 'link' : 'search';
     if (kind === 'link') {
@@ -2402,10 +2493,12 @@
     const what = b.dataset.go, s = here();
     if (what === 'ultra' || what === 'games') {
       const box = $(what === 'ultra' ? '#ultra-start' : '#games-start');
-      $(what === 'ultra' ? '#games-start' : '#ultra-start').hidden = true;
-      box.hidden = !box.hidden;
-      if (!box.hidden) {
-        play(box, [{opacity: 0, transform: 'translateY(-6px)'}, {opacity: 1, transform: 'none'}], {duration: 220});
+      const other = $(what === 'ultra' ? '#games-start' : '#ultra-start'), open = box.hidden || Boolean(box._leaving);
+      // One box at a time. The box drops out of its key, and what stands
+      // under it glides out of its way and back.
+      goOut(other, 'menu');
+      if (open) comeIn(box, 'menu'); else goOut(box, 'menu');
+      if (open) {
         // The box opens under the last row, which on a small phone is off the page.
         box.scrollIntoView({block: 'center', behavior: 'smooth'});
       }
@@ -2489,9 +2582,9 @@
   const islandSheet = $('#island-sheet');
   $('#island-today').addEventListener('click', () => {
     $('#island-frame').src = '/island';
-    islandSheet.hidden = false;
+    reveal(islandSheet, true, 'rise');
   });
-  $('#island-back').addEventListener('click', () => { islandSheet.hidden = true; });
+  $('#island-back').addEventListener('click', () => reveal(islandSheet, false, 'rise'));
   // The map (T029b): the island from above, drawn from web/island-map.js
   // (made from plan.js), on the pad. The pad takes every touch: a tap near a
   // place flies the TV's view there (islandFly), and a drag turns it.
@@ -2829,8 +2922,8 @@
     $('#type-title').textContent = jarvis ? 'Ask Jarvis' : 'Type on the TV';
     $('#type-label').textContent = jarvis ? 'A request for Jarvis' : 'Text for the TV';
     box.placeholder = jarvis ? 'Open Netflix, lights to 30 percent…' : 'Letters show on the TV as you type';
-    $('#tv-tools').hidden = jarvis;
-    $('#jarvis-tools').hidden = !jarvis;
+    appear($('#tv-tools'), !jarvis);
+    appear($('#jarvis-tools'), jarvis);
     if (was !== typeTo) {
       // A request half written for Jarvis never lands on the TV, and the
       // other way round.
@@ -3351,9 +3444,9 @@
   function lampsSaid(text, bad) {
     const note = $('#lamps-note');
     if (!bad || !note || !$('#lamps').open) return;
-    note.textContent = text; note.classList.add('bad'); note.hidden = false;
+    note.textContent = text; note.classList.add('bad'); reveal(note, true, 'fade');
     clearTimeout(note._timer);
-    note._timer = setTimeout(() => { note.hidden = true; }, 4200);
+    note._timer = setTimeout(() => reveal(note, false, 'fade'), 4200);
   }
 
   // The card on the Lights tab: both lamps small, in what they wear.
@@ -3529,7 +3622,7 @@
   function lpPaintMine() {
     const lamps = lpLamps();
     if (!lpThemes.length) lpDropping = false;
-    $('#lamps-mine-edit').hidden = !lpThemes.length;
+    appear($('#lamps-mine-edit'), lpThemes.length);
     $('#lamps-mine-edit').textContent = lpDropping ? 'Done' : 'Edit';
     $('#lamps-mine-edit').setAttribute('aria-pressed', String(lpDropping));
     $('#lamps-mine').classList.toggle('lp-dropping', lpDropping);
@@ -3590,7 +3683,7 @@
     if (!lpLamps().length) return;
     lp.lamp = 'both'; lp.part = 'all'; lpDropping = false;
     lpLoadThemes();
-    $('#lamps-note').hidden = true;
+    reveal($('#lamps-note'), false, 'fade', {instant: true});
     openSheet(lampsBox);
     lampsBox.focus({preventScroll: true});
     paintLamps();
@@ -3615,7 +3708,7 @@
   }
   function paintShows() {
     const s = here(), list = s.shows?.shows || [];
-    $('#shows-block').hidden = !list.length;
+    appear($('#shows-block'), list.length);
     if (!list.length) return;
     const on = showOn(s) ? s.shows.show : null;
     refill($('#shows'), list.map(w => {
@@ -3637,8 +3730,8 @@
     if (own.length) lines.push(own.join(', ') + (own.length > 1 ? ' play' : ' plays') + ' Govee\u2019s ' + (s.shows.scene || 'scene') + ' by ' + (own.length > 1 ? 'themselves.' : 'itself.'));
     if (slow.length) lines.push(slow.join(', ') + (slow.length > 1 ? ' follow' : ' follows') + ' slowly.');
     if (away.length) lines.push(away.join(', ') + (away.length > 1 ? ' are' : ' is') + ' off the Wi-Fi.');
-    $('#shows-note').hidden = !lines.length;
-    $('#shows-note').textContent = lines.join(' ');
+    if (lines.length) setText($('#shows-note'), lines.join(' '));
+    appear($('#shows-note'), lines.length);
     if (!speedHeld) drawSpeed(s.shows.speed || 1);
   }
   // How fast the shows move (Chris, 2026-10-12: "Put a slider so I can
@@ -4480,7 +4573,7 @@
     // The ring is on the screensaver the TV rests on, and on nothing else.
     for (const b of $$('#walls [data-id]')) b.setAttribute('aria-pressed', String(c.saver === 'photos' && Boolean(showing) && showing.id === b.dataset.id));
     for (const b of $$('#walls [data-saver]')) b.setAttribute('aria-pressed', String(c.saver === b.dataset.saver));
-    $('#rotate-row').hidden = !photos;
+    appear($('#rotate-row'), photos);
     paintLayout();
     $('#rotate').checked = Boolean(c.rotate);
     if (room.key === 'living') {
@@ -4530,7 +4623,7 @@
   }
   function paintSceneSheet() {
     const app = $('#scene-app').value;
-    $('#scene-resume-row').hidden = !app;
+    appear($('#scene-resume-row'), app);
     $('#scene-sleep-row').hidden = sceneRoom.key !== 'bedroom';
   }
   function editScene(sc) {
@@ -5058,7 +5151,7 @@
     $('#gd-fav').disabled = gone;
     $('#gd-fav span').textContent = fav ? 'Favorite' : 'Favorite';
     $('#gd-del span').textContent = gone ? 'Restore' : 'Delete';
-    $('#gd-del use').setAttribute('href', gone ? '#i-undo' : '#i-trash');
+    setIcon($('#gd-del use'), gone ? 'undo' : 'trash');
   }
   function openGalleryTheme(id) {
     gOpen = gOpen === id && wide ? null : id;

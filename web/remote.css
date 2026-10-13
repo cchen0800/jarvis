@@ -213,7 +213,7 @@ body[data-open="none"] .scrim { opacity: 0; }
 .now-go { width: 36px; height: 36px; border-radius: 18px; display: grid; place-items: center; background: var(--fill); color: var(--ink-2); transition: background-color .2s ease, color .2s ease, transform .26s var(--ease-out); }
 body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); }
 /* A playing video's place, along the card's bottom edge. */
-.now-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); transform-origin: left center; transform: scaleX(0); opacity: 0; transition: opacity .3s ease; }
+.now-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); transform-origin: left center; transform: scaleX(0); opacity: 0; transition: opacity .3s ease, transform .25s linear; }
 .now-bar.on { opacity: .9; }
 
 /* The faces share one box; only the one in use is shown. */
@@ -347,7 +347,9 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
    own buttons. Only the card is glass; its buttons are plain fills. */
 .media-card { flex: none; border-radius: 30px; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
 .scrub { position: relative; height: 48px; border-radius: 24px; overflow: hidden; background: var(--fill); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); touch-action: none; cursor: ew-resize; outline: 0 solid transparent; outline-offset: 2px; }
-.scrub .fill { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0); background: color-mix(in srgb, var(--accent) 55%, transparent); will-change: transform; }
+.scrub .fill { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0); background: color-mix(in srgb, var(--accent) 55%, transparent); will-change: transform; transition: transform .25s linear; }
+/* Under the finger the bar is where the finger is, with no lag. */
+.scrub.dragging .fill { transition: none; }
 .scrub.dragging { outline: 2px solid rgba(255, 255, 255, .9); }
 .scrub.quiet { height: 30px; cursor: default; }
 .scrub.quiet:not(.on) { display: none; }
@@ -363,6 +365,9 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 .song-title { font-size: 19px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acts { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .act { height: 56px; border-radius: 20px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 15px; font-weight: 600; color: var(--ink); padding: 0 12px; }
+/* A key that is lit or goes dark changes colour over a moment, like every
+   other key on the remote. */
+.act, .tool { transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease, border-color .2s ease; }
 .act[aria-pressed="true"], .tool[aria-pressed="true"] { background: var(--white); color: var(--dark); border-color: transparent; }
 .act.offer { grid-column: 1 / -1; background: var(--accent); color: var(--dark); border-color: transparent; font-weight: 700; }
 .act.offer span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -472,7 +477,7 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 /* Plus over the track and minus under it: one level a press. */
 .vol-step { flex: none; width: 52px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center; color: var(--ink); background: rgba(255, 255, 255, .1); touch-action: none; }
 .vol-step:active, .vol-step.is-pressed { background: rgba(255, 255, 255, .26); }
-.vol-mute { width: 52px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: var(--ink); background: rgba(255, 255, 255, .1); }
+.vol-mute { width: 52px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: var(--ink); background: rgba(255, 255, 255, .1); transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease, border-color .2s ease; }
 .vol-mute[aria-pressed="true"] { background: var(--white); color: var(--dark); }
 
 /* Faces: each kind of thing on the TV keeps only the buttons that work on
@@ -523,17 +528,17 @@ body[data-face="ultra"] #pad-key, body[data-face="game"] #pad-key, body[data-fac
 .bar-light .fill { position: absolute; top: 0; left: 0; bottom: 0; right: 0; transform-origin: left center; transform: scaleX(0); transition: transform .32s var(--ease-out); }
 .bar-light.dragging .fill { transition: none; }
 .bar-light input[type="range"] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
-.bar-light .bulb { position: absolute; top: 6px; left: 6px; width: 44px; height: 44px; border-radius: 14px; background: rgba(0, 0, 0, .28); color: rgba(255, 255, 255, .8); display: flex; align-items: center; justify-content: center; --press: .88; }
+.bar-light .bulb { position: absolute; top: 6px; left: 6px; width: 44px; height: 44px; border-radius: 14px; background: rgba(0, 0, 0, .28); color: rgba(255, 255, 255, .8); display: flex; align-items: center; justify-content: center; --press: .88; transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease, border-color .2s ease; }
 .bar-light.on .bulb { background: var(--white); color: var(--dark); }
-.bar-light .label, .bar-light .val { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; font-size: 15px; font-weight: 600; color: rgba(255, 255, 255, .6); pointer-events: none; text-shadow: 0 1px 6px rgba(0, 0, 0, .3); }
+.bar-light .label, .bar-light .val { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; font-size: 15px; font-weight: 600; color: rgba(255, 255, 255, .6); pointer-events: none; text-shadow: 0 1px 6px rgba(0, 0, 0, .3); transition: color .2s ease; }
 .bar-light .label { left: 62px; right: 70px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 56px; }
 .bar-light .val { right: 16px; font-size: 14px; }
 .bar-light.on .label, .bar-light.on .val { color: var(--ink); }
 .bar-light.quiet .val { color: var(--bad); }
-.plug { width: 100%; height: 56px; border-radius: 18px; padding: 0 16px 0 6px; display: flex; align-items: center; gap: 12px; background: rgba(255, 255, 255, .10); color: rgba(255, 255, 255, .75); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); outline: 0 solid transparent; outline-offset: 2px; transition: transform var(--t-press) var(--ease-out), background-color .2s ease; }
+.plug { width: 100%; height: 56px; border-radius: 18px; padding: 0 16px 0 6px; display: flex; align-items: center; gap: 12px; background: rgba(255, 255, 255, .10); color: rgba(255, 255, 255, .75); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); outline: 0 solid transparent; outline-offset: 2px; transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease; }
 .plug.on { background: rgba(255, 194, 122, .86); color: #2a1606; }
 
-.plug .icon { width: 44px; height: 44px; border-radius: 14px; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .28); }
+.plug .icon { width: 44px; height: 44px; border-radius: 14px; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .28); transition: background-color .2s ease; }
 .plug.on .icon { background: rgba(255, 255, 255, .55); }
 .plug .label { flex: 1; text-align: left; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plug .val { font-size: 14px; font-weight: 600; }
@@ -544,7 +549,7 @@ body[data-face="ultra"] #pad-key, body[data-face="game"] #pad-key, body[data-fac
 .lp-mine .lp-add::before { content: none; }
 .lp-mine.lp-dropping .grad:not(.lp-add)::after { content: "×"; position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border-radius: 11px; background: #ff8f7a; color: #1a0a08; font-size: 16px; font-weight: 700; line-height: 22px; text-align: center; }
 .lp-names { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.lp-names button { height: 40px; border-radius: 12px; font-size: 13px; font-weight: 600; background: rgba(255, 255, 255, .10); border: 1px solid rgba(255, 255, 255, .14); }
+.lp-names button { height: 40px; border-radius: 12px; font-size: 13px; font-weight: 600; background: rgba(255, 255, 255, .10); border: 1px solid rgba(255, 255, 255, .14); transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease, border-color .2s ease; }
 .lp-names button[aria-pressed="true"] { background: var(--white); color: var(--dark); border-color: var(--white); }
 /* Gradients for a lamp: a tile is the lamp's shade, top to bottom. */
 .gradients { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
@@ -796,8 +801,8 @@ body[data-open="typing"] .bar, body[data-open="typing"] .top > * { opacity: 0; v
 .sheet input:not([type="checkbox"]), .sheet select { width: 100%; height: 48px; padding: 0 14px; border-radius: 16px; border: .5px solid rgba(255, 255, 255, .18); background: rgba(0, 0, 0, .26); font-size: 16px; outline: none; color: var(--ink); }
 .sheet select { -webkit-appearance: none; appearance: none; background-image: linear-gradient(45deg, transparent 50%, rgba(255, 255, 255, .7) 50%), linear-gradient(135deg, rgba(255, 255, 255, .7) 50%, transparent 50%); background-position: calc(100% - 20px) 21px, calc(100% - 15px) 21px; background-size: 5px 5px; background-repeat: no-repeat; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-2); }
-.power-row { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 20px; background: var(--white); color: var(--dark); text-align: left; }
-.power-row .note { color: rgba(11, 13, 18, .62); }
+.power-row { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 20px; background: var(--white); color: var(--dark); text-align: left; transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease, border-color .2s ease; }
+.power-row .note { color: rgba(11, 13, 18, .62); transition: color .2s ease; }
 .power-row.on-now { background: var(--fill-2); color: var(--ink); }
 .power-row.on-now .note { color: var(--ink-2); }
 

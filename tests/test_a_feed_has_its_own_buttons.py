@@ -103,7 +103,7 @@ class ThePhoneShowsTheRowTests(unittest.TestCase):
         self.assertLess(self.PAGE.index('id="feed-tools"'), self.PAGE.index('id="browse-tools"'))
 
     def test_only_on_a_feed_and_only_where_the_tv_can_press_them(self) -> None:
-        self.assertIn("$('#feed-tools').hidden = !(a && a.feed && features().has('feed_buttons'));", self.JS)
+        self.assertIn("appear($('#feed-tools'), a && a.feed && features().has('feed_buttons'));", self.JS)
         self.assertIn("await tvAction({type: 'media', verb})", self.JS)
 
 
