@@ -349,7 +349,7 @@ when Chris asks. No PRs, this is a solo repo and the history has no merges.
 `guard.py` is the eye: one ffmpeg on the StreamCam, three outputs off that
 single capture (the HEVC archive, a grey PGM for motion, a JPEG for the
 alert), a pruner that keeps 48 hours, and a Telegram message when something
-moves while nobody is home. Stdlib only and no homectl import, like
+moves while it is armed. Stdlib only and no homectl import, like
 `watchdog.py`, so it survives the day the app code is broken.
 
 - **The camera opens and sends nothing.** It is the microphone failure with
@@ -374,6 +374,16 @@ moves while nobody is home. Stdlib only and no homectl import, like
 - **`touch var/cam/off`** stops recording outright. That is the switch to
   reach for when the answer to "is the camera on" has to be no.
   `var/cam/home` and `var/cam/away` force the presence guess either way.
+- **No alert unless Chris arms it.** Since 2026-10-12 the home or away guess
+  sends nothing: it had called him out for two days while he sat in the
+  room. `var/cam/armed` is the only switch. The phone's Camera sheet sets it
+  ("Motion alerts", `POST /cam/arm`, the owner's only). Armed alerts on any
+  movement, home or not. The guess still labels events in the report.
+- **A push does not restart the eye.** The deploy hook has no line for
+  `guard.py`, so the Mini keeps running the old one. After a push that
+  changes it: `launchctl kickstart -k gui/502/com.chris.jarvis-guard`, then
+  `pgrep -fl "ffmpeg.*avfoundation"` and expect one pid, the one in
+  `var/cam/status.json`.
 - **Never open the camera by hand.** A second ffmpeg holding the device
   starves the recorder, and a stray one-shot capture that hangs keeps
   holding it after the shell that started it is gone.

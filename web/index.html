@@ -587,8 +587,9 @@ option { background: #1f2028; color: var(--ink); }
                stroke-linecap="round" stroke-linejoin="round"><use href="#i-chev"/></svg>
         </button>
         <!-- The eye. guard.py records the bedroom around the clock and keeps
-             two days; this cell opens what it kept. Read only: nothing here
-             can point, pause or erase the camera. -->
+             two days; this cell opens what it kept. Nothing here can
+             point, pause or erase the camera. The one switch in the sheet
+             turns the movement alerts on and off. -->
         <button class="cell" id="camCell">
           <span class="col"><span class="t">Camera</span>
             <span class="sm" id="camState">&mdash;</span></span>
@@ -1294,7 +1295,7 @@ function camLine(c){
   const n = (c.clips || []).length;
   return (c.recording ? "Recording" : "Not recording") + " · " + n +
     (n === 1 ? " clip" : " clips") + " · " + gb + " GB" +
-    (c.home ? " · home" : " · away") + (c.last_alert ? " · alert " + c.last_alert : "");
+    (c.armed ? " · armed" : "") + (c.last_alert ? " · alert " + c.last_alert : "");
 }
 
 async function loadCam(){
@@ -1475,7 +1476,7 @@ function camList(){
 }
 function paintCam(){
   const c = cam || {};
-  const why = c.guard && c.home_because ? esc(c.home_because) : "";
+  const why = c.guard && c.home_because ? (c.home ? "Home: " : "Away: ") + esc(c.home_because) : "";
   if (sheetKind === "cam" && $("#camHead")){
     // A refresh touches the words and the list, never the player: replacing
     // a <video> that is playing restarts it from nothing every 20 s.
@@ -1483,6 +1484,7 @@ function paintCam(){
       $("#camHead").innerHTML = camHead();
     $("#camLine").textContent = camLine(c);
     $("#camWhy").textContent = why;
+    $("#camArm").setAttribute("aria-pressed", String(!!c.armed));
     $("#camCount").textContent = (c.clips || []).length;
     $("#camSummary").innerHTML = camSummary();
     $("#camFilters").innerHTML = camFilters();
@@ -1493,7 +1495,9 @@ function paintCam(){
     '<div class="sec first"><span class="lab">Sentry report</span><div id="camSummary">' + camSummary() + '</div></div>' +
     '<div class="sec tight" style="gap:8px"><div id="camHead">' + camHead() + '</div>' +
     '<div class="row"><span class="lab" id="camLine">' + esc(camLine(c)) + '</span></div>' +
-    '<span class="sm" id="camWhy">' + why + '</span></div>' +
+    '<span class="sm" id="camWhy">' + why + '</span>' +
+    '<div class="cell"><span class="col"><span class="t">Motion alerts</span></span>' +
+    '<button class="tgl" id="camArm" aria-pressed="' + !!c.armed + '" aria-label="Motion alerts"></button></div></div>' +
     '<div class="sec tight"><div class="row" style="min-height:36px">' +
     '<span class="lab">Clip history · newest first</span><span class="sp"></span>' +
     '<span class="val" style="color:var(--ink-3)" id="camCount">' + (c.clips || []).length + '</span></div>' +
@@ -2109,6 +2113,20 @@ $("#sheetBody").addEventListener("click", async e => {
     camFilter = filter.dataset.camFilter;
     $("#camFilters").innerHTML = camFilters();
     $("#camList").innerHTML = camList();
+    return;
+  }
+  const arm = e.target.closest("#camArm");
+  if (arm && sheetKind === "cam"){
+    const on = arm.getAttribute("aria-pressed") !== "true";
+    arm.setAttribute("aria-pressed", on);
+    try {
+      const r = await api("/cam/arm", {on});
+      if (!r.ok) throw new Error(r.error || "not saved");
+      if (cam) cam.armed = r.armed;
+      $("#camLine").textContent = camLine(cam);
+      $("#camState").textContent = camLine(cam);
+      toast(on ? "Alerts on" : "Alerts off");
+    } catch (err){ arm.setAttribute("aria-pressed", !on); toast("Failed: " + err.message); }
     return;
   }
   const clip = e.target.closest("[data-clip]");

@@ -563,6 +563,26 @@ def clip_started(name: str) -> float:
         return 0.0
 
 
+def cam_arm(body: dict) -> dict:
+    """Switch the movement alerts on or off.
+
+    guard.py sends an alert only while var/cam/armed exists, and this is the
+    one place that file is made. It is a file because guard imports nothing
+    from the app and reads the folder twice a second anyway.
+    """
+    on = bool((body or {}).get("on"))
+    flag = CAM_ROOT / "armed"
+    try:
+        if on:
+            CAM_ROOT.mkdir(parents=True, exist_ok=True)
+            flag.touch()
+        else:
+            flag.unlink(missing_ok=True)
+    except OSError as e:
+        return {"ok": False, "error": str(e), "armed": flag.exists()}
+    return {"ok": True, "armed": on}
+
+
 def cam_report() -> dict:
     """Recorder status and a report of every retained clip and observation."""
     out: dict = {"ok": True, "guard": False, "clips": [], "snap_at": None}
@@ -573,6 +593,9 @@ def cam_report() -> dict:
             out["guard"] = True
     except (OSError, ValueError):
         pass
+    # The file, not guard's copy of it: status.json is up to five seconds old,
+    # and the switch on the phone has to read back what was just pressed.
+    out["armed"] = (CAM_ROOT / "armed").exists()
     try:
         out["snap_at"] = (CAM_ROOT / "snap.jpg").stat().st_mtime
     except OSError:
@@ -7311,6 +7334,7 @@ ROUTES = {
         # ctrl+option+<key> on the laptop: the look in that place on the phone.
         "/keys/press": lambda q, b: keys.press(b["key"]),
         "/cam/webrtc": lambda q, b: webrtc_offer(b),
+        "/cam/arm": lambda q, b: cam_arm(b),
         "/scene":    lambda q, b: scenes.apply_scene(b["name"],
                                                      room=b.get("room")),
         "/express":  lambda q, b: (express_mod.signal(b["state"])

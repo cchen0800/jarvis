@@ -1,4 +1,4 @@
-"""The room keeps two days of itself, and tells him when he is out.
+"""The room keeps two days of itself, and tells him when he arms it.
 
 One camera, one ffmpeg, three outputs from that single capture. The StreamCam
 can only be opened once, so everything downstream has to come off the same
@@ -37,6 +37,13 @@ recently, or `var/cam/home` exists. None of them for GUARD_AWAY_AFTER_MIN
 minutes is away. `var/cam/away` forces away for a test, and `var/cam/off`
 stops the recording outright, which is the switch to reach for when the
 answer to "is the camera on" has to be no.
+
+The guess no longer sends anything. On 2026-10-12 it had called him out for
+two days while he sat in the room, and every movement reached his phone. So
+an alert needs `var/cam/armed`, which only he sets (the phone's Camera
+sheet, POST /cam/arm). Not armed is silent, whatever the guess says. Armed
+alerts on any movement, whatever the guess says. Away still labels the
+events in the report.
 """
 from __future__ import annotations
 
@@ -111,6 +118,7 @@ STATUS_FILE = ROOT / "status.json"
 OFF_FILE = ROOT / "off"
 HOME_FILE = ROOT / "home"
 AWAY_FILE = ROOT / "away"
+ARMED_FILE = ROOT / "armed"
 
 # Home is any ONE of these answering. Entries are MACs (resolved through the
 # ARP table) or plain IPs. An iPhone on a private WiFi address keeps a stable
@@ -709,6 +717,11 @@ def tell_him(text: str, photo: bytes | None = None) -> bool:
     return _post(f"{base}/sendMessage", {"chat_id": TG_CHAT, "text": text})
 
 
+def armed() -> bool:
+    """He asked for alerts. Nothing else switches them on."""
+    return ARMED_FILE.exists()
+
+
 def may_alert(now: float, last_at: float, recent: list[float]) -> bool:
     """The throttle: one alert per cooldown, and a ceiling per hour.
 
@@ -739,7 +752,8 @@ def main() -> int:
     CLIPS.mkdir(parents=True, exist_ok=True)
     log(f"guard up: {SIZE}@{FPS} hevc {BITRATE}, keeping {KEEP_H:g}h in {CLIPS}")
     log(f"home devices: {HOME_DEVICES or 'none set, voice only'}; "
-        f"telegram {'on' if TG_TOKEN and TG_CHAT else 'log only'}")
+        f"telegram {'on' if TG_TOKEN and TG_CHAT else 'log only'}; "
+        f"{'armed' if armed() else 'not armed, so no alerts'}")
 
     recorder = Recorder()
     activity = ClipActivity()
@@ -808,18 +822,17 @@ def main() -> int:
                     activity.observe(now, moving, mean, score, away)
                 if moving and hits:
                     last_motion_at = now
-                    if away and may_alert(now, last_alert_at, alerts):
+                    if armed() and may_alert(now, last_alert_at, alerts):
                         last_alert_at = now
                         alerts.append(now)
                         newest = clips()[-1].name if clips() else "no clip"
                         tell_him(
                             f"Movement in the bedroom at "
                             f"{time.strftime('%-I:%M %p')}.\n"
-                            f"You look out: {why}.\n"
                             f"{score * 100:.1f}% of the frame moved. "
                             f"Footage: {newest}",
                             whole_jpeg(SNAP_JPG))
-                        log(f"alerted: score {score:.4f}, away because {why}")
+                        log(f"alerted: score {score:.4f}, armed")
                     hits = 0
             previous = pixels
 
@@ -836,6 +849,7 @@ def main() -> int:
                 "at": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "recording": growing(),
                 "off": OFF_FILE.exists(),
+                "armed": armed(),
                 "ffmpeg_pid": recorder.proc.pid if recorder.proc else None,
                 "ffmpeg_failures": recorder.failures,
                 "clips": len(files),
