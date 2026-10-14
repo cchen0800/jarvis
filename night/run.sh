@@ -60,6 +60,9 @@ setup() {
   [[ -d "$MAIN/ui/node_modules" ]] || die "no ui/node_modules in $MAIN (cd ui && npm install)"
   cd "$MAIN" || die "no main checkout"
 
+  # A start on a remote branch (NIGHT_FROM=origin/main) reads it fresh, so
+  # the night builds on what was pushed during the day.
+  [[ "$FROM" == origin/* ]] && git -C "$MAIN" fetch -q origin 2>/dev/null
   if [[ ! -d "$WORK/.git" && ! -f "$WORK/.git" ]]; then
     if git show-ref --verify --quiet "refs/heads/$BRANCH"; then
       git worktree add "$WORK" "$BRANCH" >/dev/null 2>&1 || die "worktree add failed"
