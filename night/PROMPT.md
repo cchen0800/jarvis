@@ -12,12 +12,31 @@ touch. Read the header before anything else.
 
 ## What Chris asked for
 
-"Make Jarvis the most advanced possible AI assistant on a computer. The best
-browser, best animations, best whatever." Jarvis is a very helpful AI assistant
-with a stage: he owns a TV screen and speaks through the room. The bar is
-"very helpful", which is higher than "correct". Read the nine rules under
-"The assistant he is asking for" at the top of `README.md` before you change
-how he behaves. They are the taste this night is scored against.
+2026-10-14: "Do a code review and then design an overnight loop where you
+adjust and fix any bugs you can find in the system and optimize for
+performance in UX all around. Figure out how to increase speed safely across
+the entire experience too."
+
+Jarvis is a TV OS now: two rooms, two TVs, a phone remote, lamps and light
+shows. The voice assistant was dropped. The bar is still "very helpful": a
+press does what it says, fast, and the phone tells the truth about the TV.
+`night/BACKLOG.md` is the ranked list from the 2026-10-14 review. The header
+below carries this week's press times from the Mini and the faults the
+record of presses found. Those numbers are what "faster" is measured against.
+
+## Speed, safely
+
+- **Measure before and after.** A speed commit names the press, the number
+  before and the number after, from a test or a timing run. "Should be
+  faster" is not proof.
+- **A fixed wait becomes "as soon as it happened, never later than the old
+  wait".** Keep the old number as the cap. Never just shorten a sleep.
+- **Never move a device's own limit.** Matter's `GAP_S`, Govee's ten calls a
+  minute per light, one command at a time per bulb, adb's repair wait, the
+  bulb's wake every 0.41 s. They were measured on real devices and tonight
+  has none. Write the idea in the journal instead.
+- **Work moved off a press must still report what happened.** A press that
+  answers "ok" sooner but lies about the TV is a regression.
 
 ## Where you are
 
@@ -34,6 +53,14 @@ how he behaves. They are the taste this night is scored against.
   tests -t .` (about 2 minutes, about 1500 tests). `unittest`, never pytest.
 - There is no `.env`, no token, no `home` MCP, no ssh. `JARVIS_PROFILE=dev` is
   forced by `tests/support.py`. You cannot reach the bedroom. Do not try.
+- Your tools for the TV OS, all on this laptop, none of them real:
+  `.venv/bin/python tools/remote_preview.py 18147` (the phone remote with a
+  pretend TV and pretend P3; start it in the background and stop it when
+  done), `node tools/remote_rpa.mjs --live` (taps on the phone page, both
+  rooms), `cd livingroom && node --test test/games.test.mjs test/game-*.test.mjs`
+  (the living room PC and the games), `node tools/theme_audit.mjs OUT_DIR`
+  (pictures of the screensavers). `tools/remote_real.py` opens a window and
+  is Chris's morning step, not yours.
 - Your eyes: `night/shot.sh <file-or-url> <out.png> [1920x1080] [wait-ms]`
   photographs a page with headless Chrome (no window, no sound). Put shots
   under `night/logs/shots/` (ignored by git). `night/devserver.sh start`
@@ -56,9 +83,11 @@ how he behaves. They are the taste this night is scored against.
   (`BrowserPanel+Acts.swift`) you write and compile with `swift build` in
   `BurseStage/`, and you mark it "not run on a WKWebView tonight" in the
   journal so Chris runs `tools/panel_e2e.py` in the morning.
-- The Mini's own logs from tonight are summarized in `night/FINDINGS.md`,
-  and the raw copies are in `night/logs/mini/` (read-only). Read the
-  findings first: they are what actually went wrong for Chris, in his words.
+- What actually went wrong for Chris this week is in the header below: the
+  Mini's press times (`tools/press_times.py`) and the faults from the record
+  of presses (`tools/activity_report.py`), copied by the runner before the
+  night began. Read them first. (`night/FINDINGS.md` is the voice era's,
+  from 2026-09-04.)
 - Reference material: `spec.md` (approved stories and invariants),
   `NEXT_SHAPE_HARNESS.md` (the story loop you follow), `design/*.md`,
   `QA.md`, `HANDOFF.md`, `LEARNING.md`, `HARNESS.md`. For visual work also
@@ -105,8 +134,8 @@ good at defining what works."
 So for every fix:
 
 1. **Reproduce first.** Turn the failure into a test that replays what Chris
-   actually said (`night/FINDINGS.md` has the exact strings) against the
-   simulated room or a page fixture, and watch it fail.
+   actually did (the press, the room, the screen it was on, from the header)
+   against the simulated room or a page fixture, and watch it fail.
 2. **Define "works" before editing.** Write the assertion in terms of what
    the room did, never what a function returned: the page the panel landed
    on, the element that was clicked (its label and box), the text on the

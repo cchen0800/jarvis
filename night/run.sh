@@ -123,10 +123,31 @@ See night/README.md." || die "snapshot commit failed"
   fi
   BASE=$(cat "$LOGDIR/base.sha"); GOOD=$(cat "$LOGDIR/good.sha")
 
+  # What went wrong this week, read from the Mini by this shell (the model has
+  # no ssh). Read only: two reports, no file is written there.
+  if [[ ! -s "$LOGDIR/presses.txt" ]]; then
+    {
+      print -r -- "Press times on the Mini, last 7 days (ms on the Mini, slowest first):"
+      with_timeout 60 ssh -o ConnectTimeout=8 -o BatchMode=yes mac-mini \
+        'cd ~/apps/homectl && .venv/bin/python - --since 7d' < "$WORK/tools/press_times.py" 2>&1 | head -40
+      print ""
+      print -r -- "Faults in the record of presses, last 3 days:"
+      with_timeout 60 ssh -o ConnectTimeout=8 -o BatchMode=yes mac-mini \
+        'cd ~/apps/homectl && .venv/bin/python tools/activity_report.py --since 3d' 2>&1 | grep -v ' pressed .* on "Smiski Island"' | head -60
+    } > "$LOGDIR/presses.txt"
+    log "press report: $(wc -l < "$LOGDIR/presses.txt" | tr -d ' ') lines"
+  fi
+
   if [[ ! -f "$LOGDIR/baseline.txt" ]]; then
     log "baseline suite on $(git -C "$WORK" log -1 --format=%h)"
     (cd "$WORK" && .venv/bin/python -m unittest discover -s tests -t . > "$LOGDIR/0-baseline-suite.log" 2>&1)
-    tail -3 "$LOGDIR/0-baseline-suite.log" | grep -q '^OK' || die "baseline suite is red on the snapshot; see $LOGDIR/0-baseline-suite.log"
+    grep -q -E '^Ran ' "$LOGDIR/0-baseline-suite.log" || die "the baseline suite did not finish; see $LOGDIR/0-baseline-suite.log"
+    # Main is rarely all green (an old wake test has failed since 2026-09-10).
+    # The failures at the start are the night's floor: the gate rejects only
+    # a failure that is new. More than five means something is broken.
+    grep -E '^(FAIL|ERROR): ' "$LOGDIR/0-baseline-suite.log" | sed -E 's/^(FAIL|ERROR): //' | sort -u > "$LOGDIR/baseline-fails.txt"
+    (( $(wc -l < "$LOGDIR/baseline-fails.txt") > 5 )) && die "baseline suite has $(wc -l < "$LOGDIR/baseline-fails.txt" | tr -d ' ') failures; see $LOGDIR/0-baseline-suite.log"
+    [[ -s "$LOGDIR/baseline-fails.txt" ]] && log "baseline failures, kept as the floor: $(tr '\n' ';' < "$LOGDIR/baseline-fails.txt")"
     grep -E '^Ran ' "$LOGDIR/0-baseline-suite.log" > "$LOGDIR/baseline.txt"
     log "baseline: $(cat "$LOGDIR/baseline.txt")"
   fi
@@ -151,6 +172,9 @@ session() {
     print "Commits kept so far tonight:"
     git -C "$WORK" log --oneline "$BASE..$GOOD" | sed 's/^/  /'
     print "Rejected so far: $(ls "$LOGDIR" | grep -c 'rejected-') (see night/logs on the main checkout; not readable from here)"
+    print ""
+    print -r -- "----- THIS WEEK ON THE MINI -----"
+    cat "$LOGDIR/presses.txt" 2>/dev/null || print "(the Mini did not answer; work from night/BACKLOG.md)"
     if [[ "$role" == "SMOKE" ]]; then
       print ""
       print -r -- "----- SMOKE ROLE -----"

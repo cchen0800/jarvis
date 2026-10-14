@@ -34,10 +34,24 @@ The roles, in the order the night uses them:
   night branch at start and may be edited there; the morning rebase replays
   the night onto main. `NIGHT_LOCK_DIRTY=1` makes those paths read-only
   instead, for a night when another agent is known to be mid-edit.
-- **Every commit passes the suite.** The gate runs all 1500 tests after each
-  session. Red means the commits are saved as patches and the branch resets.
+- **Every commit passes the suite.** The gate runs all the tests after each
+  session. A failure that was not there at the start means the commits are
+  saved as patches and the branch resets. The failures main already had at
+  the start (`baseline-fails.txt`) are the floor, and a new failure that
+  passes alone twice is logged as a flake. More than five at the start and
+  the night does not begin.
 - **No rewriting history.** `amend`, `rebase`, `reset --hard`, `stash`,
   `clean` are denied. The gate resets, the model never does.
+
+## What the night works on
+
+Since 2026-10-14: bugs and speed across the TV OS (`night/BACKLOG.md`, from
+that day's code review). Before the first session the runner reads two
+reports from the Mini over ssh, read only: how long each kind of press
+takes (`tools/press_times.py`) and the faults in the record of presses.
+Every session sees them in its header. A speed commit shows the number
+before and after. A device's own limit (Matter's gap, Govee's rate, a
+bulb's wake) is never moved at night.
 
 ## Controls
 
