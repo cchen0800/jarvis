@@ -6252,6 +6252,71 @@ def _living_island_push(isl: dict | None = None, now: datetime | None = None) ->
     threading.Thread(target=go, daemon=True).start()
 
 
+# The living room's volume is the TV's own since 2026-10-13 (livingtv.py,
+# "the volume"). The phone's slider, its plus and minus and its mute pass
+# through this machine on their way to the P3. They are answered here, from
+# the TV, and the P3 never sees them. A dev run, or a TV that has not
+# allowed this machine, keeps the old way: the P3's Windows volume.
+LIVING_VOLUME_KEYS = {"volume_up": "up", "volume_down": "down", "mute": "mute"}
+
+
+def _living_volume(tail: str, method: str, body: bytes | None) -> tuple[int, dict] | None:
+    """A living room volume request answered from the TV itself, or None
+    for a request that goes on to the P3. A press with anything but the
+    volume in it goes on whole."""
+    if tail == "/api/volume" and method == "GET":
+        if not livingtv.has_volume():
+            return None
+        got = livingtv.volume_level()
+        return (200 if got["ok"] else 503), got
+    if tail != "/api/actions" or method != "POST" or not body:
+        return None
+    try:
+        actions = json.loads(body).get("actions")
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(actions, list) or not actions or not all(
+            isinstance(a, dict) and (a.get("type") == "volume" or (
+                a.get("type") == "key" and a.get("key") in LIVING_VOLUME_KEYS))
+            for a in actions):
+        return None
+    if not livingtv.has_volume():
+        return None
+    out: dict = {"ok": True}
+    for a in actions:
+        if a["type"] == "volume":
+            level = a.get("level")
+            if type(level) not in (int, float) or level != level or not 0 <= level <= 100:
+                return 400, {"ok": False, "error": "Set the volume from 0 to 100."}
+            out = livingtv.volume_set(round(level))
+        else:
+            out = livingtv.volume_key(LIVING_VOLUME_KEYS[a["key"]])
+        if not out.get("ok"):
+            break
+    return (200 if out.get("ok") or "volume" in out else 503), out
+
+
+def _living_status_volume(tail: str, data: bytes) -> bytes:
+    """The P3's status as the phone gets it: the TV's volume in place of
+    Windows', and a slider with a number. Asks the TV nothing: the level
+    is the last one read or set, with its age."""
+    if tail != "/api/status" or not livingtv.has_volume():
+        return data
+    try:
+        out = json.loads(data)
+    except ValueError:
+        return data
+    if not isinstance(out, dict):
+        return data
+    out.pop("volume", None)
+    known = livingtv.volume_known()
+    if known:
+        out["volume"] = known
+    have = [f for f in out.get("features") or [] if isinstance(f, str)]
+    out["features"] = have + [f for f in ("volume", "volume_level") if f not in have]
+    return json.dumps(out).encode()
+
+
 def _living_after(actions) -> None:
     """After the P3 took a press: the TV itself (_living_tv_follow), and the
     saved island when the press opened the island."""
@@ -6771,10 +6836,16 @@ def _rtc_run(room: str, actions: list) -> tuple[int, dict]:
         from homectl import livingroom_gateway as gw
         if (why := _island_refused(actions, True)):
             return 403, {"ok": False, "error": why}
+        body = json.dumps({"actions": actions}).encode()
+        here = _living_volume("/api/actions", "POST", body)
+        if here:
+            seen = _living_watch("/api/actions", body, via="wifi")
+            if seen:
+                seen(here[0], json.dumps(here[1]).encode())
+            return here
         gateway = gw.Gateway.from_file()
         if gateway is None:
             return 503, {"ok": False, "error": "Living-room connection is not configured."}
-        body = json.dumps({"actions": actions}).encode()
         seen = _living_watch("/api/actions", body, via="wifi")
         code, data, _mime, _csp = gateway.request(gw.PREFIX + "/api/actions", "POST", body)
         if seen:
@@ -8274,7 +8345,8 @@ class Handler(BaseHTTPRequestHandler):
             player = ISLAND_PLAYERS.get(sso_role(self._sso()) if self._proxied() else OWNER) is not None
             return livingroom_gateway.serve(self, path, method, after_actions=_living_after,
                                             watch=_living_watch,
-                                            refuse=lambda body: _island_refused(body, player))
+                                            refuse=lambda body: _island_refused(body, player),
+                                            local=_living_volume, patch=_living_status_volume)
 
         # A guest is confined to one room. Two things get forced into his
         # request: the room, so "all" cannot mean the apartment, and strict,

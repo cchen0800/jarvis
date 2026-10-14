@@ -156,7 +156,8 @@ class Gateway:
             return 503, b'{"error":"the P3 is off or not answering"}'
 
 
-def serve(handler, path: str, method: str, after_actions=None, watch=None, refuse=None):
+def serve(handler, path: str, method: str, after_actions=None, watch=None, refuse=None,
+          local=None, patch=None):
     """Called only AFTER Handler's own gate (api_allowed) has admitted the request.
 
     `after_actions` gets the body of a press the P3 took (server.py uses it
@@ -167,7 +168,13 @@ def serve(handler, path: str, method: str, after_actions=None, watch=None, refus
     either, and a fault in it never reaches the phone.
 
     `refuse` reads the body of a press before it goes, and answers why this
-    person may not send it, or None (server.py _island_refused)."""
+    person may not send it, or None (server.py _island_refused).
+
+    `local` may answer a request on this machine, so the P3 never sees it:
+    (tail, method, body) -> (status, dict), or None to send it on (server.py
+    _living_volume: the volume is the TV's own). `patch` may change a 200
+    answer from the P3 before the phone gets it: (tail, data) -> data
+    (server.py _living_status_volume)."""
     if not remote_path(path, method):
         return handler._reply(404, {"ok": False, "error": "No such living-room control."})
     body = None
@@ -195,17 +202,31 @@ def serve(handler, path: str, method: str, after_actions=None, watch=None, refus
         why = refuse(body)
         if why:
             return handler._reply(403, {"ok": False, "error": why})
-    gateway = Gateway.from_file()
-    if gateway is None:
+    tail = remote_path(path, method)
+    try:
+        answered = local(tail, method, body) if local else None
+    except Exception:
+        answered = None         # the P3 still gets it: never the reason a press goes unanswered
+    gateway = None if answered else Gateway.from_file()
+    if gateway is None and not answered:
         return handler._reply(503, {"ok": False, "error": "Living-room connection is not configured."})
     seen = None
     if watch:
         try:
-            seen = watch(remote_path(path, method), body)
+            seen = watch(tail, body)
         except Exception:
             seen = None
-    status, data, mime, csp = gateway.request(path, method, body)
-    if after_actions and status == 200 and method == "POST" and path == PREFIX + "/api/actions":
+    if answered:
+        status, out = answered
+        data, mime, csp = json.dumps(out).encode(), "application/json", None
+    else:
+        status, data, mime, csp = gateway.request(path, method, body)
+    if patch and status == 200 and not answered:
+        try:
+            data = patch(tail, data)
+        except Exception:
+            pass
+    if after_actions and status == 200 and method == "POST" and path == PREFIX + "/api/actions" and not answered:
         try:
             after_actions(body)
         except Exception:

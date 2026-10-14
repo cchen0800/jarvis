@@ -40,6 +40,9 @@ Turning the TV to the PS5's socket wakes the PS5 over HDMI, and a PS5 that
 has just woken pulls the TV back to itself once. That is the two of them,
 not this module.
 
+The phone's living room volume is this TV's own since 2026-10-13 ("the
+volume", at the end).
+
 Nothing here runs on a timer. Every call follows a press on the phone.
 """
 from __future__ import annotations
@@ -512,6 +515,112 @@ def pair() -> dict:
     finally:
         _pairing["on"] = False
     return status()
+
+
+# ---------------------------------------------------------------- the volume
+# The TV's own volume, the number its remote turns: Android's music stream,
+# 0 to 100. Until 2026-10-13 the phone's living room slider set the P3's
+# Windows volume instead. That did nothing while the PS5 was on screen, and
+# nothing in Jarvis reached the TV's own number (Chris: "the buttons don't
+# seem to work"). The TV's remote turned this same number that evening,
+# seven presses from 27 to 20 ("adjustSuggestedStreamVolume" in
+# `dumpsys audio`), so this is the knob he means.
+#
+# Measured on the real TV on 2026-10-13: `cmd media_session volume --set`
+# is a native call and lands in 0.14 s. Fire OS 8 has no `media` program,
+# and the `--get` of that call prints nothing here, so the level is read
+# from `dumpsys audio` (0.19 s). A set and its read go in one call.
+#
+# Mute has no quick call: it is the TV's own key, a second or more here.
+#
+# The P3's Windows volume stays at 100, so the TV's number is the only one.
+VOLUME_STREAM = "3"
+_VOLUME_READ = ('dumpsys audio | sed -n "/- STREAM_MUSIC:/,/Devices:/p" '
+                '| grep -E "Muted:|Max:|streamVolume:"')
+_SAYS_VOLUME = re.compile(r"streamVolume:\s*(\d+)")
+_SAYS_TOP = re.compile(r"Max:\s*(\d+)")
+_SAYS_MUTED = re.compile(r"Muted:\s*(true|false)")
+_VOLUME_ADJ = {"up": "raise", "down": "lower"}
+# What was last read or set, and when.
+_level: dict = {"level": None, "max": 100, "muted": None, "at": 0.0}
+
+
+def has_volume() -> bool:
+    """True when the phone's living room volume is this TV's: a real TV
+    that has allowed this machine. A dev run's pretend TV has none, so a
+    dev run keeps the pretend P3's volume."""
+    return not _faked() and paired()
+
+
+def _heard(out: str) -> None:
+    m = _SAYS_VOLUME.search(out)
+    if not m:
+        raise Unreachable("the TV did not say its volume")
+    top, muted = _SAYS_TOP.search(out), _SAYS_MUTED.search(out)
+    _level.update(level=int(m[1]), at=time.time(),
+                  max=int(top[1]) if top and int(top[1]) > 0 else 100,
+                  muted=muted[1] == "true" if muted else None)
+
+
+def _volume_now() -> dict:
+    out = {"level": _level["level"], "max": _level["max"]}
+    if _level["muted"] is not None:
+        out["muted"] = _level["muted"]
+    return out
+
+
+def _no_volume(e: Exception) -> dict:
+    said = "The living room TV is off." if _read().get("off_at") else \
+        "The living room TV is not answering."
+    return {"ok": False, "error": said, "why": str(e)[:160]}
+
+
+def volume_known() -> dict | None:
+    """The level last read or set, with its age in seconds, for the phone's
+    status. Asks the TV nothing. None before the first read."""
+    if _level["level"] is None:
+        return None
+    return {**_volume_now(), "age": round(max(0.0, time.time() - _level["at"]), 1)}
+
+
+def volume_level() -> dict:
+    """Ask the TV its volume now: {"ok", "level", "max", "muted"}."""
+    try:
+        _heard(_adb("shell", _VOLUME_READ))
+    except Exception as e:
+        return _no_volume(e)
+    return {"ok": True, **_volume_now()}
+
+
+def volume_set(level: int) -> dict:
+    """Set the TV's volume, and answer what the TV says it is after."""
+    level = max(0, min(_level["max"], int(level)))
+    try:
+        _heard(_adb("shell", f"cmd media_session volume --stream {VOLUME_STREAM} "
+                             f"--set {level}; {_VOLUME_READ}"))
+    except Exception as e:
+        return _no_volume(e)
+    if _level["level"] != level:
+        return {"ok": False, "error": f"The TV stayed at {_level['level']}.",
+                "volume": _volume_now()}
+    return {"ok": True, "message": f"Volume {level}", "volume": _volume_now()}
+
+
+def volume_key(action: str) -> dict:
+    """One press of a volume key: "up" or "down" one step, or "mute"."""
+    if action == "mute":
+        send = "input keyevent KEYCODE_VOLUME_MUTE"
+    elif action in _VOLUME_ADJ:
+        send = f"cmd media_session volume --stream {VOLUME_STREAM} --adj {_VOLUME_ADJ[action]}"
+    else:
+        raise KeyError(action)
+    try:
+        _heard(_adb("shell", f"{send}; {_VOLUME_READ}"))
+    except Exception as e:
+        return _no_volume(e)
+    said = ("Muted" if _level["muted"] else "Sound on") if action == "mute" \
+        else f"Volume {_level['level']}"
+    return {"ok": True, "message": said, "volume": _volume_now()}
 
 
 if __name__ == "__main__":

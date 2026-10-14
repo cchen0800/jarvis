@@ -65,6 +65,16 @@ to the TV's own switch service, with no list on the screen: 1 to 17
 seconds, where the list took 12 to 37. The top of that file says why the TV
 is the slow part and which other ways the TV refuses.
 
+**The volume is the TV's own, since 2026-10-13.** The phone's slider, its
+plus and minus and its mute turn the number the TV's remote turns, so they
+work on the PS5 too. The Mini answers them itself over adb (0.3 to 0.4 s a
+step on the real TV) and never sends them to the P3 (`_living_volume` in
+`server.py`, "the volume" in `homectl/livingtv.py`). Before that the phone
+set the P3's Windows volume, which did nothing anyone heard while the PS5
+was on screen. Windows' volume on the P3 stays at 100. If the P3 sounds
+quiet next to the PS5, check that first: nothing on the phone moves it now.
+A dev run, or a TV that has not allowed the Mini, keeps the old way.
+
 The power key at the top right of the phone remote works the living room TV
 the way the bedroom's works the Fire TV. The TV is an LG, and it takes these
 over the Wi-Fi. None of this runs on the P3: a PC cannot turn a TV on or tell
