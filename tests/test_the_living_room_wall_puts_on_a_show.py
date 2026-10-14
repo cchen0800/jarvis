@@ -568,10 +568,14 @@ class ThePicturesTests(unittest.TestCase):
             start = fn(-0.5, 1.3, t)
             for (x, y), part in way:
                 self.same(fn(x, y, t + part * turn), start, (t, x, y))
-            # The strip is a ring: each piece is a neighbour of the next, all the way round.
+            # The strip is a ring: each piece is a neighbour of the next, all
+            # the way round. A short side of the TV has two or three pieces
+            # for a quarter of the turn, so two of them can be one whole step
+            # of the row apart, as two bulbs of a lamp are. A seam would be
+            # the whole row, coral to azure: 235.
             pieces = wallshow.picture("halo", t)[STRIP]
             for a, b in zip(pieces, pieces[1:] + pieces[:1]):
-                self.assertLess(self.apart(a, b), 140, (t, a, b))
+                self.assertLess(self.apart(a, b), 170, (t, a, b))
         # The whole row is on the wall at once: when the left lamp's bottom
         # bulb is on the row's first colour, the place opposite is on its last.
         first, last = (wallshow._full(wallshow._c(code)) for code in (spec["codes"][0], spec["codes"][-1]))
@@ -623,15 +627,37 @@ class ThePicturesTests(unittest.TestCase):
 
     def test_nothing_jumps(self) -> None:
         """Fluid: in a tenth of a second no light changes by more than a hair,
-        and in two seconds by no more than a small step."""
+        and in two seconds by no more than a small step. The three shows he
+        asked to move more ("the colors dont seem to move as much",
+        2026-10-13) run one and a half times as fast, so they are held to
+        the same steps over that much less time."""
         points = [(-0.5, 0.3), (-0.5, 0.8), (1.46, 1.3), (0.5, -0.03), (0.0, 0.5)]
         for name, spec in wallshow.SHOWS.items():
+            quick = max(1.0, spec["pace"])
             for x, y in points:
                 for i in range(1200):
                     t = i * 0.1
                     now = spec["fn"](x, y, t)
-                    self.assertLess(max(abs(a - b) for a, b in zip(now, spec["fn"](x, y, t + 0.1))), 0.02, (name, x, y, t))
-                    self.assertLess(max(abs(a - b) for a, b in zip(now, spec["fn"](x, y, t + 2.0))), 0.3, (name, x, y, t))
+                    self.assertLess(max(abs(a - b) for a, b in zip(now, spec["fn"](x, y, t + 0.1 / quick))), 0.02, (name, x, y, t))
+                    self.assertLess(max(abs(a - b) for a, b in zip(now, spec["fn"](x, y, t + 2.0 / quick))), 0.3, (name, x, y, t))
+
+    def test_the_three_he_asked_to_move_more_are_quicker_and_wider(self) -> None:
+        """Chris, 2026-10-13, of Halo, Tide and Northern lights on the real
+        lamps: "the colors dont seem to move as much". He picked "All three"
+        and "Both": colours that are further apart, and a quicker pace."""
+        for name in ("halo", "tide", "northern"):
+            self.assertEqual(wallshow.SHOWS[name]["pace"], wallshow.QUICK, name)
+        self.assertGreater(wallshow.QUICK, 1.0)
+        self.assertEqual([n for n, spec in wallshow.SHOWS.items() if spec["pace"] > 1.0], ["halo", "tide", "northern"])
+        # How far round the colour wheel one bulb goes in a loop.
+        def swing(name: str, y: float) -> float:
+            hues = sorted(self.hue(wallshow._bytes(wallshow.SHOWS[name]["fn"](-0.5, y, i * 0.2))) for i in range(600))
+            gap = max([b - a for a, b in zip(hues, hues[1:])] + [hues[0] + 1 - hues[-1]])
+            return 1.0 - gap
+        self.assertGreater(swing("halo", 0.3), 0.4, "coral to azure")
+        self.assertGreater(swing("tide", 0.3), 0.25, "violet to green")
+        for y in (0.3, 0.8, 1.3):
+            self.assertGreater(swing("northern", y), 0.06, y)
 
     def test_no_show_is_the_whole_rainbow(self) -> None:
         """A show keeps to colours that sit beside each other. Red, green and
@@ -1088,7 +1114,11 @@ class ABulbPairedOverMatterTests(_Wires):
         for name, spec in wallshow.SHOWS.items():
             out = wallshow.PASS_S / wallshow.SPAN / spec["pace"] / wallshow.SPEED_MAX     # seconds along the row, one way
             fade = math.ceil((min(wallshow.MATTER_WAKES) + 1) * self.WAKE_S / self.TICK_S) * self.TICK_S
-            self.assertLess(fade, out * 0.4, f"{name}: at the top speed a fade still follows the row")
+            # The three quick shows pass the row in two thirds of the time,
+            # and a bulb's shortest fade stays 1.7 seconds. So a bulb the PC
+            # cannot reach rounds off more of the row's two ends in them.
+            most = 0.4 if spec["pace"] <= 1.0 else 0.6
+            self.assertLess(fade, out * most, f"{name}: at the top speed a fade still follows the row")
 
     def test_a_new_speed_reaches_a_bulb_at_its_next_wake(self) -> None:
         """A slow show sends a bulb a colour every 2.5 s. He must not wait

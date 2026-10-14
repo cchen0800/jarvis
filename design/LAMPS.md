@@ -136,22 +136,41 @@ picture of the wall, and picked three: "Build the Halo show", "Build the
 Tide show", "Build the Northern lights show". Each is still one soft
 gradient at one brightness.
 
+**The three move more, because he asked.** The same evening, with the
+three on the real lamps: "the colors dont seem to move as much". Asked
+which show and what should change, he picked "All three" and "Both"
+(colours further apart, and a quicker pace). So each of the three has a
+wide row, and runs one and a half times as fast as the other shows at
+the same place on his Speed bar (`QUICK`, a `pace` of 1.5). That is near
+the bulb's own limit: a lamp bulb fades about one whole colour change in
+1.2 seconds and no faster (six levels in a tick, speed `ee`). At 4x Halo
+and Tide ask a bulb for that most of the way round, so their loops come
+out about a fifth longer than asked: Halo turns once in 7.8 seconds
+(11.3 before), Tide's loop is 7.7 seconds (10.4 before). A colour moving
+in a channel's top half costs the most levels (a level is linear light),
+so the rows step along the edges of the colour cube, one channel at a
+time, and no colour in them dims.
+
 - **Halo: one wheel of colour turns round the TV.** A colour goes up the
   left lamp, over the top of the TV from left to right, down the right
-  lamp and back under the TV. One turn is one loop (38 seconds at speed
-  1, about 11 at 4x). A lamp is a quarter of the turn, and so is each
-  long side of the strip. The row is pink, violet, blue, teal. It runs
-  out and back in one turn, so the place opposite the row's first colour
-  wears its last (`_around`, the lay "around").
+  lamp and back under the TV. One turn is one loop (28 seconds at speed
+  1, 7.8 at 4x). A lamp is a quarter of the turn, and so is each side of
+  the strip, so two pieces on a short side of the TV can be a whole step
+  of the row apart. The row is coral, rose, magenta, violet, azure: warm
+  on one side of the wall when the other side is cool. It runs out and
+  back in one turn, so the place opposite the row's first colour wears
+  its last (`_around`, the lay "around").
 - **Tide: a wave crosses the wall.** The row lies from the left lamp to
   the right one. What the left lamp wears, the middle of the TV wears
   after 0.22 of the loop and the right lamp after 0.45 of it (`ACROSS`).
-  At 4x that is about 5 seconds from lamp to lamp. A lamp's bottom bulb is a tenth of the loop behind its top
-  bulb (`LEAN`), so the wave crosses on a slant and a lamp never changes
-  as one block. The row is Ocean's, with a paler last colour.
+  At 4x that is about 3.5 seconds from lamp to lamp. A lamp's bottom bulb
+  is a tenth of the loop behind its top bulb (`LEAN`), so the wave
+  crosses on a slant and a lamp never changes as one block. The row is
+  violet and blue for deep water, then azure, cyan and green for the
+  shallows.
 - **Northern lights: the colours stay at their own height.** The top
-  bulbs swing between violet and purple, the middle bulbs between cyan
-  and sky blue, the bottom bulbs between lime and green. The swing
+  bulbs swing between violet and orchid, the middle bulbs between cyan
+  and azure, the bottom bulbs between lime and aqua. The swing
   drifts across the wall the way Tide's wave does. A piece of the strip
   between two heights wears a mix of the two.
 - **Northern lights is three programs, not one.** Each bulb height has
@@ -160,13 +179,16 @@ gradient at one brightness.
   time, and a bulb counts a way by its biggest change. So every band is
   given the same biggest change, the same points along its line and the
   same speeds: the three loops are the same length, tick for tick. A band
-  that swings further has its second colour pulled back a little (2 to 4
-  levels of 255 with the colours it has now). The first band's program
+  that swings further has its second colour pulled back a little (one
+  level of 255 with the colours it has now: each band swings 149 or 150
+  levels). The first band's program
   keeps the time for all three, so a new speed and the next show work as
   for any show.
-- **A band swings a level at a time.** At 4x a level takes two or three
-  ticks, so it is the smoothest show on the bulbs. When the loop needs
-  two speeds, the slower one is at the two turns of the swing.
+- **A band moves in small steps.** At 4x it moves one or two levels in a
+  tick, so it is the smoothest of the three. When the loop needs two
+  speeds, the slower one is at the two turns of the swing, so the swing
+  eases into each turn. (Before he asked for more, each band swung half
+  as far, and Northern lights moved a quarter as much as the other shows.)
 - **Its lamp is a wider gradient.** The three bulbs span violet to green
   at once, so two neighbours can be up to a quarter of the colour wheel
   apart (a fifth is the limit for the other shows). They always stand in
@@ -178,8 +200,11 @@ gradient at one brightness.
   test refuses on purpose.
 - **No idea changes brightness.** A pulse in brightness read as flicker.
 - **Do not give another show these switches unless he asks.** A new show
-  is still a row of close colours, and a test says only Lava goes its own
-  way.
+  is still a row of close colours, and a test names the four that go
+  their own way, and the three that are quicker.
+- **A bulb the PC cannot reach rounds off more in the quick three.** The
+  Matter feed's shortest fade is 1.7 seconds, and at 4x these three pass
+  the row in about 3 seconds. That bulb does not reach the row's two ends.
 
 No show uses a bulb's own Govee scene now. Those move in their own way,
 and several of them flash. The code that starts one is still there

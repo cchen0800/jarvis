@@ -206,6 +206,15 @@ def _mix(a: RGB, b: RGB, f: float) -> RGB:
 #   between two close colours (`bands`).
 #
 # These are still one soft gradient at one brightness. Nothing flashes.
+#
+# The same evening, with the three on the real lamps: "the colors dont seem
+# to move as much". Asked which show and what should change, he picked "All
+# three" and "Both" (wider colours and a quicker pace). So each of the three
+# has colours that are far apart, and runs one and a half times as fast as
+# the other shows at the same place on his Speed bar (QUICK). A lamp bulb
+# fades about one whole colour change in 1.2 seconds and no faster, so a
+# row with wider colours cannot also be much quicker than this: at 4x Halo
+# and Tide are at the bulb's limit.
 
 PASS_S = 8.0            # at speed 1, a colour takes this long from a lamp's top bulb to its bottom one
 SPAN = 0.42             # how much of the row one lamp wears, top to bottom
@@ -214,6 +223,7 @@ LAMPS_APART = 1.96      # the right lamp stands this far from the left one (-0.5
 LAMP_SIDE = 0.75        # a place further than this from the middle is a lamp, not the strip
 ACROSS = 0.9            # in a show that crosses the wall, how much of the row lies between the two lamps
 LEAN = 0.2              # and how much of the row a lamp's top bulb is ahead of its bottom one, for each unit down
+QUICK = 1.5             # the pace of the three shows he asked to move more: this many times the other shows'
 
 
 def _blend(stops: tuple[RGB, ...], u: float) -> RGB:
@@ -336,13 +346,16 @@ SHOWS: dict[str, dict] = {
     "candle":  _show("Candle", "ff6a1e", "ff9a45", "ffc27a", "ffdcaa", pace=0.75),
     # A lava lamp: the colours rise, and the two lamps take turns.
     "lava":    _show("Lava", "aa28ff", "ff2882", "ff4614", "ffa01e", up=True, turns=True),
-    # One wheel of colour that turns round the TV.
-    "halo":    _show("Halo", "ff4d8d", "a05aff", "3c8cff", "1ee6c8", lay="around"),
-    # A wave that crosses the wall from the left lamp to the right one.
-    "tide":    _show("Tide", "0a32c8", "1478ff", "1ec8f0", "b4f0dc", lay="across"),
-    # Violet high, green low, and a shimmer that drifts across. Top band first.
-    "northern": _show("Northern lights", lay="across",
-                      bands=(("6e5aff", "b45aff"), ("14e1ff", "18b0ff"), ("8cf078", "1ee68c"))),
+    # One wheel of colour that turns round the TV: coral on one side of the
+    # wall when azure is on the other, with rose, magenta and violet between.
+    "halo":    _show("Halo", "ff6432", "ff3c6e", "ff3cff", "5a3cff", "1496ff", pace=QUICK, lay="around"),
+    # A wave that crosses the wall from the left lamp to the right one:
+    # violet and blue for deep water, cyan and green for the shallows.
+    "tide":    _show("Tide", "6e28ff", "143cff", "1496ff", "14ffff", "14ff96", pace=QUICK, lay="across"),
+    # Violet high, green low, and a swing that drifts across. Top band first:
+    # violet to orchid, cyan to azure, lime to aqua.
+    "northern": _show("Northern lights", pace=QUICK, lay="across",
+                      bands=(("6e5aff", "e35bff"), ("14ffff", "1ea5ff"), ("8cf078", "20ffea"))),
 }
 # The shows these replaced, by the name someone may still say.
 OLD_NAMES = {"fire": "candle", "neon": "dusk", "rainbow": "aurora",

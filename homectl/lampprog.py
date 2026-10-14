@@ -271,9 +271,8 @@ def compile_bands(bands, loop_s: float, most: int = MOST_STEPS - 1) -> tuple[Pro
     band gets its points at the same places along that line, and the same
     speeds.
 
-    The speeds are whole ticks a level. A way near a turn of the swing takes
-    the slower speed when the loop needs a mix of two, so the swing eases
-    into its turn."""
+    When the loop needs a mix of two speeds, a way near a turn of the swing
+    takes the slower one, so the swing eases into its turn."""
     pairs = [(levels(_full(a)), levels(_full(b))) for a, b in bands]
     if not pairs:
         raise ValueError("a show has a band or more")
@@ -285,21 +284,23 @@ def compile_bands(bands, loop_s: float, most: int = MOST_STEPS - 1) -> tuple[Pro
     marks += marks[-2:0:-1]                 # the way out, and the same places on the way back
     ways = [abs(marks[(k + 1) % len(marks)] - mark) for k, mark in enumerate(marks)]
     ticks = loop_s / TICK_S
-    slow = int((ticks - len(ways)) // (sum(ways) + len(ways)))      # whole ticks a level, every way alike
-    if slow < 1:
-        speeds = [_speed_for(loop_s / sum(ways))] * len(ways)
-    else:
-        slow = min(slow, 0xe9 - SLOWEST)
-        each = [slow] * len(ways)
-        left = ticks - len(ways) - slow * (sum(ways) + len(ways))
-        # The ways at the two turns first, then the ones next to them.
-        for j in sorted(range(parts), key=lambda j: min(j, parts - 1 - j)):
-            cost = 2 * (ways[j] + 1)
-            if cost < 2 * left:
-                each[j] += 1
-                each[len(ways) - 1 - j] += 1
-                left -= cost
-        speeds = [0xea - k for k in each]
+
+    def loop(speeds) -> int:
+        return sum(_ticks(speed, way) for speed, way in zip(speeds, ways))
+
+    # The quickest speed, the same on every way, whose loop is not shorter
+    # than the one asked for. Then the ways in the middle of the swing take
+    # the next speed up, a pair at a time (a way out and the same way back),
+    # while that brings the loop nearer.
+    speed = next((sp for sp in range(FASTEST, SLOWEST, -1) if loop([sp] * len(ways)) >= ticks), SLOWEST)
+    speeds = [speed] * len(ways)
+    for j in sorted(range(parts), key=lambda j: (-min(j, parts - 1 - j), -j)):
+        if speed >= FASTEST:
+            break
+        quicker = list(speeds)
+        quicker[j] = quicker[len(ways) - 1 - j] = speed + 1
+        if abs(loop(quicker) - ticks) < abs(loop(speeds) - ticks):
+            speeds = quicker
     out = []
     for a, b in pairs:
         was = _far(a, b)

@@ -116,7 +116,7 @@ class TheProgramTests(unittest.TestCase):
             self.assertLess(abs(each[0].loop_s - want) / want, 0.1, (speed, each[0].loop_s))
             for program in each:
                 self.assertLessEqual(len(program.points), lampprog.MOST_STEPS - 1, "one step is kept free")
-                self.assertTrue(all(s <= 0xe9 for s in program.speeds), "a level a tick at the most")
+                self.assertTrue(all(s <= lampprog.FASTEST for s in program.speeds), speed)
 
     def test_a_band_keeps_its_two_colours_at_full_strength(self) -> None:
         """A band that swings further than the others is pulled back a
@@ -134,19 +134,32 @@ class TheProgramTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             lampprog.compile_bands([[(255, 0, 0), (255, 0, 0)]], 10.0)
 
-    def test_a_band_moves_a_level_at_a_time_and_eases_into_its_turn(self) -> None:
+    def test_a_band_moves_in_small_steps_and_eases_into_its_turns(self) -> None:
+        """At the top of his Speed bar a band moves two levels in a tick at
+        the most. When the loop needs two speeds, the slower one is at the
+        two turns of the swing."""
         program = lampprog.compile_bands(bands(), loop_wanted("northern", 4.0))[0]
         last = program.at(0.0)
         for k in range(1, int(program.loop_s / lampprog.TICK_S) + 3):
             now = program.at(k * lampprog.TICK_S)
-            self.assertLessEqual(max(abs(a - b) for a, b in zip(now, last)), 1.01, k)
+            self.assertLessEqual(max(abs(a - b) for a, b in zip(now, last)), 2.01, k)
             last = now
-        # When the loop needs two speeds, the slower one is at the turns.
         n = len(program.speeds)
         self.assertEqual(len(set(program.speeds)), 2, program.speeds)
         slow = min(program.speeds)
         self.assertEqual((program.speeds[0], program.speeds[n - 1]), (slow, slow), "the turn at the first colour")
+        self.assertEqual((program.speeds[n // 2 - 1], program.speeds[n // 2]), (slow, slow), "the turn at the second colour")
         self.assertEqual(program.speeds[: n // 2], program.speeds[n // 2:][::-1], "out and back alike")
+        self.assertGreater(max(program.speeds), slow)
+
+    def test_a_band_program_keeps_its_time_at_every_pace(self) -> None:
+        """From a level every few seconds to several levels in a tick."""
+        for want in (240.0, 60.0, 20.0, 9.0, 6.0, 4.0, 3.0):
+            each = lampprog.compile_bands(bands(), want)
+            self.assertEqual(len({p.loop_ms for p in each}), 1, want)
+            self.assertLess(abs(each[0].loop_s - want) / want, 0.12, (want, each[0].loop_s))
+        quickest = lampprog.compile_bands(bands(), 0.5)[0]
+        self.assertEqual(set(quickest.speeds), {lampprog.FASTEST}, "never quicker than the quickest fade")
 
     def test_a_new_speed_keeps_every_band_at_the_same_place(self) -> None:
         slow, quick = lampprog.compile_bands(bands(), 38.0), lampprog.compile_bands(bands(), 9.5)

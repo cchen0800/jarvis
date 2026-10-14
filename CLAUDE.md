@@ -270,6 +270,11 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   `lay` and `bands` in `SHOWS`). Do not give another show these switches
   unless he asks. Show him an idea as a moving picture first: that is how
   he picked these.
+- **Halo, Tide and Northern lights are quicker and wider, because he
+  asked.** "the colors dont seem to move as much", then "All three" and
+  "Both". They run at 1.5 times the other shows' pace (`QUICK`), with
+  colours far apart. That is near the bulb's limit (about one whole
+  colour change in 1.2 seconds), so wider colours there cost speed.
 - **Northern lights is three programs, one for each bulb height.** They
   stay in step only because every loop takes the same time, tick for tick
   (`lampprog.compile_bands`). A change to its colours changes that: run
