@@ -756,6 +756,13 @@ sender, through a staging copy on the P3):
   has said so. A show that looks jagged on some bulbs: read
   `GET /wallshow`. A bulb that is not under `program` is on the Matter
   feed, and a stop and a new start links it again.
+- **A link that took a moment over 10 seconds cost its bulb the show.**
+  On 2026-10-13, after a deploy, five bulbs linked in 6 to 8 seconds and
+  the left lamp's middle bulb in about 10.3. The player gave up on a link
+  at 10 seconds, so that bulb was fed over Matter (jagged) for the whole
+  show, and its sender was told to end just as its link came up ("up",
+  "fast Success", "end"). The limit is 30 seconds now (`LINK_WAIT_S`). A
+  bulb that no link reaches still says "gone" after four tries.
 - **Do not tell a sender anything by hand while a show may be playing.**
   A "quit" from a test ended the six links of a show Chris had started 25
   seconds before, and his show fell back to the Matter feed. Ask the live

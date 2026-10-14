@@ -35,7 +35,7 @@ LEAD_S = 1.0            # a start is asked for this far ahead: the program has t
 SOONEST_S = 0.75        # a start the show asked for is kept when it is at least this far off
 SWAP_S = 1.2            # the second program needs this long to reach a bulb that plays the first
 FREEZE_WAIT_S = 1.2     # how long a bulb that leaves the show is waited for to say it has its colour
-LINK_WAIT_S = 10.0      # a new Bluetooth link takes 2 to 6 seconds. After this a bulb is given up.
+LINK_WAIT_S = 30.0      # a bulb whose link is not up after this is given up (see below)
 LOAD_WAIT_S = 6.0       # the bulb says it has the program within a second, five tries at most
 POLL_S = 1.5            # how often the bulbs' lines are read while a show plays
 RETRIES = 2             # a bulb whose sender ended is linked again this many times
@@ -415,7 +415,12 @@ class Player:
             time.sleep(0.15)
             if self._tell() is None:
                 break
-        # A bulb whose link is not up in time goes back to the show. Not when
+        # A bulb whose link is not up in time goes back to the show. A link
+        # takes 2 to 10 seconds when six are made at once, and a bulb that no
+        # link can reach says "gone" after four tries, sooner than this
+        # limit. The limit was 10 seconds until 2026-10-13, when one bulb's
+        # link came up a moment after it: that bulb was fed the jagged way
+        # for the whole show. Not when
         # the wait ended because the show asked for something new (another
         # show, a new speed, a second tap): the next round goes on waiting
         # for it. On 2026-10-13 a second tap five seconds after the first

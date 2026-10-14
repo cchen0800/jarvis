@@ -386,6 +386,14 @@ class ThePlayerTests(unittest.TestCase):
         self.assertEqual(self.lost, [])
         self.assertEqual(self.pc.said_to(MID_AT, "fast"), ["fast"], "it is linked once")
 
+    def test_a_slow_link_is_waited_for(self) -> None:
+        """Six links made at once took 1.8 to 9.9 seconds on 2026-10-13, and
+        that evening one took a moment more than 10, the limit then. Its bulb
+        was fed the jagged way for the whole show. A bulb no link reaches
+        says "gone" by itself, so the limit is only for a sender that says
+        nothing at all."""
+        self.assertGreaterEqual(lampble.LINK_WAIT_S, 2 * 10.3)
+
     def test_a_bulb_whose_link_never_comes_is_still_given_up(self) -> None:
         self.pc.slow[MID_AT] = 60.0
         self.player.add(TOP, TOP_AT)
