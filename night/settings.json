@@ -29,6 +29,7 @@
       "Bash(BurseStage/build.sh:*)", "Bash(./dev.sh:*)", "Bash(dev.sh:*)",
       "Read(**/.env)", "Read(**/.env.*)",
       "Edit(//Users/cchen/dev/by-domain/personal/jarvis/**)",
+      "Edit(//Users/cchen/dev/by-domain/personal/jarvis-night-ctl/**)",
       "Edit(//Users/cchen/context/**)",
       "Edit(//Users/cchen/.claude/**)",
       "Edit(//Users/cchen/Library/**)",

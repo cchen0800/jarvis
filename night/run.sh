@@ -16,6 +16,9 @@ MAIN="${NIGHT_MAIN:-$HOME/dev/by-domain/personal/jarvis}"
 WORK="${NIGHT_WORK:-$HOME/dev/by-domain/personal/jarvis-night}"
 CLAUDE="${NIGHT_CLAUDE:-$HOME/.local/bin/claude}"
 END="${NIGHT_END:-0730}"
+# Where the night branch starts. The local main can lag origin when the main
+# checkout holds another session's work (2026-10-14: 9 commits behind).
+FROM="${NIGHT_FROM:-main}"
 DATE="${NIGHT_DATE:-$(date +%F)}"
 BRANCH="night/$DATE"
 LOGDIR="$MAIN/night/logs/$DATE"
@@ -61,7 +64,7 @@ setup() {
     if git show-ref --verify --quiet "refs/heads/$BRANCH"; then
       git worktree add "$WORK" "$BRANCH" >/dev/null 2>&1 || die "worktree add failed"
     else
-      git worktree add -b "$BRANCH" "$WORK" main >/dev/null 2>&1 || die "worktree add -b failed"
+      git worktree add -b "$BRANCH" "$WORK" "$FROM" >/dev/null 2>&1 || die "worktree add -b failed from $FROM"
     fi
     log "worktree $WORK on $BRANCH"
   fi
@@ -99,7 +102,7 @@ setup() {
   # The snapshot: main's uncommitted work, committed once on the night branch
   # so tonight's code compiles against the tree that will actually be merged.
   if [[ ! -f "$LOGDIR/base.sha" ]]; then
-    if [[ "$(git -C "$WORK" rev-list --count "main..$BRANCH")" == "0" ]]; then
+    if [[ "$(git -C "$WORK" rev-list --count "$FROM..$BRANCH")" == "0" ]]; then
       git -C "$MAIN" diff --binary > "$LOGDIR/main-dirty.patch"
       if [[ -s "$LOGDIR/main-dirty.patch" ]]; then
         (cd "$WORK" && git apply --index "$LOGDIR/main-dirty.patch") || die "snapshot: git apply failed"
