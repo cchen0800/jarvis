@@ -707,6 +707,18 @@ sender, through a staging copy on the P3):
 - **Lava on the live server, 14:38.** All six bulbs played their program
   6 to 10 seconds after the start, each one's place in the loop as planned
   (read from the P3's lines, with nothing sent to a sender).
+- **Halo, Tide and Northern lights on the live server, 19:46, not
+  filmed.** He said "put it on my phone", so they were pushed first and
+  played after, each for half a minute at 4x, one after the other. All six
+  bulbs took their program 6 to 7 seconds after the first ask and 3
+  seconds after each change of show. By the moments the P3 really started
+  each bulb, every bulb's place in the loop was the plan within 0.009 of
+  the loop (under a tenth of a second): Halo a quarter turn up the left
+  lamp and a quarter down the right one, Tide the right lamp 0.45 of the
+  loop behind the left. In Northern lights the six bulbs play three
+  programs, and all six had the same round, 9.579 seconds. No trouble
+  line from any sender, and all six looks came back by each bulb's own
+  answer. How the light looks is his to say.
 
 **Traps.**
 
