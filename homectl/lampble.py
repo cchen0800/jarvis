@@ -118,7 +118,7 @@ class Player:
         self.lock = threading.RLock()
         self.wake = threading.Event()
         self.bulbs: dict[str, dict] = {}        # name -> {address, state, tries}
-        self.job: tuple | None = None           # (program, {name: moment of the loop at `ref`}, ref, start)
+        self.job: tuple | None = None           # (program, {name: moment of the loop at `ref`}, ref, start, each)
         self.done: tuple | None = None          # the job the bulbs play now
         self.closed = False
         self.since, self.born = 0, None
@@ -132,16 +132,21 @@ class Player:
         with self.lock:
             self.bulbs[name] = {"address": addr, "state": "new", "tries": 0}
 
-    def play(self, program: lampprog.Program, moments: dict[str, float], ref: float, at: float | None = None) -> None:
+    def play(self, program: lampprog.Program, moments: dict[str, float], ref: float, at: float | None = None,
+             each: dict[str, lampprog.Program] | None = None) -> None:
         """Every held bulb plays this program. moments[name] is where in the
         loop that bulb is at the moment `ref` (this machine's clock). `at`
         is the moment the bulbs are to start, for a program that takes
         over from one that plays: the start is then seen by nobody. With
-        none, or one that is too soon, they start as soon as they can."""
+        none, or one that is too soon, they start as soon as they can.
+
+        `each` gives a bulb a program of its own in place of `program`, for
+        a show whose colours stay at their own height. Every one of them
+        must take the same time as `program`, or the bulbs drift apart."""
         with self.lock:
             if self.closed:
                 return
-            self.job = (program, dict(moments), ref, at)
+            self.job = (program, dict(moments), ref, at, dict(each or {}))
             if not self.thread.is_alive():
                 try:
                     self.thread.start()
@@ -369,7 +374,7 @@ class Player:
                 "beat %d %d %s" % (round((first + left) * 1000), program.loop_ms, ends)]
 
     def _run(self, job: tuple) -> None:
-        program, moments, ref, wanted = job
+        program, moments, ref, wanted, each = job
         # 1. Link the bulbs that no sender holds yet.
         with self.lock:
             new = {b["address"]: ["fast"] for b in self.bulbs.values() if b["state"] == "new"}
@@ -378,7 +383,7 @@ class Player:
                     bulb["state"] = "linking"
         if (new and self._tell(new) is None) or self.skew is None:
             return self._give_up(("linking", "up", "loaded", "playing"))
-        self.done = (program, moments, ref, None)
+        self.done = (program, moments, ref, None, each)
         # 2. Each bulb gets the program as soon as its link is up, and joins
         #    the loop at its own place. A link takes 2 to 10 seconds when six
         #    are made at once, and no bulb waits for another. Bulbs that play
@@ -395,8 +400,9 @@ class Player:
                 for name, bulb in self.bulbs.items():
                     if bulb["state"] not in ("up", "loaded", "playing") or name not in moments or name in told:
                         continue
-                    want = (moments[name] + at - ref) % program.loop_s
-                    tell[bulb["address"]] = self._lines(program, want, at + skew, self.until + skew)
+                    mine = each.get(name, program)
+                    want = (moments[name] + at - ref) % mine.loop_s
+                    tell[bulb["address"]] = self._lines(mine, want, at + skew, self.until + skew)
                     bulb["state"] = "told"
                     told.append(name)
                 if tell and self._tell(tell) is None:

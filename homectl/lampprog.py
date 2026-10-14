@@ -10,10 +10,13 @@ moments (design/LAMPS.md, "A show is a program inside each bulb"). Chris,
 feed before it: "jagged".
 
 So a show's row of colours becomes one program, and every bulb plays the same
-program from a different place in the loop. This module is the arithmetic and
+program from a different place in the loop. One show keeps its colours at
+their own height (Northern lights): each height has a program of its own,
+and all of them take the same time. This module is the arithmetic and
 touches no light:
 
 - compile_show   a row of colours and a loop time -> a Program
+- compile_bands  a pair of colours for each height -> a Program for each
 - Program.at     the colour a bulb shows at a moment of the loop
 - Program.steps  the loop as the bulb is sent it, from any moment of the loop
 - packets        those steps as Bluetooth packets
@@ -252,6 +255,58 @@ def compile_show(stops, loop_s: float, most: int = MOST_STEPS - 1) -> Program:
         points.append(colour)
         speeds.append(_speed_for(loop_s * share / far))
     return Program(tuple(points), tuple(speeds))
+
+
+def compile_bands(bands, loop_s: float, most: int = MOST_STEPS - 1) -> tuple[Program, ...]:
+    """A show whose colours stay at their own height (Northern lights): one
+    program for each band. A band is two plain colours that are near each
+    other. Its program swings from the first to the second and back, in
+    about loop_s seconds.
+
+    Bulbs that play different bands have to stay in step, so every band's
+    loop takes the same time, tick for tick. A way takes as long as its
+    biggest change (see the top of this file). So every band is given the
+    same biggest change, the smallest one among them: a band that swings
+    further has its second colour pulled back along its own line. Then every
+    band gets its points at the same places along that line, and the same
+    speeds.
+
+    The speeds are whole ticks a level. A way near a turn of the swing takes
+    the slower speed when the loop needs a mix of two, so the swing eases
+    into its turn."""
+    pairs = [(levels(_full(a)), levels(_full(b))) for a, b in bands]
+    if not pairs:
+        raise ValueError("a show has a band or more")
+    far = min(_far(a, b) for a, b in pairs)
+    if far < 2:
+        raise ValueError("a band is two colours that differ")
+    parts = max(1, min(most // 2, far))
+    marks = [round(far * j / parts) for j in range(parts + 1)]
+    marks += marks[-2:0:-1]                 # the way out, and the same places on the way back
+    ways = [abs(marks[(k + 1) % len(marks)] - mark) for k, mark in enumerate(marks)]
+    ticks = loop_s / TICK_S
+    slow = int((ticks - len(ways)) // (sum(ways) + len(ways)))      # whole ticks a level, every way alike
+    if slow < 1:
+        speeds = [_speed_for(loop_s / sum(ways))] * len(ways)
+    else:
+        slow = min(slow, 0xe9 - SLOWEST)
+        each = [slow] * len(ways)
+        left = ticks - len(ways) - slow * (sum(ways) + len(ways))
+        # The ways at the two turns first, then the ones next to them.
+        for j in sorted(range(parts), key=lambda j: min(j, parts - 1 - j)):
+            cost = 2 * (ways[j] + 1)
+            if cost < 2 * left:
+                each[j] += 1
+                each[len(ways) - 1 - j] += 1
+                left -= cost
+        speeds = [0xea - k for k in each]
+    out = []
+    for a, b in pairs:
+        was = _far(a, b)
+        end = tuple(x + round((y - x) * far / was) for x, y in zip(a, b))
+        out.append(Program(tuple(tuple(x + round((y - x) * mark / far) for x, y in zip(a, end)) for mark in marks),
+                           tuple(speeds)))
+    return tuple(out)
 
 
 def blob(steps) -> bytes:

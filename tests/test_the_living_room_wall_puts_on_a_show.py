@@ -463,21 +463,29 @@ class ThePicturesTests(unittest.TestCase):
         return min(d, 1 - d)
 
     def test_a_lamp_is_a_gradient_and_never_three_unrelated_colours(self) -> None:
-        """Each bulb is a neighbour of the one above it."""
-        for name in wallshow.SHOWS:
+        """Each bulb is a neighbour of the one above it. Northern lights
+        holds its whole picture on a lamp at once, violet to green, so its
+        bulbs are a little further apart. They still stand in the order of
+        the colour wheel, which is what makes three colours a gradient."""
+        for name, spec in wallshow.SHOWS.items():
+            near = 0.25 if spec["bands"] else 0.2
             for t in self.TIMES:
                 pic = wallshow.picture(name, t)
                 top, middle, bottom = (pic[n] for n in LEFT)
-                self.assertLess(self.turn(top, middle), 0.2, (name, t))
-                self.assertLess(self.turn(middle, bottom), 0.2, (name, t))
+                self.assertLess(self.turn(top, middle), near, (name, t))
+                self.assertLess(self.turn(middle, bottom), near, (name, t))
+                if spec["bands"]:
+                    self.assertGreater(self.hue(top), self.hue(middle), (name, t))
+                    self.assertGreater(self.hue(middle), self.hue(bottom), (name, t))
 
     def test_the_colours_flow_down_each_lamp(self) -> None:
         """Chris, 2026-10-12: "adjust it more so that the transition goes up
         to down for each lamp". What the top bulb wears now, the middle bulb
         wears a few seconds later and the bottom bulb after that. It never
-        goes the other way. (Lava rises: he asked for that one by name.)"""
+        goes the other way. (Lava rises, and three shows lay their colours
+        on the wall another way: he asked for each of those by name.)"""
         for name, spec in wallshow.SHOWS.items():
-            if spec["up"]:
+            if spec["up"] or spec["lay"]:
                 continue
             fn = spec["fn"]
             # How long a colour takes from one bulb to the next.
@@ -533,10 +541,85 @@ class ThePicturesTests(unittest.TestCase):
                 self.assertLess(max(abs(a - b) for a, b in zip(fn(-0.5, y, t), fn(0.48, y, t + half / 2 - lean))), 0.03, (t, y))
                 self.assertLess(max(abs(a - b) for a, b in zip(fn(0.48, y, t), fn(1.46, y, t + half / 2 + lean))), 0.03, (t, y))
 
-    def test_only_lava_goes_its_own_way(self) -> None:
+    def test_only_the_shows_he_asked_for_go_their_own_way(self) -> None:
         """Every other show flows down with both lamps alike. A new show is a
-        row of colours, not a new kind of motion, unless he asks for one."""
-        self.assertEqual([name for name, spec in wallshow.SHOWS.items() if spec["up"] or spec["turns"]], ["lava"])
+        row of colours, not a new kind of motion, unless he asks for one. He
+        asked for Lava in words, and picked Halo, Tide and Northern lights
+        from a moving picture of the wall (2026-10-13)."""
+        own = [name for name, spec in wallshow.SHOWS.items()
+               if spec["up"] or spec["turns"] or spec["lay"] or spec["bands"]]
+        self.assertEqual(own, ["lava", "halo", "tide", "northern"])
+
+    def same(self, a, b, where) -> None:
+        self.assertLess(max(abs(x - y) for x, y in zip(a, b)), 0.03, where)
+
+    def test_in_halo_one_wheel_of_colour_turns_round_the_wall(self) -> None:
+        """Chris, 2026-10-13: "Build the Halo show". What the left lamp's
+        bottom bulb wears now goes up that lamp, over the top of the TV, down
+        the right lamp and back under the TV, and is at the start again
+        after one loop."""
+        spec = wallshow.SHOWS["halo"]
+        fn, turn = spec["fn"], 2 * wallshow.PASS_S / wallshow.SPAN / spec["pace"]
+        way = [((-0.5, 1.3), 0.0), ((-0.5, 0.8), 0.125), ((-0.5, 0.3), 0.25),      # up the left lamp
+               ((0.0, -0.03), 0.25), ((0.5, -0.03), 0.375), ((1.0, -0.03), 0.5),    # over the top of the TV
+               ((1.46, 0.3), 0.5), ((1.46, 0.8), 0.625), ((1.46, 1.3), 0.75),       # down the right lamp
+               ((1.0, 1.03), 0.75), ((0.5, 1.03), 0.875), ((0.0, 1.03), 1.0)]       # and back under the TV
+        for t in self.TIMES[::3]:
+            start = fn(-0.5, 1.3, t)
+            for (x, y), part in way:
+                self.same(fn(x, y, t + part * turn), start, (t, x, y))
+            # The strip is a ring: each piece is a neighbour of the next, all the way round.
+            pieces = wallshow.picture("halo", t)[STRIP]
+            for a, b in zip(pieces, pieces[1:] + pieces[:1]):
+                self.assertLess(self.apart(a, b), 140, (t, a, b))
+        # The whole row is on the wall at once: when the left lamp's bottom
+        # bulb is on the row's first colour, the place opposite is on its last.
+        first, last = (wallshow._full(wallshow._c(code)) for code in (spec["codes"][0], spec["codes"][-1]))
+        self.same(fn(-0.5, 1.3, 0.0), first, "the start of the wheel")
+        self.same(fn(1.46, 0.3, 0.0), last, "the place opposite")
+
+    def test_in_tide_a_wave_crosses_the_wall_from_the_left_lamp_to_the_right_one(self) -> None:
+        """Chris, 2026-10-13: "Build the Tide show". What the left lamp
+        wears now, the middle of the TV wears a few seconds later and the
+        right lamp after that. A lamp's bottom bulb is a little behind its
+        top one, so the wave crosses on a slant."""
+        spec = wallshow.SHOWS["tide"]
+        fn, row = spec["fn"], wallshow.PASS_S / wallshow.SPAN / spec["pace"]     # the row, one way: half the loop
+        over = wallshow.ACROSS * row
+        for t in self.TIMES[::3]:
+            for y in (0.3, 0.8, 1.3):
+                self.same(fn(0.48, y, t + over / 2), fn(-0.5, y, t), (t, y))
+                self.same(fn(1.46, y, t + over), fn(-0.5, y, t), (t, y))
+            for x in (-0.5, 1.46):
+                self.same(fn(x, 1.3, t + wallshow.LEAN * row), fn(x, 0.3, t), (t, x))
+            pieces = wallshow.picture("tide", t)[STRIP]
+            for a, b in zip(pieces, pieces[1:] + pieces[:1]):
+                self.assertLess(self.apart(a, b), 140, (t, a, b))
+        self.assertGreater(over, 4 * wallshow.LEAN * row, "the wave goes across far more than it goes down")
+        apart = [self.apart(wallshow.picture("tide", t)[LEFT[0]], wallshow.picture("tide", t)[RIGHT[0]]) for t in self.TIMES]
+        self.assertGreater(max(apart), 100, "the two lamps never differ")
+
+    def test_in_northern_lights_each_height_keeps_its_own_colours(self) -> None:
+        """Chris, 2026-10-13: "Build the Northern lights show". Violet high
+        and green low, all the time: a bulb swings between the two colours of
+        its own height and never wears another height's. The swing drifts
+        across the wall, so the right lamp wears what the left one wore."""
+        spec = wallshow.SHOWS["northern"]
+        fn, row = spec["fn"], wallshow.PASS_S / wallshow.SPAN / spec["pace"]
+        self.assertEqual(len(spec["bands"]), 3, "a band for each bulb of a lamp")
+        for y, band in zip((0.3, 0.8, 1.3), spec["bands"]):
+            ends = sorted(self.hue(wallshow._bytes(wallshow._full(wallshow._c(code)))) for code in band)
+            seen = [self.hue(wallshow._bytes(fn(-0.5, y, t))) for t in self.TIMES]
+            self.assertGreaterEqual(min(seen), ends[0] - 0.01, y)
+            self.assertLessEqual(max(seen), ends[1] + 0.01, y)
+            self.assertGreater(max(seen) - min(seen), 0.6 * (ends[1] - ends[0]), "the bulb at %s does not shimmer" % y)
+            for t in self.TIMES[::3]:
+                self.same(fn(1.46, y, t + wallshow.ACROSS * row), fn(-0.5, y, t), (t, y))
+        # A piece of the strip between two heights wears a colour between theirs.
+        for t in self.TIMES[::5]:
+            top, mid = fn(0.0, 0.3, t), fn(0.0, 0.8, t)
+            between = fn(0.0, 0.55, t)
+            self.assertTrue(all(min(a, b) - 0.02 <= c <= max(a, b) + 0.02 for a, b, c in zip(top, mid, between)), t)
 
     def test_nothing_jumps(self) -> None:
         """Fluid: in a tenth of a second no light changes by more than a hair,
@@ -563,7 +646,7 @@ class ThePicturesTests(unittest.TestCase):
 
     def test_both_lamps_wear_the_same_thing(self) -> None:
         for name, spec in wallshow.SHOWS.items():
-            if spec["turns"]:
+            if spec["turns"] or spec["lay"]:
                 continue
             for t in self.TIMES[::5]:
                 pic = wallshow.picture(name, t)
@@ -574,7 +657,7 @@ class ThePicturesTests(unittest.TestCase):
         """One picture on the wall: at the same height, the strip behind the
         TV wears what the lamps wear, at the same moment."""
         for name, spec in wallshow.SHOWS.items():
-            if spec["turns"]:
+            if spec["turns"] or spec["lay"]:
                 continue
             for t in self.TIMES[::5]:
                 for y in (0.3, 0.6, 0.97):

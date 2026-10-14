@@ -13,12 +13,15 @@ for "really vivid and cool light animations".
 
 - **Two lamps, not six bulbs.** The phone shows "Left lamp" and "Right lamp".
   A change to a lamp goes to its three bulbs.
-- **Shows.** Ten of them: Aurora, Sunset, Ocean, Ember, Dusk, Rose, Forest,
-  Glacier, Candle, Lava. Each is one soft gradient that flows down both
-  lamps, top bulb to bottom bulb, and the strip behind the TV wears the same
-  colours at the same height. Lava is the one that rises, and its two lamps
-  take turns (see "Lava goes its own way"). They are on the phone remote,
-  under Lights, in the living room.
+- **Shows.** Thirteen of them. Nine are one soft gradient that flows down
+  both lamps, top bulb to bottom bulb, with the strip behind the TV in the
+  same colours at the same height: Aurora, Sunset, Ocean, Ember, Dusk,
+  Rose, Forest, Glacier, Candle. Four lay their colours on the wall
+  another way, and he asked for each one: Lava (the colours rise, the
+  lamps take turns), Halo (one wheel of colour turns round the TV), Tide
+  (a wave crosses the wall) and Northern lights (violet high, green low,
+  a shimmer). See "Four shows go their own way". They are on the phone
+  remote, under Lights, in the living room.
 - **A Speed bar under the shows.** He sets how fast the shows move, and a
   show that is playing follows his finger. See "How fast a show moves".
 - **Looks that use the lamps.** Movie, Hangout, Chill, Game, Party, Bright and
@@ -124,6 +127,56 @@ because he asked for it:
   (`_show` and `_rows` in `homectl/wallshow.py`). A show that follows
   another keeps each light's part of the loop, and a show with another
   lay moves each light to its place in that lay (`_Run._score`).
+
+**Four shows go their own way.** Lava was the first. On 2026-10-13 he
+asked for more: "think of a few more impressive elegant light visuals we
+can make with this technique that utilizes all of the lights on the wall,
+i want to make stunning shows". He was shown five ideas as a moving
+picture of the wall, and picked three: "Build the Halo show", "Build the
+Tide show", "Build the Northern lights show". Each is still one soft
+gradient at one brightness.
+
+- **Halo: one wheel of colour turns round the TV.** A colour goes up the
+  left lamp, over the top of the TV from left to right, down the right
+  lamp and back under the TV. One turn is one loop (38 seconds at speed
+  1, about 11 at 4x). A lamp is a quarter of the turn, and so is each
+  long side of the strip. The row is pink, violet, blue, teal. It runs
+  out and back in one turn, so the place opposite the row's first colour
+  wears its last (`_around`, the lay "around").
+- **Tide: a wave crosses the wall.** The row lies from the left lamp to
+  the right one. What the left lamp wears, the middle of the TV wears
+  after 0.22 of the loop and the right lamp after 0.45 of it (`ACROSS`).
+  At 4x that is about 5 seconds from lamp to lamp. A lamp's bottom bulb is a tenth of the loop behind its top
+  bulb (`LEAN`), so the wave crosses on a slant and a lamp never changes
+  as one block. The row is Ocean's, with a paler last colour.
+- **Northern lights: the colours stay at their own height.** The top
+  bulbs swing between violet and purple, the middle bulbs between cyan
+  and sky blue, the bottom bulbs between lime and green. The swing
+  drifts across the wall the way Tide's wave does. A piece of the strip
+  between two heights wears a mix of the two.
+- **Northern lights is three programs, not one.** Each bulb height has
+  its own (`bands` in `SHOWS`, `lampprog.compile_bands`). Bulbs that play
+  different programs stay in step only when every loop takes the same
+  time, and a bulb counts a way by its biggest change. So every band is
+  given the same biggest change, the same points along its line and the
+  same speeds: the three loops are the same length, tick for tick. A band
+  that swings further has its second colour pulled back a little (2 to 4
+  levels of 255 with the colours it has now). The first band's program
+  keeps the time for all three, so a new speed and the next show work as
+  for any show.
+- **A band swings a level at a time.** At 4x a level takes two or three
+  ticks, so it is the smoothest show on the bulbs. When the loop needs
+  two speeds, the slower one is at the two turns of the swing.
+- **Its lamp is a wider gradient.** The three bulbs span violet to green
+  at once, so two neighbours can be up to a quarter of the colour wheel
+  apart (a fifth is the limit for the other shows). They always stand in
+  the wheel's order, which is what keeps it a gradient.
+- **Two ideas were shown and not picked:** Bloom (colour starts behind the
+  TV and spreads out to both lamps) and Lighthouse (a calm blue wall and
+  one warm beam that turns round it). Bloom needs only a lay. Lighthouse
+  is Halo's lay with one far colour in its row, which the "close colours"
+  test refuses on purpose.
+- **No idea changes brightness.** A pulse in brightness read as flicker.
 - **Do not give another show these switches unless he asks.** A new show
   is still a row of close colours, and a test says only Lava goes its own
   way.
@@ -952,8 +1005,10 @@ The simulated room has the six bulbs whether or not the Govee account does.
   is smooth at the fast end.
 - **His eye on the slow speeds.** Below 1x a bulb holds one level for up
   to three seconds. The camera cannot say how that looks.
-- **His eye on Lava.** It was not filmed. Its colours, the rise, the two
-  lamps in turn and the slant on the strip are his to judge.
+- **His eye on Lava, Halo, Tide and Northern lights.** None was filmed.
+  He picked the last three from a picture on a screen, and a screen is
+  not the lamps. Their colours and how far each one moves are his to
+  judge.
 - **The Speed bar on the living room TV's Lamps menu.** It is on the phone
   only.
 - **A look costs about four cloud calls for each bulb** (a read, on, level,

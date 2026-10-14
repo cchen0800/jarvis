@@ -260,11 +260,20 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   show is a row of close colours in `SHOWS` (`homectl/wallshow.py`), never
   a new kind of motion. The tests fail a show that jumps or goes around the
   rainbow.
-- **Lava is the one show that goes its own way, because he asked.**
+- **Four shows go their own way, because he asked for each one.**
   2026-10-13: "a lava lamp version where colors go up and maybe alternate
-  on both lights". Its colours rise, and the right lamp is half a loop
-  behind the left one (`up` and `turns` in `SHOWS`). Do not give another
-  show these switches unless he asks.
+  on both lights", and later that day "i want to make stunning shows",
+  then "Build the Halo show", "Build the Tide show", "Build the Northern
+  lights show". Lava's colours rise and its lamps take turns. Halo is one
+  wheel of colour that turns round the TV. Tide is a wave that crosses the
+  wall. Northern lights keeps violet high and green low (`up`, `turns`,
+  `lay` and `bands` in `SHOWS`). Do not give another show these switches
+  unless he asks. Show him an idea as a moving picture first: that is how
+  he picked these.
+- **Northern lights is three programs, one for each bulb height.** They
+  stay in step only because every loop takes the same time, tick for tick
+  (`lampprog.compile_bands`). A change to its colours changes that: run
+  the tests, they hold it.
 - **How fast a show moves is his.** The phone has a Speed bar under the
   shows (0.25× to 4×, `wallshow.set_speed`, kept in
   `var/wallshow_speed.json`). Two paces he was given were "too slow". Do

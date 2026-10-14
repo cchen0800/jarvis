@@ -49,7 +49,8 @@ The rules every borrower of the lights keeps (lightshow.py, fxlights.py):
 - A show has an end: two hours unless he says, eight at most.
 - Nothing flashes. A show is one row of close colours that flows down the
   lamps, at one brightness.
-  (Lava is the one show that rises, with the two lamps in turn: he asked for it.)
+  (Four shows lay their colours on the wall another way, and he asked for
+  each one: Lava, Halo, Tide and Northern lights. See "shows" below.)
 - A show that died with the server (a deploy restarts it) is not left on the
   wall: the look from before is kept in var/wallshow.json and put back when
   the server starts.
@@ -187,11 +188,32 @@ def _mix(a: RGB, b: RGB, f: float) -> RGB:
 # is the wall between them. Its left end is nearer the left lamp in time and
 # its right end nearer the right lamp, so the picture is still one piece and
 # a colour rises across the wall on a slant.
+#
+# Three more go their own way, and he picked each one from a moving picture
+# of the wall. Chris, 2026-10-13: "think of a few more impressive elegant
+# light visuals we can make with this technique that utilizes all of the
+# lights on the wall, i want to make stunning shows". Then: "Build the Halo
+# show", "Build the Tide show", "Build the Northern lights show".
+#
+# - Halo: one wheel of colour turns round the wall. A colour goes up the
+#   left lamp, over the top of the TV, down the right lamp and back under
+#   the TV (_around).
+# - Tide: the row lies across the wall, so a colour leaves the left lamp,
+#   crosses the strip and arrives at the right lamp. A lamp's top bulb is a
+#   little ahead of its bottom one, so the wave crosses on a slant.
+# - Northern lights: the colours stay at their own height, green low and
+#   violet high, and a shimmer drifts across the wall. Each height swings
+#   between two close colours (`bands`).
+#
+# These are still one soft gradient at one brightness. Nothing flashes.
 
 PASS_S = 8.0            # at speed 1, a colour takes this long from a lamp's top bulb to its bottom one
 SPAN = 0.42             # how much of the row one lamp wears, top to bottom
 MIDDLE_X = 0.48         # halfway between the two lamps, with the TV as the ruler
 LAMPS_APART = 1.96      # the right lamp stands this far from the left one (-0.5 to 1.46)
+LAMP_SIDE = 0.75        # a place further than this from the middle is a lamp, not the strip
+ACROSS = 0.9            # in a show that crosses the wall, how much of the row lies between the two lamps
+LEAN = 0.2              # and how much of the row a lamp's top bulb is ahead of its bottom one, for each unit down
 
 
 def _blend(stops: tuple[RGB, ...], u: float) -> RGB:
@@ -214,20 +236,28 @@ def _full(colour: RGB) -> RGB:
     return colour if top <= 0 else (colour[0] / top, colour[1] / top, colour[2] / top)
 
 
-def flow(*codes: str, pace: float = 1.0, up: bool = False, turns: bool = False):
+def flow(*codes: str, pace: float = 1.0, up: bool = False, turns: bool = False, lay: str | None = None,
+         bands: tuple = ()):
     """A show: these colours, top to bottom, flowing down the lamps. `pace`
     is for a show that is slower by nature (a candle). With `up` the colours
-    rise. With `turns` the two lamps take turns (see _rows)."""
+    rise. With `turns` the two lamps take turns. `lay` lays the row along the
+    wall another way (see _rows). With `bands` the show has no one row: each
+    height swings between its own two colours (see _band)."""
     stops = tuple(_full(_c(code)) for code in codes)
+    each = tuple(tuple(_full(_c(code)) for code in band) for band in bands)
     rate = pace * SPAN / PASS_S         # rows of colour a second
 
     def picture(x: float, y: float, t: float) -> RGB:
-        return _full(_blend(stops, _rows(x, y, up, turns) - t * rate))
+        u = _rows(x, y, up, turns, lay) - t * rate
+        if not each:
+            return _full(_blend(stops, u))
+        (i, j), f = _band(y, len(each))
+        return _full(_mix(_blend(each[i], u), _blend(each[j], u), f))
 
     return picture
 
 
-def _rows(x: float, y: float, up: bool = False, turns: bool = False) -> float:
+def _rows(x: float, y: float, up: bool = False, turns: bool = False, lay: str | None = None) -> float:
     """How far along the row of colours a place on the wall is. A place
     further along wears a colour later. In a show that flows down, a lamp's
     top bulb is at the row's start. With `up` its bottom bulb is, so the
@@ -237,11 +267,47 @@ def _rows(x: float, y: float, up: bool = False, turns: bool = False) -> float:
     With `turns` the right lamp is one whole row after the left one. The
     row runs out and back, so that is half the loop: when one lamp is at
     the row's start the other is at its end. A place between the lamps is
-    between them in time."""
+    between them in time.
+
+    With the lay "around" the row goes round the wall, out and back in one
+    turn, so the loop is one turn of the wheel. With "across" it lies from
+    the left lamp to the right one, and a place lower down is a little
+    further along."""
+    if lay == "around":
+        return 2.0 * _around(x, y)
+    if lay == "across":
+        return (x - (MIDDLE_X - LAMPS_APART / 2)) / LAMPS_APART * ACROSS + (y - 0.3) * LEAN
     rows = ((1.3 - y) if up else (y - 0.3)) * SPAN + 0.03 * abs(x - MIDDLE_X)
     if turns:
         rows += (x - MIDDLE_X) / LAMPS_APART
     return rows
+
+
+def _around(x: float, y: float) -> float:
+    """How far round the wall a place is, as a part of one turn. The turn
+    starts at the left lamp's bottom bulb. It goes up that lamp (a quarter),
+    over the top of the TV from left to right (a quarter), down the right
+    lamp and back under the TV. A piece of the strip takes the side of the
+    TV it sits on: the strip is a ring round the screen."""
+    if abs(x - MIDDLE_X) > LAMP_SIDE:
+        up = _clamp(1.3 - y)
+        return 0.25 * up if x < MIDDLE_X else 0.5 + 0.25 * (1.0 - up)
+    dx, dy, across, down = x - 0.5, y - 0.5, _clamp(x), _clamp(y)
+    if abs(dx) >= abs(dy):
+        return 0.25 * (1.0 - down) if dx < 0 else 0.5 + 0.25 * down
+    return 0.25 + 0.25 * across if dy < 0 else 0.75 + 0.25 * (1.0 - across)
+
+
+def _band(y: float, count: int) -> tuple[tuple[int, int], float]:
+    """Which two bands a height lies between, and how far from the first to
+    the second. The first band is at a lamp's top bulb and the last one at
+    its bottom bulb, so each bulb is on one band. A piece of the strip is
+    between two."""
+    if count < 2:
+        return (0, 0), 0.0
+    h = _clamp(y - 0.3) * (count - 1)
+    i = min(int(h), count - 2)
+    return (i, i + 1), h - i
 
 
 # name -> the picture, the name on the phone's tile, and the tile's colours.
@@ -249,9 +315,12 @@ def _rows(x: float, y: float, up: bool = False, turns: bool = False) -> float:
 # Govee's cloud. No show has one now: Govee's scenes move in their own way
 # and flash, which is what he asked to be rid of. A cloud light takes the
 # row's colour slowly instead.
-def _show(label: str, *codes: str, pace: float = 1.0, up: bool = False, turns: bool = False) -> dict:
-    return {"fn": flow(*codes, pace=pace, up=up, turns=turns), "label": label, "scene": None, "pace": pace,
-            "codes": codes, "up": up, "turns": turns,
+def _show(label: str, *codes: str, pace: float = 1.0, up: bool = False, turns: bool = False,
+          lay: str | None = None, bands: tuple = ()) -> dict:
+    # A show of bands has no one row. Its tile wears the first colour of each band.
+    codes = codes or tuple(band[0] for band in bands)
+    return {"fn": flow(*codes, pace=pace, up=up, turns=turns, lay=lay, bands=bands), "label": label,
+            "scene": None, "pace": pace, "codes": codes, "up": up, "turns": turns, "lay": lay, "bands": bands,
             "colours": (codes[0], codes[len(codes) // 2], codes[-1])}
 
 
@@ -267,6 +336,13 @@ SHOWS: dict[str, dict] = {
     "candle":  _show("Candle", "ff6a1e", "ff9a45", "ffc27a", "ffdcaa", pace=0.75),
     # A lava lamp: the colours rise, and the two lamps take turns.
     "lava":    _show("Lava", "aa28ff", "ff2882", "ff4614", "ffa01e", up=True, turns=True),
+    # One wheel of colour that turns round the TV.
+    "halo":    _show("Halo", "ff4d8d", "a05aff", "3c8cff", "1ee6c8", lay="around"),
+    # A wave that crosses the wall from the left lamp to the right one.
+    "tide":    _show("Tide", "0a32c8", "1478ff", "1ec8f0", "b4f0dc", lay="across"),
+    # Violet high, green low, and a shimmer that drifts across. Top band first.
+    "northern": _show("Northern lights", lay="across",
+                      bands=(("6e5aff", "b45aff"), ("14e1ff", "18b0ff"), ("8cf078", "1ee68c"))),
 }
 # The shows these replaced, by the name someone may still say.
 OLD_NAMES = {"fire": "candle", "neon": "dusk", "rainbow": "aurora",
@@ -777,6 +853,11 @@ class _Run:
     # lamp is half a loop behind the left one: _rows.) The strip behind the TV
     # is fed the same loop by this machine, so the wall stays one picture.
     #
+    # In a show of bands (Northern lights) each height has a program of its
+    # own, and all of them take the same time (lampprog.compile_bands). A
+    # bulb plays the program of its height. A piece of the strip between two
+    # heights wears a mix of the two.
+    #
     # A "score" is that program with the moment it starts to count and where
     # in the loop each light is at that moment. A new speed is a new score:
     # the same colours with other speeds, begun at the place in the loop
@@ -823,21 +904,32 @@ class _Run:
     def _score(self, at: float) -> bool:
         """Write the show as a program that counts from the moment `at`.
         Each light goes on from the place in the loop where it is."""
-        codes = SHOWS[self.name].get("codes")
+        spec = SHOWS[self.name]
+        codes = spec.get("codes")
         if not codes:
             return False
         try:
-            program = lampprog.compile_show([_bytes(_c(code)) for code in codes], self._loop_s())
+            if spec.get("bands"):
+                each = lampprog.compile_bands([[_bytes(_c(code)) for code in band] for band in spec["bands"]],
+                                              self._loop_s())
+                program = each[0]       # every band's loop takes the same time: the first keeps it for all
+            else:
+                each, program = (), lampprog.compile_show([_bytes(_c(code)) for code in codes], self._loop_s())
         except ValueError:
             return False
         last = self.scores[-1] if self.scores else None
-        lay = (bool(SHOWS[self.name].get("up")), bool(SHOWS[self.name].get("turns")))
-        rows = {}
+        lay = (bool(spec.get("up")), bool(spec.get("turns")), spec.get("lay"))
+        places = {}
         for m in self.cast:
             if "points" in m:
-                rows.update({(m["name"], j): _rows(x, y, *lay) for j, (x, y) in enumerate(m["points"])})
+                places.update({(m["name"], j): point for j, point in enumerate(m["points"])})
             else:
-                rows[m["name"]] = _rows(*m["point"], *lay)
+                places[m["name"]] = m["point"]
+        rows = {key: _rows(x, y, *lay) for key, (x, y) in places.items()}
+        bands = {}
+        for key, (_, y) in places.items() if each else ():
+            (i, j), f = _band(y, len(each))
+            bands[key] = (each[i], each[j], f)
         base = {}
         for key, down in rows.items():
             if last is None or key not in last["base"]:
@@ -853,7 +945,7 @@ class _Run:
                 # light to its place in the new lay.
                 moved = (last["rows"].get(key, down) - down) / 2.0
                 base[key] = ((was / last["program"].loop_s + moved) % 1.0) * program.loop_s
-        score = {"at": at, "program": program, "base": base, "show": self.name, "rows": rows,
+        score = {"at": at, "program": program, "base": base, "show": self.name, "rows": rows, "bands": bands,
                  "cross": last is not None and last["show"] != self.name}
         self.scores = self.scores[-2:] + [score]
         return True
@@ -869,7 +961,13 @@ class _Run:
             at -= 1
 
         def colour(score: dict) -> RGB:
-            got = score["program"].at(score["base"][key] + moment - score["at"])
+            s = score["base"][key] + moment - score["at"]
+            band = score["bands"].get(key)
+            if band is None:
+                got = score["program"].at(s)
+            else:
+                first, second, f = band
+                got = first.at(s) if f <= 0 else tuple(a + (b - a) * f for a, b in zip(first.at(s), second.at(s)))
             return tuple(lampprog.plain(ch) / 255 for ch in got)   # type: ignore
 
         if key not in scores[at]["base"]:
@@ -903,8 +1001,11 @@ class _Run:
                 return
         score = self.scores[-1]
         self.player.until = self.until
+        # In a show of bands a bulb plays the program of the band it is on.
+        each = {n: (second if f >= 0.5 else first) for n, (first, second, f) in score["bands"].items()
+                if n in self.programmed}
         self.player.play(score["program"], {n: s for n, s in score["base"].items() if n in self.programmed},
-                         score["at"], at=at if again else None)
+                         score["at"], at=at if again else None, each=each)
 
     def _feed(self, name: str) -> None:
         """The living room PC could not give this bulb its program. It is

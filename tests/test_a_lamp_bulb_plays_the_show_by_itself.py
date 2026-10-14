@@ -43,6 +43,11 @@ def loop_wanted(show: str, speed: float) -> float:
     return 2 * wallshow.PASS_S / (wallshow.SPAN * speed * wallshow.SHOWS[show]["pace"])
 
 
+def bands(show: str = "northern") -> list:
+    """A show of bands: a pair of plain colours for each height, top first."""
+    return [[tuple(int(code[i:i + 2], 16) for i in (0, 2, 4)) for code in band] for band in wallshow.SHOWS[show]["bands"]]
+
+
 class TheProgramTests(unittest.TestCase):
     """homectl/lampprog.py: a row of colours as a loop the bulb plays."""
 
@@ -86,7 +91,9 @@ class TheProgramTests(unittest.TestCase):
         self.assertAlmostEqual(loop(*zip(speeds, up + up[-2:0:-1])), 407.8, delta=0.25)
 
     def test_every_show_becomes_a_loop_at_every_speed(self) -> None:
-        for show in wallshow.SHOWS:
+        for show, spec in wallshow.SHOWS.items():
+            if spec["bands"]:
+                continue            # a program for each band: the tests below
             for speed in (wallshow.SPEED_MIN, 1.0, wallshow.SPEED_MAX):
                 want = loop_wanted(show, speed)
                 program = lampprog.compile_show(stops(show), want)
@@ -94,6 +101,62 @@ class TheProgramTests(unittest.TestCase):
                 self.assertLess(abs(program.loop_s - want) / want, 0.25, (show, speed, program.loop_s))
                 self.assertTrue(all(s <= lampprog.FASTEST for s in program.speeds), (show, speed))
                 self.assertEqual(program.points[0], lampprog.levels(lampprog._full(stops(show)[0])))
+
+    def test_a_show_of_bands_has_a_program_for_each_band_and_all_take_the_same_time(self) -> None:
+        """Northern lights: each bulb height swings between its own two
+        colours. Bulbs that play different programs stay in step only when
+        every loop takes the same time, tick for tick."""
+        for speed in (wallshow.SPEED_MIN, 0.5, 1.0, 1.7, 2.5, 3.3, wallshow.SPEED_MAX):
+            want = loop_wanted("northern", speed)
+            each = lampprog.compile_bands(bands(), want)
+            self.assertEqual(len(each), 3)
+            self.assertEqual(len({tuple(p.ways()) for p in each}), 1, "every way of every band takes the same ticks")
+            self.assertEqual(len({p.loop_ms for p in each}), 1)
+            self.assertEqual(len({p.speeds for p in each}), 1)
+            self.assertLess(abs(each[0].loop_s - want) / want, 0.1, (speed, each[0].loop_s))
+            for program in each:
+                self.assertLessEqual(len(program.points), lampprog.MOST_STEPS - 1, "one step is kept free")
+                self.assertTrue(all(s <= 0xe9 for s in program.speeds), "a level a tick at the most")
+
+    def test_a_band_keeps_its_two_colours_at_full_strength(self) -> None:
+        """A band that swings further than the others is pulled back a
+        little, along its own line. It starts on its first colour, turns
+        near its second one, and never dims on the way."""
+        each = lampprog.compile_bands(bands(), 10.0)
+        for (first, second), program in zip(bands(), each):
+            n = len(program.points)
+            self.assertEqual(program.points[0], lampprog.levels(lampprog._full(first)))
+            far_end = lampprog.plains(program.points[n // 2])
+            self.assertLessEqual(max(abs(a - b) for a, b in zip(far_end, lampprog._full(second))), 6, (second, far_end))
+            self.assertTrue(all(max(point) == 255 for point in program.points), "one brightness")
+            for k in range(1, n // 2):
+                self.assertEqual(program.points[k], program.points[n - k], "back the way it came")
+        with self.assertRaises(ValueError):
+            lampprog.compile_bands([[(255, 0, 0), (255, 0, 0)]], 10.0)
+
+    def test_a_band_moves_a_level_at_a_time_and_eases_into_its_turn(self) -> None:
+        program = lampprog.compile_bands(bands(), loop_wanted("northern", 4.0))[0]
+        last = program.at(0.0)
+        for k in range(1, int(program.loop_s / lampprog.TICK_S) + 3):
+            now = program.at(k * lampprog.TICK_S)
+            self.assertLessEqual(max(abs(a - b) for a, b in zip(now, last)), 1.01, k)
+            last = now
+        # When the loop needs two speeds, the slower one is at the turns.
+        n = len(program.speeds)
+        self.assertEqual(len(set(program.speeds)), 2, program.speeds)
+        slow = min(program.speeds)
+        self.assertEqual((program.speeds[0], program.speeds[n - 1]), (slow, slow), "the turn at the first colour")
+        self.assertEqual(program.speeds[: n // 2], program.speeds[n // 2:][::-1], "out and back alike")
+
+    def test_a_new_speed_keeps_every_band_at_the_same_place(self) -> None:
+        slow, quick = lampprog.compile_bands(bands(), 38.0), lampprog.compile_bands(bands(), 9.5)
+        for a, b in zip(slow, quick):
+            self.assertEqual(a.points, b.points, "the same path at every speed")
+        for k in range(50):
+            s = k * slow[0].loop_s / 50
+            there = quick[0].when(*slow[0].place(s))        # the first band keeps the time for all three
+            for a, b in zip(slow, quick):
+                self.assertLessEqual(max(abs(x - y) for x, y in zip(a.at(s), b.at(there))), 0.01, k)
 
     def test_the_loop_goes_down_the_row_and_comes_back_the_same_way(self) -> None:
         program = lampprog.compile_show(OCEAN, 10.0)
@@ -280,6 +343,20 @@ class ThePlayerTests(unittest.TestCase):
             words = [line.split()[0] for a, line in self.pc.told if a == addr]
             self.assertEqual(words, ["fast", "load", "beat", "then", "load", "beat"])
         self.assertEqual((self.lost, self.taken), ([], []))
+
+    def test_a_bulb_can_have_a_program_of_its_own(self) -> None:
+        """A show whose colours stay at their own height: the top bulb and
+        the middle bulb play two programs that take the same time."""
+        top, mid, _ = lampprog.compile_bands(bands(), 10.0)
+        self.player.add(TOP, TOP_AT)
+        self.player.add(MID, MID_AT)
+        self.player.play(top, {TOP: 0.0, MID: 0.0}, time.time(), each={TOP: top, MID: mid})
+        self.assertTrue(wait_for(lambda: self.player.playing() == sorted([TOP, MID])), self.pc.told)
+        for addr, program in ((TOP_AT, top), (MID_AT, mid)):
+            whole = "load " + " ".join(lampprog.packets(program.steps(0.0)[0]))
+            self.assertEqual(self.pc.said_to(addr, "load")[-1], whole)
+            self.assertEqual(int(self.pc.said_to(addr, "beat")[-1].split()[2]), top.loop_ms)
+        self.assertNotEqual(self.pc.said_to(TOP_AT, "load")[-1], self.pc.said_to(MID_AT, "load")[-1])
 
     def test_a_second_ask_while_a_bulb_still_links_does_not_give_the_bulb_up(self) -> None:
         """2026-10-13: a show was tapped twice, five seconds apart. Five of
@@ -632,6 +709,71 @@ class TheShowUsesTheProgramTests(unittest.TestCase):
         score = run.scores[-1]
         self.assertAlmostEqual(self.ahead(score, 0, 1), wallshow.SPAN / 2, places=3)
         self.assertAlmostEqual(self.ahead(score, 0, 2), 0.0, places=3)
+
+    def test_in_halo_the_colour_goes_up_the_left_lamp_and_comes_down_the_right_one(self) -> None:
+        """Chris, 2026-10-13: "Build the Halo show". One turn of the wheel
+        is one loop, and a lamp is a quarter of the turn."""
+        self.wall()
+        run = self.begin("halo")
+        self.assertTrue(wait_for(lambda: wallshow.status()["program"] == [TOP]), self.pc.told)
+        score = run.scores[-1]
+        self.assertAlmostEqual(self.ahead(score, 1, 0), 0.25, places=3, msg="the bottom bulb is a quarter turn ahead of the top one")
+        self.assertAlmostEqual(self.ahead(score, 0, 2), 0.25, places=3, msg="and the left lamp's top is a quarter ahead of the right lamp's")
+        self.assertAlmostEqual(score["base"][TOP], score["base"][(self.strip["name"], 0)])
+
+    def test_in_tide_the_left_lamp_is_ahead_of_the_right_one(self) -> None:
+        """Chris, 2026-10-13: "Build the Tide show"."""
+        self.wall()
+        run = self.begin("tide")
+        self.assertTrue(wait_for(lambda: wallshow.status()["program"] == [TOP]), self.pc.told)
+        score = run.scores[-1]
+        self.assertAlmostEqual(self.ahead(score, 0, 2), wallshow.ACROSS / 2, places=3, msg="the wave reaches the right lamp later")
+        self.assertAlmostEqual(self.ahead(score, 0, 1), wallshow.LEAN / 2, places=3, msg="and a lamp's bottom bulb a little after its top")
+
+    def test_in_northern_lights_a_bulb_plays_the_program_of_its_own_height(self) -> None:
+        """Chris, 2026-10-13: "Build the Northern lights show". The top bulb
+        gets the top band's program. A piece of strip at the height of a
+        lamp's bottom bulb wears the bottom band's colours, and one between
+        two heights wears a mix."""
+        members = [{"light": self.strip, "name": self.strip["name"], "fast": True,
+                    "points": [(-0.5, 0.3), (-0.5, 1.3), (-0.5, 0.55)]},
+                   {"light": self.lamp, "name": TOP, "fast": False, "matter": self.node, "point": (-0.5, 0.3)}]
+        self.wire["cast"].side_effect = lambda room: [dict(m) for m in members]
+        run = self.begin("northern")
+        self.assertTrue(wait_for(lambda: wallshow.status()["program"] == [TOP]), self.pc.told)
+        time.sleep(0.3)
+        score = run.scores[-1]
+        top, mid, bottom = lampprog.compile_bands(bands(), run._loop_s())
+        self.assertEqual(self.pc.said_to(TOP_AT, "load")[-1], "load " + " ".join(lampprog.packets(top.steps(0.0)[0])))
+        self.assertEqual(int(self.pc.said_to(TOP_AT, "beat")[-1].split()[2]), top.loop_ms)
+        name = self.strip["name"]
+        moment = score["at"] + 2.0
+        for piece, want in ((0, top), (1, bottom)):
+            wears = wallshow._bytes(run._scored((name, piece), moment))
+            plan = lampprog.plains(want.at(score["base"][(name, piece)] + 2.0))
+            self.assertLessEqual(max(abs(a - b) for a, b in zip(wears, plan)), 3, piece)
+        # Halfway between the top bulb and the middle one: halfway between their colours.
+        s = score["base"][(name, 2)] + 2.0
+        between = wallshow._bytes(run._scored((name, 2), moment))
+        half = lampprog.plains(tuple((a + b) / 2 for a, b in zip(top.at(s), mid.at(s))))
+        self.assertLessEqual(max(abs(a - b) for a, b in zip(between, half)), 3)
+        self.assertNotEqual(top.points, bottom.points)
+
+    def test_northern_lights_takes_a_new_speed_and_gives_way_to_another_show(self) -> None:
+        run = self.begin("northern")
+        self.assertTrue(wait_for(lambda: wallshow.status()["program"] == [TOP]), self.pc.told)
+        was = run.scores[-1]
+        wallshow.set_speed(4.0, LIVING)
+        self.assertTrue(wait_for(lambda: len(self.pc.said_to(TOP_AT, "beat")) == 4), self.pc.told)
+        now = run.scores[-1]
+        before = was["bands"][TOP][0].at(was["base"][TOP] + now["at"] - was["at"])
+        after = now["bands"][TOP][0].at(now["base"][TOP])
+        self.assertLessEqual(max(abs(a - b) for a, b in zip(before, after)), 0.01, "nothing jumps")
+        self.assertLess(now["program"].loop_s, was["program"].loop_s / 2.5)
+        wallshow.start("ocean", LIVING)
+        self.assertTrue(wait_for(lambda: len(self.pc.said_to(TOP_AT, "beat")) == 6), self.pc.told)
+        self.assertEqual((run.scores[-1]["show"], run.scores[-1]["bands"]), ("ocean", {}))
+        self.assertEqual(run.scores[-1]["program"].points[0], lampprog.levels(lampprog._full(stops("ocean")[0])))
 
     def test_a_change_to_lava_and_back_lays_the_lights_out_again(self) -> None:
         """A show that follows another keeps each light's part of the loop.
