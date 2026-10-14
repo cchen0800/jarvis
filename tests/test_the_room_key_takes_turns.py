@@ -55,7 +55,7 @@ class TheRoomKey(unittest.TestCase):
         self.assertIn(".bar button { min-width: 46px; }", narrow[:300])
 
     def test_the_key_says_where_it_is_and_where_a_tap_goes(self) -> None:
-        self.assertIn("setAttribute('aria-label', room.name + '. Change to ' + nextRoom().name);", self.js)
+        self.assertIn("setAttribute('aria-label', room.name + '. Change to ' + nextRoom().name + '. Hold for night');", self.js)
         self.assertIn("setIcon($('#room-icon'), {bedroom: 'bed', living: 'sofa'}[room.key] || 'home');", self.js)
         for icon in ("i-bed", "i-sofa"):
             self.assertIn(f'<symbol id="{icon}"', self.page)

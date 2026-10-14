@@ -1269,7 +1269,7 @@
     // one tap goes.
     $('#room-key-name').textContent = room.name;
     setIcon($('#room-icon'), {bedroom: 'bed', living: 'sofa'}[room.key] || 'home');
-    $('#room-button').setAttribute('aria-label', room.name + '. Change to ' + nextRoom().name);
+    $('#room-button').setAttribute('aria-label', room.name + '. Change to ' + nextRoom().name + '. Hold for night');
     document.title = room.name + ' remote';
     $('#page-title').textContent = room.name + ' remote';
     $('#reconnect').textContent = 'Reconnect the ' + room.device;
@@ -1312,11 +1312,46 @@
     swap();
     playSplit($('.stage'), [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 320});
   }
-  $('#room-button').addEventListener('click', () => {
+  // Hold the key instead (Chris, 2026-10-14) and the room it shows goes to
+  // night: every light off, a light show stopped, and the TV on its
+  // screensaver. The bedroom's Night look does all of that on the Mini
+  // (presets.py); a living room look never reaches the TV, so the phone
+  // asks the P3 for the screensaver itself, the way the Screensaver key does.
+  const NIGHT_LOOK = {bedroom: 'night', living: 'living_room_off'};
+  let roomHold = 0, roomHeld = false;
+  const roomKey = $('#room-button');
+  roomKey.addEventListener('pointerdown', () => {
+    roomHeld = false; clearTimeout(roomHold);
+    if (LOCK) return;
+    roomHold = setTimeout(() => { roomHeld = true; haptic('strong'); goodNight(room); }, 600);
+  });
+  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) roomKey.addEventListener(t, () => clearTimeout(roomHold));
+  roomKey.addEventListener('contextmenu', e => e.preventDefault());
+  roomKey.addEventListener('click', () => {
+    // The finger lifting after a hold is a click too. It changes nothing.
+    if (roomHeld) { roomHeld = false; return; }
     if (LOCK) return;
     haptic();
     changeRoom(nextRoom().key);
   });
+  async function goodNight(r) {
+    const s = st[r.key], a = s.status?.ambient;
+    say('Good night');
+    const jobs = [call('/presets/apply', {name: NIGHT_LOOK[r.key], room: r.lights}, {timeout: 30000})];
+    if (r.key === 'living' && tvAt() !== 'off') {
+      jobs.push(ordered(r.api + '/actions', {actions: [{type: 'standby', scene: a?.saver || 'auto',
+        ...(a?.saverWallpaper ? {wallpaper: a.saverWallpaper} : {})}]}));
+    }
+    const [lit, tv] = await Promise.allSettled(jobs);
+    s.scene = NIGHT_LOOK[r.key];
+    if (s.status) saverSaid(true, s);
+    if (r === room) { shown = ''; paintStatus(); if (panel === 'lights') { paintLooks(); loadLights(); } }
+    const lightsOk = lit.status === 'fulfilled' && lit.value.ok !== false;
+    const tvOk = !tv || (tv.status === 'fulfilled' && tv.value.ok !== false);
+    if (!lightsOk) say(lit.status === 'rejected' ? lit.reason.message : 'Good night, but a light did not answer', true);
+    else if (!tvOk) say(tv.status === 'rejected' ? tv.reason.message : failed(tv.value, 'The TV did not take the screensaver.'), true);
+    pollSoon(500, 2000);
+  }
   // The old Jarvis app, from Settings. Not on a page fixed to one room.
   if (LOCK) $('#app-link').hidden = true;
   if (TOKEN && location.origin !== PUBLIC) $('#app-link').href = '/app?token=' + encodeURIComponent(TOKEN);

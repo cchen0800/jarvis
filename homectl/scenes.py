@@ -12,7 +12,7 @@ both back.
 """
 from __future__ import annotations
 
-from . import config, firetv, presets
+from . import config, presets
 
 # Values are matched loosely against light names, so "*" means every light in
 # the room the look is applied to, never the whole apartment.
@@ -47,10 +47,9 @@ SCENES: dict[str, dict] = {
         "lights": {"*": {"on": False}},
     },
     "night": {
-        "desc": "lights off, TV on but black and at its dimmest",
+        "desc": "lights off, the TV on its screensaver",
         "lights": {"*": {"on": False}},
-        "stage": "black",
-        "tv_brightness": firetv.BRIGHT_MIN,
+        "tv": "ambient",
     },
 }
 

@@ -10,7 +10,8 @@ a preset Chris made from his phone. The store carries a version so a deploy
 can still correct a builtin: version 2 took standby out of night, because the
 TV is the speaker (SPEECH_ROUTE=system rides HDMI), and a TV in standby left
 Jarvis mute all night. Night is now a black frame on a TV that stays on.
-Version 3 gave the living room looks of its own. Version 4 added the two
+Version 7 put the screensaver there instead of the black frame (Chris,
+2026-10-14: "night mode turns the TV to the ambient state"). Version 3 gave the living room looks of its own. Version 4 added the two
 floor lamps to those looks, when the lamps got colour bulbs.
 
 Each room has its own looks. A preset with no `room` belongs to the bedroom,
@@ -29,9 +30,10 @@ import urllib.request
 from . import config, firetv, lights
 
 STORE = config.APP_DIR / "var" / "presets.json"
-STORE_VERSION = 6
+STORE_VERSION = 7
 FIELDS = ("on", "brightness", "color", "color_temp")
 MIN_KELVIN, MAX_KELVIN = 2000, 9000
+NIGHT_DESC = "lights off, the TV on its screensaver"
 
 
 # ------------------------------------------------------------------ helpers
@@ -78,6 +80,8 @@ def _clean_tv(tv) -> dict:
         out["brightness"] = max(0, min(255, int(tv["brightness"])))
     if tv.get("standby"):
         out["standby"] = True
+    if tv.get("ambient"):
+        out["ambient"] = True
     return out
 
 
@@ -198,6 +202,13 @@ def _migrate(data: dict) -> dict:
             for key in before:
                 body[held[key.lower()]] = seeded["lights"][key]
             preset["desc"] = seeded.get("desc", preset.get("desc"))
+    if int(data.get("version") or 1) < 7:
+        # v7: night shows the screensaver, at the TV's own brightness, in
+        # place of a black frame at the dimmest.
+        for preset in data["presets"]:
+            if preset.get("name") == "night" and preset.get("builtin"):
+                preset["tv"] = {"ambient": True}
+                preset["desc"] = NIGHT_DESC
     data["version"] = STORE_VERSION
     return data
 
@@ -227,6 +238,8 @@ def _seeded(specs: dict) -> list[dict]:
             tv["brightness"] = spec["tv_brightness"]
         if spec.get("tv") == "standby":
             tv["standby"] = True
+        if spec.get("tv") == "ambient":
+            tv["ambient"] = True
         out.append(clean({"name": name,
                           "label": spec.get("label") or name.replace("_", " ").title(),
                           "desc": spec.get("desc", ""), "lights": spec["lights"],
@@ -468,7 +481,31 @@ def _stage(kind: str, wake: bool = True) -> dict:
         return json.loads(r.read().decode())
 
 
-def _tv_part(preset: dict) -> dict:
+def _tvos_act(action: dict) -> dict:
+    """One act on the bedroom TV, through the running server, which owns
+    the TV app's page."""
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{config.ENV.get('HOMECTL_PORT', '18130')}/tvos/api/actions",
+        data=json.dumps({"actions": [action]}).encode(),
+        headers={"Content-Type": "application/json",
+                 "Authorization": f"Bearer {config.ENV.get('HOMECTL_TOKEN', '')}"},
+        method="POST")
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.loads(r.read().decode())
+
+
+def _ambient(chosen: bool) -> dict:
+    """The screensaver, on a TV that is already lit. Night never wakes a
+    dark TV. A look the clock picked (chosen=False) never takes a screen
+    Chris is watching; a look he picked does, because he asked."""
+    if firetv.awake() is not True:
+        return {"ok": True, "skipped": "the TV is off"}
+    if not chosen and firetv.his_screen():
+        return {"ok": True, "skipped": "the TV is showing something else"}
+    return _tvos_act({"type": "ambient"})
+
+
+def _tv_part(preset: dict, chosen: bool = True) -> dict:
     """Apply the TV half. The TV is never a reason for a preset to fail, so
     every step here swallows its own error."""
     state = config.read_state()
@@ -499,6 +536,11 @@ def _tv_part(preset: dict) -> dict:
             out["stage"] = _stage("clear")
     except Exception as e:
         out["stage"] = {"ok": False, "error": str(e)}
+    try:
+        if want.get("ambient"):
+            out["ambient"] = _ambient(chosen)
+    except Exception as e:
+        out["ambient"] = {"ok": False, "error": str(e)}
     try:
         if standby:
             out["power"] = firetv.power(False)
@@ -555,7 +597,7 @@ def apply(name: str, chosen: bool = True, room: str | None = None) -> dict:
     # Read the preset we are leaving before publishing the new one. The TV
     # half is the bedroom's screen and stage, so a living room look never
     # reaches it.
-    tv = _tv_part(preset) if home(room) == config.DEFAULT_ROOM else {}
+    tv = _tv_part(preset, chosen) if home(room) == config.DEFAULT_ROOM else {}
     # Which look each room is wearing. `scene` stays the bedroom's, because
     # ambient and the TV-restore below have read that one key for months and
     # the bedroom is what they mean. Other rooms go in the map beside it.

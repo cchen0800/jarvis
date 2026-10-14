@@ -51,7 +51,8 @@ class NightKeepsTheSpeakersTests(unittest.TestCase):
         return next(p for p in presets.all_presets() if p["name"] == "night")
 
     def test_an_old_store_loses_standby_on_night(self) -> None:
-        self.assertEqual(self._night()["tv"], {"stage": "black", "brightness": 10})
+        # Since v7 the black frame is the screensaver (test_holding_the_room_key_is_night).
+        self.assertEqual(self._night()["tv"], {"ambient": True})
         self.assertEqual(json.loads(presets.STORE.read_text())["version"],
                          presets.STORE_VERSION)
 
@@ -63,9 +64,8 @@ class NightKeepsTheSpeakersTests(unittest.TestCase):
         presets.STORE.unlink()
         self.assertNotIn("standby", self._night()["tv"])
 
-    def test_goodnight_leaves_the_tv_on_and_black(self) -> None:
+    def test_goodnight_leaves_the_tv_on(self) -> None:
         firetv.power(True)
         out = presets.apply("night")
         self.assertTrue(devmode.snapshot()["tv"]["power"])
         self.assertNotIn("power", out["tv"])
-        self.assertEqual(out["tv"]["brightness"]["brightness"], firetv.BRIGHT_MIN)
