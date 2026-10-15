@@ -91,14 +91,23 @@ class TheProgramTests(unittest.TestCase):
         self.assertAlmostEqual(loop(*zip(speeds, up + up[-2:0:-1])), 407.8, delta=0.25)
 
     def test_every_show_becomes_a_loop_at_every_speed(self) -> None:
+        """Up to 4x a bulb plays the loop he asked for. Above it (the bar goes
+        to 10x since 2026-10-14) some shows reach the bulb's fastest first:
+        the loop then stops getting shorter, and never gets longer. The rest
+        of the room follows the loop the bulb really plays (_Run._scored)."""
         for show, spec in wallshow.SHOWS.items():
             if spec["bands"]:
                 continue            # a program for each band: the tests below
-            for speed in (wallshow.SPEED_MIN, 1.0, wallshow.SPEED_MAX):
+            last = None
+            for speed in (wallshow.SPEED_MIN, 1.0, 4.0, 6.0, wallshow.SPEED_MAX):
                 want = loop_wanted(show, speed)
                 program = lampprog.compile_show(stops(show), want)
                 self.assertLessEqual(len(program.points), lampprog.MOST_STEPS - 1, "one step is kept free")
-                self.assertLess(abs(program.loop_s - want) / want, 0.25, (show, speed, program.loop_s))
+                if speed <= 4.0:
+                    self.assertLess(abs(program.loop_s - want) / want, 0.25, (show, speed, program.loop_s))
+                if last is not None:
+                    self.assertLessEqual(program.loop_s, last * 1.05, (show, speed, "faster is never slower"))
+                last = program.loop_s
                 self.assertTrue(all(s <= lampprog.FASTEST for s in program.speeds), (show, speed))
                 self.assertEqual(program.points[0], lampprog.levels(lampprog._full(stops(show)[0])))
 

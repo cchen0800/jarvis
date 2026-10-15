@@ -125,9 +125,10 @@ DEFAULT = "aurora"
 CENTRE = (0.5, 0.5)     # a light with no known place takes the middle of the picture
 SAVED_FILE = config.APP_DIR / "var" / "wallshow.json"
 # How fast the shows move, by room. Chris, 2026-10-12: "Put a slider so I can
-# adjust the speed in the app". 1 is the pace a show is written for.
+# adjust the speed in the app". 1 is the pace a show is written for. The top
+# was 4x until 2026-10-14, when he asked for "up to 10x for all of the lights".
 SPEED_FILE = config.APP_DIR / "var" / "wallshow_speed.json"
-SPEED_MIN, SPEED_MAX, SPEED_DEFAULT = 0.25, 4.0, 1.0
+SPEED_MIN, SPEED_MAX, SPEED_DEFAULT = 0.25, 10.0, 1.0
 
 RGB = tuple[float, float, float]
 

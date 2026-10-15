@@ -1111,8 +1111,11 @@ class ABulbPairedOverMatterTests(_Wires):
         self.assertEqual(seen[0], max(wallshow.MATTER_WAKES))
         self.assertEqual(seen[-1], min(wallshow.MATTER_WAKES))
         self.assertEqual(seen, sorted(seen, reverse=True), "faster is never longer")
+        # Up to 4x. Above it a bulb fed over Matter (the P3 away) rounds off
+        # the ends of the row, because a fade is never shorter than three
+        # wakes. A bulb playing its own program carries the faster shows.
         for name, spec in wallshow.SHOWS.items():
-            out = wallshow.PASS_S / wallshow.SPAN / spec["pace"] / wallshow.SPEED_MAX     # seconds along the row, one way
+            out = wallshow.PASS_S / wallshow.SPAN / spec["pace"] / 4.0     # seconds along the row, one way
             fade = math.ceil((min(wallshow.MATTER_WAKES) + 1) * self.WAKE_S / self.TICK_S) * self.TICK_S
             # The three quick shows pass the row in two thirds of the time,
             # and a bulb's shortest fade stays 1.7 seconds. So a bulb the PC

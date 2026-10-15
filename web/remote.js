@@ -3759,11 +3759,12 @@
   // How fast the shows move (Chris, 2026-10-12: "Put a slider so I can
   // adjust the speed in the app"). The bar runs from the slowest to the
   // fastest the server allows, and each step along it is the same share
-  // faster, so the middle is the plain pace (1×). The room keeps the speed
+  // faster. The plain pace (1×) sits left of the middle since the top went
+  // to 10× (2026-10-14). The room keeps the speed
   // for every show, and a show that is playing takes it at once.
   const speedBar = $('#show-speed');
   let speedHeld = false, speedBusy = false, speedNext = null;
-  const speedEnds = () => { const w = here().shows || {}; return [w.speed_min || .25, w.speed_max || 4]; };
+  const speedEnds = () => { const w = here().shows || {}; return [w.speed_min || .25, w.speed_max || 10]; };
   const speedAt = f => {
     const [lo, hi] = speedEnds(), v = lo * Math.pow(hi / lo, Math.max(0, Math.min(1, f)));
     if (Math.abs(Math.log(v)) < .06) return 1;      // the plain pace is easy to land on
