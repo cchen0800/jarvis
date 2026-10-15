@@ -69,6 +69,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import threading
 import time
 
@@ -375,10 +376,58 @@ OLD_NAMES = {"fire": "candle", "neon": "dusk", "rainbow": "aurora",
              "storm": "glacier", "party": "rose"}
 
 
+# A screensaver theme names a row of colours for the room (themes.js,
+# `lights`), and the room plays it while the theme is on the screen
+# (homectl/themelights.py). Such a show is kept here under "theme:<id>", and
+# the phone's tiles do not list it.
+THEME_PREFIX = "theme:"
+HEX = re.compile(r"^[0-9a-f]{6}$")
+
+
+def theme_show(theme_id: str, label: str, codes) -> str:
+    """Keep a theme's row of colours as a show, and answer its name. The
+    row is checked like any show's: four to six colours, top of the room
+    first, plain hex."""
+    row = tuple(str(c).strip().lower().lstrip("#") for c in (codes or ()))
+    if not 2 <= len(row) <= 6 or not all(HEX.match(c) for c in row):
+        raise ValueError(f"A theme's lights are 2 to 6 colours as hex, not {codes!r}.")
+    name = THEME_PREFIX + theme_id
+    if SHOWS.get(name, {}).get("codes") != row:
+        spec = _show(str(label or theme_id)[:40], *row)
+        spec["theme"] = theme_id
+        SHOWS[name] = spec
+    return name
+
+
+def playing(room: str | None = None) -> str | None:
+    """The name of the show that plays in the room, or None."""
+    try:
+        where = _room(room)
+    except ValueError:
+        return None
+    with _lock:
+        run = _runs.get(where)
+    if run is None or not run.thread.is_alive() or run.halt.is_set():
+        return None
+    return run.name
+
+
+def extend(room: str | None, name: str, seconds: float) -> bool:
+    """The show `name` plays on for `seconds` from now. False when it is not
+    the show that plays in the room: then nothing changes."""
+    where = _room(room)
+    with _lock:
+        run = _runs.get(where)
+    if run is None or run.name != name or not run.thread.is_alive() or run.halt.is_set():
+        return False
+    run.until = max(run.until, time.time() + seconds)
+    return True
+
+
 def catalogue() -> list[dict]:
     """The shows, for the phone: a name to send back, a label, three colours."""
     return [{"name": name, "label": spec["label"], "colours": list(spec["colours"])}
-            for name, spec in SHOWS.items()]
+            for name, spec in SHOWS.items() if not spec.get("theme")]
 
 
 def pick(said: str | None) -> str:

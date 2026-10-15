@@ -62,7 +62,7 @@ from homectl import lampthemes
 from homectl import remote_scenes
 from homectl import fx as fx_mod
 from homectl import island as island_mod, island_store, island_live, island_town, island_friends as island_friends_mod
-from homectl import fxlights, wallshow
+from homectl import fxlights, themelights, wallshow
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
                                                    # shortcut, phone panel) can
@@ -6660,7 +6660,18 @@ def _tvos_standby_state(body: dict) -> dict:
     if not isinstance(under, str) or not re.fullmatch(r"[a-z0-9-]{1,60}", under):
         under = None
     _TVOS_STANDBY.update(on=bool(body.get("on")), view=view, under=under, at=time.time())
+    # The bedroom's lights wear the theme on the screen (homectl/themelights.py).
+    # Off the request's thread: a show takes a moment to start.
+    threading.Thread(target=_theme_lights, args=(bool(body.get("on")), view), daemon=True,
+                     name="theme-lights").start()
     return {"ok": True}
+
+
+def _theme_lights(on: bool, view: str | None) -> None:
+    try:
+        themelights.follow(config.DEFAULT_ROOM, on, view)
+    except Exception as e:
+        print(f"theme lights: {e}", file=sys.stderr)
 
 
 def _tvos_standby_now() -> dict:

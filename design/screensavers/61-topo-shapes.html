@@ -1,0 +1,79 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Topo shapes</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Written by tools/glow_themes.py. Change it there, not here. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600&display=swap">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{--clock-font:"Archivo",ui-sans-serif,system-ui,sans-serif;--clock-size:128px;--clock-weight:600;--clock-spacing:-.02em;
+  --ui-font:"Archivo",ui-sans-serif,system-ui,sans-serif;--ink:#f6f4fb;--muted:rgb(246 244 251 / .7);--accent:#f6f4fb;--shade:linear-gradient(0deg,rgb(4 4 10 / .45) 0,transparent 34%)}
+.fr-stage{background:#0b0a10}
+.fr-cards{display:none}
+.fr-clock,.fr-date{text-shadow:0 2px 22px rgb(0 0 0 / .45)}
+.fr-date{font-size:24px;letter-spacing:.06em}
+.gw{position:absolute;left:96px;bottom:80px;max-width:1080px;display:flex;flex-direction:column;gap:20px;
+  color:var(--ink);font-family:var(--ui-font);text-shadow:0 2px 22px rgb(0 0 0 / .45)}
+.gw-story{display:flex;flex-direction:column;gap:10px;transition:opacity .9s ease,transform .9s ease}
+.gw-story.out{opacity:0;transform:translateY(16px)}
+.gw-src{font-size:17px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+.gw-title{font-size:42px;line-height:1.16;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.gw-wx,.gw-np{font-size:22px;letter-spacing:.02em;color:var(--muted)}
+.gw-np:empty{display:none}
+</style></head><body>
+<script src="frame.js" data-id="61-topo-shapes" data-name="Topo shapes" data-for-you="right,mid right,top"></script>
+<script>
+// Flat organic shapes in navy, blue, cream, orange and rust slowly grow and melt into each other.
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+Frame.fps = 30;
+const s = Frame.gl(c, `float t; vec2 r; vec2 v;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+1.),f.x),f.y);}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return s;}
+vec3 pal(float x,vec3 a,vec3 b,vec3 c,vec3 d){return a+b*cos(6.28318*(c*x+d));}
+float grain(){return (h(gl_FragCoord.xy+fract(t*7.)*91.)-.5)*.07;}
+vec2 P(){return (v-.5)*vec2(r.x/r.y,1.);}
+vec3 lv(float k){k=clamp(k,-3.,3.);
+if(k<-2.5)return vec3(.10,.15,.30);if(k<-1.5)return vec3(.18,.33,.55);if(k<-.5)return vec3(.45,.60,.78);
+if(k<.5)return vec3(.93,.84,.70);if(k<1.5)return vec3(.91,.60,.40);if(k<2.5)return vec3(.84,.40,.18);return vec3(.70,.26,.10);}
+void scene(){vec2 p=P();float f=0.;
+for(int i=0;i<10;i++){float fi=float(i);vec2 c=vec2(sin(t*.05*(1.+fi*.17)+fi*2.1)*.8,cos(t*.04*(1.+fi*.13)+fi*1.3)*.48);
+f+=(mod(fi,2.)*2.-1.)*exp(-dot(p-c,p-c)*9.);}
+f+=.45*(n(p*2.4+vec2(t*.02,0.))-.5);
+float L=f*3.2,k=floor(L),fr=L-k;
+vec3 col=mix(lv(k),lv(k+1.),smoothstep(.94,1.,fr));
+gl_FragColor=vec4(col+grain()*.25,1.);}
+void main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;scene();}
+`);
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+Frame.loop(t => s.draw(t * 1.0 + 407 + at));
+
+// The words: one story, the weather with the next four days, the song.
+const box = document.createElement('div');
+box.className = 'gw';
+box.innerHTML = '<div class="gw-story"><div class="gw-src"></div><div class="gw-title"></div></div><div class="gw-wx"></div><div class="gw-np"></div>';
+document.querySelector('.fr-overlay').append(box);
+const story = box.querySelector('.gw-story'), src = box.querySelector('.gw-src'), title = box.querySelector('.gw-title');
+let swap = null;
+const tell = h => { src.textContent = [h.source, h.ago].filter(Boolean).join(' · '); title.textContent = h.title || ''; };
+Frame.onData((data, changed) => {
+  if (changed.has('headline') && data.headline) {
+    if (!title.textContent) tell(data.headline);
+    else {
+      // The old story sinks away and the new one rises in its place.
+      story.classList.add('out');
+      clearTimeout(swap);
+      swap = setTimeout(() => { tell(data.headline); story.classList.remove('out'); }, 900);
+    }
+  }
+  if (changed.has('weather')) {
+    const w = data.weather || {}, days = Frame.daysLine({n: 4});
+    box.querySelector('.gw-wx').textContent = [w.temp != null ? Math.round(w.temp) + '° ' + (w.sky || '') : '', days].filter(Boolean).join('   ·   ');
+  }
+  if (changed.has('music')) {
+    const m = data.music;
+    box.querySelector('.gw-np').textContent = m && m.track ? '♪ ' + m.track + (m.artist ? ' · ' + m.artist : '') : '';
+  }
+});
+</script></body></html>

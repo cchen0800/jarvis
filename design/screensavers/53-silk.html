@@ -1,0 +1,77 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Silk</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Written by tools/glow_themes.py. Change it there, not here. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600&display=swap">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{--clock-font:"Cormorant Garamond",ui-sans-serif,system-ui,sans-serif;--clock-size:128px;--clock-weight:600;--clock-spacing:-.02em;
+  --ui-font:"Cormorant Garamond",ui-sans-serif,system-ui,sans-serif;--ink:#1b1a24;--muted:rgb(27 26 36 / .62);--accent:#1b1a24;--shade:linear-gradient(0deg,rgb(255 255 255 / .22) 0,transparent 32%)}
+.fr-stage{background:#0b0a10}
+.fr-cards{display:none}
+.fr-clock,.fr-date{text-shadow:0 1px 18px rgb(255 255 255 / .35)}
+.fr-date{font-size:24px;letter-spacing:.06em}
+.gw{position:absolute;left:96px;bottom:80px;max-width:1080px;display:flex;flex-direction:column;gap:20px;
+  color:var(--ink);font-family:var(--ui-font);text-shadow:0 1px 18px rgb(255 255 255 / .35)}
+.gw-story{display:flex;flex-direction:column;gap:10px;transition:opacity .9s ease,transform .9s ease}
+.gw-story.out{opacity:0;transform:translateY(16px)}
+.gw-src{font-size:17px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+.gw-title{font-size:42px;line-height:1.16;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.gw-wx,.gw-np{font-size:22px;letter-spacing:.02em;color:var(--muted)}
+.gw-np:empty{display:none}
+</style></head><body>
+<script src="frame.js" data-id="53-silk" data-name="Silk" data-for-you="right,mid right,top"></script>
+<script>
+// Folds of pale silk ribbon roll across the screen and catch the light as they turn.
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+Frame.fps = 30;
+const s = Frame.gl(c, `float t; vec2 r; vec2 v;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+1.),f.x),f.y);}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return s;}
+vec3 pal(float x,vec3 a,vec3 b,vec3 c,vec3 d){return a+b*cos(6.28318*(c*x+d));}
+float grain(){return (h(gl_FragCoord.xy+fract(t*7.)*91.)-.5)*.07;}
+vec2 P(){return (v-.5)*vec2(r.x/r.y,1.);}
+void scene(){vec2 p=P();vec3 col=mix(vec3(.93,.88,.92),vec3(.84,.86,.95),v.y);
+for(int i=0;i<5;i++){float f=float(i);
+float y=.22*sin(p.x*(1.3+f*.25)+t*(.12+f*.02)+f*1.9)+(f-2.)*.13;
+float d=p.y-y;float band=smoothstep(.16,.0,abs(d));
+float sheen=pow(.5+.5*sin(p.x*2.6-t*.25+f*1.3+d*14.),3.);
+vec3 c=pal(f*.17+.05*sin(t*.04),vec3(.80,.70,.84),vec3(.18,.22,.16),vec3(1.),vec3(.0,.33,.62));
+col=mix(col,c*(.82+.35*sheen),band*.75);}
+gl_FragColor=vec4(col+grain()*.6,1.);}
+void main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;scene();}
+`);
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+Frame.loop(t => s.draw(t * 1.0 + 111 + at));
+
+// The words: one story, the weather with the next four days, the song.
+const box = document.createElement('div');
+box.className = 'gw';
+box.innerHTML = '<div class="gw-story"><div class="gw-src"></div><div class="gw-title"></div></div><div class="gw-wx"></div><div class="gw-np"></div>';
+document.querySelector('.fr-overlay').append(box);
+const story = box.querySelector('.gw-story'), src = box.querySelector('.gw-src'), title = box.querySelector('.gw-title');
+let swap = null;
+const tell = h => { src.textContent = [h.source, h.ago].filter(Boolean).join(' · '); title.textContent = h.title || ''; };
+Frame.onData((data, changed) => {
+  if (changed.has('headline') && data.headline) {
+    if (!title.textContent) tell(data.headline);
+    else {
+      // The old story sinks away and the new one rises in its place.
+      story.classList.add('out');
+      clearTimeout(swap);
+      swap = setTimeout(() => { tell(data.headline); story.classList.remove('out'); }, 900);
+    }
+  }
+  if (changed.has('weather')) {
+    const w = data.weather || {}, days = Frame.daysLine({n: 4});
+    box.querySelector('.gw-wx').textContent = [w.temp != null ? Math.round(w.temp) + '° ' + (w.sky || '') : '', days].filter(Boolean).join('   ·   ');
+  }
+  if (changed.has('music')) {
+    const m = data.music;
+    box.querySelector('.gw-np').textContent = m && m.track ? '♪ ' + m.track + (m.artist ? ' · ' + m.artist : '') : '';
+  }
+});
+</script></body></html>

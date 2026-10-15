@@ -45,9 +45,9 @@ A favourite comes first on the phone and in both TVs' Left and Right; a
 deleted theme leaves both, waits under Deleted, and can come back. Its files
 stay in this folder: a room resting on it keeps it until another is picked.
 
-## Living themes (51 onward)
+## Living themes (71 onward)
 
-From 2026-10-05 the themes after 50 are alive: the scene itself carries the
+From 2026-10-05 the themes after 70 are alive: the scene itself carries the
 room's data. The news arrives inside the picture (a tower goes dark and its
 rooftop band runs the story), the real weather is drawn on the scene, the
 room's lights are things in it. `ALIVE.md` lists the twenty designs and the
@@ -233,6 +233,29 @@ bedroom TV) can call a large picture loaded before it can be drawn. The copy
 then comes out empty and the shader draws black. 90, 91, 92, 96 and 98 wait,
 and 92 and 96 try the copy again once a second while it is empty. WebKit also
 keeps a theme page in its cache: add `?v=<random>` when you test again.
+
+## Gradients and shapes that light the room (51 to 63, 2026-10-15)
+
+Chris turned down ten scenic picture themes the same morning: "i want more
+either beautiful gradients or really cool almost Psychedelic animations that
+work with the lights". He picked these thirteen from a page of moving
+previews, each shown with its TV strip and lamps beside it. Group
+"Gradients" (51 to 56) and group "Shapes" (57 to 63).
+
+- **Made by one tool.** `tools/glow_themes.py` writes all thirteen pages
+  from `tools/glow_themes.json` (the shaders he saw, word for word). Change
+  a theme there and run it again. Never edit a page by hand.
+- **The room wears the theme.** Each row in `themes.js` has `lights`: five
+  colours, top of the room first. While the theme is on the bedroom TV, the
+  room plays them as a slow light show (`homectl/themelights.py`).
+- **A theme does not take the lights** when he started a show himself, when
+  every light in the room is off, or within 15 minutes of him setting a
+  light by hand (`themelights.may_take`).
+- **The living room shows the themes, and its lights do not follow yet.**
+  The living room PC does not tell the Mini which theme is up.
+- **What he turned down:** noise "psychedelic" patterns (Liquid,
+  Kaleidoscope, Wormhole, Oil slick), neon line rave shapes other than
+  Laser fan, clay blobs, coils, and contours that were "too circular".
 
 ## Themes from a picture (73 onward)
 

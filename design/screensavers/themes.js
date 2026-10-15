@@ -351,6 +351,110 @@ window.THEMES = [
   "pitch": "Desert dunes at dusk that grow darker by the minute, so the screen helps you wind down for bed."
  },
  {
+  "id": "51-grain-sun",
+  "name": "Grain sun",
+  "group": "Gradients",
+  "family": "gradient / grain",
+  "pitch": "A soft peach sun sinks slowly into its own blue reflection, with fine film grain, from Chris's pin.",
+  "lights": ["ffa8c0", "ff9a78", "e08ab8", "9a8cf0", "5a78ff"]
+ },
+ {
+  "id": "52-aura",
+  "name": "Aura",
+  "group": "Gradients",
+  "family": "gradient / glow",
+  "pitch": "Two glowing orbs, coral and pink, drift on a periwinkle field, meet and pass through each other.",
+  "lights": ["b8a0ff", "d098ff", "ff9ab8", "ff8c78", "ffa880"]
+ },
+ {
+  "id": "53-silk",
+  "name": "Silk",
+  "group": "Gradients",
+  "family": "gradient / ribbon",
+  "pitch": "Folds of pale silk ribbon roll across the screen and catch the light as they turn.",
+  "lights": ["ff90c0", "d090ff", "a0a0ff", "80c0ff", "80e0d0"]
+ },
+ {
+  "id": "54-mesh",
+  "name": "Mesh",
+  "group": "Gradients",
+  "family": "gradient / mesh",
+  "pitch": "Four pools of colour, coral, violet, cyan and gold, slowly circle each other and blend.",
+  "lights": ["ffc040", "ff7a50", "ff5a8a", "9a4cff", "4a8cff"]
+ },
+ {
+  "id": "55-light-pill",
+  "name": "Light pill",
+  "group": "Gradients",
+  "family": "gradient / object",
+  "pitch": "A tall pill of light on black whose colours fall from top to bottom, the way the lamps flow.",
+  "lights": ["ff4a8a", "c04aff", "6a5aff", "3a9aff", "30d0ff"]
+ },
+ {
+  "id": "56-colour-fields",
+  "name": "Colour fields",
+  "group": "Gradients",
+  "family": "gradient / painting",
+  "pitch": "Three wide bands of colour, painted like a Rothko, slowly breathe and trade hues.",
+  "lights": ["ff5a40", "ff7a5a", "ff6a8a", "d05aa0", "9a50c0"]
+ },
+ {
+  "id": "57-plasma",
+  "name": "Plasma",
+  "group": "Shapes",
+  "family": "colour / plasma",
+  "pitch": "Waves of colour run over each other like an old demo scene plasma, slowed right down.",
+  "lights": ["ff3a8a", "ff5a50", "ff9a30", "ffc840", "c8e040"]
+ },
+ {
+  "id": "58-lava",
+  "name": "Lava",
+  "group": "Shapes",
+  "family": "colour / lava lamp",
+  "pitch": "Warm blobs rise, stretch, split and merge in a deep violet glass, like the Lava light show.",
+  "lights": ["c040ff", "ff3a8a", "ff5a30", "ff8a20", "ffb040"]
+ },
+ {
+  "id": "59-laser-fan",
+  "name": "Laser fan",
+  "group": "Shapes",
+  "family": "rave / lasers",
+  "pitch": "Stage lasers fan up from the floor and sweep slowly through haze, each beam its own colour.",
+  "lights": ["ff2a8a", "e03aff", "9a4aff", "4a6aff", "2aa0ff"]
+ },
+ {
+  "id": "60-fluted-glass",
+  "name": "Fluted glass",
+  "group": "Shapes",
+  "family": "shape / glass",
+  "pitch": "A soft dark wave slides and sways behind ribbed glass, each rib bending it, on peach and pearl.",
+  "lights": ["fff0e8", "ffd0b0", "ffb880", "ff9a50", "ff8030"]
+ },
+ {
+  "id": "61-topo-shapes",
+  "name": "Topo shapes",
+  "group": "Shapes",
+  "family": "shape / flat",
+  "pitch": "Flat organic shapes in navy, blue, cream, orange and rust slowly grow and melt into each other.",
+  "lights": ["2a50e0", "6a7af0", "c8a0e0", "ffa070", "ff6a2a"]
+ },
+ {
+  "id": "62-glow-spheres",
+  "name": "Glow spheres",
+  "group": "Shapes",
+  "family": "shape / depth",
+  "pitch": "Soft blue spheres drift past each other in and out of focus, with a warm orange glow behind them.",
+  "lights": ["2a40ff", "5a50ff", "b050c0", "ff6a60", "ff9a50"]
+ },
+ {
+  "id": "63-paper-layers",
+  "name": "Paper layers",
+  "group": "Shapes",
+  "family": "shape / paper",
+  "pitch": "Layers of cut paper in deep blues and corals sway like slow waves, each casting a soft shadow.",
+  "lights": ["ff9a70", "ff7a6a", "e05a7a", "9a4a9a", "4a3ab0"]
+ },
+ {
   "id": "71-painted-sky",
   "name": "Painted sky",
   "group": "Alive",
