@@ -3726,7 +3726,14 @@
     const s = st[r.key];
     try { s.shows = await call('/wallshow?room=' + encodeURIComponent(r.lights)); }
     catch { s.shows = null; }
-    if (r === room && panel === 'lights') { paintShows(); paintLooks(); }
+    if (r === room && panel === 'lights') {
+      paintShows(); paintLooks();
+      // The shows are on the screen, so a tap may come: the living room PC
+      // links the lamp bulbs now, and a show starts in about a second, not
+      // six to ten (Chris, 2026-10-14: "when I click an animation it starts
+      // immediately"). Nothing is linked while a show plays.
+      if (s.shows?.shows?.length && !showOn(s)) call('/wallshow', {action: 'ready', room: r.lights}).catch(() => {});
+    }
   }
   function paintShows() {
     const s = here(), list = s.shows?.shows || [];

@@ -6354,6 +6354,15 @@ def _lightsync_url(body: dict) -> str:
     return LIGHTSYNC_PAGE + (f"?{urlencode(q)}" if q else "")
 
 
+def _strip_frame(body: dict) -> dict:
+    """A frame of light sync for the bedroom strip. A light show streams to
+    the same strip, and two streams on one strip flicker. The one he pressed
+    last wins, as in the living room (_living_after): the show ends."""
+    if not strip_mod.SYNC.status()["running"] and wallshow.showing(config.DEFAULT_ROOM):
+        wallshow.stop(config.DEFAULT_ROOM)
+    return strip_mod.SYNC.frame(body)
+
+
 def _lightsync_show(body: dict) -> dict:
     """Put light sync on the TV. A person pressed it, so it fills the screen
     the way an app does, and the TV may turn to the Mini."""
@@ -7069,11 +7078,13 @@ def _wallshow_speed(b: dict) -> dict:
 
 
 def _wallshow(b: dict) -> dict:
-    """POST /wallshow {show, room, minutes, speed}: a light show on the
-    living room wall (homectl/wallshow.py). {action: "stop"} ends it,
-    {action: "speed", speed} only sets how fast the shows move, and
-    {action: "status"} only reads. A question must never start a show: on
-    2026-10-12 one did, and it replaced the show Chris had on with Aurora."""
+    """POST /wallshow {show, room, minutes, speed}: a light show on a room's
+    wall (homectl/wallshow.py). {action: "stop"} ends it, {action: "speed",
+    speed} only sets how fast the shows move, {action: "status"} only reads,
+    and {action: "ready"} links the lamp bulbs so the next show starts at
+    once (the phone sends it when it shows the shows). A question must never
+    start a show: on 2026-10-12 one did, and it replaced the show Chris had
+    on with Aurora."""
     action = (b.get("action") or "").lower()
     if action == "stop":
         return wallshow.stop(b.get("room"))
@@ -7081,11 +7092,17 @@ def _wallshow(b: dict) -> dict:
         return _wallshow_speed(b)
     if action == "status":
         return _wallshow_status(b.get("room"))
+    if action == "ready":
+        try:
+            return wallshow.ready(b.get("room"))
+        except ValueError:
+            return {"ok": True, "linking": []}
     # An effect's light pattern puts the room back when it ends, which would
     # land on top of the show. End it first; this answers at once when none
     # is playing.
     try:
-        fxlights.stop("living")
+        where = config.resolve_room(b.get("room")) if b.get("room") else config.LIVING_ROOM
+        fxlights.stop("bedroom" if where == config.DEFAULT_ROOM else "living")
     except Exception:
         pass
     return wallshow.start(b.get("show") or b.get("name"), room=b.get("room"),
@@ -7491,7 +7508,7 @@ ROUTES = {
         # Light sync (tvos/lightsync.html). The page posts each frame's strip
         # colours here; homectl/strip.py streams them and ends the sync when
         # the page goes quiet.
-        "/tvos/api/strip/frame": lambda q, b: strip_mod.SYNC.frame(b),
+        "/tvos/api/strip/frame": lambda q, b: _strip_frame(b),
         "/tvos/api/strip/stop": lambda q, b: strip_mod.SYNC.stop(),
         "/tvos/api/strip/show": lambda q, b: _lightsync_show(b),
         "/tvos/api/lights/set": lambda q, b: _tvos_light_set(b),

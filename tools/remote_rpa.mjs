@@ -822,11 +822,14 @@ async function phoneRoom(browser, room, path, dark = false) {
     await tap('#lamps-done');
     await sleep(500);
     ok(!(await page.evaluate(() => document.querySelector('#lamps').open)), 'Done closes the Lamps screen');
-    // The Lights tab is one screen: looks and shows are a row each, the lamps
-    // are the card and not rows as well, and a light's colour is behind a tap.
+    // The Lights tab: looks and shows are two rows each (Chris, 2026-10-14:
+    // "Just one row is too compact"; on 2026-10-11 they were one row each, so
+    // the tab fitted one screen, and now it scrolls a little), the lamps are
+    // the card and not rows as well, and a light's colour is behind a tap.
     const tabFits = await page.evaluate(() => { const c = document.querySelector('.panel.card:not([hidden])'); return {tall: c.scrollHeight - c.clientHeight, rows: [...document.querySelectorAll('#light-list [data-light]')].map(n => n.dataset.light),
-      oneRow: ['#looks', '#shows'].every(q => new Set([...document.querySelector(q).children].map(n => Math.round(n.getBoundingClientRect().top))).size === 1), colour: document.querySelector('#colour').open}; });
-    ok(tabFits.tall <= 1 && tabFits.oneRow && !tabFits.colour && !tabFits.rows.some(n => /lamp (top|middle|bottom)$|^(Left|Right) lamp$|^the lamps$/.test(n)), 'the Lights tab fits one screen, with no row for a lamp', JSON.stringify(tabFits));
+      twoRows: ['#looks', '#shows'].every(q => new Set([...document.querySelector(q).children].map(n => Math.round(n.getBoundingClientRect().top))).size === 2), colour: document.querySelector('#colour').open}; });
+    await shot('7-lights-tab');
+    ok(tabFits.tall <= 200 && tabFits.twoRows && !tabFits.colour && !tabFits.rows.some(n => /lamp (top|middle|bottom)$|^(Left|Right) lamp$|^the lamps$/.test(n)), 'the Lights tab has looks and shows in two rows, and no row for a lamp', JSON.stringify(tabFits));
     await page.tap('#light-list .bar-light', {position: {x: 200, y: 28}});
     await sleep(600);
     ok(await page.evaluate(() => document.querySelector('#colour').open && document.querySelector('#colour-line').textContent.length > 0), 'a tap on a light opens its colour');

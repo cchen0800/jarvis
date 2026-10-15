@@ -366,6 +366,18 @@ class ThePlayerTests(unittest.TestCase):
             self.assertEqual(words, ["fast", "load", "beat", "then", "load", "beat"])
         self.assertEqual((self.lost, self.taken), ([], []))
 
+    def test_a_bulb_linked_before_the_show_gets_its_program_at_once(self) -> None:
+        """wallshow.ready links a bulb while the phone shows the shows. A
+        show that starts after finds the link up and does not wait for it."""
+        self.pc.slow[TOP_AT] = 1.0
+        self.pc.tell({TOP_AT: ["fast"]})        # what wallshow.ready sends
+        self.assertTrue(wait_for(lambda: any("up" in r[1] for r in self.pc.tell().get("bulbs", {}).get(TOP_AT, {}).get("out", [])), 2.0))
+        self.player.add(TOP, TOP_AT)
+        began = time.time()
+        self.player.play(self.program, {TOP: 0.0}, began)
+        self.assertTrue(wait_for(lambda: self.pc.said_to(TOP_AT, "load"), 0.6), "no wait for a link that is up")
+        self.assertTrue(wait_for(lambda: self.player.playing() == [TOP]), self.pc.told)
+
     def test_a_bulb_can_have_a_program_of_its_own(self) -> None:
         """A show whose colours stay at their own height: the top bulb and
         the middle bulb play two programs that take the same time."""
@@ -637,6 +649,39 @@ class TheShowUsesTheProgramTests(unittest.TestCase):
         self.assertEqual(run.followers, {})
         every = int(self.pc.said_to(TOP_AT, "beat")[-1].split()[2])
         self.assertLess(abs(every / 1000 - loop_wanted("ocean", 1.0)) / loop_wanted("ocean", 1.0), 0.25)
+
+    def test_a_slow_lamp_bulb_does_not_hold_up_the_strip(self) -> None:
+        """Chris, 2026-10-14: "when I click an animation it starts
+        immediately". A lamp bulb's read takes up to three seconds, and the
+        strip used to wait for it."""
+        read = threading.Event()
+
+        def slow(names):
+            if TOP in names:
+                time.sleep(1.0)
+                read.set()
+            return {n: dict(self.look) for n in names}
+
+        self.wire["snapshot"].side_effect = slow
+        run = self.begin()
+        self.assertTrue(wait_for(lambda: self.wire["frame"].called, 0.5), "the strip plays at once")
+        self.assertFalse(read.is_set(), "while the lamp bulb is still being read")
+        self.assertTrue(wait_for(lambda: wallshow.status()["program"] == [TOP], 4.0), self.pc.told)
+        self.assertEqual(len(run.scores), 1, "the strip played the bulbs' program from its first frame")
+
+    def test_a_stop_while_a_lamp_bulb_is_read_sends_it_nothing(self) -> None:
+        def slow(names):
+            if TOP in names:
+                time.sleep(0.6)
+            return {n: dict(self.look) for n in names}
+
+        self.wire["snapshot"].side_effect = slow
+        self.begin()
+        time.sleep(0.15)
+        wallshow.stop()
+        time.sleep(0.8)
+        self.wire["m_level"].assert_not_called()
+        self.assertEqual(self.pc.said_to(TOP_AT, "load"), [])
 
     def test_the_strip_wears_the_programs_colours(self) -> None:
         run = self.begin()

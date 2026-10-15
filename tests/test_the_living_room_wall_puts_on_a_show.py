@@ -23,7 +23,7 @@ from pathlib import Path
 from unittest import mock
 
 from . import support  # noqa: F401  (dev profile before any actuator import)
-from homectl import (cloud, config, devmode, fxlights, lan, lights, presets,
+from homectl import (cloud, config, devmode, fxlights, lampprog, lan, lights, presets,
                      strip, wallshow)
 
 LIVING = config.LIVING_ROOM
@@ -44,6 +44,7 @@ class _Wall(unittest.TestCase):
 
     def setUp(self) -> None:
         wallshow.stop()
+        wallshow.stop(config.DEFAULT_ROOM)
         devmode.reset()
         lights.clear_claims()
         folder = tempfile.TemporaryDirectory()
@@ -64,6 +65,8 @@ class _Wall(unittest.TestCase):
     def tearDown(self) -> None:
         wallshow.stop()
         wallshow.wait()
+        wallshow.stop(config.DEFAULT_ROOM)
+        wallshow.wait(config.DEFAULT_ROOM)
 
     def ended(self, timeout: float = 5.0) -> None:
         end = time.time() + timeout
@@ -133,8 +136,6 @@ class TheWallPerformsAndComesBackTests(_Wall):
         self.assertEqual(wallshow.pick(None), wallshow.DEFAULT)
         with self.assertRaises(ValueError):
             wallshow.start("no such show")
-        with self.assertRaises(ValueError):
-            wallshow.start("aurora", room="bedroom")
         self.assertEqual(room(), self.before)
 
 
@@ -1380,8 +1381,6 @@ class HowFastItMovesTests(_Wall):
         self.assertEqual(wallshow.set_speed(0)["speed"], wallshow.SPEED_MIN)
         self.assertEqual(wallshow.set_speed("fast")["speed"], 1.0)
         self.assertEqual(wallshow.set_speed(float("nan"))["speed"], 1.0)
-        with self.assertRaises(ValueError):
-            wallshow.set_speed(2, "bedroom")
 
     def test_a_file_that_is_not_a_speed_is_the_plain_speed(self) -> None:
         wallshow.SPEED_FILE.write_text("not json")
@@ -1457,9 +1456,10 @@ class ThroughTheServerTests(_Wall):
         server._wallshow({"show": "Ocean", "room": LIVING})
         self.assertEqual(server._wallshow({"action": "status", "room": LIVING})["show"], "ocean")
 
-    def test_a_room_with_no_lamps_has_no_shows_and_that_is_not_an_error(self) -> None:
+    def test_a_room_with_no_lamps_and_no_strip_has_no_shows_and_that_is_not_an_error(self) -> None:
         import server
-        out = server._wallshow_status("bedroom")
+        with mock.patch.object(strip, "layouts", return_value={}):
+            out = server._wallshow_status("bedroom")
         self.assertEqual((out["ok"], out["shows"], out["running"]), (True, [], False))
         self.assertEqual(len(server._wallshow_status(LIVING)["shows"]), len(wallshow.SHOWS))
 
@@ -1507,3 +1507,133 @@ class ThroughTheServerTests(_Wall):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheBedroomPlaysTooTests(_Wall):
+    """Chris, 2026-10-14: "make sure that the TV backlights for both TVs are
+    just as smooth. Actually all lights are just as smooth as what we did for
+    living room Govees." The bedroom had no shows. Its strip, light bars and
+    bulb now play the same ones, and each room keeps its own show and speed."""
+
+    BED = config.DEFAULT_ROOM
+    BED_STRIP, BARS = "RGBIC TV Backlight", "Chris Light Bars"
+
+    def test_the_bedroom_has_the_same_shows(self) -> None:
+        out = wallshow.status(self.BED)
+        self.assertEqual([w["name"] for w in out["shows"]], list(wallshow.SHOWS))
+        self.assertIn(self.BED_STRIP, out["lights"])
+        self.assertIn(self.BARS, out["lights"])
+        self.assertEqual(wallshow.rooms()[0], LIVING, "a show asked for with no room still plays in the living room")
+
+    def test_the_bedroom_strip_plays_a_colour_on_each_piece_and_comes_back(self) -> None:
+        wallshow.start("ocean", room=self.BED)
+        time.sleep(0.6)
+        now = room(self.BED)
+        self.assertEqual(now[self.BED_STRIP][3], 12, "the bedroom strip wears a colour on each of its pieces")
+        self.assertNotEqual(now, self.bedroom)
+        self.assertEqual(room(), self.before, "the living room is left alone")
+        self.assertTrue(wallshow.stop(self.BED)["restored"])
+        self.assertEqual(room(self.BED), self.bedroom)
+
+    def test_each_room_has_its_own_show_and_speed(self) -> None:
+        wallshow.start("ocean")
+        wallshow.start("ember", room=self.BED)
+        wallshow.set_speed(3, self.BED)
+        self.assertEqual((wallshow.status()["show"], wallshow.status(self.BED)["show"]), ("ocean", "ember"))
+        self.assertEqual((wallshow.speed(), wallshow.speed(self.BED)), (1.0, 3.0))
+        wallshow.stop(self.BED)
+        self.assertTrue(wallshow.status()["running"], "the living room plays on")
+
+    def test_a_look_in_the_bedroom_ends_the_bedroom_show(self) -> None:
+        wallshow.start("rose", room=self.BED)
+        time.sleep(0.3)
+        self.assertTrue(presets.apply("movie", room=self.BED)["ok"])
+        self.assertFalse(wallshow.showing(self.BED))
+
+    def test_bedroom_light_sync_ends_the_bedroom_show(self) -> None:
+        import server
+        wallshow.start("ocean", room=self.BED)
+        time.sleep(0.2)
+        server._strip_frame({"strips": {self.BED_STRIP: [[255, 0, 0]] * 12}})
+        self.assertFalse(wallshow.showing(self.BED), "the one he pressed last wins")
+        strip.SYNC.stop()
+
+
+class ATapIsSeenAtOnceTests(_Wall):
+    """Chris, 2026-10-14: "Focus on when I click an animation it starts
+    immediately." """
+
+    def test_a_strip_takes_a_frame_at_each_tick_of_a_lamp_bulb(self) -> None:
+        self.assertAlmostEqual(wallshow.TICK_S, lampprog.TICK_S)
+        self.assertLessEqual(wallshow.TICK_S, strip.MIN_GAP_S * 1.3, "and no faster than a strip takes")
+        self.assertGreaterEqual(wallshow.TICK_S, strip.MIN_GAP_S)
+
+    def test_a_show_comes_in_from_what_each_light_wore_not_from_black(self) -> None:
+        run = wallshow._Run(LIVING, "ocean", 60.0)
+        run.saved = {STRIP: {"on": True, "brightness": 50, "color": {"r": 255, "g": 0, "b": 0}},
+                     ARCH: {"on": False}}
+        run.taken = {STRIP, ARCH}
+        first = run._colour(0.5, 0.5, 0.0, time.time(), (STRIP, 0))
+        self.assertEqual(tuple(round(ch, 3) for ch in first), (0.5, 0.0, 0.0), "the strip starts on its own red, at half")
+        self.assertEqual(run._colour(0.5, 0.5, 0.0, time.time(), ARCH), (0.0, 0.0, 0.0), "a light that was off starts dark")
+        half = run._colour(0.5, 0.5, wallshow.FADE_IN_S / 2, time.time(), (STRIP, 0))
+        self.assertNotEqual(half, first, "and moves toward the picture at once")
+        after = run._colour(0.5, 0.5, wallshow.FADE_IN_S, time.time(), (STRIP, 0))
+        self.assertEqual(after, run.fn(0.5, 0.5, wallshow.FADE_IN_S))
+
+    def test_a_white_comes_in_as_its_own_white(self) -> None:
+        run = wallshow._Run(LIVING, "ocean", 60.0)
+        run.saved = {STRIP: {"on": True, "brightness": 100, "colorTemInKelvin": 2700}}
+        r, g, b = run._from(STRIP)
+        self.assertGreater(r, b, "a warm white is more red than blue")
+
+
+class TheLampsAreLinkedBeforeTheTapTests(_Wall):
+    """The phone shows the shows, and the living room PC links the lamp
+    bulbs then: a tap starts them in a second, not in six to ten."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        wallshow._ready_at.clear()
+        self.addCleanup(wallshow._ready_at.clear)
+        self.told = []
+        door = mock.Mock()
+        door.tell.side_effect = lambda bulbs=None, since=0: self.told.append(bulbs) or {"ok": True}
+        self.door = door
+        node = {"node": 4, "endpoint": 1}
+        self.members = [{"light": {"name": "Left lamp top", "id": "1B:EA:68:EE:8F:18:90:C4"}, "name": "Left lamp top",
+                         "fast": False, "matter": node, "point": (-0.5, 0.3)},
+                        {"light": {"name": STRIP, "id": "S"}, "name": STRIP, "fast": True, "points": [(0.5, -0.03)]}]
+        for p in (mock.patch.object(wallshow.lampble, "door", return_value=door),
+                  mock.patch.object(wallshow, "cast", side_effect=lambda where: self.members)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def wait_told(self) -> None:
+        end = time.time() + 2
+        while not self.told and time.time() < end:
+            time.sleep(0.02)
+
+    def test_the_lamp_bulbs_are_linked_and_sent_nothing_else(self) -> None:
+        out = wallshow.ready(LIVING)
+        self.wait_told()
+        self.assertEqual(out["linking"], ["Left lamp top"])
+        self.assertEqual(self.told, [{"68EE8F1890C6": ["fast"]}], "only a link: no colour, no program")
+
+    def test_it_is_asked_once_a_minute_at_most(self) -> None:
+        wallshow.ready(LIVING)
+        self.wait_told()
+        self.assertEqual(wallshow.ready(LIVING)["linking"], [])
+        self.assertEqual(len(self.told), 1)
+
+    def test_nothing_is_asked_while_a_show_plays(self) -> None:
+        with mock.patch.object(wallshow, "showing", return_value=True):
+            self.assertEqual(wallshow.ready(LIVING)["linking"], [])
+        self.assertEqual(self.told, [])
+
+    def test_the_phone_asks_through_the_route_and_a_question_starts_no_show(self) -> None:
+        import server
+        out = server._wallshow({"action": "ready", "room": LIVING})
+        self.assertTrue(out["ok"])
+        self.assertFalse(wallshow.showing(LIVING))
+        self.assertTrue(server._wallshow({"action": "ready", "room": "bedroom"})["ok"])

@@ -1,5 +1,6 @@
-"""A light show on the living room wall: the two floor lamps and the strip
-behind the TV, painted as one moving picture.
+"""A light show on a wall: the two floor lamps and the strip behind the TV
+in the living room, the strip, the light bars and the bulb in the bedroom,
+painted as one moving picture.
 
 Chris, 2026-10-09, with six colour bulbs for the two lamps beside the TV:
 "These lights will provide the ability for a very beautiful effect, I want
@@ -17,10 +18,19 @@ seen crossing the TV and arriving at the right one.
 The TV is not part of it. Nothing here opens a page, wakes the screen or
 moves its input: the lights play by themselves under whatever he is watching.
 
+Chris, 2026-10-14: "make sure that the TV backlights for both TVs are just
+as smooth. Actually all lights are just as smooth as what we did for living
+room Govees. Focus on when I click an animation it starts immediately." So
+the bedroom plays the same shows (it had none), the strips take a frame at
+the lamp bulb's own pace, and a tap moves the room at once (see _play).
+
 How fast each light can follow:
 
-- A strip on the local network takes a colour per piece twenty times a second
-  (homectl/strip.py, the "razer" stream).
+- A strip on the local network takes a colour per piece at each tick of a
+  lamp bulb's own engine, 37 times a second (homectl/strip.py, the "razer"
+  stream). A strip can take 45 (strip.MIN_GAP_S). At 20 a second, the old
+  pace, a fast show moved the strip in steps that the lamps beside it do not
+  show.
 - A bulb on the local network takes ten colours a second.
 - A lamp bulb plays the show by itself, as a small program inside the bulb
   (homectl/lampprog.py). It draws that about 36 times a second, one small
@@ -64,10 +74,12 @@ import time
 
 from . import cloud, config, devmode, express, lampble, lampprog, lamps, lan, lights, matter, strip
 
-TICK_S = 0.05           # a strip frame every tick: 20 a second
-BULB_EVERY = 2          # a bulb takes every second tick: 10 a second
+TICK_S = lampprog.TICK_S  # a strip frame at each tick of a lamp bulb's engine: 37 a second
+BULB_S = 0.1            # a bulb on the local network takes a colour this often: 10 a second
 RESEND_S = 2.0          # a bulb is sent its colour again this often: UDP drops packets
-CHECK_EVERY = 4         # ticks between looks at "did he set a light by hand"
+CHECK_S = 0.2           # how often the show looks at "did he set a light by hand"
+# A show comes in from what each light wore, over this long. It used to come
+# in from black, so a tap first made the room go dark.
 FADE_IN_S = 1.5
 CROSS_S = 2.0           # one show fades into the next
 CLOUD_EACH_S = 8.0      # one cloud light gets a new colour at most this often
@@ -383,18 +395,24 @@ def pick(said: str | None) -> str:
 
 
 def rooms() -> list[str]:
-    """Where a show can play: a room with floor lamps in it."""
+    """Where a show can play: a room with floor lamps in it, and a room with
+    a strip behind its TV (the bedroom, since 2026-10-14). The rooms with
+    lamps come first: a show asked for with no room plays there."""
     out: list[str] = []
     for bulb in lamps.bulbs():
         if bulb["room"] not in out:
             out.append(bulb["room"])
+    for lay in strip.layouts().values():
+        where = lay.get("room") if isinstance(lay, dict) else None
+        if where and where not in out:
+            out.append(where)
     return out
 
 
 def _room(room: str | None) -> str:
     where = config.resolve_room(room) if room else (rooms() or [config.LIVING_ROOM])[0]
     if where not in rooms():
-        raise ValueError(f"There are no lamps for a light show in the {where}.")
+        raise ValueError(f"There are no lights for a light show in the {where}.")
     return where
 
 
@@ -804,6 +822,9 @@ class _Run:
         self.clock = (0.0, 0.0, speed(room))
         self.frames = 0
         self.cloud_note: str | None = None
+        self.taken: set[str] = set()            # the lights read and started: the slow ones join late
+        self.taking: threading.Thread | None = None     # the thread that reads and starts the slow ones
+        self.froms: dict[str, RGB] = {}         # what each light wore, where the show comes in from
         self.thread = threading.Thread(target=self._play, daemon=True,
                                        name=f"wallshow-{room}")
 
@@ -816,6 +837,8 @@ class _Run:
         if any(m["light"].get("group") for m in members):
             lights.power_lamps(self.room)
         saved = _snapshot(names)
+        if self.halt.is_set():
+            return                          # stopped while they were read: nothing was changed
         # The show is a room command, so stamp it: any other borrower of
         # these lights lets go. Our own stamp must not block our own
         # restore, so the snapshot carries it.
@@ -855,6 +878,8 @@ class _Run:
             except Exception:
                 pass
         self._scenes(members)
+        with self.mutex:
+            self.taken.update(names)
 
     # -- the lamp bulbs' own programs
     #
@@ -960,7 +985,7 @@ class _Run:
                 moved = (last["rows"].get(key, down) - down) / 2.0
                 base[key] = ((was / last["program"].loop_s + moved) % 1.0) * program.loop_s
         score = {"at": at, "program": program, "base": base, "show": self.name, "rows": rows, "bands": bands,
-                 "cross": last is not None and last["show"] != self.name}
+                 "cross": last is not None and last["show"] != self.name, "asked": self._loop_s()}
         self.scores = self.scores[-2:] + [score]
         return True
 
@@ -997,13 +1022,16 @@ class _Run:
         is due (the show began, a new speed, another show, a bulb came
         back) it is written and handed to the bulbs."""
         due = self.score_due
-        if self.player is None or due is None or now < due:
+        if due is None or now < due or (self.player is None and not self.scores):
             return
         self.score_due = None
         again = bool(self.scores)
         last = self.scores[-1] if again else None
+        # The same show at the same speed, by the loop that was asked for: the
+        # loop a bulb plays is a little off it, as a program has whole ticks.
+        asked = last.get("asked", last["program"].loop_s) if last is not None else 0.0
         same = (last is not None and last["show"] == self.name
-                and abs(last["program"].loop_s - self._loop_s()) < 0.02 * last["program"].loop_s)
+                and abs(asked - self._loop_s()) < 0.02 * asked)
         at = None
         if not same:
             at = now + PROGRAM_AHEAD_S if again else self.began
@@ -1013,6 +1041,8 @@ class _Run:
                     self._unprogram(name)
                     self._feed(name)
                 return
+        if self.player is None:
+            return                          # no bulb plays it yet: the strip follows the new score alone
         score = self.scores[-1]
         self.player.until = self.until
         # In a show of bands a bulb plays the program of the band it is on.
@@ -1263,8 +1293,9 @@ class _Run:
 
     def _check_claims(self) -> None:
         with self.mutex:
-            taken = [m for m in self.live
-                     if lights.claimed_at(m["name"]) > self.stamp.get(m["name"], 0.0)]
+            # A light that is still being read has no stamp yet, and is not his.
+            taken = [m for m in self.live if m["name"] in self.stamp
+                     and lights.claimed_at(m["name"]) > self.stamp[m["name"]]]
             before = {}
             for m in taken:
                 self.live.remove(m)
@@ -1283,7 +1314,7 @@ class _Run:
             staying = list(self.live)
             self.was, self.fn, self.name = self.fn, SHOWS[name]["fn"], name
             self.switched, self.until = now, now + seconds
-        if self.player is not None:
+        if self.player is not None or self.scores:
             self.score_due = now
         self._scenes(staying)
         if back:
@@ -1299,7 +1330,7 @@ class _Run:
         t = time.time() - self.began
         since, where, old = self.clock
         self.clock = (t, where + (t - since) * old, value)
-        if self.player is not None:
+        if self.player is not None or self.scores:
             self.score_due = time.time() + PACE_SETTLE_S
 
     def _colour(self, x: float, y: float, t: float, now: float, key=None) -> RGB:
@@ -1309,7 +1340,7 @@ class _Run:
         if key is not None and self.scores:
             scored = self._scored(key, self.began + t)
             if scored is not None:
-                return _dim(scored, t / FADE_IN_S) if t < FADE_IN_S else scored
+                return self._fade_in(scored, t, key)
         since, where, pace = self.clock
         at = where + (t - since) * pace     # the picture's own time: it runs at his speed
         colour = self.fn(x, y, at)
@@ -1319,21 +1350,76 @@ class _Run:
                 colour = _mix(self.was(x, y, at), colour, f)
             else:
                 self.was = None
-        if t < FADE_IN_S:
-            colour = _dim(colour, t / FADE_IN_S)
-        return colour
+        return self._fade_in(colour, t, key)
+
+    def _fade_in(self, colour: RGB, t: float, key) -> RGB:
+        """The first moments of a show: each light goes from what it wore to
+        the picture. The picture moves from the first frame, so a tap is
+        seen at once, and the room never goes dark first."""
+        if t >= FADE_IN_S:
+            return colour
+        name = key[0] if isinstance(key, tuple) else key
+        if name is None:
+            return _dim(colour, t / FADE_IN_S)
+        return _mix(self._from(name), colour, max(0.0, t) / FADE_IN_S)
+
+    def _from(self, name: str) -> RGB:
+        """What a light wore before the show, as one colour at its
+        brightness. Black for a light that was off, or that nobody read."""
+        got = self.froms.get(name)
+        if got is not None:
+            return got
+        with self.mutex:
+            look = dict(self.saved.get(name) or {})
+        got = (0.0, 0.0, 0.0)
+        if look.get("on"):
+            colour = look.get("color") if isinstance(look.get("color"), dict) else None
+            try:
+                if colour and any(colour.get(ch) for ch in ("r", "g", "b")):
+                    rgb = tuple(_clamp(float(colour.get(ch) or 0) / 255) for ch in ("r", "g", "b"))
+                else:
+                    rgb = tuple(ch / 255 for ch in devmode.kelvin_to_rgb(int(look.get("colorTemInKelvin") or 2700)))
+                got = _dim(rgb, _clamp(float(look.get("brightness") or 100) / 100))     # type: ignore
+            except (TypeError, ValueError):
+                got = (0.0, 0.0, 0.0)
+        if name in self.taken:
+            self.froms[name] = got      # read once it is known for certain
+        return got
 
     def _play(self) -> None:
         try:
-            self._take(self.live)
+            # A tap must move the room at once (Chris, 2026-10-14: "when I
+            # click an animation it starts immediately"). A strip and a bulb
+            # on the local network are read in a moment, and play from the
+            # first frame. A lamp bulb and a cloud light take seconds to
+            # read, and the lamp bulbs seconds more to link: they are read
+            # and started from a thread of their own, and join as they come.
+            # Before, every light waited for the slowest read.
+            quick = [m for m in self.live if m["fast"]]
+            later = [m for m in self.live if not m["fast"]]
+            if later:
+                self.taking = threading.Thread(target=self._take, args=(later,), daemon=True,
+                                               name="wallshow-take")
+                self.taking.start()
+            if quick:
+                self._take(quick)
             slow_at, slow_i, tick = 0.0, 0, 0
+            bulb_at = check_at = 0.0
             self.began = time.time()
+            # The lamp bulbs will play the show as a program, and the strip
+            # wears the program's colours (see _score). The program is
+            # written now, not when the bulbs are linked, so the strip plays
+            # it from its first frame and never changes picture on the way.
+            if (not self.fake and any(m.get("matter") for m in self.cast)
+                    and SHOWS[self.name].get("codes") and lampble.door() is not None):
+                self._score(self.began)
             while not self.halt.is_set():
                 now = time.time()
                 t = now - self.began
                 if now >= self.until:
                     break
-                if tick % CHECK_EVERY == 0:
+                if now >= check_at:
+                    check_at = now + CHECK_S
                     self._check_claims()
                 self._conduct(now)
                 with self.mutex:
@@ -1341,6 +1427,9 @@ class _Run:
                 if not live:
                     break
                 sim: dict = {}
+                bulb_due = now >= bulb_at
+                if bulb_due:
+                    bulb_at = now + BULB_S
                 for m in live:
                     name, light = m["name"], m["light"]
                     if "points" in m:
@@ -1349,7 +1438,7 @@ class _Run:
                             sim[name] = {"segments": cols, "points": m["points"]}
                         else:
                             strip.frame(light["ip"], cols)
-                    elif m["fast"] and tick % BULB_EVERY == 0:
+                    elif m["fast"] and bulb_due:
                         rgb, level = _split(self._colour(*m["point"], t, now, name))
                         last = self.sent.get(name, (None, None, 0.0))
                         rgb = rgb or last[0] or (255, 255, 255)
@@ -1366,7 +1455,7 @@ class _Run:
                 if sim:
                     devmode.show_frame(sim)
                 slow = [m for m in live if not m["fast"] and not m.get("matter")
-                        and m["name"] not in self.away
+                        and m["name"] in self.taken and m["name"] not in self.away
                         and self.scened.get(m["name"]) != self.name]
                 if slow and now >= slow_at:
                     slow_at = now + max(CLOUD_GAP_S, CLOUD_EACH_S / len(slow))
@@ -1403,6 +1492,10 @@ class _Run:
             daemon=True, name="wallshow-cloud").start()
 
     def _end(self) -> None:
+        if self.taking is not None and self.taking is not threading.current_thread():
+            # The slow lights may still be read. Their looks must be in hand
+            # before the room is put back.
+            self.taking.join(SNAPSHOT_WAIT_S + 2.0)
         with self.mutex:
             live, saved = list(self.live), dict(self.saved)
             self.live = []
@@ -1545,6 +1638,42 @@ def status(room: str | None = None) -> dict:
     if out["own"]:
         out["scene"] = SHOWS[run.name].get("scene")
     return out
+
+
+# The lamp bulbs are linked before he taps (Chris, 2026-10-14: "when I click
+# an animation it starts immediately"). A Bluetooth link to a bulb takes 2 to
+# 10 seconds, and before this a show started with it: the strip moved at
+# once and the lamps six to ten seconds later. The phone says when it shows a
+# room's shows, and the living room PC links the bulbs then. With a link up,
+# a tap starts the bulbs in about a second. The PC lets a bulb go when it has
+# had nothing to play for two minutes (IdleMs in livingroom/lampble/lampble.cs),
+# and the phone asks again while it shows the shows.
+READY_EVERY_S = 60.0    # the PC is asked at most this often for one room
+_ready_at: dict[str, float] = {}
+
+
+def ready(room: str | None = None) -> dict:
+    """Link the room's lamp bulbs now, so the next show starts at once. Only
+    a link: no bulb is sent a colour, and its light does not change. Nothing
+    is asked while a show plays: its bulbs are linked already."""
+    where = _room(room)
+    if showing(where):
+        return {"ok": True, "room": where, "linking": [], "why": "a show is playing"}
+    now = time.time()
+    if now - _ready_at.get(where, 0.0) < READY_EVERY_S:
+        return {"ok": True, "room": where, "linking": [], "why": "asked a moment ago"}
+    names = {}
+    for m in cast(where):
+        addr = lampble.address(m["light"].get("id")) if m.get("matter") else None
+        if addr:
+            names[addr] = m["name"]
+    way = lampble.door() if names else None
+    if way is None:
+        return {"ok": True, "room": where, "linking": []}
+    _ready_at[where] = now
+    threading.Thread(target=way.tell, args=({addr: ["fast"] for addr in names},), daemon=True,
+                     name="wallshow-ready").start()
+    return {"ok": True, "room": where, "linking": sorted(names.values())}
 
 
 def wait(room: str | None = None, timeout: float = 10.0) -> None:
