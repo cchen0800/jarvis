@@ -972,9 +972,13 @@ Chris, 2026-10-15, about the thirteen gradient and shape screensavers (51 to
   did not ask for it, and the live feed is the jagged one. On 2026-10-15 at
   20:16 every Bluetooth link to the six bulbs failed ("gone" from all six
   senders, Bluetooth on the PC reading OK, no system event), so the living
-  room theme played the strip and the floor lamp only. Cause not found. The
-  PC's Bluetooth also holds Chris's keyboard and headphones, so it was not
-  restarted without asking.
+  room theme played the strip and the floor lamp only. The bulbs were
+  advertising, and the same sender run by hand linked in 2.5 s, from ssh and
+  from the desktop session alike. Turning the PC's Bluetooth adapter off and
+  on (Chris said yes, 20:41) fixed it: senders started by the server linked
+  again a minute later, and all six bulbs took their programs. Wait a minute
+  after the adapter comes back before testing: a read 10 s after failed. The
+  adapter also holds his Air75 keyboard and headphones, so ask first.
 - **Read it, do not guess:** `GET /wallshow` lists `screen` (strips wearing
   the TV's picture), `left_out` (the strip the PC drives), `program` (bulbs on
   their own program) and `yielded` (bulbs given back). The PC's strip helper
