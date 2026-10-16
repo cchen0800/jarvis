@@ -4795,12 +4795,47 @@
       for (const b of $$('[data-input]')) b.setAttribute('aria-pressed', String(awake && b.dataset.input === input));
     }
     $('#tv-sleep-row').hidden = living ? (!tv || tv.paired !== true) : Boolean(s.status) && !features().has('sleep');
+    $('#tv-bright-row').hidden = living && (!tv || tv.paired !== true);
     paintSleep();
   }
   $('#power').addEventListener('click', () => {
     openSheet(tvSheet);
     paintTvSheet();
     readTv();
+    readBright();
+  });
+  // The TV's own brightness (Chris, 2026-10-16), from 10, the darkest its
+  // backlight goes, to 255. Read when the sheet opens. A slide sends only
+  // its newest level, one at a time, the way the volume slider does.
+  const tvBright = {busy: false, want: null};
+  const brightText = v => Math.round(v / 255 * 100) + '%';
+  function showBright(v) {
+    $('#tv-bright').value = String(v);
+    $('#tv-bright-text').textContent = brightText(v);
+  }
+  async function readBright(r = room) {
+    $('#tv-bright-text').textContent = '';
+    try {
+      const out = await call(TV_PATH[r.key], {action: 'brightness'}, {timeout: 15000});
+      if (r === room && !tvBright.busy && tvBright.want === null && typeof out.brightness === 'number') showBright(out.brightness);
+    } catch { /* the row keeps its place; a slide still sends */ }
+  }
+  async function sendBright() {
+    if (tvBright.busy || tvBright.want === null) return;
+    const r = room, level = tvBright.want;
+    tvBright.want = null; tvBright.busy = true;
+    try {
+      const out = await call(TV_PATH[r.key], {action: 'brightness', value: level}, {timeout: 15000});
+      if (out.ok === false) throw new Error(failed(out, 'The TV kept its brightness.'));
+    } catch (e) { say(e.message, true); }
+    tvBright.busy = false;
+    sendBright();
+  }
+  $('#tv-bright').addEventListener('input', () => {
+    const v = Number($('#tv-bright').value);
+    $('#tv-bright-text').textContent = brightText(v);
+    tvBright.want = v;
+    sendBright();
   });
   // On wakes the bedroom panel and turns it to the Mini, which takes about
   // 20 seconds. The living room's LG takes 5 to 20 from its wake packet.

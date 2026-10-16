@@ -669,6 +669,29 @@ def volume_set(level: int) -> dict:
     return {"ok": True, "message": f"Volume {level}", "volume": _volume_now()}
 
 
+BRIGHT_MIN = 10        # the darkest a Fire TV's backlight goes over adb
+_bright_fake = {"level": 255}
+
+
+def brightness(level: int | None = None) -> dict:
+    """Read or set the panel brightness, 10 to 255, the bedroom's way
+    (firetv.brightness), and answer what the TV says after."""
+    if _faked():
+        if level is not None:
+            _bright_fake["level"] = max(BRIGHT_MIN, min(255, int(level)))
+        return {"ok": True, "brightness": _bright_fake["level"]}
+    read = "settings get system screen_brightness"
+    send = read if level is None else \
+        f"settings put system screen_brightness {max(BRIGHT_MIN, min(255, int(level)))}; {read}"
+    try:
+        said = _adb("shell", send).strip().splitlines()
+    except Exception as e:
+        return _no_volume(e)
+    if not said or not said[-1].strip().isdigit():
+        return {"ok": False, "error": "The living room TV did not say its brightness."}
+    return {"ok": True, "brightness": int(said[-1].strip())}
+
+
 def volume_key(action: str) -> dict:
     """One press of a volume key: "up" or "down" one step, or "mute"."""
     if action == "mute":

@@ -1029,8 +1029,14 @@ def _tv_action(b: dict) -> dict:
     if act == "page_close":
         return firetv.close_page()
     if act == "brightness":
-        val = b.get("value", "")
-        return firetv.brightness(int(val) if str(val).strip() else None)
+        level = _tv_brightness_level(b.get("value"))
+        if isinstance(level, dict):
+            return level
+        if level is not None:
+            # A level he picks is his: Night's saved level must not put the
+            # old one back at his next press (_tvos_lift_black).
+            config.mutate_state(lambda state: state.pop("tv_brightness_saved", None))
+        return firetv.brightness(level)
     raise ValueError(f"Unknown tv action {act!r}")
 
 
@@ -1759,7 +1765,27 @@ def _living_tv_action(b: dict | None = None) -> dict:
         if not 0 <= minutes <= LIVING_SLEEP_MAX:
             return {"ok": False, "error": f"Sleep takes 0 to {LIVING_SLEEP_MAX} minutes."}
         return _living_sleep(minutes)
+    if action == "brightness":
+        # The phone's slider (Chris, 2026-10-16). No value only reads.
+        level = _tv_brightness_level(b.get("value"))
+        if isinstance(level, dict):
+            return level
+        return livingtv.brightness(level)
     return {"ok": False, "error": f"Unknown living room TV action {action!r}."}
+
+
+def _tv_brightness_level(value) -> int | None | dict:
+    """The slider's level: None to only read, a whole number from 10 to 255,
+    or the refusal to send back."""
+    if value is None or str(value).strip() == "":
+        return None
+    try:
+        level = int(value)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "Brightness takes 10 to 255."}
+    if isinstance(value, bool) or not 0 <= level <= 255:
+        return {"ok": False, "error": "Brightness takes 10 to 255."}
+    return level
 
 
 def _settings_action(b: dict) -> dict:
