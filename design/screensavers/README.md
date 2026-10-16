@@ -242,6 +242,10 @@ work with the lights". He picked these thirteen from a page of moving
 previews, each shown with its TV strip and lamps beside it. Group
 "Gradients" (51 to 56) and group "Shapes" (57 to 63).
 
+- **A new theme goes at the end of `themes.js`.** The phone and both TVs list
+  themes newest first by their place in that file, not by number. These
+  took the free numbers 51 to 63, and sorted by number they sat under
+  twenty-eight older themes, where he did not find them.
 - **Made by one tool.** `tools/glow_themes.py` writes all thirteen pages
   from `tools/glow_themes.json` (the shaders he saw, word for word). Change
   a theme there and run it again. Never edit a page by hand.

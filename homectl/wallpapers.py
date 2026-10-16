@@ -237,21 +237,23 @@ def themes() -> list[dict]:
     """The themes as the phone lists them, newest first: [{id, name, group}].
 
     Read from the list the TV itself loads (themes.js sets window.THEMES),
-    so the phone can never offer a theme the TV does not have. A theme's
-    number is the order it was made in, so the highest number is the newest
-    (Chris, 2026-10-06: newest first, so a new theme is not at the far end
-    of fifty). tvos/standby.js steps through them in the same order."""
+    so the phone can never offer a theme the TV does not have. Chris,
+    2026-10-06: newest first, so a new theme is not at the far end of fifty.
+    A new theme goes at the end of themes.js, so the last row is the newest.
+    Not the highest number: 51 to 63 came after 98 (2026-10-15), and he did
+    not find them under twenty-eight older ones. tvos/standby.js steps
+    through them in the same order."""
     try:
         at = THEMES_FILE.stat().st_mtime
         if _themes["at"] != at:
             text = THEMES_FILE.read_text()
             rows = json.loads(text[text.index("["):text.rindex("]") + 1])
-            _themes.update(at=at, rows=sorted(
-                ({"id": r["id"], "name": str(r.get("name") or r["id"])[:60],
-                  "group": str(r.get("group") or "")[:40],
-                  "pitch": str(r.get("pitch") or "")[:240]}
-                 for r in rows if isinstance(r, dict) and THEME_ID.match(str(r.get("id") or ""))
-                 and r["id"] != "00-example"), key=lambda r: r["id"], reverse=True))
+            _themes.update(at=at, rows=[
+                {"id": r["id"], "name": str(r.get("name") or r["id"])[:60],
+                 "group": str(r.get("group") or "")[:40],
+                 "pitch": str(r.get("pitch") or "")[:240]}
+                for r in reversed(rows) if isinstance(r, dict) and THEME_ID.match(str(r.get("id") or ""))
+                and r["id"] != "00-example"])
     except (OSError, ValueError):
         return []
     return list(_themes["rows"])

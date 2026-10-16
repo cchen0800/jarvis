@@ -339,21 +339,24 @@ class TheRoomsPicturesTests(unittest.TestCase):
     # Chris, 2026-10-03: "choose from all the different themes and wall
     # papers, including the smiski ones", on the Settings page.
     # Since 2026-10-05 the living themes (51 onward) come after the fifty.
-    # Chris, 2026-10-06: "reorder the themes from Newest first". A theme's
-    # number is the order it was made in, so the highest comes first, on the
-    # phone and on the TV (tvos/standby.js sorts the same way).
+    # Chris, 2026-10-06: "reorder the themes from Newest first". A new theme
+    # goes at the end of themes.js, so the last row comes first, on the phone
+    # and on the TV (tvos/standby.js reads the list the same way). Not the
+    # highest number: 51 to 63 came after 98, and he did not find them.
     def test_the_phone_lists_the_themes_the_tv_has_newest_first(self) -> None:
         rows = wallpapers.themes()
         self.assertGreaterEqual(len(rows), 50)
         ids = [r["id"] for r in rows]
-        self.assertEqual(ids, sorted(ids, reverse=True))
-        self.assertGreaterEqual(int(ids[0][:2]), 75, "the newest theme is the first tile")
+        text = wallpapers.THEMES_FILE.read_text()
+        made = [r["id"] for r in json.loads(text[text.index("["):text.rindex("]") + 1]) if r["id"] != "00-example"]
+        self.assertEqual(ids, made[::-1])
+        self.assertLess(ids.index("63-paper-layers"), ids.index("98-summer-window"), "the newest theme is the first tile")
         self.assertEqual(ids[-1], "01-molten-chrome")
         moon = next(r for r in rows if r["id"] == "12-moon-sea")
         self.assertEqual((moon["name"], moon["group"]), ("Moon sea", "Nature"))
         self.assertTrue(moon["pitch"], "the Themes page says what a theme is")
         tv = (wallpapers.THEMES_FILE.parent.parent.parent / "tvos" / "standby.js").read_text()
-        self.assertIn("sort((a,b)=>b.id.localeCompare(a.id))", tv, "the TV steps through them in the phone's order")
+        self.assertIn("map(t=>({id:t.id,name:String(t.name||t.id)})).reverse()", tv, "the TV steps through them in the phone's order")
         self.assertNotIn("00-example", [r["id"] for r in rows])
         for r in rows:
             self.assertTrue((wallpapers.THEMES_FILE.parent / f"{r['id']}.html").is_file(), r["id"])
