@@ -285,8 +285,12 @@
         // The measuring second, at the theme's own size.
         if (last && now - probeAt > 300) probe.push(now - last);
         if (now - probeAt > 1300 && probe.length >= 10) {
+          // The middle gap, but never slower than 30 a second: a theme too
+          // heavy for its graphics even at its own size would take its own
+          // slowness for the screen's pace (Golden ridge on the living room
+          // PC settled at 20 a second, under its old 30).
           probe.sort((x, y) => x - y);
-          pace = probe[probe.length >> 1];
+          pace = Math.min(probe[probe.length >> 1], 34);
           quality = want; calmAt = now + 600;
         }
       } else if (last && now > calmAt) {
