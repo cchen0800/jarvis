@@ -207,6 +207,7 @@ class TheStripWearsTheScreenTests(_Theme):
                 break
             time.sleep(0.05)
         self.assertTrue(seen and all(c == [0, 255, 0] for c in seen), f"the strip shows {seen}")
+        self.assertEqual(wallshow.status(BED)["screen"], [BED_STRIP], "and the status says so")
 
     def test_the_strip_glides_to_the_screen_and_back(self) -> None:
         themelights.follow(BED, True, "51-dusk-train")

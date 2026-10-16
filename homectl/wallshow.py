@@ -1759,6 +1759,11 @@ def status(room: str | None = None) -> dict:
             out["note"] = run.cloud_note
         # The lamp bulbs that play the show by themselves, as a program.
         out["program"] = run.player.playing() if run.player is not None else []
+        # The strips that wear the TV's own picture now (screen_frame), and
+        # the lights another sender drives (the living room PC's strip).
+        now = time.time()
+        out["screen"] = sorted(n for n, (at, _) in dict(run.screen).items() if now - at <= SCREEN_FRESH_S)
+        out["left_out"] = sorted(run.left_out)
     else:
         try:
             members = cast(where)
