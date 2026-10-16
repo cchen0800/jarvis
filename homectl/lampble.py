@@ -125,6 +125,7 @@ class Player:
         self.skew: tuple[float, float, float] | None = None     # (how long the best ask took, P3 clock - ours, when)
         self.news: list[tuple] = []             # (hook, name) for the show, told by this thread and outside the lock
         self.drop: list[str] = []               # bulbs the show has back: their senders are told to end
+        self.longer: float | None = None        # a later end the playing bulbs are still to be told (extend)
         self.thread = threading.Thread(target=self._work, daemon=True, name="lampble")
 
     # -- what the show asks
@@ -153,6 +154,34 @@ class Player:
                 except RuntimeError:
                     pass
         self.wake.set()
+
+    def extend(self, until: float) -> None:
+        """The show plays on to `until`. Each bulb was told when its starts
+        end (the last number of its beat line), and a sender with no start
+        left lets its bulb go two minutes later. So a show that goes on
+        tells every playing bulb its new end, from this player's own thread
+        (_lengthen). Until 2026-10-15 nothing did: a screensaver's show, which
+        goes on a minute at a time, lost all six bulbs after its first end."""
+        with self.lock:
+            if self.closed or until <= self.until:
+                return
+            self.until = until
+            self.longer = until
+        self.wake.set()
+
+    def _lengthen(self) -> None:
+        """The same beat line again with the new end. The same first start
+        and the same round, so a sender keeps its starts where they were:
+        one that is past waits for the next round, never a jump."""
+        with self.lock:
+            until, self.longer = self.longer, None
+            if until is None or self.skew is None or self.closed:
+                return
+            ends = round((until + self.skew[1]) * 1000)
+            tell = {b["address"]: ["beat %d %d %d" % (b["beat"][0], b["beat"][1], ends)]
+                    for b in self.bulbs.values() if b["state"] == "playing" and b.get("beat")}
+        if tell:
+            self._tell(tell)
 
     def playing(self) -> list[str]:
         with self.lock:
@@ -327,6 +356,7 @@ class Player:
             if job is None:
                 self.wake.wait(POLL_S)
                 self.wake.clear()
+                self._lengthen()
                 if not self.closed and self._tell() is None:
                     time.sleep(POLL_S)      # the P3 is away: the bulbs play on by themselves
                 self._tell_show()
@@ -402,7 +432,11 @@ class Player:
                         continue
                     mine = each.get(name, program)
                     want = (moments[name] + at - ref) % mine.loop_s
-                    tell[bulb["address"]] = self._lines(mine, want, at + skew, self.until + skew)
+                    lines = self._lines(mine, want, at + skew, self.until + skew)
+                    tell[bulb["address"]] = lines
+                    # The beat that comes again every round, kept for extend.
+                    again = [line.split() for line in lines if line.startswith("beat ") and line.split()[2] != "0"]
+                    bulb["beat"] = (int(again[-1][1]), int(again[-1][2])) if again else None
                     bulb["state"] = "told"
                     told.append(name)
                 if tell and self._tell(tell) is None:

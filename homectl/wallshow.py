@@ -428,6 +428,10 @@ def extend(room: str | None, name: str, seconds: float) -> bool:
     if run is None or run.name != name or not run.thread.is_alive() or run.halt.is_set():
         return False
     run.until = max(run.until, time.time() + seconds)
+    # The lamp bulbs were told when their starts end: tell them the new end,
+    # or each one lets go of the show two minutes after the old one.
+    if run.player is not None:
+        run.player.extend(run.until)
     return True
 
 

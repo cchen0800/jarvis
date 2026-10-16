@@ -484,6 +484,31 @@ class ThePlayerTests(unittest.TestCase):
         late = lampble.Player._lines(program, program.loop_s - 0.4, 1000.0, 5000.0)
         self.assertGreater(int(late[4].split()[1]) / 1000 - int(late[1].split()[1]) / 1000, program.loop_s)
 
+    def test_a_show_that_goes_on_tells_each_bulb_its_new_end_with_the_same_starts(self) -> None:
+        """2026-10-15: a screensaver's show is extended a minute at a time.
+        The bulbs kept their first end, stopped starting, and two minutes
+        later each sender let its bulb go."""
+        self.player.add(TOP, TOP_AT)
+        self.player.play(self.program, {TOP: 0.0}, time.time())
+        self.assertTrue(wait_for(lambda: len(self.pc.said_to(TOP_AT, "beat")) == 2 and self.player.playing() == [TOP]))
+        _, first, every, until = self.pc.said_to(TOP_AT, "beat")[1].split()
+        self.player.extend(self.player.until + 300)
+        self.assertTrue(wait_for(lambda: len(self.pc.said_to(TOP_AT, "beat")) == 3))
+        _, first2, every2, until2 = self.pc.said_to(TOP_AT, "beat")[2].split()
+        self.assertEqual((first2, every2), (first, every), "the same starts, so nothing jumps")
+        self.assertAlmostEqual((int(until2) - int(until)) / 1000, 300, delta=0.5)
+        self.assertEqual([w for w in (line.split()[0] for a, line in self.pc.told if a == TOP_AT)].count("load"), 2,
+                         "no new program: only the end moved")
+
+    def test_an_end_that_is_not_later_tells_nothing(self) -> None:
+        self.player.add(TOP, TOP_AT)
+        self.player.play(self.program, {TOP: 0.0}, time.time())
+        self.assertTrue(wait_for(lambda: self.player.playing() == [TOP]))
+        told = len(self.pc.told)
+        self.player.extend(self.player.until - 5)
+        time.sleep(lampble.POLL_S + 0.3)
+        self.assertEqual([line for a, line in self.pc.told[told:] if line.startswith("beat")], [])
+
     def test_a_bulb_starts_on_the_colour_of_its_place_in_the_loop(self) -> None:
         self.player.add(TOP, TOP_AT)
         self.player.add(MID, MID_AT)

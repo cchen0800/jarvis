@@ -123,6 +123,16 @@ class TheRoomFollowsTheScreenTests(_Theme):
         self.assertIs(wallshow._runs[BED], run, "the same show goes on, not a new one")
         self.assertGreater(run.until, first)
 
+    def test_each_word_from_the_tv_reaches_the_lamp_bulbs_too(self) -> None:
+        """The bulbs were told when their starts end. Without the new end they
+        let the show go two minutes after the first one (2026-10-15)."""
+        themelights.follow(BED, True, "51-dusk-train")
+        run = wallshow._runs[BED]
+        run.player = mock.Mock()
+        themelights.follow(BED, True, "51-dusk-train")
+        run.player.extend.assert_called_once_with(run.until)
+        run.player = None
+
     def test_a_theme_with_no_row_ends_the_last_themes_show(self) -> None:
         themelights.follow(BED, True, "51-dusk-train")
         themelights.follow(BED, True, "07-liquid-chrome")
