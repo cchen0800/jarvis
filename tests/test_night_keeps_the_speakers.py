@@ -15,6 +15,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from . import support  # noqa: F401  (dev profile before any actuator import)
 from homectl import devmode, firetv, presets
@@ -51,8 +52,8 @@ class NightKeepsTheSpeakersTests(unittest.TestCase):
         return next(p for p in presets.all_presets() if p["name"] == "night")
 
     def test_an_old_store_loses_standby_on_night(self) -> None:
-        # Since v7 the black frame is the screensaver (test_holding_the_room_key_is_night).
-        self.assertEqual(self._night()["tv"], {"ambient": True})
+        # v8: the black frame at the dimmest (test_holding_the_room_key_is_night).
+        self.assertEqual(self._night()["tv"], {"stage": "black", "brightness": firetv.BRIGHT_MIN})
         self.assertEqual(json.loads(presets.STORE.read_text())["version"],
                          presets.STORE_VERSION)
 
@@ -66,6 +67,8 @@ class NightKeepsTheSpeakersTests(unittest.TestCase):
 
     def test_goodnight_leaves_the_tv_on(self) -> None:
         firetv.power(True)
-        out = presets.apply("night")
+        with mock.patch.object(presets, "_stage", return_value={"ok": True}), \
+                mock.patch.object(firetv, "his_screen", return_value=False):
+            out = presets.apply("night")
         self.assertTrue(devmode.snapshot()["tv"]["power"])
         self.assertNotIn("power", out["tv"])

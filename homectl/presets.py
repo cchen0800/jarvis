@@ -11,7 +11,9 @@ can still correct a builtin: version 2 took standby out of night, because the
 TV is the speaker (SPEECH_ROUTE=system rides HDMI), and a TV in standby left
 Jarvis mute all night. Night is now a black frame on a TV that stays on.
 Version 7 put the screensaver there instead of the black frame (Chris,
-2026-10-14: "night mode turns the TV to the ambient state"). Version 3 gave the living room looks of its own. Version 4 added the two
+2026-10-14: "night mode turns the TV to the ambient state"). Version 8 put
+the black frame back (Chris, 2026-10-16: "night should be the screen goes
+black because everything needs to go dark in the room"). Version 3 gave the living room looks of its own. Version 4 added the two
 floor lamps to those looks, when the lamps got colour bulbs.
 
 Each room has its own looks. A preset with no `room` belongs to the bedroom,
@@ -30,10 +32,11 @@ import urllib.request
 from . import config, firetv, lights
 
 STORE = config.APP_DIR / "var" / "presets.json"
-STORE_VERSION = 7
+STORE_VERSION = 8
 FIELDS = ("on", "brightness", "color", "color_temp")
 MIN_KELVIN, MAX_KELVIN = 2000, 9000
-NIGHT_DESC = "lights off, the TV on its screensaver"
+NIGHT_DESC = "lights off, TV on but black and at its dimmest"
+NIGHT_TV = {"stage": "black", "brightness": firetv.BRIGHT_MIN}
 
 
 # ------------------------------------------------------------------ helpers
@@ -202,12 +205,12 @@ def _migrate(data: dict) -> dict:
             for key in before:
                 body[held[key.lower()]] = seeded["lights"][key]
             preset["desc"] = seeded.get("desc", preset.get("desc"))
-    if int(data.get("version") or 1) < 7:
-        # v7: night shows the screensaver, at the TV's own brightness, in
-        # place of a black frame at the dimmest.
+    if int(data.get("version") or 1) < 8:
+        # v7 put night on the screensaver; v8 takes it back to a black frame
+        # at the dimmest, because the room must go dark. Both steps land here.
         for preset in data["presets"]:
             if preset.get("name") == "night" and preset.get("builtin"):
-                preset["tv"] = {"ambient": True}
+                preset["tv"] = dict(NIGHT_TV)
                 preset["desc"] = NIGHT_DESC
     data["version"] = STORE_VERSION
     return data
@@ -536,6 +539,15 @@ def _tv_part(preset: dict, chosen: bool = True) -> dict:
             out["stage"] = _stage("clear")
     except Exception as e:
         out["stage"] = {"ok": False, "error": str(e)}
+    try:
+        # A black frame on the Mini's input is dark only if the TV shows that
+        # input. A look Chris picked brings the TV over from a Fire TV app;
+        # one the clock picked leaves his programme alone.
+        if (want.get("stage") == "black" and not standby and chosen
+                and firetv.awake() is True and firetv.his_screen()):
+            out["input"] = firetv.switch_input("mini", asked=True)
+    except Exception as e:
+        out["input"] = {"ok": False, "error": str(e)}
     try:
         if want.get("ambient"):
             out["ambient"] = _ambient(chosen)

@@ -6386,6 +6386,19 @@ def _tvos_launcher(payload: dict) -> dict:
     return got
 
 
+def _tvos_lift_black() -> None:
+    """A press on the bedroom remote after Night: the black frame lifts and
+    the panel goes back to the brightness it had, so the press lands on a
+    screen Chris can see. On any other screen it does nothing. The
+    brightness takes the TV about a second, so it runs off-thread."""
+    if (stage.state() or {}).get("kind") != "black":
+        return
+    _stage_home()
+    saved = config.mutate_state(lambda state: state.pop("tv_brightness_saved", None))
+    if saved is not None:
+        threading.Thread(target=firetv.brightness, args=(saved,), daemon=True).start()
+
+
 def _tvos_selected() -> dict | None:
     """What the app's page has selected, for an app that moves its own
     highlight with the arrow keys (homectl/tvos.py _wake_highlight):
@@ -6943,7 +6956,8 @@ def _tvos() -> "tvos_mod.Remote":
             ultra_key=_tvos_ultra_key,
             ultra_do=_tvos_ultra_do,
             standby=_tvos_standby_now,
-            selected=_tvos_selected), activity=_ACTIVITY)
+            selected=_tvos_selected,
+            lift_black=_tvos_lift_black), activity=_ACTIVITY)
         # The bedroom's status is this process's own memory, so the record
         # of presses reads it fresh at every press and on its slow clock.
         _ACTIVITY.look("bedroom", lambda: _tvos().status())

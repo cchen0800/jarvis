@@ -1313,10 +1313,11 @@
     playSplit($('.stage'), [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 320});
   }
   // Hold the key instead (Chris, 2026-10-14) and the room it shows goes to
-  // night: every light off, a light show stopped, and the TV on its
-  // screensaver. The bedroom's Night look does all of that on the Mini
-  // (presets.py); a living room look never reaches the TV, so the phone
-  // asks the P3 for the screensaver itself, the way the Screensaver key does.
+  // night: every light off and a light show stopped. The bedroom's Night
+  // look does that on the Mini and turns the TV black at its dimmest
+  // (presets.py; Chris, 2026-10-16: "everything needs to go dark"). A living
+  // room look never reaches the TV, so the phone asks the P3 for the
+  // screensaver itself, the way the Screensaver key does.
   const NIGHT_LOOK = {bedroom: 'night', living: 'living_room_off'};
   let roomHold = 0, roomHeld = false;
   const roomKey = $('#room-button');
@@ -1344,7 +1345,8 @@
     }
     const [lit, tv] = await Promise.allSettled(jobs);
     s.scene = NIGHT_LOOK[r.key];
-    if (s.status) saverSaid(true, s);
+    // The living room's night is its screensaver; the bedroom's is a black frame.
+    if (s.status && r.key === 'living') saverSaid(true, s);
     if (r === room) { shown = ''; paintStatus(); if (panel === 'lights') { paintLooks(); loadLights(); } }
     const lightsOk = lit.status === 'fulfilled' && lit.value.ok !== false;
     const tvOk = !tv || (tv.status === 'fulfilled' && tv.value.ok !== false);

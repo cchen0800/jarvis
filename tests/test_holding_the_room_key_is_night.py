@@ -1,13 +1,15 @@
-"""Hold the room key and that room goes to night, with the TV on its screensaver.
+"""Hold the room key and that room goes to night. In the bedroom, night is dark.
 
-Chris, 2026-10-14: "make it so night mode turns the TV to the ambient
-state", and "if I long hold [the room key] it turns everything off and puts
-it in night mode". A tap on the key still changes room.
+Chris, 2026-10-14: "if I long hold [the room key] it turns everything off and
+puts it in night mode". A tap on the key still changes room.
 
-Night used to paint a black frame and drop the panel to its dimmest. Now
-it shows the screensaver at the TV's own brightness. It never wakes a TV
-that is off, and a night the clock picks never takes a screen Chris is
-watching.
+The same day he asked for night to show the screensaver, and it did (presets
+store version 7). On 2026-10-16 he took that back: "night should be the
+screen goes black because everything needs to go dark in the room". So the
+bedroom's Night is a black frame at the panel's dimmest again (version 8).
+A Night he picks brings the TV over from a Fire TV app, so the black is what
+he sees. A Night the clock picks never takes a screen he is watching. The
+next press on the remote lifts the black and gives the brightness back.
 """
 from __future__ import annotations
 
@@ -18,37 +20,41 @@ from pathlib import Path
 from unittest import mock
 
 from . import support  # noqa: F401  (dev profile before any actuator import)
-from homectl import devmode, firetv, presets
+from homectl import config, devmode, firetv, presets, stage, tvos
 
 WEB = Path(__file__).resolve().parent.parent / "web"
+DARK = {"stage": "black", "brightness": firetv.BRIGHT_MIN}
 
 
-def _v6_store() -> dict:
-    return {"version": 6, "presets": [
-        {"name": "night", "label": "Night",
-         "desc": "lights off, TV on but black and at its dimmest",
-         "lights": {"*": {"on": False}},
-         "tv": {"stage": "black", "brightness": 10},
+def _store(version: int, night_tv: dict) -> dict:
+    return {"version": version, "presets": [
+        {"name": "night", "label": "Night", "desc": "old words",
+         "lights": {"*": {"on": False}}, "tv": night_tv,
          "builtin": True, "updated_at": 1.0},
         {"name": "reading_dark", "label": "Reading dark", "desc": "my own",
-         "lights": {"*": {"on": False}},
-         "tv": {"stage": "black", "brightness": 10},
+         "lights": {"*": {"on": False}}, "tv": {"ambient": True},
          "builtin": False, "updated_at": 1.0},
     ]}
 
 
-class NightShowsTheScreensaver(unittest.TestCase):
+class NightGoesDark(unittest.TestCase):
     def setUp(self) -> None:
         devmode.reset()
         self._store = presets.STORE
         self._dir = tempfile.TemporaryDirectory()
         presets.STORE = Path(self._dir.name) / "presets.json"
-        presets.STORE.write_text(json.dumps(_v6_store()))
-        self.acts = []
-        patcher = mock.patch.object(presets, "_tvos_act",
-                                    side_effect=lambda a: self.acts.append(a) or {"ok": True})
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        presets.STORE.write_text(json.dumps(_store(7, {"ambient": True})))
+        self.stages, self.acts, self.inputs = [], [], []
+        for target, fake in (
+                (mock.patch.object(presets, "_stage"),
+                 lambda kind, wake=True: self.stages.append(kind) or {"ok": True}),
+                (mock.patch.object(presets, "_tvos_act"),
+                 lambda a: self.acts.append(a) or {"ok": True}),
+                (mock.patch.object(firetv, "switch_input"),
+                 lambda which="mini", asked=False: self.inputs.append((which, asked)) or {"ok": True})):
+            target.start().side_effect = fake
+            self.addCleanup(target.stop)
+        config.mutate_state(lambda s: (s.pop("tv_brightness_saved", None), s.pop("scene", None)))
 
     def tearDown(self) -> None:
         presets.STORE = self._store
@@ -57,52 +63,101 @@ class NightShowsTheScreensaver(unittest.TestCase):
     def _preset(self, name: str) -> dict:
         return next(p for p in presets.all_presets() if p["name"] == name)
 
-    def test_the_builtin_night_moves_to_the_screensaver(self) -> None:
+    def test_the_screensaver_night_goes_back_to_black(self) -> None:
         night = self._preset("night")
-        self.assertEqual(night["tv"], {"ambient": True})
-        self.assertIn("screensaver", night["desc"])
+        self.assertEqual(night["tv"], DARK)
+        self.assertIn("black", night["desc"])
+        self.assertEqual(json.loads(presets.STORE.read_text())["version"], presets.STORE_VERSION)
 
-    def test_a_look_chris_made_keeps_its_black_frame(self) -> None:
-        self.assertEqual(self._preset("reading_dark")["tv"], {"stage": "black", "brightness": 10})
+    def test_an_older_store_lands_on_black_too(self) -> None:
+        presets.STORE.write_text(json.dumps(_store(6, {"stage": "black", "brightness": 10})))
+        self.assertEqual(self._preset("night")["tv"], DARK)
 
-    def test_a_fresh_seed_puts_night_on_the_screensaver(self) -> None:
+    def test_a_look_chris_made_keeps_what_he_gave_it(self) -> None:
+        self.assertEqual(self._preset("reading_dark")["tv"], {"ambient": True})
+
+    def test_a_fresh_seed_makes_night_dark(self) -> None:
         presets.STORE.unlink()
-        self.assertEqual(self._preset("night")["tv"], {"ambient": True})
+        self.assertEqual(self._preset("night")["tv"], DARK)
 
-    def test_night_on_a_lit_tv_asks_for_the_screensaver(self) -> None:
+    def test_night_paints_black_at_the_dimmest_and_keeps_the_tv_on(self) -> None:
         firetv.power(True)
-        out = presets.apply("night")
-        self.assertEqual(self.acts, [{"type": "ambient"}])
-        self.assertTrue(devmode.snapshot()["tv"]["power"])
-        self.assertNotIn("brightness", out["tv"])
-        self.assertNotIn("stage", out["tv"])
-
-    def test_night_never_wakes_a_dark_tv(self) -> None:
-        firetv.power(False)
-        out = presets.apply("night")
+        with mock.patch.object(firetv, "his_screen", return_value=False):
+            out = presets.apply("night")
+        self.assertEqual(self.stages, ["black"])
         self.assertEqual(self.acts, [])
-        self.assertEqual(out["tv"]["ambient"]["skipped"], "the TV is off")
-        self.assertFalse(devmode.snapshot()["tv"]["power"])
+        self.assertEqual(out["tv"]["brightness"]["brightness"], firetv.BRIGHT_MIN)
+        self.assertTrue(devmode.snapshot()["tv"]["power"])
+        self.assertEqual(self.inputs, [])
+
+    def test_a_night_he_picks_brings_the_tv_to_the_black(self) -> None:
+        firetv.power(True)
+        with mock.patch.object(firetv, "his_screen", return_value=True):
+            presets.apply("night", chosen=True)
+        self.assertEqual(self.inputs, [("mini", True)])
 
     def test_a_night_the_clock_picks_leaves_his_programme_alone(self) -> None:
         firetv.power(True)
         with mock.patch.object(firetv, "his_screen", return_value=True):
-            out = presets.apply("night", chosen=False)
-        self.assertEqual(self.acts, [])
-        self.assertIn("skipped", out["tv"]["ambient"])
+            presets.apply("night", chosen=False)
+        self.assertEqual(self.inputs, [])
 
-    def test_a_night_he_picks_takes_the_screen_he_was_watching(self) -> None:
-        firetv.power(True)
+    def test_night_never_wakes_a_dark_tv(self) -> None:
+        firetv.power(False)
         with mock.patch.object(firetv, "his_screen", return_value=True):
-            presets.apply("night", chosen=True)
-        self.assertEqual(self.acts, [{"type": "ambient"}])
+            presets.apply("night")
+        self.assertEqual(self.inputs, [])
+        self.assertFalse(devmode.snapshot()["tv"]["power"])
 
     def test_a_tv_that_does_not_answer_never_fails_the_lights(self) -> None:
         firetv.power(True)
-        with mock.patch.object(presets, "_tvos_act", side_effect=OSError("refused")):
+        with mock.patch.object(firetv, "his_screen", side_effect=OSError("refused")):
             out = presets.apply("night")
-        self.assertFalse(out["tv"]["ambient"]["ok"])
+        self.assertFalse(out["tv"]["input"]["ok"])
         self.assertIn("scene", out)
+
+
+class ThePressAfterNight(unittest.TestCase):
+    """The next press on the bedroom remote lifts the black first."""
+
+    def _remote(self, lifted: list) -> tvos.Remote:
+        rec = lambda *a: {"ok": True}
+        hands = tvos.Hands(
+            show_page=rec, home=rec, launcher=rec, panel=lambda: {"open": False},
+            keys=rec, type_text=rec, click_at=rec, pointer=rec, scroll=rec,
+            media=rec, nav=rec, fill=rec, volume=rec,
+            lift_black=lambda: lifted.append(True))
+        return tvos.Remote(hands, tvos.Recent(Path(tempfile.mkdtemp()) / "recent.json"))
+
+    def test_a_press_lifts_the_black(self) -> None:
+        lifted: list = []
+        self._remote(lifted).run_all([{"type": "home"}])
+        self.assertEqual(lifted, [True])
+
+    def test_the_volume_changes_in_the_dark(self) -> None:
+        lifted: list = []
+        self._remote(lifted).run_all([{"type": "volume", "level": 10}])
+        self.assertEqual(lifted, [])
+
+    def test_the_server_lifts_black_and_gives_the_brightness_back(self) -> None:
+        import server
+        stage.show("black")
+        config.mutate_state(lambda s: s.update(tv_brightness_saved=168))
+        with mock.patch.object(server, "_stage_home") as home, \
+                mock.patch.object(firetv, "brightness") as level, \
+                mock.patch.object(server.threading, "Thread") as thread:
+            thread.side_effect = lambda target, args, daemon: mock.Mock(start=lambda: target(*args))
+            server._tvos_lift_black()
+        home.assert_called_once_with()
+        level.assert_called_once_with(168)
+        self.assertNotIn("tv_brightness_saved", config.read_state())
+
+    def test_the_server_leaves_any_other_screen_alone(self) -> None:
+        import server
+        stage.show("idle")
+        with mock.patch.object(server, "_stage_home") as home:
+            server._tvos_lift_black()
+        home.assert_not_called()
 
 
 class TheHoldOnThePhone(unittest.TestCase):
@@ -125,12 +180,14 @@ class TheHoldOnThePhone(unittest.TestCase):
     def test_the_living_room_tv_gets_the_screensaver_from_the_phone(self) -> None:
         """A living room look never reaches the TV (presets.apply), so the
         phone asks the P3 itself, as the Screensaver key does, and never
-        for a TV that is off."""
+        for a TV that is off. The bedroom's night is black, so the phone
+        does not call it the screensaver."""
         night = self.js[self.js.index("async function goodNight(r)"):]
         night = night[:night.index("\n  }\n")]
         self.assertIn("if (r.key === 'living' && tvAt() !== 'off')", night)
         self.assertIn("type: 'standby', scene: a?.saver || 'auto'", night)
         self.assertIn("call('/presets/apply', {name: NIGHT_LOOK[r.key], room: r.lights}", night)
+        self.assertIn("if (s.status && r.key === 'living') saverSaid(true, s);", night)
 
 
 if __name__ == "__main__":

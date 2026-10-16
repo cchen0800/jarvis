@@ -892,6 +892,10 @@ class Hands:
     # which is how a "Skip to ..." link is known. Optional: without it the
     # arrows go in as they are and the room has no "arrows" feature.
     selected: Callable[[], dict | None] | None = None
+    # Lift Night's black frame and its dim before a press, so the press lands
+    # on a screen Chris can see. Does nothing on any other screen. Optional:
+    # a test leaves it out.
+    lift_black: Callable[[], None] | None = None
 
 
 class Remote:
@@ -988,6 +992,10 @@ class Remote:
             return last
         press = self.activity.press("bedroom", checked, via) if self.activity else None
         try:
+            # Night is a black frame. The volume above may change in the dark;
+            # any other press brings the screen back first.
+            if self.hands.lift_black:
+                self.hands.lift_black()
             with self.lock:
                 for action in checked:
                     last = self.run(action)
