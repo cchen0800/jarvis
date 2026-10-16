@@ -190,5 +190,27 @@ class TheHoldOnThePhone(unittest.TestCase):
         self.assertIn("if (s.status && r.key === 'living') saverSaid(true, s);", night)
 
 
+
+class TheTvPageStaysDark(unittest.TestCase):
+    """2026-10-16, 02:04: Night painted its black frame under a screensaver
+    that was already up. The screensaver draws above everything, so Chris
+    saw a bright TV: "so I can go to sleep without this bright TV facing me"."""
+
+    def setUp(self) -> None:
+        self.js = (WEB.parent / "tvos" / "os.js").read_text()
+
+    def test_the_black_closes_the_screensaver(self) -> None:
+        stage = self.js[self.js.index("      stage(s) {"):]
+        stage = stage[:stage.index("\n      },")]
+        self.assertIn("dark=s.kind==='black';", stage)
+        self.assertIn("if(dark && standbyOn) {standbyOn=false;", stage)
+        self.assertIn("saver?.hide();", stage)
+
+    def test_the_screensaver_never_starts_in_the_dark(self) -> None:
+        start = self.js[self.js.index("function startStandby("):]
+        self.assertTrue(start[:start.index("\n")].startswith("function startStandby(fresh=false) {"))
+        self.assertIn("if(dark || standbyOn", start[:start.index("\n  }")])
+
+
 if __name__ == "__main__":
     unittest.main()

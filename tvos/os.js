@@ -624,6 +624,10 @@
   // saverMovedAt: when the screensaver last started to come up or go away.
   const SAVER_MOVE_MS=3000;
   let lastActive=Date.now(),standbyOn=false,extras={},extrasAt=0,saverMovedAt=0;
+  // Night's black screen. The screensaver draws above everything, so while
+  // it is dark the screensaver closes and does not come back (Chris,
+  // 2026-10-16: "so I can go to sleep without this bright TV facing me").
+  let dark=false;
   function activity() {
     lastActive=Date.now();
     if(!standbyOn) return;
@@ -633,7 +637,7 @@
     standbyOn=false;saverMovedAt=Date.now();clock();saver?.hide();focusFirst();sayStandby(true);
   }
   function startStandby(fresh=false) {
-    if(standbyOn || !saver || !features.has('standby') || screenNow()?.dataset.screen!=='home') return;
+    if(dark || standbyOn || !saver || !features.has('standby') || screenNow()?.dataset.screen!=='home') return;
     standbyOn=true;saverMovedAt=Date.now();clock();feedSaver();showPick(true);loadExtras(fresh);sayStandby(true);
   }
   // The phone remote shows its screensaver buttons while this is up, and
@@ -815,7 +819,9 @@
       // The app's panel opening or closing is the launcher's cue to rest or
       // come back. The dark screen fades in slowly and lifts quickly.
       stage(s) {
-        fade($('#blackout'),s.kind==='black',600,260,0);
+        dark=s.kind==='black';
+        if(dark && standbyOn) {standbyOn=false;saverMovedAt=Date.now();saver?.hide();sayStandby(true);}
+        fade($('#blackout'),dark,600,260,0);
         if(panelUp!==(s.kind==='panel')) {panelUp=s.kind==='panel';rest();}
         // An app opened over the screensaver ends it, so closing the app
         // lands on the apps, not on a screensaver nobody asked for.
