@@ -52,10 +52,14 @@
 // offscreen canvas twice its width, and every frame we only copy a slice of
 // it at a whole-pixel offset, so the bars stay sharp and never shimmer.
 const W = 1920, H = 1080, GAP = 10;
+// Drawn at the TV's own pixels (K per unit, 2 on a 4K TV), in 1920x1080
+// units. K is rounded so a tile is a whole number of pixels across (TW).
+const TW = Math.round(W * Frame.pixels(W, H)), K = TW / W;
 const c = document.createElement('canvas');
-c.width = W; c.height = H;
+c.width = TW; c.height = Math.round(H * K);
 Frame.scene.append(c);
 const ctx = c.getContext('2d', {alpha: false});
+ctx.setTransform(K, 0, 0, K, 0, 0);
 ctx.imageSmoothingEnabled = false;
 
 const WHITE = 'rgba(255,255,255,.9)', GREY = '#6b6b6b', DARK = '#262626', RED = '#ff2a2a';
@@ -248,8 +252,9 @@ const PLAN = ['barcode', 'digits', 'silence', 'matrix', 'sweep', 'steps', 'histo
 
 function buildTile(band, kind, salt) {
   const off = document.createElement('canvas');
-  off.width = W * 2; off.height = band.h;
+  off.width = TW * 2; off.height = Math.round(band.h * K);
   const g = off.getContext('2d', {alpha: false});
+  g.setTransform(K, 0, 0, K, 0, 0);
   g.fillStyle = '#000'; g.fillRect(0, 0, W * 2, band.h);
   const str = dataString(salt);
   const r = rng(hash(str + kind));
@@ -257,7 +262,7 @@ function buildTile(band, kind, salt) {
   g.save(); g.beginPath(); g.rect(0, 0, W, band.h); g.clip();
   GEN[kind](g, W, band.h, bitsOf(str), r, salt);
   g.restore();
-  g.drawImage(off, 0, 0, W, band.h, W, 0, W, band.h);
+  g.drawImage(off, 0, 0, TW, off.height, W, 0, W, band.h);
   return off;
 }
 
@@ -304,11 +309,12 @@ const WIPE = 1.6;
 const ease = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
 
 function slice(tile, b, t, x0, x1) {
-  // Whole-pixel offsets keep every bar edge crisp.
+  // Whole-pixel offsets keep every bar edge crisp. The offset is in the
+  // tile's pixels; x0 and x1 are in units.
   // A band moving right shows the tile from further left as time passes.
-  let x = Math.round((((-b.v * t) % W) + W) % W);
-  if (x >= W) x -= W;
-  ctx.drawImage(tile, x + x0, 0, x1 - x0, b.h, x0, b.y, x1 - x0, b.h);
+  let x = Math.round((((-b.v * t) % W) + W) % W * K);
+  if (x >= TW) x -= TW;
+  ctx.drawImage(tile, x + x0 * K, 0, (x1 - x0) * K, tile.height, x0, b.y, x1 - x0, b.h);
 }
 
 Frame.loop(t0 => {

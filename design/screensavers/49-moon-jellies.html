@@ -48,7 +48,7 @@
 // hemisphere squeezed by a pulse in the vertex shader and lit at its edges
 // (a Fresnel rim, added on top of the water). Tentacles and oral arms are
 // chains of points that follow the bell rim one step behind, worked out on
-// the CPU. Drawn at 960x540 and 30 frames a second, then scaled up.
+// the CPU. Drawn at 30 frames a second, at the TV's own pixels.
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 
 Frame.fps = 30;
@@ -56,7 +56,9 @@ const W = 960, H = 540;
 const canvas = document.createElement('canvas');
 Frame.scene.append(canvas);
 const renderer = new THREE.WebGLRenderer({canvas, antialias: true, preserveDrawingBuffer: Frame.still !== null});
-renderer.setPixelRatio(1);
+// Drawn at the TV's own pixels: K canvas pixels for each unit of the 960x540 picture.
+const K = Frame.pixels(W, H, canvas);
+renderer.setPixelRatio(K);
 renderer.setSize(W, H, false);
 renderer.setClearColor(0x030406);
 
@@ -151,7 +153,32 @@ const bellFrag = `
 // ------------------------------------------------------------ the strands
 const NT = 22, NA = 4, NP = 40, ARM_LINES = 3;
 const STRANDS = NT + NA * ARM_LINES;
-const lineMat = new THREE.LineBasicMaterial({vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false});
+// WebGL draws a line 1 canvas pixel wide at any size, so on a sharper canvas
+// a strand gets thinner and fainter. Each segment is a thin strip instead, K
+// canvas pixels across: the width a line had at 960. Segment i runs from
+// point i to point i + 1, so the one that joins two strands is switched off.
+const SEGS = STRANDS * NP - 1;
+const segOn = new THREE.InstancedBufferAttribute(Float32Array.from({length: SEGS}, (_, i) => (i + 1) % NP ? 1 : 0), 1);
+// One strip: x is the side (-1, 1), y is the end (0 at point i, 1 at point i + 1).
+const stripPos = new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3);
+const lineMat = new THREE.MeshBasicMaterial({vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide});
+{
+  const res = renderer.getDrawingBufferSize(new THREE.Vector2());
+  lineMat.onBeforeCompile = sh => {
+    sh.uniforms.uRes = {value: res};
+    sh.uniforms.uWidth = {value: K};
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aA, aB, aColA, aColB;\nattribute float aOn;\nuniform vec2 uRes;\nuniform float uWidth;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\nvColor = mix(aColA, aColB, position.y);')
+      .replace('#include <project_vertex>', `
+        vec4 mvA = modelViewMatrix * vec4(aA, 1.0), mvB = modelViewMatrix * vec4(aB, 1.0);
+        vec4 cA = projectionMatrix * mvA, cB = projectionMatrix * mvB;
+        vec2 dir = normalize((cB.xy / cB.w - cA.xy / cA.w) * uRes);
+        vec4 mvPosition = position.y < 0.5 ? mvA : mvB;
+        gl_Position = position.y < 0.5 ? cA : cB;
+        gl_Position.xy += vec2(-dir.y, dir.x) * position.x * uWidth * aOn / uRes * gl_Position.w;`);
+  };
+}
 
 function makeJelly(first, slot) {
   const j = {};
@@ -161,16 +188,20 @@ function makeJelly(first, slot) {
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
   }));
   const pos = new Float32Array(STRANDS * NP * 3), col = new Float32Array(STRANDS * NP * 3);
-  const idx = [];
-  for (let s = 0; s < STRANDS; s++) for (let i = 0; i < NP - 1; i++) idx.push(s * NP + i, s * NP + i + 1);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  geo.setIndex(idx);
-  const lines = new THREE.LineSegments(geo, lineMat);
+  const posBuf = new THREE.InstancedInterleavedBuffer(pos, 3), colBuf = new THREE.InstancedInterleavedBuffer(col, 3);
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.setAttribute('position', stripPos);
+  geo.setIndex([0, 1, 2, 2, 1, 3]);
+  geo.setAttribute('aA', new THREE.InterleavedBufferAttribute(posBuf, 3, 0));
+  geo.setAttribute('aB', new THREE.InterleavedBufferAttribute(posBuf, 3, 3));
+  geo.setAttribute('aColA', new THREE.InterleavedBufferAttribute(colBuf, 3, 0));
+  geo.setAttribute('aColB', new THREE.InterleavedBufferAttribute(colBuf, 3, 3));
+  geo.setAttribute('aOn', segOn);
+  geo.instanceCount = SEGS;
+  const lines = new THREE.Mesh(geo, lineMat);
   lines.frustumCulled = false;
   scene.add(bell, lines);
-  Object.assign(j, {bell, lines, pos, col,
+  Object.assign(j, {bell, lines, pos, col, posBuf, colBuf,
     chain: new Float32Array((NT + NA) * NP * 3), prev: new Float32Array((NT + NA) * NP * 3)});
   spawn(j, first, slot);
   return j;
@@ -338,8 +369,8 @@ function step(j, t, dt) {
       }
     }
   }
-  j.lines.geometry.attributes.position.needsUpdate = true;
-  j.lines.geometry.attributes.color.needsUpdate = true;
+  j.posBuf.needsUpdate = true;
+  j.colBuf.needsUpdate = true;
 
   // Gone off the top (strands too), or drifted far off a side: start again.
   if (j.fadeOut <= 0 || Math.abs(j.x) > hw + j.size * 3) spawn(j, false);
@@ -359,15 +390,15 @@ dgeo.setAttribute('position', new THREE.BufferAttribute(dpos, 3));
 dgeo.setAttribute('seed', new THREE.BufferAttribute(dseed, 1));
 const dust = new THREE.Points(dgeo, new THREE.ShaderMaterial({
   transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-  uniforms: {uTime: {value: 0}},
-  vertexShader: `uniform float uTime; attribute float seed; varying float vA;
+  uniforms: {uTime: {value: 0}, uK: {value: K}},
+  vertexShader: `uniform float uTime, uK; attribute float seed; varying float vA;
     void main(){
       vec3 p = position;
       // Drift up and a little sideways, wrapping inside the tank.
       p.y = mod(p.y + 17.0 + uTime * (0.05 + seed * 0.08), 34.0) - 17.0;
       p.x = mod(p.x + 30.0 + sin(uTime * 0.05 + seed * 30.0) * 1.5 + uTime * 0.02, 60.0) - 30.0;
       vec4 mv = modelViewMatrix * vec4(p, 1.0);
-      gl_PointSize = clamp((1.3 + seed * 2.0) * 22.0 / -mv.z, 1.0, 4.5);
+      gl_PointSize = clamp((1.3 + seed * 2.0) * 22.0 / -mv.z, 1.0, 4.5) * uK;
       vA = (0.35 + 0.65 * (0.5 + 0.5 * sin(uTime * (0.3 + seed) + seed * 40.0))) * clamp(1.4 - (-mv.z) / 45.0, 0.2, 1.0);
       gl_Position = projectionMatrix * mv;
     }`,

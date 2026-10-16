@@ -51,9 +51,12 @@ const BLUE = '#4a6cd4', OCHRE = '#d9a62e', GREY = '#9a9a96', ORANGE = '#ff5a1f',
       PANEL = '#2a2b2e', BG = '#1c1d1f';
 const at = Number(new URLSearchParams(location.search).get('at') || 0);
 const cv = document.createElement('canvas');
-cv.width = W; cv.height = H;
 Frame.scene.append(cv);
+// Drawn at the TV's own pixels (K per unit, 2 on a 4K TV), in 1920x1080 units.
+const K = Frame.pixels(W, H, cv);
+cv.width = Math.round(W * K); cv.height = Math.round(H * K);
 const ctx = cv.getContext('2d');
+ctx.setTransform(K, 0, 0, K, 0, 0);
 Frame.fps = 30;
 
 // The orange colon in the clock.

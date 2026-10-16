@@ -44,7 +44,11 @@ const W = 960, H = 540;
 const canvas = document.createElement('canvas');
 Frame.scene.append(canvas);
 const renderer = new THREE.WebGLRenderer({canvas, antialias: true, preserveDrawingBuffer: Frame.still !== null});
-renderer.setPixelRatio(1);
+// Drawn at K canvas pixels for each unit of the 960x540 picture. K stops at 2
+// (1920x1080 on a 4K TV): at 4K the 4,000 glowing halos cost this Mac about
+// 7 times the old frame, too much for the living room PC's graphics.
+const K = Math.min(2, Frame.pixels(W, H, canvas));
+renderer.setPixelRatio(K);
 renderer.setSize(W, H, false);
 renderer.setClearColor(0x05060d);
 
@@ -159,11 +163,11 @@ haloGeo.setAttribute('aBase', new THREE.BufferAttribute(base, 3));
 haloGeo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
 haloGeo.setAttribute('aHeight', new THREE.BufferAttribute(heights, 1));
 const haloMat = new THREE.ShaderMaterial({
-  uniforms: {...uniforms, uScale: {value: H / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)))}},
+  uniforms: {...uniforms, uScale: {value: H / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)))}, uK: {value: K}},
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: `
     attribute vec3 aBase; attribute float aSeed; attribute float aHeight;
-    uniform float uScale;
+    uniform float uScale, uK;
     varying vec3 vCol; varying float vFade;
     ${HILL}
     void main(){
@@ -174,7 +178,7 @@ const haloMat = new THREE.ShaderMaterial({
       float fl = 0.8 + 0.2*sin(uTime*(0.6 + aSeed) + aSeed*40.0);
       vCol = wave(o.xz, aSeed) * fl;
       vFade = exp(-d*0.018);
-      gl_PointSize = min(0.6*uScale/d, 110.0);
+      gl_PointSize = min(0.6*uScale/d, 110.0) * uK;
       gl_Position = projectionMatrix * mv;
     }`,
   fragmentShader: `

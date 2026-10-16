@@ -56,7 +56,11 @@ canvas.width = W; canvas.height = H;
 Frame.scene.append(canvas);
 
 const renderer = new THREE.WebGLRenderer({canvas, antialias: true, preserveDrawingBuffer: Frame.still !== null, powerPreference: 'high-performance'});
-renderer.setPixelRatio(1);
+// Drawn at K canvas pixels for each unit of the 960x540 picture. K stops at 2
+// (1920x1080 on a 4K TV): at 4K the 1,536 lit copper drops cost this Mac about
+// 4 times the old frame, too much for the living room PC's graphics.
+const K = Math.min(2, Frame.pixels(W, H, canvas));
+renderer.setPixelRatio(K);
 renderer.setSize(W, H, false);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -121,18 +125,46 @@ drops.frustumCulled = false;
 scene.add(drops);
 
 // The threads: one line per drop from the ceiling to the drop's tip.
+// WebGL draws a line 1 canvas pixel wide at any size, so on a sharper canvas
+// a line gets thinner. Each thread is a thin strip instead, K canvas pixels
+// across: the width a line had at 960.
 const threadPos = new Float32Array(N * 6);
-const threadGeo = new THREE.BufferGeometry();
-threadGeo.setAttribute('position', new THREE.BufferAttribute(threadPos, 3).setUsage(THREE.DynamicDrawUsage));
+const threadBuf = new THREE.InstancedInterleavedBuffer(threadPos, 6).setUsage(THREE.DynamicDrawUsage);
 // Each thread fades from dark at the ceiling to dull bronze at the drop.
 const threadCol = new Float32Array(N * 6);
 const ceilCol = ROOM, dropCol = new THREE.Color(0x3a2e24).convertSRGBToLinear().multiplyScalar(1.6);
 for (let i = 0; i < N; i++) {
   threadCol.set([ceilCol.r, ceilCol.g, ceilCol.b, dropCol.r, dropCol.g, dropCol.b], i * 6);
 }
-threadGeo.setAttribute('color', new THREE.BufferAttribute(threadCol, 3));
-const threadMat = new THREE.LineBasicMaterial({vertexColors: true, transparent: true, opacity: 0.7, fog: true});
-const threads = new THREE.LineSegments(threadGeo, threadMat);
+const threadColBuf = new THREE.InstancedInterleavedBuffer(threadCol, 6);
+const threadGeo = new THREE.InstancedBufferGeometry();
+// One strip: x is the side (-1, 1), y is the end (0 at the ceiling, 1 at the drop).
+threadGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3));
+threadGeo.setIndex([0, 1, 2, 2, 1, 3]);
+threadGeo.setAttribute('aA', new THREE.InterleavedBufferAttribute(threadBuf, 3, 0));
+threadGeo.setAttribute('aB', new THREE.InterleavedBufferAttribute(threadBuf, 3, 3));
+threadGeo.setAttribute('aColA', new THREE.InterleavedBufferAttribute(threadColBuf, 3, 0));
+threadGeo.setAttribute('aColB', new THREE.InterleavedBufferAttribute(threadColBuf, 3, 3));
+threadGeo.instanceCount = N;
+const threadMat = new THREE.MeshBasicMaterial({vertexColors: true, transparent: true, opacity: 0.7, fog: true, side: THREE.DoubleSide});
+{
+  const res = renderer.getDrawingBufferSize(new THREE.Vector2());
+  threadMat.onBeforeCompile = sh => {
+    sh.uniforms.uRes = {value: res};
+    sh.uniforms.uWidth = {value: K};
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aA, aB, aColA, aColB;\nuniform vec2 uRes;\nuniform float uWidth;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\nvColor = mix(aColA, aColB, position.y);')
+      .replace('#include <project_vertex>', `
+        vec4 mvA = modelViewMatrix * vec4(aA, 1.0), mvB = modelViewMatrix * vec4(aB, 1.0);
+        vec4 cA = projectionMatrix * mvA, cB = projectionMatrix * mvB;
+        vec2 dir = normalize((cB.xy / cB.w - cA.xy / cA.w) * uRes);
+        vec4 mvPosition = position.y < 0.5 ? mvA : mvB;
+        gl_Position = position.y < 0.5 ? cA : cB;
+        gl_Position.xy += vec2(-dir.y, dir.x) * position.x * uWidth / uRes * gl_Position.w;`);
+  };
+}
+const threads = new THREE.Mesh(threadGeo, threadMat);
 threads.frustumCulled = false;
 scene.add(threads);
 
@@ -144,7 +176,7 @@ mirror.position.y = 2 * FLOOR;
 const mDrops = new THREE.InstancedMesh(dropGeo, copper, N);
 mDrops.instanceMatrix = drops.instanceMatrix;
 mDrops.frustumCulled = false;
-const mThreads = new THREE.LineSegments(threadGeo, threadMat);
+const mThreads = new THREE.Mesh(threadGeo, threadMat);
 mThreads.frustumCulled = false;
 mirror.add(mDrops, mThreads);
 scene.add(mirror);
@@ -213,7 +245,7 @@ function layout(t) {
     }
   }
   drops.instanceMatrix.needsUpdate = true;
-  threadGeo.attributes.position.needsUpdate = true;
+  threadBuf.needsUpdate = true;
 }
 
 // ------------------------------------------------------------ the camera

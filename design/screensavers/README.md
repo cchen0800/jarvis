@@ -361,10 +361,12 @@ with sample data, not pictures:
 
 ## Rules that keep the TV fast
 
-The TVs are a Mac Mini (Safari's engine) and a small Windows PC (Edge), both at 1920x1080.
+The TVs are a Mac Mini (Safari's engine) and a small Windows PC (Chrome on Intel UHD 770 graphics, much slower than a Mac). Both screens are 3840x2160, so one unit of the 1920x1080 stage is 2 screen pixels.
 
 - **Move only the scene.** The clock and the cards never animate every frame: a moving blur behind glass cards made the TV lag before.
-- **Draw a shader at half size** (960x540) and let the page scale it up, unless the theme needs sharp detail.
+- **Draw at the TV's own pixels.** A canvas drawn at 960 and stretched four times looked pixelated (Chris, 2026-10-15: "It's too pixelated on the TV screen"). `Frame.gl` sizes a shader to the screen by itself, and gives a slow TV a smaller picture within a second or two. A 2D canvas asks `Frame.pixels(W, H)` how many screen pixels one of its units is, sizes the canvas by it and scales its drawing (the top of `frame.js` has the three lines). A three.js theme passes it to `setPixelRatio`. Small pictures drawn once and stamped many times (dots, stars, tiles) are drawn at that size too, or they come out blurry.
+- **Leave soft layers at their size.** A glow, a blur, haze, or grain built pixel by pixel in JS shows nothing more at 4K and costs the living room PC four to sixteen times the work.
+- **Check it:** `node tools/theme_sharpness.mjs [ID]` prints each canvas's pixels against the screen's, and the frame times; `--webkit` for the bedroom's engine; `--crops DIR --at X,Y ID` puts the committed theme beside the new one. `tools/p3_theme_bench.mjs` times a theme on the living room PC's own graphics (its top comment says how).
 - **Use `Frame.loop`**, never your own `requestAnimationFrame`, so a hidden page stops drawing.
 - **Load nothing from the internet** except Google Fonts and the libraries on cdnjs. No pictures from other sites. The one exception is Live LA (88), whose whole point is two live public pictures.
 - **Keep bright pixels moving.** A still white shape for hours marks the panel.

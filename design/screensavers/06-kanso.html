@@ -94,11 +94,14 @@
   </svg>`;
   const paper = Frame.el('div', 'kn-paper');
   paper.style.backgroundImage = 'url("data:image/svg+xml,' + encodeURIComponent(paperSvg) + '")';
-  // Long fibres laid into the sheet: drawn once into a still canvas.
+  // Long fibres laid into the sheet: drawn once into a still canvas, at the
+  // TV's own pixels (PX per unit, 2 on a 4K TV), in 1920x1080 units.
+  const PX = Frame.pixels(1920, 1080);
   const fib = document.createElement('canvas');
-  fib.width = 1920; fib.height = 1080; fib.className = 'kn-fibres';
+  fib.width = Math.round(1920 * PX); fib.height = Math.round(1080 * PX); fib.className = 'kn-fibres';
   {
     const g = fib.getContext('2d');
+    g.setTransform(PX, 0, 0, PX, 0, 0);
     let fs = 1234567;
     const fr = () => (fs = (fs * 16807) % 2147483647) / 2147483647;
     g.lineCap = 'round';
@@ -176,10 +179,11 @@
   // ---------------------------------------------------------- the brush line
   const W = 1920, H = 320;
   const cv = document.createElement('canvas');
-  cv.width = W; cv.height = H;
+  cv.width = Math.round(W * PX); cv.height = Math.round(H * PX);
   cv.className = 'kn-brush';
   scene.append(cv);
   const ctx = cv.getContext('2d');
+  ctx.setTransform(PX, 0, 0, PX, 0, 0);
 
   // A seeded random number from the clock. The first few draws of this
   // generator barely change between nearby seeds, so they are thrown away.

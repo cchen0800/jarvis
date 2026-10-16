@@ -33,7 +33,7 @@ float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+1.),f.x),f.y);}
 float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return s;}
 vec3 pal(float x,vec3 a,vec3 b,vec3 c,vec3 d){return a+b*cos(6.28318*(c*x+d));}
-float grain(){return (h(gl_FragCoord.xy+fract(t*7.)*91.)-.5)*.07;}
+float grain(){return (h(floor(gl_FragCoord.xy*1080./r.y)+fract(t*7.)*91.)-.5)*.07;}
 vec2 P(){return (v-.5)*vec2(r.x/r.y,1.);}
 void scene(){vec2 p=P();vec2 q=p-vec2(0.,-.62);float L=length(q);vec3 col=vec3(.0);
 for(int i=0;i<9;i++){float fi=float(i);

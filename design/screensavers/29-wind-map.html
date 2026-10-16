@@ -129,11 +129,15 @@ function coastPath(ctx, off = 0) {
 
 // ------------------------------------------------------------ the map (drawn once)
 const map = document.createElement('canvas');
-map.width = W; map.height = H;
 Frame.scene.append(map);
+// Both canvases draw at the TV's own pixels (K per unit, 2 on a 4K TV), in
+// 1920x1080 units.
+const K = Frame.pixels(W, H, map);
+map.width = Math.round(W * K); map.height = Math.round(H * K);
 let relief = null;
 function drawMap() {
   const g = map.getContext('2d');
+  g.setTransform(K, 0, 0, K, 0, 0);
   const sea = g.createRadialGradient(W * .45, H * .7, 50, W * .45, H * .7, W * .8);
   sea.addColorStop(0, '#0b1d2e'); sea.addColorStop(1, '#03080e');
   g.fillStyle = sea; g.fillRect(0, 0, W, H);
@@ -335,9 +339,10 @@ function step(T, dt) {
 
 // ------------------------------------------------------------ drawing
 const cv = document.createElement('canvas');
-cv.width = W; cv.height = H;
+cv.width = Math.round(W * K); cv.height = Math.round(H * K);
 Frame.scene.insertBefore(cv, Frame.scene.querySelector('.wm-place'));
 const ctx = cv.getContext('2d');
+ctx.setTransform(K, 0, 0, K, 0, 0);
 const COLORS = ['226,238,252', '196,232,255', '140,216,255'];
 const LEVELS = 7;
 const dotX = X(-118.44), dotY = Y(34.05);

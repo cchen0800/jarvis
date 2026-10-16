@@ -65,6 +65,12 @@
 const W = 1920, H = 1080;
 const scene = Frame.scene;
 const make = (w, h, cls) => { const c = document.createElement('canvas'); c.width = w; c.height = h; if (cls) c.className = cls; return c; };
+// The paper and the lamp have edges, so they are drawn at the screen's own
+// pixels (K per unit, 2 on a 4K TV) and keep drawing in units. The glow, the
+// core, the halo, the pool and the blurred branch are soft by design and
+// stay at their own size: more pixels would show nothing new.
+const K = Frame.pixels(W, H);
+const sharp = (w, h, cls) => { const c = make(Math.round(w * K), Math.round(h * K), cls); c.getContext('2d').setTransform(K, 0, 0, K, 0, 0); return c; };
 
 // Seeded random, so the room is the same every load.
 let seed = 7;
@@ -180,7 +186,7 @@ scene.append(branch);
 // --------------------------------------------------- the paper and lattice
 // Painted as black with alpha: clear where the washi lets light through,
 // opaque where the wood stands in front of it.
-const paper = make(W, H, 'an-paper');
+const paper = sharp(W, H, 'an-paper');
 {
   const g = paper.getContext('2d');
   // A faint even haze for the paper itself.
@@ -210,10 +216,13 @@ const paper = make(W, H, 'an-paper');
     }
     g.stroke();
   }
-  // Fine grain over everything.
-  const img = g.getImageData(0, 0, W, H), d = img.data;
-  for (let i = 3; i < d.length; i += 4) d[i] = Math.min(255, d[i] + (rnd() * 16 | 0));
-  g.putImageData(img, 0, 0);
+  // Fine grain over everything: one step of black for each unit, laid on
+  // the sheet the way the screen stretched it before, so it stays as soft.
+  const grain = make(W, H), gg = grain.getContext('2d');
+  const img = gg.createImageData(W, H), d = img.data;
+  for (let i = 3; i < d.length; i += 4) d[i] = rnd() * 16 | 0;
+  gg.putImageData(img, 0, 0);
+  g.drawImage(grain, 0, 0, W, H);
 
   // The wood: a top rail, four sliding panels, and a kick plate at the floor.
   const wood = 'rgb(0 0 0 / .9)';
@@ -311,11 +320,11 @@ function lampFrame(g) {
   g.fillStyle = wood;
   g.fillRect(x - 9, y + h + 26, w + 18, 5);
 }
-const lamp = make(LW, LH, 'an-lamp');
+const lamp = sharp(LW, LH, 'an-lamp');
 { const g = lamp.getContext('2d'); lampBody(g, true); }
-const flame = make(LW, LH, 'an-flame');
+const flame = sharp(LW, LH, 'an-flame');
 { const g = flame.getContext('2d'); lampBody(g, false); }
-const wood = make(LW, LH, 'an-lamp');
+const wood = sharp(LW, LH, 'an-lamp');
 { const g = wood.getContext('2d'); lampFrame(g); }
 // Light spilling out around the lamp, and a warm pool on the floor below it.
 const halo = make(320, 320, 'an-halo');

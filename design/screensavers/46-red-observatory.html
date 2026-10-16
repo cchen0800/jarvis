@@ -76,6 +76,8 @@ const vnoise = (x, y) => {
 const fbm = (x, y) => { let s = 0, a = .5; for (let k = 0; k < 5; k++) { s += a * vnoise(x, y); x = x * 2.03 + 17; y = y * 2.03 + 9; a *= .5; } return s; };
 
 // ------------------------------------------------------------ the sky, drawn once
+// The sky stays at one pixel a unit: at 3120 square it already holds more
+// pixels than a whole 4K screen (Frame.pixels caps it at 1).
 const sky = document.createElement('canvas');
 sky.width = sky.height = 2 * R;
 sky.className = 'ro-sky';
@@ -126,8 +128,8 @@ for (let k = 0; k < 90000; k++) {
 }
 
 // 3) The field stars: most of them faint, a few bright with a small glow.
-const sprite = (r, glowA) => {
-  const c = document.createElement('canvas'), s = 32;
+const sprite = (r, glowA, s = 32) => {
+  const c = document.createElement('canvas');
   c.width = c.height = s;
   const x = c.getContext('2d'), gr = x.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
   gr.addColorStop(0, red(255, 1));
@@ -166,9 +168,14 @@ g.drawImage(bright, R - 14, R - 14, 28, 28);
 Frame.scene.append(sky);
 
 // ------------------------------------------------------------ twinkles and meteors
+// Drawn at the screen's own pixels (K per unit, 2 on a 4K TV), in units.
+// Their star pictures are K times bigger too, so a star's core stays sharp.
+const K = Frame.pixels(W, H);
+const twBright = sprite(1, .35, Math.round(32 * K)), twSoft = sprite(.6, .18, Math.round(32 * K));
 const tw = document.createElement('canvas');
-tw.width = W; tw.height = H; tw.className = 'ro-twinkle';
+tw.width = Math.round(W * K); tw.height = Math.round(H * K); tw.className = 'ro-twinkle';
 const tg = tw.getContext('2d');
+tg.setTransform(K, 0, 0, K, 0, 0);
 Frame.scene.append(tw);
 
 // ------------------------------------------------------------ the tree ridge
@@ -245,7 +252,7 @@ function drawTwinkles(t, angle) {
     const a = (.55 + .45 * k) * (.6 + .4 * st.m);
     const sz = 9 + 18 * st.m;
     tg.globalAlpha = a;
-    tg.drawImage(st.m > .55 ? bright : soft, x - sz / 2, y - sz / 2, sz, sz);
+    tg.drawImage(st.m > .55 ? twBright : twSoft, x - sz / 2, y - sz / 2, sz, sz);
   }
   tg.globalAlpha = 1;
   if (meteor) {

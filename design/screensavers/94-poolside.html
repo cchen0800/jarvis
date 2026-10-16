@@ -92,10 +92,12 @@ Picture({
   const K = clamp(Math.min(innerWidth / W, innerHeight / H) * (devicePixelRatio || 1), 1, 2);
 
   // ------------------------------------------------------------ the layers
-  // air: the sky and the city at half size (stars, the aircraft, the lights,
-  // the cars, the lamp). palm: the palm's crown over the sky behind it.
+  // air: the sky and the city in half-size units (stars, the aircraft, the
+  // lights, the cars, the lamp), at the TV's own pixels: AK to a unit, 4 on
+  // a 4K TV. palm: the palm's crown over the sky behind it.
   // pool: the water, redrawn from the picture with its quiver and its light.
-  const air = sheet(HW, HH, 'ps-air'), ax = air.getContext('2d');
+  const AK = Frame.pixels(HW, HH);
+  const air = sheet(HW * AK, HH * AK, 'ps-air'), ax = air.getContext('2d');
   const PALM = {x: 0, y: 200, w: 300, h: 456};
   const palm = sheet(PALM.w * K, PALM.h * K, 'ps-palm'), px = palm.getContext('2d');
   Object.assign(palm.style, {left: PALM.x + 'px', top: PALM.y + 'px', width: PALM.w + 'px', height: PALM.h + 'px'});
@@ -151,6 +153,7 @@ Picture({
   const LAMP = [1337, 739];
 
   function drawAir(t, dt) {
+    ax.setTransform(AK, 0, 0, AK, 0, 0);
     ax.clearRect(0, 0, HW, HH);
     ax.globalCompositeOperation = 'source-over';
     // Windows that go dark for a while.

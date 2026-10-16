@@ -73,12 +73,15 @@
 */
 Frame.fps = 30;
 const W = 1920, H = 1080;
+// Drawn at the TV's own pixels (K per unit, 2 on a 4K TV), in 1920x1080 units.
+const K = Frame.pixels(W, H);
 const cv = document.createElement('canvas');
-cv.width = W; cv.height = H;
+cv.width = Math.round(W * K); cv.height = Math.round(H * K);
 Frame.scene.append(cv);
 const tube = Frame.el('div', 'tube');
 Frame.scene.append(tube);
 const g = cv.getContext('2d');
+g.setTransform(K, 0, 0, K, 0, 0);
 
 const AMBER = '255,176,0', DIM = '122,83,0', RED = '255,74,42';
 

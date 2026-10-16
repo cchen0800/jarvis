@@ -79,7 +79,10 @@ Picture({
   const R = Math.random, rnd = (a, b) => a + (b - a) * R();
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, u) => a + (b - a) * u;
   const world = document.querySelector('.pic-world');
-  let now = 0, gk = 1, first = true;
+  // The drops on the glass are drawn at the TV's own pixels: GK per stage
+  // pixel, 2 on a 4K TV. gk is the size in use (a slow TV lowers it).
+  const GK = Frame.pixels(W, H);
+  let now = 0, gk = GK, first = true;
   function sheet(w, h) {
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
@@ -102,11 +105,11 @@ Picture({
   }
   const onGlass = (x, y) => inPoly(GLASS.outer, x, y) && !GLASS.arches.some(a => inPoly(a, x, y))
     && !GLASS.objects.some(b => inPoly(b, x, y));
-  // The same outline as a picture at half size, to cut each layer to the glass.
-  const mask = sheet(HW, HH);
+  // The same outline as a picture at the drops' size, to cut each layer to the glass.
+  const mask = sheet(W * GK, H * GK);
   {
     const m = mask.getContext('2d'), path = p => { m.beginPath(); p.forEach(([x, y], i) => i ? m.lineTo(x, y) : m.moveTo(x, y)); m.closePath(); };
-    m.scale(.5, .5);
+    m.scale(GK, GK);
     m.fillStyle = '#fff'; path(GLASS.outer); m.fill();
     m.globalCompositeOperation = 'destination-out';
     for (const a of GLASS.arches) { path(a); m.fill(); }
@@ -117,10 +120,15 @@ Picture({
   while (spots.length < 900) { const x = rnd(0, W), y = rnd(0, 1000); if (onGlass(x, y)) spots.push([x, y]); }
 
   // ------------------------------------------------------------ the layers
-  // far: the air outside (haze, rain, the city's lights, aircraft, lightning),
-  // at half size. glass: the drops, at full size. glow: the light the
-  // screens and the lamp throw into the room, at half size, added as light.
-  const far = sheet(HW, HH), glass = sheet(W, H), glow = sheet(HW, HH);
+  // far: the air outside (haze, rain, the city's lights, aircraft, lightning).
+  // It is drawn in half-size units, FK pixels to a unit: 2 on a 4K TV, the
+  // stage's own pixels. Not 4: it clears, blurs and cuts the whole canvas
+  // every frame, and the living room TV's graphics are slow.
+  // glass: the drops, at the TV's own pixels. glow: the light the screens
+  // and the lamp throw into the room, at half size, added as light. It is
+  // soft, so a sharper glow would look the same.
+  const FK = Math.min(2, Frame.pixels(HW, HH));
+  const far = sheet(HW * FK, HH * FK), glass = sheet(W * gk, H * gk), glow = sheet(HW, HH);
   far.className = 'cr-far'; glass.className = 'cr-glass'; glow.className = 'cr-glow';
   const fx = far.getContext('2d'), gx = glass.getContext('2d'), lx = glow.getContext('2d');
 
@@ -321,7 +329,7 @@ Picture({
       small.getContext('2d').drawImage(img, 0, 0, 240, 135);
       const b = blurred.getContext('2d');
       b.drawImage(small, 0, 0, HW, HH);
-      b.globalCompositeOperation = 'destination-in'; b.drawImage(mask, 0, 0);
+      b.globalCompositeOperation = 'destination-in'; b.drawImage(mask, 0, 0, HW, HH);
     };
     if (img.complete && img.naturalWidth) make(); else img.addEventListener('load', make, {once: true});
   }
@@ -337,12 +345,13 @@ Picture({
   let flashAt = -99, flashNext = 6;
 
   function drawFar(t, dt) {
+    fx.setTransform(FK, 0, 0, FK, 0, 0);
     fx.globalCompositeOperation = 'source-over';
     fx.globalAlpha = 1;
     fx.clearRect(0, 0, HW, HH);
     wet += (wetGoal - wet) * Math.min(1, dt * .3);
     if (wet > .02) {
-      fx.globalAlpha = wet * .55; fx.drawImage(blurred, 0, 0);
+      fx.globalAlpha = wet * .55; fx.drawImage(blurred, 0, 0, HW, HH);
       // Where a drop ran, the glass is clear and the city sharp again.
       fx.globalCompositeOperation = 'destination-out'; fx.lineCap = 'round'; fx.lineJoin = 'round';
       for (const tr of trails) {
@@ -415,7 +424,7 @@ Picture({
     if (fl > .01) { fx.globalAlpha = fl * .45; fx.fillStyle = 'rgb(200,214,255)'; fx.fillRect(0, 0, HW, HH); }
     fx.globalAlpha = 1;
     fx.globalCompositeOperation = 'destination-in';
-    fx.drawImage(mask, 0, 0);
+    fx.drawImage(mask, 0, 0, HW, HH);
     fx.globalCompositeOperation = 'source-over';
   }
   const flashOf = t => { const u = t - flashAt; return u < 0 ? 0 : Math.exp(-u * 10) * .8 + (u > .16 ? Math.exp(-(u - .16) * 7) * .6 : 0); };
@@ -742,7 +751,7 @@ Picture({
     }
     if (t > glowAt) { glowAt = t + .1; drawGlow(t); }
     // A slow TV draws the drops at a lower size.
-    if (dt > 1 / 22) { if ((slowFor += dt) > 6 && gk > .6) { gk -= .2; glass.width = W * gk; glass.height = H * gk; slowFor = 0; } }
+    if (dt > 1 / 22) { if ((slowFor += dt) > 6 && gk > .6) { gk = Math.max(.6, gk - .2 * GK); glass.width = W * gk; glass.height = H * gk; slowFor = 0; } }
     else slowFor = Math.max(0, slowFor - dt * .5);
   });
 })();

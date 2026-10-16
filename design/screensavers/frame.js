@@ -21,7 +21,27 @@
                        t=8 seconds, then freezes (for screenshots)
     Frame.fps          set to 30 to halve the cost of a heavy scene
     Frame.gl(canvas, fragmentSource)   a full-screen WebGL shader with
-                       uniforms u_time, u_res; returns {draw(t), gl, prog}
+                       uniforms u_time, u_res; returns {draw(t), gl, prog}.
+                       It draws at the screen's own pixels, whatever size
+                       the theme gave the canvas: a TV is 3840 wide, and a
+                       picture drawn at 960 and stretched four times looked
+                       pixelated (Chris, 2026-10-15). It draws its first
+                       second at the theme's size, to learn the screen's
+                       pace; a TV whose graphics cannot keep that pace gets
+                       a smaller picture within a second or two, and keeps
+                       that size for the theme.
+                       {sharp: false} keeps the canvas at the theme's size.
+    Frame.pixels(w, h, el)   how many screen pixels one unit of a picture
+                       w by h units is, drawn over el (the whole stage when
+                       left out): 2 for a 1920 wide picture on a 4K TV, 4
+                       for a 960 one. A 2D theme sizes its canvas by it and
+                       draws in its own units:
+                         const k = Frame.pixels(W, H, c);
+                         c.width = W * k; c.height = H * k;
+                         ctx.setTransform(k, 0, 0, k, 0, 0);
+                       (again after anything that resets the transform). A
+                       three.js theme passes it to renderer.setPixelRatio.
+                       Never below 1, never above 4, never more than 4K.
     Frame.data         the weather, music, lights and headline: sample
                        data alone, the room's real data on a TV
     Frame.onData(fn)   runs fn(data, changed) when any of it changes;
@@ -210,7 +230,8 @@
     if (now - lastAt >= minGap) {
       const dt = lastAt ? Math.min(.1, (now - lastAt) / 1000) : 1 / 60;
       lastAt = now;
-      const t = (now - t0) / 1000;
+      // The first frame's time stamp can come a hair before t0.
+      const t = Math.max(0, (now - t0) / 1000);
       for (const fn of loops) fn(t, dt);
       if (still !== null && t >= still) { running = false; document.documentElement.dataset.still = 'done'; return; }
     }
@@ -227,8 +248,95 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) start(); tellRun(); });
 
   // ------------------------------------------------------------ WebGL
+  // ------------------------------------------------------------ sharpness
+  // A canvas drawn at the screen's own pixels: its size on the screen times
+  // the pixel ratio, never above 4K, times `quality`.
+  //
+  // First it draws for a second at the theme's own small size and measures
+  // how often frames come. That is the pace of this screen and browser: 60
+  // a second on most, 30 on a TV set to 30 Hz or a laptop whose screen
+  // sleeps. Frames are "late" only against that pace, never against a fixed
+  // 60, or a 30 Hz screen would shrink every picture for nothing.
+  //
+  // Then it grows to full size, and frames are judged twice a second. The
+  // living room PC's graphics draw a heavy shader at 4K at 6 frames a
+  // second, so when frames come late each side shrinks by the square root
+  // of how late they are (the cost goes with the pixels), straight to a
+  // size the graphics can carry. The size that was too slow is a ceiling:
+  // after 20 seconds of frames on time the picture grows back a tenth,
+  // never past it. The settled size is kept per theme in the browser, so
+  // the next showing grows straight to it. Never below the theme's own
+  // size. The size in use is on <html data-res>, for a look from outside.
+  const MAX_PIXELS = 3840 * 2160;
+  function sharpener(canvas, key) {
+    const own = {w: canvas.width, h: canvas.height};
+    const store = 'frame-sharp:' + (document.documentElement.dataset.theme || location.pathname) + ':' + key;
+    let want = 1;
+    try { const q = Number(localStorage.getItem(store)); if (q > 0 && q <= 1) want = q; } catch {}
+    let ceiling = want, quality = 0, pace = 0, probeAt = 0, probe = [];
+    const keep = () => { try { localStorage.setItem(store, ceiling.toFixed(3)); } catch {} };
+    let ema = 0, last = 0, calmAt = 0, judgedAt = 0, goodSince = 0, rect = null, rectAt = 0;
+    return function fit() {
+      const now = performance.now();
+      // Back from a pause, or just resized: the first frames say nothing.
+      if (last && now - last > 1000) { calmAt = now + 800; if (!pace) { probe = []; probeAt = now; } }
+      if (!probeAt) probeAt = now;
+      if (!pace) {
+        // The measuring second, at the theme's own size.
+        if (last && now - probeAt > 300) probe.push(now - last);
+        if (now - probeAt > 1300 && probe.length >= 10) {
+          probe.sort((x, y) => x - y);
+          pace = probe[probe.length >> 1];
+          quality = want; calmAt = now + 600;
+        }
+      } else if (last && now > calmAt) {
+        const target = Math.max(1000 / Frame.fps, pace);
+        const gap = now - last;
+        ema = ema ? ema * .85 + gap * .15 : gap;
+        if (now - judgedAt > 500) {
+          judgedAt = now;
+          if (ema > target * 1.3) {
+            const fits = quality * Math.sqrt(target / ema);
+            ceiling = Math.min(ceiling, fits);
+            quality = Math.min(quality * .9, Math.max(quality * .5, fits * .9));
+            goodSince = 0; ema = 0; calmAt = now + 600; keep();
+          } else if (ema < target * 1.08) {
+            if (!goodSince) goodSince = now;
+            else if (quality < ceiling && now - goodSince > 20000) {
+              quality = Math.min(ceiling, quality * 1.1); goodSince = now; calmAt = now + 600;
+            }
+          } else goodSince = 0;
+        }
+      }
+      last = now;
+      if (!rect || now - rectAt > 500) { rect = canvas.getBoundingClientRect(); rectAt = now; }
+      const dpr = window.devicePixelRatio || 1;
+      let w = rect.width * dpr, h = rect.height * dpr;
+      if (!(w > 0 && h > 0)) return;
+      const cap = Math.min(1, Math.sqrt(MAX_PIXELS / (w * h)));
+      const floor = Math.min(1, Math.max(own.w / (w * cap), own.h / (h * cap)));
+      quality = Math.max(quality, floor);
+      w = Math.round(w * cap * quality); h = Math.round(h * cap * quality);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w; canvas.height = h;
+        document.documentElement.dataset.res = w + 'x' + h;
+      }
+    };
+  }
+
+  function pixels(w, h, el) {
+    const dpr = window.devicePixelRatio || 1;
+    let r = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    if (!r || !(r.width > 0)) r = stage.getBoundingClientRect();
+    const k = r.width > 0 ? r.width * dpr / w : 1;
+    return Math.max(1, Math.min(k, 4, Math.sqrt(MAX_PIXELS / (w * (h || w * 9 / 16)))));
+  }
+
+  let glCount = 0;
   function gl(canvas, fragment, opts = {}) {
-    const g = canvas.getContext('webgl', {antialias: false, alpha: false, preserveDrawingBuffer: still !== null, ...opts});
+    const {sharp = true, ...attrs} = opts;
+    const fit = sharp && still === null ? sharpener(canvas, glCount++) : null;
+    const g = canvas.getContext('webgl', {antialias: false, alpha: false, preserveDrawingBuffer: still !== null, ...attrs});
     if (!g) throw new Error('WebGL is not available');
     const compile = (type, src) => {
       const s = g.createShader(type);
@@ -293,7 +401,9 @@
     }
     function edge(want) {
       const W = canvas.width, H = canvas.height, mode = window.Frame?.edgeMode || 'edge';
-      const B = mode === 'glow' ? 8 : Math.max(8, Math.round(H * EDGE_BOX));
+      // The square is a share of the picture's height, at most EDGE_MAX
+      // pixels: at 4K a share would be a read of 2 MB a frame.
+      const B = mode === 'glow' ? 8 : Math.min(EDGE_MAX, Math.max(8, Math.round(H * EDGE_BOX)));
       const where = places(want, mode, W, H, B), n = where.reduce((a, r) => a + r.length, 0);
       const cols = Math.max(1, Math.min(n, Math.floor(2048 / B))), rows = Math.ceil(n / cols);
       const key = [W, H, B, cols, rows].join();
@@ -343,6 +453,7 @@
     return {
       gl: g, prog,
       draw(t) {
+        if (fit) fit();
         g.viewport(0, 0, canvas.width, canvas.height);
         g.uniform1f(uT, t);
         g.uniform2f(uR, canvas.width, canvas.height);
@@ -357,6 +468,7 @@
   // The strip's pieces the screensaver asked for, or null (see the top).
   let edgeWant = null, edgeEase = {at: 0, c: []};
   const EDGE_BOX = .08;    // the square read at each piece, as a share of the picture's height
+  const EDGE_MAX = 48;     // and never more pixels across than this
 
   // Inside the picker, the arrow keys still reach the picker.
   const framed = window.parent !== window;
@@ -618,6 +730,7 @@
     face(clock, text) { ownFace = clock ? {clock, text: text || clock} : null; typeSoon(); },
     sky,
     gl,
+    pixels,
     el,
   };
 })();

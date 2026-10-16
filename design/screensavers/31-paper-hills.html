@@ -265,16 +265,23 @@ for (let i = 0; i < 3; i++) {
 
 const tex = div('ph-tex');
 {
-  const cv = document.createElement('canvas'); cv.width = 960; cv.height = 540; tex.append(cv);
+  // The grain stays 960x540 cells, stretched soft as before. The canvas and
+  // the fibres are drawn at the TV's own pixels (K per unit, 4 on a 4K TV).
+  const cv = document.createElement('canvas'); tex.append(cv);
+  const K = Frame.pixels(960, 540, cv);
+  cv.width = Math.round(960 * K); cv.height = Math.round(540 * K);
   const g = cv.getContext('2d');
-  const img = g.createImageData(960, 540);
+  const grain = document.createElement('canvas'); grain.width = 960; grain.height = 540;
+  const img = grain.getContext('2d').createImageData(960, 540);
   for (let i = 0; i < img.data.length; i += 4) {
     const v = rnd();
     const light = v > .5;
     img.data[i] = img.data[i + 1] = img.data[i + 2] = light ? 255 : 40;
     img.data[i + 3] = Math.abs(v - .5) * 28;
   }
-  g.putImageData(img, 0, 0);
+  grain.getContext('2d').putImageData(img, 0, 0);
+  g.setTransform(K, 0, 0, K, 0, 0);
+  g.drawImage(grain, 0, 0, 960, 540);
   // Fibres: short pale strands, as in handmade paper.
   for (let i = 0; i < 1600; i++) {
     const x = rnd() * 960, y = rnd() * 540, a = rnd() * 6.283, l = 4 + rnd() * 14;

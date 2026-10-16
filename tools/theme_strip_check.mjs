@@ -85,7 +85,7 @@ for (const id of ids) {
     // the theme's own mode (Frame.edgeMode): the edge, the middle, or the
     // brightest place on the way in.
     const mode = f.contentWindow.Frame.edgeMode || 'edge';
-    const W = canvas.width, H = canvas.height, B = mode === 'glow' ? 8 : Math.max(8, Math.round(H * .08));
+    const W = canvas.width, H = canvas.height, B = mode === 'glow' ? 8 : Math.min(48, Math.max(8, Math.round(H * .08)));
     const c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
     const x2 = c2.getContext('2d'); x2.drawImage(canvas, 0, 0);
     const px = x2.getImageData(0, 0, W, H).data;

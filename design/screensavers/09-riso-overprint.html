@@ -57,10 +57,15 @@
 // pure function of time, so ?at=N shows the print N seconds in.
 const W = 1920, H = 1080, MS = 4;                 // the masks are a quarter size
 const at = Number(new URLSearchParams(location.search).get('at') || 0);
+// The page and the dot screens are drawn at the TV's own pixels (K per unit,
+// 2 on a 4K TV), in 1920x1080 units. The masks, the paper (a soft gradient)
+// and the grain (a soft noise made pixel by pixel) keep their sizes.
+const K = Frame.pixels(W, H);
 const view = document.createElement('canvas');
-view.width = W; view.height = H;
+view.width = Math.round(W * K); view.height = Math.round(H * K);
 Frame.scene.append(view);
 const ctx = view.getContext('2d');
+ctx.setTransform(K, 0, 0, K, 0, 0);
 Frame.fps = 30;
 
 const INKS = [
@@ -69,8 +74,9 @@ const INKS = [
 ];
 for (const ink of INKS) {
   ink.layer = document.createElement('canvas');
-  ink.layer.width = W; ink.layer.height = H;
+  ink.layer.width = Math.round(W * K); ink.layer.height = Math.round(H * K);
   ink.lctx = ink.layer.getContext('2d');
+  ink.lctx.setTransform(K, 0, 0, K, 0, 0);
   ink.mask = document.createElement('canvas');
   ink.mask.width = W / MS; ink.mask.height = H / MS;
   ink.mctx = ink.mask.getContext('2d', {willReadFrequently: true});
@@ -224,15 +230,15 @@ Frame.loop(t => {
   if (frameNo++ % 4) return;
   render(T);
   ctx.globalCompositeOperation = 'source-over';
-  ctx.drawImage(paper, 0, 0);
+  ctx.drawImage(paper, 0, 0, W, H);
   ctx.globalCompositeOperation = 'multiply';
   // the two drums sit a few pixels out of register, and the gap drifts
   const dx = 5.5 + 2.5 * Math.sin(T * .031), dy = 3.5 + 2.5 * Math.sin(T * .023 + 1);
   // riso ink is see-through, so pink under teal reads blue-violet, not navy
   ctx.globalAlpha = .9;
-  ctx.drawImage(INKS[0].layer, 0, 0);
+  ctx.drawImage(INKS[0].layer, 0, 0, W, H);
   ctx.globalAlpha = .76;
-  ctx.drawImage(INKS[1].layer, dx, dy);
+  ctx.drawImage(INKS[1].layer, dx, dy, W, H);
   ctx.globalAlpha = 1;
   ctx.drawImage(grain, 0, 0, W, H);
   ctx.globalCompositeOperation = 'source-over';

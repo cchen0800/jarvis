@@ -64,10 +64,13 @@
 // only the dots whose brightness step changed get drawn again.
 Frame.fps = 30;
 const W = 1920, H = 1080, P = 18;
+// Drawn at the TV's own pixels (K per unit, 2 on a 4K TV), in 1920x1080 units.
+const K = Frame.pixels(W, H), SP = Math.round(P * K);
 const cv = document.createElement('canvas');
-cv.width = W; cv.height = H;
+cv.width = Math.round(W * K); cv.height = Math.round(H * K);
 Frame.scene.append(cv);
 const g = cv.getContext('2d', {alpha: false});
+g.setTransform(K, 0, 0, K, 0, 0);
 g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
 
 // One small picture per brightness step. Brighter dots are a little bigger.
@@ -78,8 +81,9 @@ for (let i = 0; i < STEPS; i++) {
   const k = i / (STEPS - 1);
   for (const [list, hi] of [[grey, [242, 242, 242]], [red, [255, 60, 66]]]) {
     const c = document.createElement('canvas');
-    c.width = c.height = P;
+    c.width = c.height = SP;
     const x = c.getContext('2d');
+    x.scale(SP / P, SP / P);
     const base = list === red ? [215, 25, 33] : [42, 42, 42];
     const col = list === red ? mix(base, hi, k) : mix(base, hi, Math.pow(k, 1.1));
     x.fillStyle = `rgb(${col})`;
@@ -217,7 +221,7 @@ Frame.loop(t => {
     if (step === shown[i]) continue;
     shown[i] = step;
     g.fillRect(x - P / 2, y - P / 2, P, P);
-    g.drawImage(step >= 100 ? red[step - 100] : grey[step], x - P / 2, y - P / 2);
+    g.drawImage(step >= 100 ? red[step - 100] : grey[step], x - P / 2, y - P / 2, P, P);
   }
 });
 

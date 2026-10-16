@@ -211,8 +211,12 @@
     // ---------------------------------------------------------- the picture
     const world = el('div', 'pic-world'), still = el('img', 'pic-img');
     still.alt = ''; still.src = cfg.image;
-    const fx = el('canvas', 'pic-fx'); fx.width = CW; fx.height = CH;
+    const fx = el('canvas', 'pic-fx');
     world.append(still, fx);
+    // The weather keeps its half-size units, drawn at the TV's own pixels
+    // (K screen pixels a unit, 4 on a 4K TV), so rain and glints are crisp.
+    const K = Frame.pixels(CW, CH, fx);
+    fx.width = Math.round(CW * K); fx.height = Math.round(CH * K);
     const focus = cfg.focus || [.5, .5];
     world.style.transformOrigin = focus[0] * 100 + '% ' + focus[1] * 100 + '%';
     Frame.scene.append(world, el('div', 'pic-homeshade'));
@@ -262,6 +266,7 @@
     // in the sunbeam, under a clear sky, while the picture is still (a video
     // brings its own).
     const g = fx.getContext('2d');
+    g.setTransform(K, 0, 0, K, 0, 0);
     const box = r => [r[0] * CW, r[1] * CH, (r[2] - r[0]) * CW, (r[3] - r[1]) * CH];
     const outside = (cfg.outside || []).map(box), water = (cfg.water || []).map(box), air = cfg.air ? box(cfg.air) : null;
     let mask = null;

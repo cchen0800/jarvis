@@ -70,10 +70,14 @@
   // ---------------------------------------------------------- the picture
   const pic = el('img', 'fp-pic'), cv = el('canvas', 'fp-gl'), life = el('canvas', 'fp-life');
   pic.alt = ''; pic.src = 'pictures/flower-plain.jpg';
-  life.width = 1920; life.height = 540; life.style.height = '540px';   // the birds: the sky only
+  life.style.height = '540px';                                          // the birds: the sky only
   life.style.inset = '0 0 auto 0';
   Frame.scene.append(pic, cv, life);
+  // The birds are drawn at the TV's own pixels (LK per stage pixel, 2 on a 4K TV).
+  const LK = Frame.pixels(1920, 540, life);
+  life.width = Math.round(1920 * LK); life.height = Math.round(540 * LK);
   const lc = life.getContext('2d');
+  lc.setTransform(LK, 0, 0, LK, 0, 0);
 
   // The shader reads the picture and moves the flowers. Every place is in
   // the page's 1920 x 1080 pixels; the horizon is at 421.5.

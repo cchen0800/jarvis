@@ -92,7 +92,8 @@ const mast = el('div', 'ev-mast', ...'THE EVENING'.split('').map(ch => el('span'
 const issue = el('div', 'ev-issue');
 const cv = document.createElement('canvas');
 cv.className = 'ev-pic';
-cv.width = 1152; cv.height = 470;
+const W = 1152, H = 470;
+cv.width = W; cv.height = H;
 const cap = el('div', 'ev-cap', 'Cover: the shape of tonight, printed live');
 const mk = (label, text) => el('div', 'ev-line', el('small', '', label), el('span', '', text));
 const lines = el('div', 'ev-lines',
@@ -122,7 +123,11 @@ Frame.onMinute(now => {
 });
 
 // ------------------------------------------------------------ the picture
+// Drawn at the TV's own pixels (K per unit, 2 on a 4K TV), in 1152x470 units.
+const K = Frame.pixels(W, H, cv);
+cv.width = Math.round(W * K); cv.height = Math.round(H * K);
 const g = cv.getContext('2d');
+g.setTransform(K, 0, 0, K, 0, 0);
 const PAIRS = [
   ['#ff5b3a', '#1b2a6b'],
   ['#2fa36b', '#3a1840'],
@@ -160,7 +165,6 @@ const blobs = [
   {ax: .86, ay: .74, rx: .1, ry: .18, sx: .022, sy: .02, p: 3, r: .2, w: .65},
   {ax: .52, ay: .4, rx: .22, ry: .2, sx: .017, sy: .021, p: 5, r: .2, w: -.32},
 ];
-const W = cv.width, H = cv.height;
 // Density of the picture at x, y in 0..1: dark where the blobs gather.
 let live = [];
 function density(x, y) {
@@ -190,8 +194,9 @@ function screen(angle, pitch, color, radiusOf) {
 let frameNo = 0;
 Frame.loop(t => {
   if (frameNo++ % 3) return;
-  // Which duotone pair, with a 10 second blend every 4 minutes.
-  const span = 240, k = Math.floor(t / span), into = t - k * span;
+  // Which duotone pair, with a 10 second blend every 4 minutes. The first
+  // frame's t can be a hair below 0, and pair -1 does not exist.
+  const span = 240, k = Math.floor(Math.max(0, t) / span), into = t - k * span;
   const blend = Math.min(1, Math.max(0, (into - (span - 10)) / 10));
   const ease = blend * blend * (3 - 2 * blend);
   const A = mixHue(hex(PAIRS[k % 2][0]), hex(PAIRS[(k + 1) % 2][0]), ease);

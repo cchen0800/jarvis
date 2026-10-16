@@ -52,9 +52,12 @@
 Frame.fps = 30;
 const W = 1920, H = 1080;
 const cv = document.createElement('canvas');
-cv.width = W; cv.height = H;
 Frame.scene.append(cv);
+// Drawn at the TV's own pixels (K per unit, 2 on a 4K TV), in 1920x1080 units.
+const K = Frame.pixels(W, H, cv);
+cv.width = Math.round(W * K); cv.height = Math.round(H * K);
 const g = cv.getContext('2d');
+g.setTransform(K, 0, 0, K, 0, 0);
 const AT = Number(new URLSearchParams(location.search).get('at') || 0);
 
 // The plot sits in the right two thirds, above the cards.

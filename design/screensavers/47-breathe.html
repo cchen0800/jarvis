@@ -71,11 +71,18 @@ scene.append(room);
 // orb stays clean. The orb is 300 px across the layer (radius R) at rest
 // scale and 500 px at full breath.
 const SIZE = 800, R = 300;
-function layer(paint) {
+// The three layers with an edge (rose, peach and the glass rim) are drawn at
+// the screen's own pixels at full breath, where a layer shows at 5/6 of its
+// size: KO pixels a unit, 1.67 on a 4K TV. The halo, the core and the
+// blurred rings are soft glows and stay at one pixel a unit.
+const KO = Math.max(1, Frame.pixels(1920, 1080) * 500 / (2 * R));
+function layer(paint, k = 1) {
   const c = document.createElement('canvas');
-  c.width = c.height = SIZE;
+  c.width = c.height = Math.round(SIZE * k);
   c.className = 'br-layer';
-  paint(c.getContext('2d'));
+  const g = c.getContext('2d');
+  g.setTransform(k, 0, 0, k, 0, 0);
+  paint(g, k);
   scene.append(c);
   return c;
 }
@@ -104,20 +111,20 @@ const rose = layer(g => inside(g, () => {
   blob(g, 400, 400, R, [[0, 'rgb(150 64 84 / .28)'], [1, 'rgb(178 78 98 / .5)']]);
   blob(g, 330, 350, 300, [[0, 'rgb(226 120 130 / .72)'], [.6, 'rgb(206 106 118 / .3)'], [1, 'rgb(199 102 116 / 0)']]);
   blob(g, 500, 290, 170, [[0, 'rgb(232 150 160 / .32)'], [1, 'rgb(232 150 160 / 0)']]);
-}));
+}), KO);
 // Peach, weighted the other way and turning the other way.
 const peach = layer(g => inside(g, () => {
   blob(g, 470, 460, 260, [[0, 'rgb(250 178 124 / .74)'], [.6, 'rgb(244 156 112 / .24)'], [1, 'rgb(240 150 110 / 0)']]);
   blob(g, 300, 500, 150, [[0, 'rgb(250 190 140 / .28)'], [1, 'rgb(250 190 140 / 0)']]);
-}));
+}), KO);
 // The pale gold core, which brightens a little on the way in.
 const core = layer(g => blob(g, 400, 410, 190, [[0, 'rgb(255 232 190 / .78)'], [.4, 'rgb(255 216 170 / .34)'], [1, 'rgb(255 214 166 / 0)']]));
 // The glass: darker toward the middle, a bright thin rim, and a soft
 // highlight up and to the left. It never turns, so the light stays put.
-const glass = layer(g => {
+const glass = layer((g, k) => {
   inside(g, () => {
     blob(g, 400, 400, R, [[0, 'rgb(40 14 24 / .18)'], [.7, 'rgb(40 14 24 / 0)'], [.86, 'rgb(255 200 180 / .06)'], [.97, 'rgb(255 214 196 / .24)'], [1, 'rgb(255 224 206 / .34)']]);
-    g.filter = 'blur(18px)';
+    g.filter = `blur(${18 * k}px)`;
     g.fillStyle = 'rgb(255 236 220 / .14)';
     g.beginPath(); g.ellipse(310, 270, 92, 50, -.6, 0, Math.PI * 2); g.fill();
     g.filter = 'none';
@@ -125,7 +132,7 @@ const glass = layer(g => {
   g.strokeStyle = 'rgb(255 224 206 / .42)';
   g.lineWidth = 1.5;
   g.beginPath(); g.arc(400, 400, R - 1.5, 0, Math.PI * 2); g.stroke();
-});
+}, KO);
 
 // ---------------------------------------------------------------- the grain
 // A tile of very soft grain, drawn once, sliding 1 px a second so the dark

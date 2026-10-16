@@ -47,6 +47,10 @@
 // paper is full, then the painting fades away and a new one starts.
 const W = 1920, H = 1080;
 const TAU = Math.PI * 2;
+// The painting is drawn at the TV's own pixels (K per unit, 2 on a 4K TV),
+// in 1920x1080 units. The grain stays at 960x540: it is a soft paper
+// texture made pixel by pixel, and finer grain would be a different paper.
+const K = Frame.pixels(W, H);
 
 // Four palettes. Each colour has a weight: the first colours show up most.
 const PALETTES = [
@@ -117,9 +121,10 @@ function Painting(seed, paletteIndex) {
   const rand = rng(seed), noise = makeNoise(rand);
   const pal = PALETTES[paletteIndex % PALETTES.length];
   const canvas = document.createElement('canvas');
-  canvas.width = W; canvas.height = H;
+  canvas.width = Math.round(W * K); canvas.height = Math.round(H * K);
   Frame.scene.insertBefore(canvas, grain);
   const ctx = canvas.getContext('2d');
+  ctx.setTransform(K, 0, 0, K, 0, 0);
 
   // The flow field: a gently turning angle on a grid, stored as a direction.
   const fdx = new Float32Array(FW * FH), fdy = new Float32Array(FW * FH);

@@ -130,7 +130,10 @@ for (let i = 0; i < CAND; i++) {
 // ------------------------------------------------------------ the scene
 // The canvas is opaque: additive glow on a see-through canvas turns black.
 const renderer = new THREE.WebGLRenderer({antialias: true, alpha: false, preserveDrawingBuffer: Frame.still !== null});
-renderer.setPixelRatio(1);
+// Drawn at the TV's own pixels: K canvas pixels for each unit of the 1920x1080
+// picture. Every point size below is in units, so it is K times in pixels.
+const K = Frame.pixels(W, H, renderer.domElement);
+renderer.setPixelRatio(K);
 renderer.setSize(W, H, false);
 Frame.scene.append(renderer.domElement);
 const scene = new THREE.Scene();
@@ -162,13 +165,13 @@ globe.add(new THREE.Mesh(new THREE.SphereGeometry(.992, 64, 48), new THREE.MeshB
 
 const pointVert = `
 attribute float size; attribute vec3 color; varying vec3 vC; varying float vF;
-uniform float uTime;
+uniform float uTime, uK;
 void main(){
   vec4 mv=modelViewMatrix*vec4(position,1.);
   vec3 nrm=normalize(normalMatrix*position);
   vF=clamp(nrm.z*1.3+.15,0.,1.);             // dots face the camera, the limb dims
   vC=color;
-  gl_PointSize=size*(.55+.45*vF);
+  gl_PointSize=size*(.55+.45*vF)*uK;
   gl_Position=projectionMatrix*mv;
 }`;
 const pointFrag = `
@@ -182,7 +185,7 @@ const dotsGeo = new THREE.BufferGeometry();
 dotsGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
 dotsGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
 dotsGeo.setAttribute('size', new THREE.Float32BufferAttribute(siz, 1));
-const dotsMat = new THREE.ShaderMaterial({vertexShader: pointVert, fragmentShader: pointFrag, uniforms: {uTime: {value: 0}},
+const dotsMat = new THREE.ShaderMaterial({vertexShader: pointVert, fragmentShader: pointFrag, uniforms: {uTime: {value: 0}, uK: {value: K}},
   blending: THREE.AdditiveBlending, transparent: true, depthWrite: false});
 globe.add(new THREE.Points(dotsGeo, dotsMat));
 
@@ -196,7 +199,7 @@ globe.add(new THREE.Points(dotsGeo, dotsMat));
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
   g.setAttribute('size', new THREE.Float32BufferAttribute(s, 1));
-  const mat = new THREE.ShaderMaterial({vertexShader: pointVert, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+  const mat = new THREE.ShaderMaterial({vertexShader: pointVert, uniforms: {uK: {value: K}}, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
     fragmentShader: `varying vec3 vC; varying float vF; void main(){float d=length(gl_PointCoord-.5);
       gl_FragColor=vec4(vC*exp(-d*d*22.)*vF,1.);}`});
   globe.add(new THREE.Points(g, mat));
@@ -241,9 +244,9 @@ world.add(orbit);
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
   g.setAttribute('size', new THREE.Float32BufferAttribute(s, 1));
-  const mat = new THREE.ShaderMaterial({blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
-    vertexShader: `attribute float size; attribute vec3 color; varying vec3 vC; void main(){vC=color;
-      gl_PointSize=size; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  const mat = new THREE.ShaderMaterial({uniforms: {uK: {value: K}}, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+    vertexShader: `attribute float size; attribute vec3 color; uniform float uK; varying vec3 vC; void main(){vC=color;
+      gl_PointSize=size*uK; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader: `varying vec3 vC; void main(){float d=length(gl_PointCoord-.5); gl_FragColor=vec4(vC*smoothstep(.5,.2,d),1.);}`});
   orbit.add(new THREE.Points(g, mat));
 }
@@ -263,9 +266,9 @@ orbit.add(sat);
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
   g.setAttribute('size', new THREE.Float32BufferAttribute(s, 1));
-  const mat = new THREE.ShaderMaterial({blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
-    vertexShader: `attribute float size; attribute vec3 color; varying vec3 vC; void main(){vC=color;
-      gl_PointSize=size; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  const mat = new THREE.ShaderMaterial({uniforms: {uK: {value: K}}, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+    vertexShader: `attribute float size; attribute vec3 color; uniform float uK; varying vec3 vC; void main(){vC=color;
+      gl_PointSize=size*uK; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader: `varying vec3 vC; void main(){float d=length(gl_PointCoord-.5); gl_FragColor=vec4(vC*smoothstep(.5,.1,d),1.);}`});
   var starfield = new THREE.Points(g, mat);
   scene.add(starfield);

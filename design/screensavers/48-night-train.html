@@ -71,6 +71,9 @@
 // row of station lamps about every 6 minutes. The whole view rises and falls
 // 2 px on a 3 second rhythm, like a carriage on old rails.
 const W = 1920, H = 1080, TILE = 2048;
+// Every canvas is drawn at the screen's own pixels (K per unit, 2 on a 4K
+// TV) and keeps drawing in units.
+const K = Frame.pixels(W, H);
 const hash = (n, k = 0) => { const s = Math.sin(n * 127.1 + k * 311.7) * 43758.5453; return s - Math.floor(s); };
 const vnoise = x => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return hash(i, 9) * (1 - u) + hash(i + 1, 9) * u; };
 const fbm = (x, k = 0) => { let s = 0, a = .5; for (let o = 0; o < 5; o++) { s += a * vnoise(x + k * 31.7); x *= 2.03; a *= .5; } return s; };
@@ -84,9 +87,10 @@ Frame.scene.append(world);
 
 // A few faint stars in the sky, drawn once.
 {
-  const c = document.createElement('canvas'); c.width = W; c.height = 700;
+  const c = document.createElement('canvas'); c.width = Math.round(W * K); c.height = Math.round(700 * K);
   c.style.top = '0'; c.style.width = W + 'px'; c.style.height = '700px';
   const g = c.getContext('2d');
+  g.setTransform(K, 0, 0, K, 0, 0);
   for (let i = 0; i < 260; i++) {
     const x = hash(i, 1) * W, y = Math.pow(hash(i, 2), 1.4) * 620, a = .12 + .4 * Math.pow(hash(i, 3), 3);
     g.fillStyle = `rgba(195,210,235,${a})`;
@@ -100,10 +104,12 @@ Frame.scene.append(world);
 function layer(top, height, speed, start, draw) {
   const cs = [0, 1].map(() => {
     const c = document.createElement('canvas');
-    c.width = TILE; c.height = height;
+    c.width = Math.round(TILE * K); c.height = Math.round(height * K);
     c.style.top = top + 'px'; c.style.width = TILE + 'px'; c.style.height = height + 'px';
     world.append(c);
-    return {c, g: c.getContext('2d'), k: null};
+    const g = c.getContext('2d');
+    g.setTransform(K, 0, 0, K, 0, 0);
+    return {c, g, k: null};
   });
   return t => {
     const ox = start + t * speed;
@@ -278,10 +284,14 @@ const near = layer(520, 568, 70, 0, (g, x0) => {
 });
 
 // ------------------------------------------------------------ 5. falling snow, half size
+// The flakes move in half size units (960 by 540), drawn at the screen's own
+// pixels: KS per unit, 4 on a 4K TV.
+const KS = Frame.pixels(960, 540);
 const snowC = document.createElement('canvas');
-snowC.width = 960; snowC.height = 540; snowC.className = 'nt-snow';
+snowC.width = Math.round(960 * KS); snowC.height = Math.round(540 * KS); snowC.className = 'nt-snow';
 world.append(snowC);
 const sg = snowC.getContext('2d');
+sg.setTransform(KS, 0, 0, KS, 0, 0);
 const flakes = Array.from({length: 400}, (_, i) => {
   const z = Math.pow(hash(i, 31), 1.5);    // 0 far, 1 near
   return {x: hash(i, 32) * 980, y: hash(i, 33) * 560, z, vx: -(18 + 90 * z), vy: 14 + 26 * z, r: .5 + 1.5 * z, a: .16 + .4 * z, ph: hash(i, 34) * 6.28};
