@@ -308,6 +308,26 @@ class TheStripWearsTheScreenTests(_Theme):
         self.assertEqual(seen, [("http://192.168.1.51:18140/api/standby/strip-off", "POST", "a" * 64, 2.0)])
         self.assertEqual(gate.lampble(b"{}", path="/api/actions")[0], 404, "the door opens on its two paths only")
 
+    def test_a_lamp_bulb_the_pc_cannot_reach_goes_back_to_its_look(self) -> None:
+        """A theme never feeds a lamp bulb live colours (jagged); his own
+        show still does, as before."""
+        lights.set_light("all", room=LIVING, on=True, brightness=40, color="warm")
+        lights.clear_claims()
+        themelights.follow(LIVING, True, "51-dusk-train", screen_strip=True)
+        run = wallshow._runs[LIVING]
+        deadline = time.time() + 3
+        while "Left lamp top" not in run.saved and time.time() < deadline:
+            time.sleep(0.02)
+        back = []
+        with mock.patch.object(wallshow, "_back", side_effect=lambda name, look: back.append(name)):
+            run._feed("Left lamp top")
+            deadline = time.time() + 2
+            while not back and time.time() < deadline:
+                time.sleep(0.02)
+        self.assertNotIn("Left lamp top", [m["name"] for m in run.live])
+        self.assertNotIn("Left lamp top", run.followers, "no live feed")
+        self.assertEqual(back, ["Left lamp top"])
+
     def test_without_the_pc_the_living_room_strip_plays_the_row(self) -> None:
         lights.set_light("all", room=LIVING, on=True, brightness=40, color="warm")
         lights.clear_claims()

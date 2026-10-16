@@ -1116,6 +1116,21 @@ class _Run:
         """The living room PC could not give this bulb its program. It is
         fed over Matter instead, the way every lamp bulb was before."""
         self.programmed.discard(name)
+        if self.name.startswith(THEME_PREFIX):
+            # A screensaver's show is not one he asked for, so it never feeds
+            # a lamp bulb live colours: fed that way a bulb moves in steps he
+            # called jagged. The bulb goes back to how it looked instead.
+            with self.mutex:
+                member = next((m for m in self.live if m["name"] == name), None)
+                if member is None:
+                    return
+                self.live.remove(member)
+                look = self.saved.pop(name, None)
+                _remember(self.room, self.saved)
+            self.yielded.add(name)
+            if look and not self.halt.is_set():
+                threading.Thread(target=_back, args=(name, look), daemon=True, name="wallshow-back").start()
+            return
         with self.mutex:
             member = next((m for m in self.live if m["name"] == name and m.get("matter")), None)
         if member is None or self.halt.is_set() or name in self.followers:
@@ -1495,8 +1510,8 @@ class _Run:
                 self._conduct(now)
                 with self.mutex:
                     live = list(self.live)
-                if not live:
-                    break
+                if not live and not (self.left_out and self.name.startswith(THEME_PREFIX)):
+                    break       # a theme whose strip the PC drives plays on with no light of its own
                 sim: dict = {}
                 bulb_due = now >= bulb_at
                 if bulb_due:
