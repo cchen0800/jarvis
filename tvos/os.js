@@ -645,6 +645,28 @@
     standbySaidAt=Date.now();
     const view=standbyOn?saver?.where?.()?.scene:null,under=saver?.under||null;saidView=view;
     api('/standby/state',{on:standbyOn,...(view?{view}:{}),...(under?{under}:{})}).catch(()=>{});
+    feedStrip();
+  }
+  // The strip behind the TV wears the theme's own picture while the
+  // screensaver shows it (homectl/themelights.py, tvos/standby.js `edge`).
+  // The Mini answers take:false when no theme's show plays (a dark room, a
+  // show Chris started): the page stops and asks again a little later.
+  let stripLayout=null,stripBusy=false,stripRestAt=0,stripAgain=0;
+  async function feedStrip() {
+    if(!saver?.edge) return;
+    const view=standbyOn?saver.where?.()?.scene:null;
+    if(!view || !/^\d\d-/.test(view) || Date.now()<stripRestAt) {saver.edge(null);return;}
+    if(!stripLayout) {try {stripLayout=await api('/strip/layout');} catch {return;}}
+    saver.edge(stripLayout);
+  }
+  function stripRest() {
+    stripRestAt=Date.now()+5000;saver?.edge(null);
+    clearTimeout(stripAgain);stripAgain=setTimeout(feedStrip,5100);
+  }
+  function stripFrame(strips) {
+    if(stripBusy || !standbyOn) return;
+    stripBusy=true;
+    api('/standby/strip',{strips}).then(r=>{if(r.take===false) stripRest();}).catch(stripRest).finally(()=>{stripBusy=false;});
   }
   // The launcher rests (sinks back and dims, then holds still) while an app
   // covers it, and comes forward when the app is gone. The screensaver has
@@ -856,7 +878,7 @@
       parts:$$('#tv-ampm,.mn-top .date,#tv-now'),whole:$('#screen-home')}:{};
     // Theme 78 draws the saved island; the screensaver reads it only while
     // that theme is on (tvos/standby.js islandFeed).
-    saver=window.JarvisStandby?.mount({onWake:activity,home:homeParts,islandRead:()=>api('/island/tv'),onToggleLight(name) {
+    saver=window.JarvisStandby?.mount({onWake:activity,home:homeParts,islandRead:()=>api('/island/tv'),onEdge:stripFrame,onToggleLight(name) {
       const l=lights.find(x=>x.name===name);if(l) setLight({name,on:!l.on});
     },onUnder(id) {
       // A theme under the page: the page goes see-through where the

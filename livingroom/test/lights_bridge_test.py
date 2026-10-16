@@ -320,3 +320,30 @@ def subprocess_jpeg():
         out = Path(folder) / "a.jpg"
         subprocess.run(["sips", "-s", "format", "jpeg", str(raw), "--out", str(out)], capture_output=True, check=True)
         return out.read_bytes()
+
+
+class ScreensaverReport(unittest.TestCase):
+    """The P3 says what its screensaver shows (homectl/themelights.py)."""
+
+    def test_the_report_passes_with_nothing_else(self):
+        seen = []
+        def call(path, body):
+            seen.append((path, body))
+            return {"ok": True, "following": "51-grain-sun", "strip": True}
+        got = bridge.handle({"action": "standby", "on": True, "view": "51-grain-sun", "strip": True}, call)
+        self.assertEqual(got, {"ok": True, "following": "51-grain-sun", "strip": True})
+        self.assertEqual(seen, [("/tvos/api/standby/living", {"on": True, "view": "51-grain-sun", "strip": True})])
+
+    def test_a_report_cannot_carry_anything_else(self):
+        for body in ({"action": "standby"}, {"action": "standby", "on": "yes"},
+                     {"action": "standby", "on": True, "view": "../x"},
+                     {"action": "standby", "on": True, "strip": 1},
+                     {"action": "standby", "on": True, "room": "bedroom"},
+                     {"action": "standby", "on": True, "color": "ff0000"}):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                bridge.validate(body)
+
+    def test_a_strange_answer_is_not_passed_on(self):
+        got = bridge.handle({"action": "standby", "on": True, "view": None},
+                            lambda path, body: {"ok": True, "following": "<script>", "strip": "yes"})
+        self.assertEqual(got, {"ok": True, "following": None, "strip": True})

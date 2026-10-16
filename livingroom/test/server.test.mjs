@@ -301,3 +301,18 @@ test('a P3 that cannot read the page keeps Enter and does not claim OK in a feed
   assert.ok(!status.features.includes('feed'));
   assert.deepEqual(await press('enter'),['enter']);
 });
+
+test('The TV page says what its screensaver shows, and sends the strip its picture',async t=> {
+  const seen=[];
+  const themeStrip={report:async body=> {seen.push(['report',body]);return {ok:true,strip:null};},frame:body=> {seen.push(['frame',body]);return {ok:true,take:false};}};
+  const app=createApp({browser:{status:async()=>({connected:true})},themeStrip});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  t.after(()=> {app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;
+  const post=(path,body,cookie='')=>fetch(base+path,{method:'POST',headers:{Origin:base,'Content-Type':'application/json','X-Jarvis-Remote':'1',Cookie:cookie},body:JSON.stringify(body)});
+  assert.equal((await post('/api/standby/state',{on:true,view:'51-grain-sun'})).status,401,'paired pages only');
+  const cookie=(await post('/api/pair',{pin:app.pairing.pin})).headers.get('set-cookie').split(';')[0];
+  assert.deepEqual(await (await post('/api/standby/state',{on:true,view:'51-grain-sun'},cookie)).json(),{ok:true,strip:null});
+  assert.deepEqual(await (await post('/api/standby/strip',{strips:{a:'ffffff'}},cookie)).json(),{ok:true,take:false});
+  assert.deepEqual(seen,[['report',{on:true,view:'51-grain-sun'}],['frame',{strips:{a:'ffffff'}}]]);
+  assert.equal((await post('/api/standby/strip-off',{},cookie)).status,403,'only the Mini takes the strip back');
+});

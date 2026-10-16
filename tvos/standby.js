@@ -917,9 +917,26 @@
     // layout's own grammar goes on.
     const LAYOUT=/^(auto(:\d{1,2})?|(glass|poster|serif|fine|block),(rise|fade|wipe|zoom|type)(,(tl|tc|tr|ml|mc|mr|bl|bc|br|off)){5})$/;
     const layoutOf=id=>{const l=data.layouts?.[id];return typeof l==='string' && LAYOUT.test(l)?l:'';};
+    // ------------------------------------------------ the strip's picture
+    // The room asks (api.edge) for the theme's own picture at each piece of
+    // the strip behind the TV, while the screensaver shows it. A theme drawn
+    // with Frame.gl sends the colours after each frame (frame.js, `edge`).
+    // They go to the room `lag` late: the TV spends that long on a picture
+    // before it lights it, and a strip shows its colour at once.
+    let edgeAsk=null,edgeLag=400,edgeQueue=[];
+    const edgeNow=()=>edgeAsk && shown && !paused && frame && isTheme(scene)?edgeAsk:null;
+    function edgeIn(got) {
+      if(!edgeNow()) {edgeQueue=[];return;}
+      const now=performance.now();
+      edgeQueue.push({at:now,got});
+      let out=null;
+      while(edgeQueue.length && now-edgeQueue[0].at>=edgeLag) out=edgeQueue.shift();
+      if(edgeQueue.length>120) edgeQueue.splice(0,edgeQueue.length-120);
+      if(out) try {opts.onEdge?.(out.got);} catch {}
+    }
     function postTheme() {
       const isle=frame?.dataset.id===ISLAND_THEME && island?{island}:{};
-      frame?.contentWindow?.postMessage({room:room(),bare:root.classList.contains('bare'),home:!shown,run:!paused,layout:layoutOf(frame.dataset.id),keys:true,...isle},location.origin);
+      frame?.contentWindow?.postMessage({room:room(),bare:root.classList.contains('bare'),home:!shown,run:!paused,layout:layoutOf(frame.dataset.id),keys:true,edge:edgeNow(),...isle},location.origin);
     }
     const islandRead=islandFeed({read:opts.islandRead,post(m) {island=m;postTheme();}});
     const feedIsland=()=>islandRead.theme(frame && !paused?frame.dataset.id:null);
@@ -932,6 +949,7 @@
     let themeKeys='',themeKeysAt=0;
     addEventListener('message',e=>{
       if(!frame || e.source!==frame.contentWindow || !e.data || typeof e.data!=='object') return;
+      if(e.data.edge && typeof e.data.edge==='object' && !Array.isArray(e.data.edge)) {edgeIn(e.data.edge);return;}
       if(typeof e.data.keys==='string') {themeKeys=shown && ['up','all'].includes(e.data.keys)?e.data.keys:'';themeKeysAt=Date.now();}
       if(e.data.type && typeof e.data.type==='object') {frameType=e.data.type;wear(frameType);}
       if(!shown) return;
@@ -954,6 +972,7 @@
       if(frame?.dataset.id===id) return;
       closeTheme();
       themeKeys='';
+      edgeQueue=[];
       frame=el('iframe');frame.dataset.id=id;frame.tabIndex=-1;
       frame.setAttribute('aria-hidden','true');frame.setAttribute('scrolling','no');
       frame.addEventListener('load',postTheme);
@@ -1287,6 +1306,18 @@
         paused=Boolean(on);root.classList.toggle('paused',paused);feedIsland();postTheme();runScene();
       },
       get under() {return underNow();},
+      // The strip behind the TV wears the theme's picture: {strips: [{name,
+      // points}], lead_s} from the room's layout, or null to stop. Only
+      // while the screensaver shows a theme; the colours go to opts.onEdge.
+      edge(layout) {
+        const strips=(layout?.strips||[]).filter(x=>x && x.live!==false && typeof x.name==='string' && Array.isArray(x.points) && x.points.length)
+          .slice(0,4).map(x=>({name:x.name,points:x.points.slice(0,80)}));
+        const next=strips.length?strips:null;
+        if(JSON.stringify(next)===JSON.stringify(edgeAsk)) return;
+        edgeAsk=next;edgeQueue=[];
+        edgeLag=Math.round(1000*Math.max(0,Math.min(1.5,-(Number.isFinite(layout?.lead_s)?layout.lead_s:-0.4))));
+        postTheme();
+      },
       // The type the theme under the page wears, as frame.js said it.
       get type() {return frameType;},
       // Left and right change the scene and keep it; up and down hide or

@@ -222,6 +222,63 @@ export class LightSyncLauncher {
   url(mode) { return this.base + '/' + (MODES.includes(mode) ? '?mode=' + mode : ''); }
 }
 
+// ------------------------------------------------- the screensaver's strip
+/** The strip wears the screensaver's own picture while it shows a theme
+ * (homectl/themelights.py). The TV page reports what its screensaver shows;
+ * that goes to the Mini through the lights bridge ("standby"), and the Mini
+ * says whether the room follows the theme. While it does, the page's frames
+ * (the theme's picture at each piece of the strip, tvos/standby.js `edge`)
+ * go to the light sync helper above, which streams them to the strip. The
+ * bridge is a new SSH login each time, so it is asked when the screensaver
+ * changes and once a minute; the page may report more often than that. */
+export class ThemeStrip {
+  constructor({ lights, launcher, fetcher = fetch, clock = Date.now, askEveryMs = 60000, keepMs = 150000, waitMs = 6000 }) {
+    Object.assign(this, { lights, launcher, fetcher, clock, askEveryMs, keepMs, waitMs });
+    this.key = ''; this.askedAt = -Infinity; this.asking = null; this.feed = null; this.sending = false; this.layout = null;
+  }
+  async report(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => !['on', 'view'].includes(k))
+      || typeof body.on !== 'boolean' || !(body.view == null || (typeof body.view === 'string' && /^[a-z0-9-]{1,60}$/.test(body.view))))
+      throw Object.assign(new Error('Invalid screensaver report.'), { status: 400 });
+    const on = body.on, view = on ? body.view ?? null : null, key = JSON.stringify([on, view]), now = this.clock();
+    if (key !== this.key) this.feed = null;
+    if (key !== this.key || now - this.askedAt >= this.askEveryMs) {
+      this.key = key; this.askedAt = now;
+      this.asking = this.ask(key, on, view).catch(() => {});
+    }
+    await Promise.race([this.asking, new Promise(ok => setTimeout(ok, this.waitMs).unref?.())]);
+    const feed = this.live();
+    return { ok: true, strip: feed && feed.view === view ? feed.layout : null };
+  }
+  async ask(key, on, view) {
+    const r = await this.lights.request({ action: 'standby', on, view, strip: Boolean(this.launcher) });
+    if (key !== this.key) return;
+    if (!r?.ok || !on || !view || r.following !== view || !r.strip || !this.launcher) { this.feed = null; return; }
+    await this.launcher.ensure();
+    if (!this.layout) {
+      const got = await (await this.fetcher(this.launcher.base + '/api/strip/layout', { signal: AbortSignal.timeout(2000) })).json();
+      const strip = got?.strips?.find(s => s && s.live !== false && typeof s.name === 'string' && Array.isArray(s.points));
+      if (!strip) return;
+      this.layout = { strips: [{ name: strip.name, points: strip.points, live: true }], lead_s: Number.isFinite(got.lead_s) ? got.lead_s : -0.4 };
+    }
+    if (key === this.key) this.feed = { view, layout: this.layout, at: this.clock() };
+  }
+  live() { return this.feed && this.clock() - this.feed.at <= this.keepMs ? this.feed : null; }
+  /** The Mini took the strip back: stop now, and ask again at the next report. */
+  drop() { this.feed = null; this.askedAt = -Infinity; return { ok: true }; }
+  /** One frame from the page. take false: the room is not following, stop. */
+  frame(body) {
+    const feed = this.live(), name = feed?.layout.strips[0].name, hex = body?.strips?.[name];
+    if (!feed || typeof hex !== 'string' || !/^(?:[0-9a-fA-F]{6}){1,80}$/.test(hex)) return { ok: true, take: false };
+    if (this.sending) return { ok: true, take: true };
+    this.sending = true;
+    this.fetcher(this.launcher.base + '/api/strip/frame', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ strips: { [name]: hex } }), signal: AbortSignal.timeout(1000) })
+      .catch(() => {}).finally(() => { this.sending = false; });
+    return { ok: true, take: true };
+  }
+}
+
 /** {"ip": "..."} beside the folders, so a press can start the helper with no arguments. */
 function configIp() {
   try { const ip = JSON.parse(readFileSync(join(ROOT, '..', 'lightsync.json'), 'utf8')).ip; return typeof ip === 'string' ? ip : undefined; }

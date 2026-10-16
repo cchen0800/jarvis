@@ -941,6 +941,36 @@ is what the six bulbs wear, kept by name (`homectl/lampthemes.py`).
 - **The TV reads them with the room.** The Mini's helper sends the themes in
   the same answer as the lights, so the menu opens no second link.
 
+## The room wears the screensaver
+
+Chris, 2026-10-15, about the thirteen gradient and shape screensavers (51 to
+63): "yes build 1 and 2". While one of them is on a TV:
+
+- **The lamps play the screensaver's colours.** Each of these screensavers
+  names five colours (`lights` in `design/screensavers/themes.js`). The lamps
+  play them as a show, top bulb to bottom, from a program inside each bulb,
+  like any show (`homectl/themelights.py`). They do not follow the picture
+  frame by frame: fed live colours, a bulb moves in steps he called jagged.
+- **The strip behind the TV copies the picture.** The screensaver draws its
+  picture once more in small squares at the edge, next to each piece of the
+  strip, and sends those colours 30 times a second (`edge` in
+  `design/screensavers/frame.js`). They arrive 0.4 seconds late on purpose:
+  the TV takes that long to show a picture. Light pill lends the pill itself
+  (its edges are black), and Laser fan the brightest beam on the way in from
+  each edge, as in the preview he picked from.
+- **Bedroom:** the TV page sends the colours to the Mini, and the show puts
+  them on the strip (`wallshow.screen_frame`), gliding over a second.
+- **Living room:** the PC there says what its screensaver shows through the
+  lights bridge (action `standby`), once on a change and once a minute. While
+  the Mini says the room follows, the PC streams the strip itself through its
+  light sync helper, and the Mini's show leaves the strip out.
+- **When it does nothing:** no light in the room is on (the lamps' plug does
+  not count), a show he started is playing, or he set a light by hand in the
+  last 15 minutes. The room goes back to how it was when the screensaver goes.
+- **Check it without a room:** `node tools/theme_strip_check.mjs` (add
+  `--webkit` for the bedroom's engine) compares the colours each screensaver
+  sends with the pixels it drew.
+
 ## The phone's Lights tab is one screen
 
 He called the tab "way too crowded" (2026-10-11) and picked layout A from

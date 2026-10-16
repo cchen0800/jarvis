@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createLightSync, framePacket, LightSyncLauncher, parseColours, razer, roomLayout, startPacket, Sync } from '../lightsync.mjs';
+import { createLightSync, framePacket, LightSyncLauncher, parseColours, razer, roomLayout, startPacket, Sync, ThemeStrip } from '../lightsync.mjs';
 import { fileURLToPath } from 'node:url';
 
 const LAYOUT = fileURLToPath(new URL('../../data/strips.json', import.meta.url));
@@ -92,4 +92,92 @@ test('a press starts the helper when it is not running, and only then', async ()
   const dead = new LightSyncLauncher({ script: '/x', spawner: () => ({ unref() {} }), fetcher: async () => { throw new Error('down'); }, waitMs: 300 });
   await assert.rejects(dead.ensure(), /did not start/);
   assert.equal(LightSyncLauncher.find('/nowhere'), null, 'no helper, no button');
+});
+
+// ------------------------------------------- the screensaver's strip (ThemeStrip)
+function themeStrip({ answer = { ok: true, following: '51-grain-sun', strip: true }, launcher = true } = {}) {
+  const asked = [], sent = [];
+  let now = 1000;
+  const lights = { request: async body => { asked.push(body); return typeof answer === 'function' ? answer(body) : answer; } };
+  const helper = launcher ? { base: 'http://127.0.0.1:18142', ensure: async () => { sent.push('ensure'); } } : null;
+  const fetcher = async (url, opts = {}) => {
+    if (url.endsWith('/api/strip/layout')) return { json: async () => roomLayout(LAYOUT, '192.168.1.195') };
+    sent.push(JSON.parse(opts.body));
+    return { json: async () => ({ ok: true }) };
+  };
+  const strip = new ThemeStrip({ lights, launcher: helper, fetcher, clock: () => now, waitMs: 50 });
+  return { strip, asked, sent, tick: ms => { now += ms; } };
+}
+const fifteen = '102030'.repeat(15);
+
+test('the screensaver report reaches the Mini, and the strip follows only when the room does', async () => {
+  const { strip, asked, sent } = themeStrip();
+  const got = await strip.report({ on: true, view: '51-grain-sun' });
+  assert.deepEqual(asked, [{ action: 'standby', on: true, view: '51-grain-sun', strip: true }]);
+  assert.equal(got.strip.strips[0].name, STRIP);
+  assert.equal(got.strip.strips[0].points.length, 15);
+  assert.ok(got.strip.lead_s < 0);
+  assert.deepEqual(strip.frame({ strips: { [STRIP]: fifteen } }), { ok: true, take: true });
+  await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(sent, ['ensure', { strips: { [STRIP]: fifteen } }]);
+});
+
+test('the Mini is asked on a change and once a minute, not at every report', async () => {
+  const { strip, asked, tick } = themeStrip();
+  await strip.report({ on: true, view: '51-grain-sun' });
+  tick(5000); await strip.report({ on: true, view: '51-grain-sun' });
+  assert.equal(asked.length, 1);
+  tick(60000); await strip.report({ on: true, view: '51-grain-sun' });
+  assert.equal(asked.length, 2);
+  await strip.report({ on: true, view: '52-aura' });
+  assert.equal(asked.length, 3);
+});
+
+test('a room that does not follow the theme gets no frames on its strip', async () => {
+  const { strip, sent } = themeStrip({ answer: { ok: true, following: null, strip: false } });
+  const got = await strip.report({ on: true, view: '51-grain-sun' });
+  assert.equal(got.strip, null);
+  assert.deepEqual(strip.frame({ strips: { [STRIP]: fifteen } }), { ok: true, take: false });
+  assert.deepEqual(sent, []);
+});
+
+test('the screensaver going away stops the strip at once', async () => {
+  const { strip } = themeStrip({ answer: body => ({ ok: true, following: body.on ? body.view : null, strip: body.on }) });
+  await strip.report({ on: true, view: '51-grain-sun' });
+  assert.equal(strip.frame({ strips: { [STRIP]: fifteen } }).take, true);
+  const got = await strip.report({ on: false, view: null });
+  assert.equal(got.strip, null);
+  assert.equal(strip.frame({ strips: { [STRIP]: fifteen } }).take, false);
+});
+
+test('a Mini that stops answering lets the strip go after a while', async () => {
+  const { strip, tick } = themeStrip();
+  await strip.report({ on: true, view: '51-grain-sun' });
+  tick(151000);
+  assert.equal(strip.frame({ strips: { [STRIP]: fifteen } }).take, false);
+});
+
+test('a P3 with no light sync helper asks for no strip', async () => {
+  const { strip, asked } = themeStrip({ launcher: false });
+  const got = await strip.report({ on: true, view: '51-grain-sun' });
+  assert.equal(asked[0].strip, false);
+  assert.equal(got.strip, null);
+});
+
+test('a report or a frame carries nothing else', async () => {
+  const { strip } = themeStrip();
+  for (const body of [null, {}, { on: 'yes' }, { on: true, view: '../x' }, { on: true, view: 'x', room: 'bedroom' }])
+    await assert.rejects(strip.report(body));
+  await strip.report({ on: true, view: '51-grain-sun' });
+  assert.equal(strip.frame({ strips: { [STRIP]: 'not colours' } }).take, false);
+  assert.equal(strip.frame({ strips: { other: fifteen } }).take, false);
+});
+
+test('the Mini taking the strip back stops it at once, and the next report asks again', async () => {
+  const { strip, asked, tick } = themeStrip();
+  await strip.report({ on: true, view: '51-grain-sun' });
+  assert.deepEqual(strip.drop(), { ok: true });
+  assert.equal(strip.frame({ strips: { [STRIP]: fifteen } }).take, false);
+  tick(5000); await strip.report({ on: true, view: '51-grain-sun' });
+  assert.equal(asked.length, 2, 'asked again at once, not a minute later');
 });

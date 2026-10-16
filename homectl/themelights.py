@@ -22,8 +22,22 @@ How it runs:
   ends it.
 - Whether a theme may take the lights at all is may_take().
 
-The living room PC does not tell the Mini what its screensaver shows yet, so
-the living room does not follow a theme. That needs a step on the PC.
+The strip behind the TV wears the screen itself (Chris, 2026-10-15, "yes
+build 1 and 2": the strip copies the moving picture, the lamps loop the
+theme's colours). The screensaver reads its own picture where each piece of
+the strip sits (design/screensavers/frame.js, `edge`):
+
+- Bedroom: the TV page sends those colours to the Mini (`POST
+  /tvos/api/standby/strip`), and the theme's show puts them on the strip in
+  place of its own (wallshow.screen_frame).
+- Living room: the PC there says what its screensaver shows through the
+  lights bridge (livingroom/bridge/lights_bridge.py, action "standby"). It
+  drives the strip itself, from its own screen, through its light sync
+  helper, so the theme's show leaves the strip out (`screen_strip`). Its
+  lamps play the theme's row as programs inside the bulbs, as any show.
+
+The lamps never follow the picture frame by frame: a bulb fed live colours
+changes in steps Chris called jagged (design/LAMPS.md).
 """
 from __future__ import annotations
 
@@ -32,7 +46,7 @@ import re
 import threading
 import time
 
-from . import config, lights, wallshow
+from . import config, lights, strip, wallshow
 
 THEMES_FILE = config.APP_DIR / "design" / "screensavers" / "themes.js"
 THEME_ID = re.compile(r"^\d\d-[a-z0-9-]{1,56}$")
@@ -96,13 +110,30 @@ def may_take(playing: str | None, lit: int, since_hand_s: float) -> bool:
     return since_hand_s >= HAND_GRACE_S
 
 
-def follow(room: str, on: bool, view: str | None) -> dict:
-    """The TV said what its screensaver shows. Put the room in step."""
+def follow(room: str, on: bool, view: str | None, screen_strip: bool = False) -> dict:
+    """The TV said what its screensaver shows. Put the room in step.
+    `screen_strip`: the TV drives the room's strip from its own screen, so a
+    show started here leaves the strip out."""
     with _following:
-        return _follow(room, on, view)
+        return _follow(room, on, view, screen_strip)
 
 
-def _follow(room: str, on: bool, view: str | None) -> dict:
+def lit(room: str) -> int:
+    """How many of the room's lights are on. The lamps' plug is not a light:
+    it stays on so the bulbs stay on the Wi-Fi (lights.feeds_lamps)."""
+    plugs = {d["name"] for d in lights.inventory(room=room) if lights.feeds_lamps(d)}
+    return sum(1 for light in lights.snapshot(room=room)
+               if light.get("on") and light.get("name") not in plugs)
+
+
+def strips(room: str) -> list[str]:
+    """The strips behind the room's TV (data/strips.json)."""
+    return [name for name, lay in strip.layouts().items()
+            if isinstance(lay, dict) and lay.get("room")
+            and config.resolve_room(lay["room"]) == config.resolve_room(room)]
+
+
+def _follow(room: str, on: bool, view: str | None, screen_strip: bool = False) -> dict:
     playing = wallshow.playing(room)
     ours = bool(playing and playing.startswith(wallshow.THEME_PREFIX))
     row = palette(view) if on else None
@@ -114,13 +145,13 @@ def _follow(room: str, on: bool, view: str | None) -> dict:
     if playing == name:
         wallshow.extend(room, name, KEEP_S)
         return {"ok": True, "following": view}
-    lit = sum(1 for light in lights.snapshot(room=room) if light.get("on"))
     since = time.time() - float(config.read_state().get("last_manual_at") or 0.0)
-    if not may_take(playing, lit, since):
+    if not may_take(playing, lit(room), since):
         if ours:
             wallshow.stop(room)     # the theme that played may not go on as another
         return {"ok": True, "following": None}
     label = (themes().get(view) or {}).get("name") or view
     wallshow.theme_show(view, label, row)
-    wallshow.start(name, room=room, minutes=KEEP_S / 60)
+    wallshow.start(name, room=room, minutes=KEEP_S / 60,
+                   leave_out=strips(room) if screen_strip else ())
     return {"ok": True, "following": view}

@@ -40,6 +40,10 @@ FX_MAX_BODY = 2 * 1024 * 1024
 # The lamp bulbs' Bluetooth senders (homectl/lampble.py). The phone never
 # posts here: a show on this machine writes each bulb's lines.
 LAMPBLE_PATH = "/api/lampble"
+# The living room strip wears the screensaver while a theme plays: the P3
+# streams it. When the Mini's show takes the strip back (he started a show of
+# his own, or the theme's show ended), it tells the P3 to stop at once.
+STRIP_OFF_PATH = "/api/standby/strip-off"
 
 
 def remote_path(path: str, method: str) -> str | None:
@@ -109,15 +113,17 @@ class Gateway:
             return 503, b'{"error":"Living-room P3 is offline. Start Jarvis on its Windows desktop."}', "application/json", None
 
 
-    def lampble(self, body: bytes, timeout: float = 3.0) -> tuple[int, bytes]:
+    def lampble(self, body: bytes, timeout: float = 3.0, path: str = LAMPBLE_PATH) -> tuple[int, bytes]:
         """Lines for the lamp bulbs' senders on the P3, and what they have
         printed. Answers (status, body); 503 when the P3 is off. The wait
         is short: a show must never stand still for a P3 that is away."""
         if len(body) > MAX_BODY:
             return 413, b'{"error":"Request too large."}'
+        if path not in (LAMPBLE_PATH, STRIP_OFF_PATH):
+            return 404, b'{"error":"No such living-room control."}'
         headers = {"X-Jarvis-Gateway": self.key, "Accept": "*/*", "Origin": self.target,
                    "Content-Type": "application/json", "X-Jarvis-Remote": "1"}
-        request = urllib.request.Request(self.target + LAMPBLE_PATH, data=body, method="POST", headers=headers)
+        request = urllib.request.Request(self.target + path, data=body, method="POST", headers=headers)
         try:
             try:
                 response = self.opener(request, timeout=timeout)
@@ -129,6 +135,11 @@ class Gateway:
                 return response.code, response.read(MAX_RESPONSE + 1)[:MAX_RESPONSE]
         except Exception:
             return 503, b'{"error":"the P3 is off or not answering"}'
+
+    def strip_off(self) -> int:
+        """The P3 stops streaming the strip from its screensaver. The answer's
+        status: 404 is an older P3 that never streams it."""
+        return self.lampble(b"{}", timeout=2.0, path=STRIP_OFF_PATH)[0]
 
     def fx_stop(self) -> tuple[int, bytes]:
         """Stop whatever effect the living room TV is playing (server.py

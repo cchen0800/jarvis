@@ -74,6 +74,7 @@ import threading
 import time
 
 from . import cloud, config, devmode, express, lampble, lampprog, lamps, lan, lights, matter, strip
+from .livingroom_gateway import Gateway
 
 TICK_S = lampprog.TICK_S  # a strip frame at each tick of a lamp bulb's engine: 37 a second
 BULB_S = 0.1            # a bulb on the local network takes a colour this often: 10 a second
@@ -83,6 +84,12 @@ CHECK_S = 0.2           # how often the show looks at "did he set a light by han
 # in from black, so a tap first made the room go dark.
 FADE_IN_S = 1.5
 CROSS_S = 2.0           # one show fades into the next
+# A theme's show and the picture on the screen (homectl/themelights.py). While
+# the TV's screensaver shows a theme, the TV page reads its own picture at the
+# place of each piece of the strip and sends those colours here (screen_frame).
+# The strip then wears the screen, and the lamps beside it the theme's row.
+SCREEN_FRESH_S = 0.5    # a screen frame older than this is the page gone quiet
+SCREEN_FADE_S = 1.0     # the strip glides from the show's colours to the screen's, and back
 CLOUD_EACH_S = 8.0      # one cloud light gets a new colour at most this often
 CLOUD_GAP_S = 1.5       # and all the cloud lights together, one call per this
 CLOUD_FLOOR = 1500      # cloud calls left today below which a show spends no more
@@ -844,10 +851,13 @@ def recover() -> dict:
 class _Run:
     """One show in one room, on its own thread."""
 
-    def __init__(self, room: str, name: str, seconds: float) -> None:
+    def __init__(self, room: str, name: str, seconds: float, leave_out=()) -> None:
         self.room, self.name = room, name
         self.fn, self.was = SHOWS[name]["fn"], None
-        self.cast = cast(room)
+        # `leave_out` names lights another sender drives while this show
+        # plays: the living room PC streams the strip from its screen.
+        self.left_out = set(leave_out)
+        self.cast = [m for m in cast(room) if m["name"] not in self.left_out]
         self.live = list(self.cast)
         self.fake = devmode.faking("lights")
         self.halt = threading.Event()
@@ -874,6 +884,8 @@ class _Run:
         self.taken: set[str] = set()            # the lights read and started: the slow ones join late
         self.taking: threading.Thread | None = None     # the thread that reads and starts the slow ones
         self.froms: dict[str, RGB] = {}         # what each light wore, where the show comes in from
+        self.screen: dict[str, tuple[float, list]] = {}     # a strip, and the TV's last colours for it
+        self.screen_w: dict[str, tuple[float, float]] = {}  # a strip, how much of the screen it wears, and when
         self.thread = threading.Thread(target=self._play, daemon=True,
                                        name=f"wallshow-{room}")
 
@@ -1366,6 +1378,16 @@ class _Run:
         if self.player is not None or self.scores:
             self.score_due = now
         self._scenes(staying)
+        # A light another sender drove (the living room PC streams the strip
+        # while a theme plays) joins a show that is not that theme's.
+        joining = [] if name.startswith(THEME_PREFIX) else [m for m in cast(self.room) if m["name"] in self.left_out]
+        if joining:
+            self.left_out = set()
+            _pc_lets_go(self.room)
+            self._take(joining)
+            with self.mutex:
+                self.cast.extend(joining)
+                self.live.extend(joining)
         if back:
             self._take(back)
             with self.mutex:
@@ -1483,6 +1505,7 @@ class _Run:
                     name, light = m["name"], m["light"]
                     if "points" in m:
                         cols = [_bytes(self._colour(x, y, t, now, (name, j))) for j, (x, y) in enumerate(m["points"])]
+                        cols = self._screened(name, cols, now)
                         if self.fake:
                             sim[name] = {"segments": cols, "points": m["points"]}
                         else:
@@ -1516,6 +1539,32 @@ class _Run:
         finally:
             self._end()
 
+    def take_screen(self, name: str, cols: list) -> bool:
+        """The TV's colours for one strip of this show. False for a light
+        that is not a strip of this show, or a frame of the wrong length."""
+        member = next((m for m in self.cast if m["name"] == name and "points" in m), None)
+        if member is None or len(cols) != len(member["points"]):
+            return False
+        with self.mutex:
+            self.screen[name] = (time.time(), list(cols))
+        return True
+
+    def _screened(self, name: str, cols: list, now: float) -> list:
+        """The strip's frame: the show's colours, or the screen's when the TV
+        sends them. The change is a glide of SCREEN_FADE_S each way, so the
+        strip never jumps when the screensaver starts or stops sending."""
+        with self.mutex:
+            got = self.screen.get(name)
+        fresh = got is not None and now - got[0] <= SCREEN_FRESH_S
+        w, at = self.screen_w.get(name, (0.0, now))
+        step = max(0.0, now - at) / SCREEN_FADE_S
+        w = min(1.0, w + step) if fresh else max(0.0, w - step)
+        self.screen_w[name] = (w, now)
+        if w <= 0.0 or got is None:
+            return cols
+        screen = got[1]
+        return [tuple(round(a + (b - a) * w) for a, b in zip(show, seen)) for show, seen in zip(cols, screen)]
+
     def _cloud(self, member: dict, t: float, now: float) -> None:
         """One colour to one cloud light, off the frame clock: the call
         takes about a second and the other lights must not wait for it."""
@@ -1541,6 +1590,8 @@ class _Run:
             daemon=True, name="wallshow-cloud").start()
 
     def _end(self) -> None:
+        if self.left_out:
+            threading.Thread(target=_pc_lets_go, args=(self.room,), daemon=True, name="wallshow-pc").start()
         if self.taking is not None and self.taking is not threading.current_thread():
             # The slow lights may still be read. Their looks must be in hand
             # before the room is put back.
@@ -1589,6 +1640,19 @@ class _Run:
                                     "frames": self.frames}
 
 
+def _pc_lets_go(room: str) -> None:
+    """The living room PC stops streaming the strip from its screensaver, so
+    the strip is the Mini's (or his) at once, never two senders at a time."""
+    if devmode.faking("lights") or config.resolve_room(room) != config.LIVING_ROOM:
+        return
+    try:
+        gateway = Gateway.from_file()
+        if gateway is not None:
+            gateway.strip_off()
+    except Exception:
+        pass
+
+
 def _release(name: str) -> bool:
     """lights.apply asks this before it sends a Matter bulb a change. A show
     that is feeding the bulb lets it go and stops its fade. True when a show
@@ -1604,10 +1668,13 @@ def _release(name: str) -> bool:
 lights.before_matter(_release)
 
 
-def start(show: str | None = None, room: str | None = None, minutes=None, speed=None) -> dict:
+def start(show: str | None = None, room: str | None = None, minutes=None, speed=None,
+          leave_out=()) -> dict:
     """Put a show on. A show already playing in the room fades into the new
     one, and the room still goes back to how it looked before the first.
-    `speed` sets the room's speed too, as set_speed does."""
+    `speed` sets the room's speed too, as set_speed does. `leave_out` names
+    lights the show must not take (a new show only: one already playing
+    keeps its lights)."""
     name, where, secs = pick(show), _room(room), _seconds(minutes)
     if speed not in (None, ""):
         set_speed(speed, where)
@@ -1620,12 +1687,32 @@ def start(show: str | None = None, room: str | None = None, minutes=None, speed=
             return dict(status(where), started=True, switched_from=previous)
         run.thread.join(8)          # it ended while the next one was being asked for
     with _lock:
-        run = _Run(where, name, secs)
+        run = _Run(where, name, secs, leave_out)
         if not run.cast:
             return {"ok": False, "error": f"No light in the {where} can play a show."}
         _runs[where] = run
         run.thread.start()
     return dict(status(where), started=True)
+
+
+def screen_frame(room: str | None, strips) -> dict:
+    """The TV's own picture at the strip's pieces, while its screensaver
+    shows a theme. It goes on the strip only while that theme's show plays
+    there: `take` False tells the page to stop sending."""
+    if not isinstance(strips, dict) or not strips or len(strips) > 4:
+        raise ValueError("send {strips: {name: colours}}")
+    frames = {str(n): strip._colours(c) for n, c in strips.items()}
+    try:
+        where = _room(room)
+    except ValueError:
+        return {"ok": True, "take": False}
+    with _lock:
+        run = _runs.get(where)
+    if (run is None or not run.thread.is_alive() or run.halt.is_set()
+            or not run.name.startswith(THEME_PREFIX)):
+        return {"ok": True, "take": False}
+    took = [name for name, cols in frames.items() if run.take_screen(name, cols)]
+    return {"ok": True, "take": bool(took)}
 
 
 def stop(room: str | None = None, leave=(), timeout: float = 8.0) -> dict:

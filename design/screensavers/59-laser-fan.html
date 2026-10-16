@@ -27,6 +27,7 @@ const c = document.createElement('canvas');
 c.width = 960; c.height = 540;
 Frame.scene.append(c);
 Frame.fps = 30;
+Frame.edgeMode = 'glow';
 const s = Frame.gl(c, `float t; vec2 r; vec2 v;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+1.),f.x),f.y);}

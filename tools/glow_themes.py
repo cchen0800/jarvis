@@ -79,6 +79,12 @@ THEMES = [
      ("Young Serif", 400), "light", ["ff9a70", "ff7a6a", "e05a7a", "9a4a9a", "4a3ab0"], 1.0),
 ]
 
+# Where the strip behind the TV looks for its colours (design/screensavers/
+# frame.js, Frame.edgeMode), as in the preview he picked from: the edge of
+# the picture for most, the pill itself for Light pill, and the brightest
+# beam on the way in for Laser fan, whose edges are black.
+EDGE = {"55-light-pill": "centre", "59-laser-fan": "glow"}
+
 INK = {
     "dark": {"ink": "#1b1a24", "muted": "rgb(27 26 36 / .62)", "shadow": "0 1px 18px rgb(255 255 255 / .35)",
              "shade": "linear-gradient(0deg,rgb(255 255 255 / .22) 0,transparent 32%)"},
@@ -115,6 +121,7 @@ const c = document.createElement('canvas');
 c.width = 960; c.height = 540;
 Frame.scene.append(c);
 Frame.fps = 30;
+Frame.edgeMode = '{edge}';
 const s = Frame.gl(c, {shader});
 const at = Number(new URLSearchParams(location.search).get('at') || 0);
 Frame.loop(t => s.draw(t * {speed} + {offset} + at));
@@ -170,6 +177,7 @@ def write() -> list[Path]:
         assert len(lights) == 5 and all(len(c) == 6 for c in lights), tid
         page = PAGE.format(id=tid, name=name, pitch=pitch, font=font, font_q=font.replace(" ", "+"),
                            weight=weight, shader=shader(sh), speed=speed, offset=37 * (k + 1),
+                           edge=EDGE.get(tid, "edge"),
                            **INK[ink])
         assert LONG_DASH not in page, tid
         path = OUT / f"{tid}.html"

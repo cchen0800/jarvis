@@ -63,6 +63,13 @@
     Frame.onRun(fn)    runs fn(true or false) when the theme starts or stops
                        being shown (an app covers the home screen, the page
                        is hidden), so a theme can pause a video with the loop
+  A theme drawn with Frame.gl also lends its picture to the strip behind the
+  TV. The screensaver posts {edge: [{name, points}]} (each piece of a strip
+  as [u, v], the screen 0..1 across and down, a strip just outside it), and
+  after each frame the shader is drawn once more, into a small square at the
+  edge nearest each piece only, off the screen. Its average goes back as
+  {edge: {name: "rrggbb..."}}. {edge: null} stops it. Frame.edgeMode =
+  'centre' or 'glow' changes where a piece looks (see edge() below).
   Opened on its own (not on a TV) the frame turns the sample headlines over
   every 15 seconds, so the news animation can be watched (a shot at
   ?still=16 or 17 catches it). ?quiet stops that.
@@ -243,6 +250,96 @@
     g.enableVertexAttribArray(loc);
     g.vertexAttribPointer(loc, 2, g.FLOAT, false, 0, 0);
     const uT = g.getUniformLocation(prog, 'u_time'), uR = g.getUniformLocation(prog, 'u_res');
+    let off = null;
+    // The picture at the strip's pieces. The same shader, the same size and
+    // the same moment, drawn into a texture of our own with only a small
+    // square at each place let through (the scissor), so it costs a few
+    // thousand pixels and the screen is never touched. Gl_FragCoord is the
+    // same there as on the screen, so the colours are the screen's. The
+    // squares are copied side by side into a strip of their own and read in
+    // one go: one read a frame, not one a square.
+    //
+    // Where a piece looks (Frame.edgeMode, as the preview Chris picked from):
+    //   'edge'    the edge of the picture nearest the piece (most themes)
+    //   'centre'  the middle of the picture at the piece's height: a theme
+    //             with one shape on black (Light pill) lends the shape
+    //   'glow'    the brightest place on the way in from the edge: beams of
+    //             light on black (Laser fan) light the wall in their colour
+    function target(W, H, w, h) {
+      const tex = g.createTexture();
+      g.bindTexture(g.TEXTURE_2D, tex);
+      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, w, h, 0, g.RGBA, g.UNSIGNED_BYTE, null);
+      for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.NEAREST], [g.TEXTURE_MAG_FILTER, g.NEAREST], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v);
+      const fb = g.createFramebuffer();
+      g.bindFramebuffer(g.FRAMEBUFFER, fb);
+      g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tex, 0);
+      const ok = g.checkFramebufferStatus(g.FRAMEBUFFER) === g.FRAMEBUFFER_COMPLETE;
+      g.bindFramebuffer(g.FRAMEBUFFER, null);
+      return ok ? {tex, fb} : null;
+    }
+    const GLOW_STEPS = 11;   // places looked at on the way in from the edge
+    function places(want, mode, W, H, B) {
+      const out = [];
+      const box = (u, v) => [Math.max(0, Math.min(W - B, Math.round(u * W - B / 2))), Math.max(0, Math.min(H - B, Math.round((1 - v) * H - B / 2)))];
+      for (const s of want) for (const [u, v] of s.points) {
+        if (mode === 'centre') out.push([box(.5, Math.min(.85, Math.max(.15, v)))]);
+        else if (mode === 'glow') {
+          const eu = Math.min(.97, Math.max(.03, u)), ev = Math.min(.96, Math.max(.04, v)), row = [];
+          for (let k = 0; k < GLOW_STEPS; k++) { const f = k * .07; row.push(box(eu + (.5 - eu) * f, ev + (.5 - ev) * f)); }
+          out.push(row);
+        } else out.push([box(u, v)]);
+      }
+      return out;
+    }
+    function edge(want) {
+      const W = canvas.width, H = canvas.height, mode = window.Frame?.edgeMode || 'edge';
+      const B = mode === 'glow' ? 8 : Math.max(8, Math.round(H * EDGE_BOX));
+      const where = places(want, mode, W, H, B), n = where.reduce((a, r) => a + r.length, 0);
+      const cols = Math.max(1, Math.min(n, Math.floor(2048 / B))), rows = Math.ceil(n / cols);
+      const key = [W, H, B, cols, rows].join();
+      if (!off || off.key !== key) {
+        const full = target(W, H, W, H), atlas = target(W, H, cols * B, rows * B);
+        off = full && atlas ? {key, full, atlas, px: new Uint8Array(cols * B * rows * B * 4)} : {key};
+      }
+      if (!off.full) return null;
+      g.bindFramebuffer(g.FRAMEBUFFER, off.full.fb);
+      g.enable(g.SCISSOR_TEST);
+      for (const row of where) for (const [x, y] of row) { g.scissor(x, y, B, B); g.drawArrays(g.TRIANGLES, 0, 3); }
+      g.disable(g.SCISSOR_TEST);
+      g.bindTexture(g.TEXTURE_2D, off.atlas.tex);
+      let i = 0;
+      for (const row of where) for (const [x, y] of row) { g.copyTexSubImage2D(g.TEXTURE_2D, 0, (i % cols) * B, Math.floor(i / cols) * B, x, y, B, B); i++; }
+      g.bindFramebuffer(g.FRAMEBUFFER, off.atlas.fb);
+      g.readPixels(0, 0, cols * B, rows * B, g.RGBA, g.UNSIGNED_BYTE, off.px);
+      g.bindFramebuffer(g.FRAMEBUFFER, null);
+      const AW = cols * B, mean = k => {
+        const x0 = (k % cols) * B, y0 = Math.floor(k / cols) * B, c = [0, 0, 0];
+        let m = 0;
+        for (let y = y0; y < y0 + B; y += 2) for (let x = x0; x < x0 + B; x += 2) { const j = (y * AW + x) * 4; c[0] += off.px[j]; c[1] += off.px[j + 1]; c[2] += off.px[j + 2]; m++; }
+        return c.map(v => v / m);
+      };
+      // A little smoothing, as in the preview: a strip follows the picture
+      // within a tenth of a second, a beam's colour within a quarter. None
+      // on a frozen picture (?still), so a check reads the picture itself.
+      const now = performance.now(), dt = edgeEase.at ? Math.min(.2, (now - edgeEase.at) / 1000) : 1;
+      const follow = still !== null ? 1 : 1 - Math.exp(-dt / (mode === 'glow' ? .25 : .08));
+      edgeEase.at = now;
+      const out = {};
+      let k = 0, piece = 0;
+      for (const s of want) {
+        let hex = '';
+        for (let q = 0; q < s.points.length; q++, piece++) {
+          let best = null, top = -1;
+          for (let r = 0; r < where[piece].length; r++, k++) { const c = mean(k), l = c[0] + c[1] + c[2]; if (l > top) { top = l; best = c; } }
+          const was = edgeEase.c[piece];
+          const now = was ? was.map((v, j) => v + (best[j] - v) * follow) : best;
+          edgeEase.c[piece] = now;
+          for (const c of now) hex += Math.round(c).toString(16).padStart(2, '0');
+        }
+        out[s.name] = hex;
+      }
+      return out;
+    }
     return {
       gl: g, prog,
       draw(t) {
@@ -250,9 +347,16 @@
         g.uniform1f(uT, t);
         g.uniform2f(uR, canvas.width, canvas.height);
         g.drawArrays(g.TRIANGLES, 0, 3);
+        if (edgeWant && framed) {
+          try { const got = edge(edgeWant); if (got) post({edge: got}); }
+          catch (e) { edgeWant = null; }
+        }
       },
     };
   }
+  // The strip's pieces the screensaver asked for, or null (see the top).
+  let edgeWant = null, edgeEase = {at: 0, c: []};
+  const EDGE_BOX = .08;    // the square read at each piece, as a share of the picture's height
 
   // Inside the picker, the arrow keys still reach the picker.
   const framed = window.parent !== window;
@@ -407,6 +511,14 @@
       tellKeys();
     }
     if (typeof e.data.run === 'boolean') { paused = !e.data.run; if (!paused) start(); tellRun(); }
+    if ('edge' in e.data) {
+      const ok = Array.isArray(e.data.edge) && e.data.edge.length <= 4 && e.data.edge.every(s => s && typeof s.name === 'string'
+        && Array.isArray(s.points) && s.points.length && s.points.length <= 80
+        && s.points.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)));
+      const next = ok ? e.data.edge.map(s => ({name: s.name, points: s.points.map(([u, v]) => [u, v])})) : null;
+      if (JSON.stringify(next) !== JSON.stringify(edgeWant)) edgeEase = {at: 0, c: []};
+      edgeWant = next;
+    }
     if (e.data.room || 'layout' in e.data) typeSoon();
   });
 

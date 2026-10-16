@@ -33,12 +33,24 @@ STOP = re.compile(r"[0-9a-fA-F]{6}|[2-9]\d{3}k")
 # so it saves under one of these names and no other (homectl/lampthemes.py
 # holds the same list).
 THEME_NAMES = ("Cozy", "Focus", "Night", "Party", "Movie", "Morning", "Dinner", "Chill")
+# What the TV's screensaver shows: a theme's id or a scene's name.
+VIEW = re.compile(r"[a-z0-9-]{1,60}")
 
 
 def validate(body):
     if not isinstance(body, dict) or body.get("action") not in (
-            "snapshot", "set", "ambient", "looks", "look", "photo", "gradient", "save", "theme", "theme_save"):
+            "snapshot", "set", "ambient", "looks", "look", "photo", "gradient", "save", "theme", "theme_save",
+            "standby"):
         raise ValueError("Unsupported light control")
+    if body["action"] == "standby":
+        # The screensaver came, went or changed: the lamps wear a theme that
+        # names colours (homectl/themelights.py). `strip`: the P3 drives the
+        # strip from its own screen. Nothing here names a light or a colour.
+        if set(body) - {"action", "on", "view", "strip"} or type(body.get("on")) is not bool \
+                or type(body.get("strip", False)) is not bool \
+                or not (body.get("view") is None or (isinstance(body["view"], str) and VIEW.fullmatch(body["view"]))):
+            raise ValueError("Unsupported light control")
+        return {"on": body["on"], "view": body.get("view"), "strip": body.get("strip", False)}
     if body["action"] == "theme":
         if set(body) != {"action", "name"} or not isinstance(body["name"], str) or not LOOK.fullmatch(body["name"]):
             raise ValueError("Choose a lamp theme")
@@ -153,6 +165,13 @@ def handle(body, call, fetch=None):
     patch = validate(body)
     if body["action"] == "ambient":
         return ambient(call)
+    if body["action"] == "standby":
+        result = call("/tvos/api/standby/living", patch)
+        if not isinstance(result, dict) or not result.get("ok"):
+            return {"ok": False, "error": "The lamps did not hear the screensaver."}
+        following = result.get("following")
+        return {"ok": True, "following": following if isinstance(following, str) and VIEW.fullmatch(following) else None,
+                "strip": bool(result.get("strip"))}
     if body["action"] == "photo":
         return photo(call, fetch, body["index"])
     if body["action"] == "look":

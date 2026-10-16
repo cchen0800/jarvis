@@ -171,3 +171,176 @@ class MayTakeTests(unittest.TestCase):
     def test_a_light_he_just_set_is_left_alone(self) -> None:
         self.assertFalse(themelights.may_take(None, 2, 60.0))
         self.assertTrue(themelights.may_take(None, 2, themelights.HAND_GRACE_S))
+
+LIVING = config.LIVING_ROOM
+BED_STRIP = "RGBIC TV Backlight"
+LIVING_STRIP = "living room TV light"
+
+
+def segments(name: str) -> list | None:
+    for d in devmode.snapshot()["lights"]:
+        if d["name"] == name:
+            return d.get("segments")
+    return None
+
+
+class TheStripWearsTheScreenTests(_Theme):
+    """Chris, 2026-10-15, "yes build 1 and 2": the strip behind the TV copies
+    the moving picture of the theme, and the lamps loop the theme's row. The
+    screensaver reads its own picture at each piece of the strip and sends
+    those colours (wallshow.screen_frame)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.addCleanup(lambda: (wallshow.stop(LIVING), wallshow.wait(LIVING)))
+
+    def frame(self, colour: str, n: int = 12) -> dict:
+        return {BED_STRIP: colour * n}
+
+    def test_the_strip_wears_the_screen_while_a_theme_plays(self) -> None:
+        themelights.follow(BED, True, "51-dusk-train")
+        deadline = time.time() + 3
+        while time.time() < deadline:
+            self.assertEqual(wallshow.screen_frame(BED, self.frame("00ff00")), {"ok": True, "take": True})
+            seen = segments(BED_STRIP)
+            if seen and all(c == [0, 255, 0] for c in seen):
+                break
+            time.sleep(0.05)
+        self.assertTrue(seen and all(c == [0, 255, 0] for c in seen), f"the strip shows {seen}")
+
+    def test_the_strip_glides_to_the_screen_and_back(self) -> None:
+        themelights.follow(BED, True, "51-dusk-train")
+        run = wallshow._runs[BED]
+        self.assertTrue(run.take_screen(BED_STRIP, [(250, 250, 250)] * 12))
+        # The rest is worked on the show alone, with times of our own, so
+        # its thread does not move the glide underneath the test.
+        wallshow.stop(BED)
+        wallshow.wait(BED)
+        show, seen, at = [(10, 10, 10)] * 12, [(250, 250, 250)] * 12, 1000.0
+        run.screen_w.clear()
+
+        def strip_at(moment: float, sent: float | None) -> list:
+            if sent is not None:
+                run.screen[BED_STRIP] = (sent, seen)
+            return run._screened(BED_STRIP, show, moment)
+
+        self.assertEqual(strip_at(at, at), show, "the first moment is still the show's")
+        half = strip_at(at + wallshow.SCREEN_FADE_S / 2, at + wallshow.SCREEN_FADE_S / 2)
+        self.assertTrue(100 < half[0][0] < 160, half[0])
+        self.assertEqual(strip_at(at + wallshow.SCREEN_FADE_S, at + wallshow.SCREEN_FADE_S)[0], (250, 250, 250))
+        # The page goes quiet: the strip glides back to the show.
+        quiet = at + wallshow.SCREEN_FADE_S + wallshow.SCREEN_FRESH_S + 0.2
+        self.assertLess(strip_at(quiet, None)[0][0], 250)
+        self.assertEqual(strip_at(quiet + wallshow.SCREEN_FADE_S, None), show)
+
+    def test_no_theme_no_screen_on_the_strip(self) -> None:
+        self.assertEqual(wallshow.screen_frame(BED, self.frame("00ff00")), {"ok": True, "take": False})
+        wallshow.start("ocean", room=BED)
+        self.assertEqual(wallshow.screen_frame(BED, self.frame("00ff00")), {"ok": True, "take": False},
+                         "a show he started is never painted over")
+
+    def test_a_frame_that_does_not_fit_the_strip_is_not_taken(self) -> None:
+        themelights.follow(BED, True, "51-dusk-train")
+        self.assertFalse(wallshow.screen_frame(BED, self.frame("00ff00", n=5))["take"])
+        self.assertFalse(wallshow.screen_frame(BED, {"Bedroom bulb": "00ff00"})["take"])
+        with self.assertRaises(ValueError):
+            wallshow.screen_frame(BED, {BED_STRIP: "not a colour"})
+
+    def test_the_bedroom_page_reaches_it(self) -> None:
+        import server
+        themelights.follow(BED, True, "51-dusk-train")
+        self.assertTrue(server._tvos_standby_strip({"strips": self.frame("102030")})["take"])
+
+    def test_the_living_room_leaves_its_strip_to_the_pc(self) -> None:
+        lights.set_light("all", room=LIVING, on=True, brightness=40, color="warm")
+        lights.clear_claims()
+        out = themelights.follow(LIVING, True, "51-dusk-train", screen_strip=True)
+        self.assertEqual(out["following"], "51-dusk-train")
+        run = wallshow._runs[LIVING]
+        names = [m["name"] for m in run.cast]
+        self.assertNotIn(LIVING_STRIP, names)
+        self.assertTrue(names, "the lamps still play")
+
+    def test_a_show_he_starts_takes_the_strip_back_from_the_pc(self) -> None:
+        lights.set_light("all", room=LIVING, on=True, brightness=40, color="warm")
+        lights.clear_claims()
+        told = []
+        with mock.patch.object(wallshow, "_pc_lets_go", side_effect=told.append):
+            themelights.follow(LIVING, True, "51-dusk-train", screen_strip=True)
+            run = wallshow._runs[LIVING]
+            wallshow.start("ocean", room=LIVING)
+            self.assertIs(wallshow._runs[LIVING], run, "the theme fades into his show")
+            self.assertIn(LIVING_STRIP, [m["name"] for m in run.cast], "and the strip is his show's again")
+            self.assertEqual(told, [LIVING], "the PC was told to stop first")
+            wallshow.stop(LIVING)
+            wallshow.wait(LIVING)
+        self.assertEqual(told, [LIVING], "a show that holds the strip itself tells the PC nothing at its end")
+
+    def test_the_end_of_a_theme_show_tells_the_pc(self) -> None:
+        lights.set_light("all", room=LIVING, on=True, brightness=40, color="warm")
+        lights.clear_claims()
+        told = []
+        with mock.patch.object(wallshow, "_pc_lets_go", side_effect=told.append):
+            themelights.follow(LIVING, True, "51-dusk-train", screen_strip=True)
+            themelights.follow(LIVING, False, None, screen_strip=True)
+            wallshow.wait(LIVING)
+            deadline = time.time() + 2
+            while not told and time.time() < deadline:
+                time.sleep(0.02)
+        self.assertEqual(told, [LIVING])
+
+    def test_the_pc_is_told_through_its_own_door(self) -> None:
+        from homectl import livingroom_gateway
+        seen = []
+
+        class Answer:
+            code = 200
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n): return b'{"ok": true}'
+
+        def opener(request, timeout):
+            seen.append((request.full_url, request.get_method(), request.headers.get("X-jarvis-gateway"), timeout))
+            return Answer()
+        gate = livingroom_gateway.Gateway("http://192.168.1.51:18140", "a" * 64, opener=opener)
+        self.assertEqual(gate.strip_off(), 200)
+        self.assertEqual(seen, [("http://192.168.1.51:18140/api/standby/strip-off", "POST", "a" * 64, 2.0)])
+        self.assertEqual(gate.lampble(b"{}", path="/api/actions")[0], 404, "the door opens on its two paths only")
+
+    def test_without_the_pc_the_living_room_strip_plays_the_row(self) -> None:
+        lights.set_light("all", room=LIVING, on=True, brightness=40, color="warm")
+        lights.clear_claims()
+        themelights.follow(LIVING, True, "51-dusk-train")
+        self.assertIn(LIVING_STRIP, [m["name"] for m in wallshow._runs[LIVING].cast])
+
+    def test_the_living_room_report_answers_whether_to_drive_the_strip(self) -> None:
+        import server
+        lights.set_light("all", room=LIVING, on=True, brightness=40, color="warm")
+        lights.clear_claims()
+        got = server._living_standby_state({"on": True, "view": "51-dusk-train", "strip": True})
+        self.assertEqual(got, {"ok": True, "following": "51-dusk-train", "strip": True})
+        got = server._living_standby_state({"on": False, "view": None, "strip": True})
+        self.assertEqual(got, {"ok": True, "following": None, "strip": False})
+        wallshow.wait(LIVING)
+        self.assertIsNone(wallshow.playing(LIVING))
+        got = server._living_standby_state({"on": True, "view": "../../etc", "strip": True})
+        self.assertEqual(got["following"], None)
+
+
+class TheLampPlugIsNotALightTests(unittest.TestCase):
+    """The plug stays on so the lamp bulbs stay on the Wi-Fi: it never makes
+    a dark living room count as lit."""
+
+    def test_the_plug_does_not_count(self) -> None:
+        plug = {"name": "Living room ikea lamp", "driver": "kasa", "room": LIVING}
+        bulb = {"name": "Left lamp top", "room": LIVING}
+        with mock.patch.object(lights, "inventory", return_value=[plug, bulb]), \
+                mock.patch.object(lights, "feeds_lamps", side_effect=lambda d: d.get("driver") == "kasa"), \
+                mock.patch.object(lights, "snapshot", return_value=[{"name": plug["name"], "on": True},
+                                                                    {"name": bulb["name"], "on": False}]):
+            self.assertEqual(themelights.lit(LIVING), 0)
+        with mock.patch.object(lights, "inventory", return_value=[plug, bulb]), \
+                mock.patch.object(lights, "feeds_lamps", side_effect=lambda d: d.get("driver") == "kasa"), \
+                mock.patch.object(lights, "snapshot", return_value=[{"name": plug["name"], "on": True},
+                                                                    {"name": bulb["name"], "on": True}]):
+            self.assertEqual(themelights.lit(LIVING), 1)

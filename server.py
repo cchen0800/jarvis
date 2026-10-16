@@ -6667,6 +6667,34 @@ def _tvos_standby_state(body: dict) -> dict:
     return {"ok": True}
 
 
+def _tvos_standby_strip(body: dict) -> dict:
+    """The bedroom screensaver's own picture where each piece of the strip
+    sits, many times a second, while it shows a theme. The theme's show puts
+    it on the strip (wallshow.screen_frame). `take` False: no theme's show
+    plays, and the page stops sending."""
+    return wallshow.screen_frame(config.DEFAULT_ROOM, (body or {}).get("strips"))
+
+
+def _living_standby_state(body: dict) -> dict:
+    """The living room PC says what its screensaver shows, through the
+    lights bridge (livingroom/bridge/lights_bridge.py, "standby"). Its lamps
+    wear the theme as the bedroom's do. `strip`: the PC drives the strip
+    from its own screen, so the theme's show leaves it out. The answer says
+    whether the room follows the theme now, so the PC knows to start."""
+    body = body or {}
+    view = body.get("view")
+    if not isinstance(view, str) or not re.fullmatch(r"[a-z0-9-]{1,60}", view):
+        view = None
+    on, screen_strip = bool(body.get("on")), bool(body.get("strip"))
+    try:
+        got = themelights.follow(config.LIVING_ROOM, on, view, screen_strip=screen_strip)
+    except Exception as e:
+        print(f"theme lights (living room): {e}", file=sys.stderr)
+        got = {"following": None}
+    following = got.get("following")
+    return {"ok": True, "following": following, "strip": bool(following and screen_strip)}
+
+
 def _theme_lights(on: bool, view: str | None) -> None:
     try:
         themelights.follow(config.DEFAULT_ROOM, on, view)
@@ -7500,6 +7528,8 @@ ROUTES = {
         "/tvos/api/actions": lambda q, b: _tvos().run_all(b.get("actions"), via="web"),
         "/tvos/api/command": lambda q, b: _tvos_command(b.get("text")),
         "/tvos/api/standby/state": lambda q, b: _tvos_standby_state(b),
+        "/tvos/api/standby/strip": lambda q, b: _tvos_standby_strip(b),
+        "/tvos/api/standby/living": lambda q, b: _living_standby_state(b),
         # The remote's scenes (homectl/remote_scenes.py), for both rooms.
         "/remote/scenes/save": lambda q, b: remote_scenes.save(b),
         "/remote/scenes/delete": lambda q, b: remote_scenes.delete(b.get("id")),
@@ -7635,7 +7665,7 @@ class QuietHTTPServer(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     server_version = "homectl/1.0"
 
-    QUIET_PATHS = ("/tv/state", "/screen", "/dev/room", "/tvos/api/strip/frame", "/island/live", "/island/at", "/island/town")
+    QUIET_PATHS = ("/tv/state", "/screen", "/dev/room", "/tvos/api/strip/frame", "/tvos/api/standby/strip", "/island/live", "/island/at", "/island/town")
 
     def log_message(self, fmt, *args):
         # The stage polls a couple of paths several times a second. Logging

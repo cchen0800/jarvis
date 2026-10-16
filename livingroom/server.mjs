@@ -9,7 +9,7 @@ import { catalog, groups, command, searchUrl } from './catalog.mjs';
 import { Browser, keys } from './browser.mjs';
 import { Lights, lightCommand, validateLight, validateGradient, validateTheme } from './lights.mjs';
 import { Ambient } from './ambient.mjs';
-import { LightSyncLauncher, MODES as LIGHTSYNC_MODES } from './lightsync.mjs';
+import { LightSyncLauncher, MODES as LIGHTSYNC_MODES, ThemeStrip } from './lightsync.mjs';
 import { findLampBle, validateLampBle } from './lampble.mjs';
 
 const ROOT=dirname(fileURLToPath(import.meta.url));
@@ -384,7 +384,7 @@ export class Pairing {
   }
 }
 
-export function createApp({browser,lights=new Lights(),ambient=new Ambient({bridge:lights}),pairing=new Pairing(),port=18140,hosts,gateway,recent=new Recent(),lightsync=null,lampble=null}={}) {
+export function createApp({browser,lights=new Lights(),ambient=new Ambient({bridge:lights}),pairing=new Pairing(),port=18140,hosts,gateway,recent=new Recent(),lightsync=null,lampble=null,themeStrip=new ThemeStrip({lights,launcher:lightsync})}={}) {
   if(!browser) throw new Error('Browser adapter required.');
   const allowedHosts=new Set(hosts || ['localhost','127.0.0.1','[::1]',hostname().toLowerCase(),...addresses()]);
   let tail=Promise.resolve(),queued=0;
@@ -698,6 +698,17 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         if(path==='/api/unpair') {pairing.sessions.delete(cookie);pairing.save();return respond(200,{ok:true},{'Set-Cookie':'jarvis_remote=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'});}
         if(path==='/api/wake')return respond(200,{ok:true,woke:await enqueue(()=>browser.wake?.() || false)});
+        // The Mini took the strip back from the screensaver (wallshow.py, _pc_lets_go).
+        if(path==='/api/standby/strip-off') {
+          if(!trustedGateway) return respond(403,{ok:false,error:'Only the Mini says that.'});
+          return respond(200,themeStrip.drop());
+        }
+        // The TV page's screensaver: the lamps wear a theme, and the strip its
+        // picture (ThemeStrip in lightsync.mjs). This PC's own page only.
+        if(path==='/api/standby/state' || path==='/api/standby/strip') {
+          if(!loopback(req.socket.remoteAddress)) return respond(403,{ok:false,error:'Only the TV page says what its screensaver shows.'});
+          return respond(200,path==='/api/standby/state'?await themeStrip.report(body):themeStrip.frame(body));
+        }
         if(path==='/api/lights/set') {
           const patch=validateLight(body);return respond(200,await lightWork(()=>lights.set(patch)));
         }

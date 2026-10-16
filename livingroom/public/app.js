@@ -2129,6 +2129,45 @@
     }
   }
 
+  // The lamps wear the theme the screensaver shows, and the strip behind the
+  // TV its moving picture (homectl/themelights.py). This page says what its
+  // screensaver shows; the server asks the Mini, and answers with the strip's
+  // layout while the room follows the theme. Then the theme's picture at each
+  // piece of the strip (tvos/standby.js `edge`) goes to the server, which
+  // streams it to the strip (ThemeStrip in lightsync.mjs).
+  let standbySaid = "",
+    standbySaidAt = 0,
+    stripBusy = false;
+  async function sayStandby() {
+    if (!saver?.edge) return;
+    const on = sleeping() && !waking,
+      view = on ? saver.where?.()?.scene || null : null;
+    const key = JSON.stringify([on, view]);
+    // While a screensaver shows, it asks every few seconds: the Mini is
+    // asked only on a change and once a minute, so this costs nothing.
+    if (key === standbySaid && (!on || Date.now() - standbySaidAt < 5000)) return;
+    standbySaid = key;
+    standbySaidAt = Date.now();
+    try {
+      const r = await api("/api/standby/state", { on, view });
+      saver.edge(on && r.strip ? r.strip : null);
+    } catch {
+      saver.edge(null);
+    }
+  }
+  function stripFrame(strips) {
+    if (stripBusy) return;
+    stripBusy = true;
+    api("/api/standby/strip", { strips })
+      .then((r) => {
+        if (r.take === false) saver?.edge(null);
+      })
+      .catch(() => saver?.edge(null))
+      .finally(() => {
+        stripBusy = false;
+      });
+  }
+
   if (tv) {
     window.jarvisStage = {
       wake: wakeStage,
@@ -2182,8 +2221,10 @@
         onUnder(id) {
           document.body.classList.toggle("under", Boolean(id));
         },
+        onEdge: stripFrame,
       }) || null;
     restKept();
+    setInterval(sayStandby, 2500);
     $("#tv-ambient").addEventListener("click", () => sleepKept());
     const more = $(".more-tile");
     more.addEventListener("focus", () => focusService("more"));
