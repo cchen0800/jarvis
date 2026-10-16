@@ -967,6 +967,18 @@ Chris, 2026-10-15, about the thirteen gradient and shape screensavers (51 to
 - **When it does nothing:** no light in the room is on (the lamps' plug does
   not count), a show he started is playing, or he set a light by hand in the
   last 15 minutes. The room goes back to how it was when the screensaver goes.
+- **A lamp bulb the PC cannot reach keeps its own look.** A show he taps still
+  falls back to the live feed over Matter. A screensaver's show does not: he
+  did not ask for it, and the live feed is the jagged one. On 2026-10-15 at
+  20:16 every Bluetooth link to the six bulbs failed ("gone" from all six
+  senders, Bluetooth on the PC reading OK, no system event), so the living
+  room theme played the strip and the floor lamp only. Cause not found. The
+  PC's Bluetooth also holds Chris's keyboard and headphones, so it was not
+  restarted without asking.
+- **Read it, do not guess:** `GET /wallshow` lists `screen` (strips wearing
+  the TV's picture), `left_out` (the strip the PC drives), `program` (bulbs on
+  their own program) and `yielded` (bulbs given back). The PC's strip helper
+  answers `http://127.0.0.1:18142/api/strip/status` on the PC.
 - **Check it without a room:** `node tools/theme_strip_check.mjs` (add
   `--webkit` for the bedroom's engine) compares the colours each screensaver
   sends with the pixels it drew.
