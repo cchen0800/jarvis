@@ -31,6 +31,15 @@ class PretendFireTv:
         # The panel closes by itself: on this count of "is it open" reads.
         self.closes_on_check, self.checks = None, 0
 
+    def woken(self):
+        """A wake packet: a TV asleep past adb comes back on the network,
+        its panel still dark. It may take `deep` packets."""
+        if getattr(self, "deep", 0):
+            self.deep -= 1
+        if not getattr(self, "deep", 0):
+            self.silent = False
+        return True
+
     def key(self, name):
         self.keys.append(name)
         if name == "KEYCODE_SLEEP":
@@ -107,7 +116,11 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.tv = PretendFireTv()
         self.dir = tempfile.TemporaryDirectory()
-        for p in (patch.object(livingtv, "_faked", lambda: False),
+        # A real wake packet from a test would wake the real living room TV.
+        self.packets = []
+        for p in (patch.object(livingtv, "wake_packet", lambda: self.packets.append(1) or self.tv.woken()),
+                  patch.object(livingtv, "_learn_mac", lambda: None),
+                  patch.object(livingtv, "_faked", lambda: False),
                   patch.object(livingtv, "_run", lambda *a, **k: self.tv.run(*a, **k)),
                   patch.object(livingtv, "STORE", Path(self.dir.name) / "firetv.json"),
                   patch.object(livingtv.time, "sleep", lambda s: None)):
@@ -210,6 +223,27 @@ class Presses(Base):
         got = livingtv.on(wait=0)
         self.assertIs(got["ok"], False)
         self.assertEqual(livingtv.wake_state(), "failed")
+
+    def test_a_tv_asleep_past_adb_gets_a_wake_packet_then_shows_jarvis(self):
+        """2026-10-15 22:03: Turn on failed because the TV answered nothing.
+        One wake packet at 22:05 brought it back."""
+        self.tv.on, self.tv.hw, self.tv.silent = False, "HW4", True
+        got = livingtv.on()
+        self.assertEqual(self.packets, [1])
+        self.assertEqual(self.tv.keys, ["KEYCODE_WAKEUP"])
+        self.assertEqual(got["input"], "HDMI_2")
+        self.assertEqual(livingtv.wake_state(), "woke")
+
+    def test_a_tv_that_answers_gets_no_wake_packet(self):
+        self.tv.on = False
+        livingtv.on()
+        self.assertEqual(self.packets, [])
+
+    def test_the_packets_stop_when_the_wait_runs_out(self):
+        self.tv.silent, self.tv.deep = True, 10 ** 6
+        got = livingtv.on(wait=0)
+        self.assertIs(got["ok"], False)
+        self.assertEqual(len(self.packets), 1)
 
     def test_switch_asks_the_tv_once_and_opens_no_list(self):
         got = livingtv.switch("ps5")
@@ -344,3 +378,26 @@ class TheServerUsesIt(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheWakePacket(unittest.TestCase):
+    def test_it_is_six_ff_and_the_card_number_sixteen_times(self):
+        sent = []
+
+        class Sock:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def setsockopt(self, *a): pass
+            def sendto(self, data, target): sent.append((data, target))
+
+        with patch.object(livingtv.socket, "socket", lambda *a: Sock()), \
+                patch.object(livingtv, "_read", lambda: {}):
+            self.assertTrue(livingtv.wake_packet())
+        mac = bytes.fromhex("0c795520a417")
+        self.assertEqual({d for d, _ in sent}, {b"\xff" * 6 + mac * 16})
+        host = livingtv.ADDR.rsplit(":", 1)[0]
+        self.assertEqual([t for _, t in sent], [(host, 9), (host.rsplit(".", 1)[0] + ".255", 9), ("255.255.255.255", 9)])
+
+    def test_no_card_number_no_packet(self):
+        with patch.object(livingtv, "_read", lambda: {"mac": "nonsense"}):
+            self.assertFalse(livingtv.wake_packet())
