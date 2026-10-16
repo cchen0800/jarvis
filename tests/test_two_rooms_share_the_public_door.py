@@ -99,3 +99,59 @@ class PublicRoomGateway(unittest.TestCase):
         finally:
             srv.shutdown()
             srv.server_close()
+
+
+class TheP3HasTwoAddresses(unittest.TestCase):
+    """2026-10-15 22:03: the P3's cable came back and its Wi-Fi went, so
+    every press went to an address nobody held. gateway.json names both."""
+
+    def setUp(self):
+        gw._answered.clear()
+        self.addCleanup(gw._answered.clear)
+
+    def reply(self, seen, down):
+        class Reply(io.BytesIO):
+            code = 200
+            headers = {'Content-Type': 'application/json'}
+
+        def opener(request, timeout):
+            seen.append(request)
+            if any(request.full_url.startswith(d) for d in down):
+                raise OSError('no route to host')
+            return Reply(b'{"ok":true}')
+        return opener
+
+    def test_a_press_goes_to_the_other_address_and_stays_there(self):
+        seen = []
+        opener = self.reply(seen, ['http://192.168.1.51:'])
+        gate = gw.Gateway('http://192.168.1.51:18140', 'a' * 64, opener=opener, also=['http://192.168.1.148:18140'])
+        status, *_ = gate.request('/living-room/api/actions', 'POST', b'{"actions":[{"type":"home"}]}')
+        self.assertEqual(status, 200)
+        self.assertEqual([r.full_url for r in seen], ['http://192.168.1.51:18140/api/actions', 'http://192.168.1.148:18140/api/actions'])
+        self.assertEqual(seen[1].get_header('Origin'), 'http://192.168.1.148:18140', 'the P3 checks the Origin against its own address')
+        seen.clear()
+        again = gw.Gateway('http://192.168.1.51:18140', 'a' * 64, opener=opener, also=['http://192.168.1.148:18140'])
+        again.lampble(b'{}')
+        self.assertEqual([r.full_url for r in seen], ['http://192.168.1.148:18140/api/lampble'], 'the one that answered goes first')
+
+    def test_an_answer_even_a_refusal_does_not_move_on(self):
+        seen = []
+
+        def opener(request, timeout):
+            seen.append(request)
+            raise urllib.error.HTTPError(request.full_url, 403, 'Unknown host', {}, io.BytesIO(b'{"error":"Unknown host."}'))
+        gate = gw.Gateway('http://192.168.1.148:18140', 'a' * 64, opener=opener, also=['http://192.168.1.51:18140'])
+        status, *_ = gate.request('/living-room/api/status', 'GET')
+        self.assertEqual(status, 403)
+        self.assertEqual(len(seen), 1)
+
+    def test_no_address_answers_is_the_usual_offline(self):
+        gate = gw.Gateway('http://192.168.1.148:18140', 'a' * 64, opener=self.reply([], ['http://']),
+                          also=['http://192.168.1.51:18140'])
+        self.assertEqual(gate.request('/living-room/api/status', 'GET')[0], 503)
+        self.assertEqual(gate.fx(b'{}')[0], 503)
+
+    def test_every_address_is_checked_like_the_first(self):
+        for bad in ('http://8.8.8.8:18140', 'http://192.168.1.51:22', 'https://192.168.1.51:18140'):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                gw.Gateway('http://192.168.1.148:18140', 'a' * 64, also=[bad])

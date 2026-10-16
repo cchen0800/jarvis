@@ -386,7 +386,19 @@ export class Pairing {
 
 export function createApp({browser,lights=new Lights(),ambient=new Ambient({bridge:lights}),pairing=new Pairing(),port=18140,hosts,gateway,recent=new Recent(),lightsync=null,lampble=null,themeStrip=new ThemeStrip({lights,launcher:lightsync})}={}) {
   if(!browser) throw new Error('Browser adapter required.');
+  // The names this PC answers to. Its own addresses are read again when an
+  // unknown one comes (at most once a second): they change when its cable
+  // comes and goes (Wi-Fi 192.168.1.51, the cable .148), and on 2026-10-15
+  // at 22:03 a server started on the Wi-Fi said "Unknown host." to the
+  // Mini at the cable's address, so no press from the phone reached the TV.
   const allowedHosts=new Set(hosts || ['localhost','127.0.0.1','[::1]',hostname().toLowerCase(),...addresses()]);
+  let ownHosts=new Set(),ownAt=0;
+  const knownHost=name=> {
+    if(allowedHosts.has(name)) return true;
+    if(hosts) return false;
+    if(Date.now()-ownAt>1000) {ownHosts=new Set(addresses());ownAt=Date.now();}
+    return ownHosts.has(name);
+  };
   let tail=Promise.resolve(),queued=0;
   function enqueue(work) {
     if(queued>=32) throw Object.assign(new Error('Too many controls waiting. Please try again.'),{status:429});
@@ -580,7 +592,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     try {
       let origin;
       try {origin=new URL('http://'+req.headers.host);} catch {return respond(403,{error:'Unknown host.'});}
-      if(!allowedHosts.has(origin.hostname.toLowerCase()) || (origin.port && Number(origin.port)!==server.address()?.port)) return respond(403,{error:'Unknown host.'});
+      if(!knownHost(origin.hostname.toLowerCase()) || (origin.port && Number(origin.port)!==server.address()?.port)) return respond(403,{error:'Unknown host.'});
       const path=new URL(req.url,origin).pathname;
       const cookie=(req.headers.cookie || '').split(';').map(part=>part.trim()).find(part=>part.startsWith('jarvis_remote='))?.slice(14);
       const peer=req.socket.remoteAddress?.replace(/^::ffff:/,'');

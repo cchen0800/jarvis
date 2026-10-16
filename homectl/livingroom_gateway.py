@@ -57,18 +57,41 @@ def remote_path(path: str, method: str) -> str | None:
     return None
 
 
+# The P3 has two addresses: the cable (192.168.1.148) and the Wi-Fi (.51).
+# Its cable came and went on 2026-10-04, 10-14 and 10-15, and each time every
+# press from the phone failed until somebody changed `target` by hand. So
+# gateway.json may also name `also`: other addresses of the same P3. A request
+# that cannot reach one tries the next, and the one that answered is used
+# first from then on (in this process). Only a request that never reached a
+# server moves on: an answer, even a refusal, is the P3's.
+_answered: dict[str, str] = {}      # the first target -> the address that last answered
+
+
+def _checked(target: str) -> str:
+    url = urllib.parse.urlsplit(target)
+    try:
+        local = ipaddress.ip_address(url.hostname).is_private
+    except ValueError:
+        local = False
+    if (url.scheme != "http" or not local or url.port != 18140
+            or url.username or url.password or url.path not in ("", "/")
+            or url.query or url.fragment):
+        raise ValueError("Invalid living-room gateway configuration")
+    return target.rstrip("/")
+
+
 class Gateway:
-    def __init__(self, target: str, key: str, opener=None):
-        url = urllib.parse.urlsplit(target)
-        try:
-            local = ipaddress.ip_address(url.hostname).is_private
-        except ValueError:
-            local = False
-        if (url.scheme != "http" or not local or url.port != 18140
-                or url.username or url.password or url.path not in ("", "/")
-                or url.query or url.fragment or not re.fullmatch(r"[a-f0-9]{64}", key)):
+    def __init__(self, target: str, key: str, opener=None, also=()):
+        if not re.fullmatch(r"[a-f0-9]{64}", key):
             raise ValueError("Invalid living-room gateway configuration")
-        self.target = target.rstrip("/")
+        self.first = _checked(target)
+        self.targets = [self.first] + [t for t in (_checked(a) for a in also) if t != self.first]
+        # The address that answered last goes first.
+        best = _answered.get(self.first)
+        if best in self.targets:
+            self.targets.remove(best)
+            self.targets.insert(0, best)
+        self.target = self.targets[0]
         self.key = key
         # Redirects cannot send this appliance's credential to another host.
         class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -80,7 +103,8 @@ class Gateway:
     def from_file(cls):
         try:
             data = json.loads(CONFIG.read_text())
-            return cls(data["target"], data["key"])
+            also = data.get("also") or []
+            return cls(data["target"], data["key"], also=also if isinstance(also, list) else [])
         except (OSError, KeyError, TypeError, ValueError):
             return None
 
@@ -88,17 +112,11 @@ class Gateway:
         tail = remote_path(path, method)
         if not tail:
             return 404, b'{"error":"No such living-room control."}', "application/json", None
-        headers = {"X-Jarvis-Gateway": self.key, "Accept": "*/*"}
-        if method == "POST":
-            if body is None or len(body) > MAX_BODY:
-                return 413, b'{"error":"Request too large."}', "application/json", None
-            headers.update({"Origin": self.target, "Content-Type": "application/json", "X-Jarvis-Remote": "1"})
-        request = urllib.request.Request(self.target + tail, data=body, method=method, headers=headers)
+        if method == "POST" and (body is None or len(body) > MAX_BODY):
+            return 413, b'{"error":"Request too large."}', "application/json", None
         try:
-            try:
-                response = self.opener(request, timeout=30 if tail in ("/api/ambient", "/api/command", "/api/lights", "/api/lights/set") else 10)
-            except urllib.error.HTTPError as err:
-                response = err
+            response = self._open(tail, method, body,
+                                  30 if tail in ("/api/ambient", "/api/command", "/api/lights", "/api/lights/set") else 10)
             with response:
                 status = response.code
                 if 300 <= status < 400:
@@ -121,20 +139,40 @@ class Gateway:
             return 413, b'{"error":"Request too large."}'
         if path not in (LAMPBLE_PATH, STRIP_OFF_PATH):
             return 404, b'{"error":"No such living-room control."}'
-        headers = {"X-Jarvis-Gateway": self.key, "Accept": "*/*", "Origin": self.target,
-                   "Content-Type": "application/json", "X-Jarvis-Remote": "1"}
-        request = urllib.request.Request(self.target + path, data=body, method="POST", headers=headers)
         try:
-            try:
-                response = self.opener(request, timeout=timeout)
-            except urllib.error.HTTPError as err:
-                response = err
+            response = self._open(path, "POST", body, timeout)
             with response:
                 if 300 <= response.code < 400:
                     raise ValueError("Unexpected upstream redirect")
                 return response.code, response.read(MAX_RESPONSE + 1)[:MAX_RESPONSE]
         except Exception:
             return 503, b'{"error":"the P3 is off or not answering"}'
+
+    def _open(self, path: str, method: str, body: bytes | None, timeout: float):
+        """Send one request to the P3, at each of its addresses in turn until
+        one answers. An HTTP error is an answer and comes back as the
+        response. Raises when no address answered."""
+        last: Exception | None = None
+        for target in list(self.targets):
+            headers = {"X-Jarvis-Gateway": self.key, "Accept": "*/*"}
+            if method == "POST":
+                headers.update({"Origin": target, "Content-Type": "application/json", "X-Jarvis-Remote": "1"})
+            request = urllib.request.Request(target + path, data=body, method=method, headers=headers)
+            try:
+                try:
+                    response = self.opener(request, timeout=timeout)
+                except urllib.error.HTTPError as err:
+                    response = err
+            except Exception as e:
+                last = e            # nothing answered here: the P3 may be at its other address
+                continue
+            if target != self.target:
+                self.target = target
+                self.targets.remove(target)
+                self.targets.insert(0, target)
+            _answered[self.first] = target
+            return response
+        raise last or OSError("no address for the P3")
 
     def strip_off(self) -> int:
         """The P3 stops streaming the strip from its screensaver. The answer's
@@ -151,14 +189,8 @@ class Gateway:
         Answers (status, body); 503 with the usual words when the P3 is off."""
         if len(body) > FX_MAX_BODY:
             return 413, b'{"error":"Request too large."}'
-        headers = {"X-Jarvis-Gateway": self.key, "Accept": "*/*", "Origin": self.target,
-                   "Content-Type": "application/json", "X-Jarvis-Remote": "1"}
-        request = urllib.request.Request(self.target + path, data=body, method="POST", headers=headers)
         try:
-            try:
-                response = self.opener(request, timeout=10)
-            except urllib.error.HTTPError as err:
-                response = err
+            response = self._open(path, "POST", body, 10)
             with response:
                 if 300 <= response.code < 400:
                     raise ValueError("Unexpected upstream redirect")
