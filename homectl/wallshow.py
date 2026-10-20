@@ -77,8 +77,12 @@ from . import cloud, config, devmode, express, lampble, lampprog, lamps, lan, li
 from .livingroom_gateway import Gateway
 
 TICK_S = lampprog.TICK_S  # a strip frame at each tick of a lamp bulb's engine: 37 a second
-BULB_S = 0.1            # a bulb on the local network takes a colour this often: 10 a second
-RESEND_S = 2.0          # a bulb is sent its colour again this often: UDP drops packets
+# A bulb or bar on the local network. At 10 colours a second, all day, Govee
+# emailed "abnormal requests" for the bars (2026-10-18) and the bedroom bulb
+# (10-19), then "connection exception" for each, and said it would cut them
+# off. One a second is ten times fewer.
+BULB_S = 1.0            # a bulb on the local network takes a colour this often
+RESEND_S = 10.0         # a bulb is sent its colour again this often: UDP drops packets
 CHECK_S = 0.2           # how often the show looks at "did he set a light by hand"
 # A show comes in from what each light wore, over this long. It used to come
 # in from black, so a tap first made the room go dark.

@@ -45,7 +45,8 @@ class _Theme(unittest.TestCase):
         for p in (mock.patch.object(themelights, "THEMES_FILE", self.file),
                   mock.patch.object(wallshow, "SAVED_FILE", Path(folder.name) / "wallshow.json"),
                   mock.patch.object(wallshow, "SPEED_FILE", Path(folder.name) / "wallshow_speed.json"),
-                  mock.patch.object(themelights, "may_take", return_value=True)):
+                  mock.patch.object(themelights, "may_take", return_value=True),
+                  mock.patch.object(themelights, "unseen", return_value=None)):
             p.start()
             self.addCleanup(p.stop)
         themelights._cache.update(mtime=None, themes={})
@@ -161,6 +162,102 @@ class TheRoomFollowsTheScreenTests(_Theme):
             while not follow.called and time.time() < deadline:
                 time.sleep(0.02)
         follow.assert_called_once_with(BED, True, "51-dusk-train")
+
+
+class NobodyToSeeItTests(_Theme):
+    """Chris, 2026-10-20: "stop theme shows when the TV is off or nobody is
+    home". The bedroom played one theme for three days with the TV off and
+    nobody home, and Govee flagged the bulb and the bars."""
+
+    def test_no_one_to_see_it_no_show(self) -> None:
+        with mock.patch.object(themelights, "unseen", return_value="the TV is off"):
+            out = themelights.follow(BED, True, "51-dusk-train")
+        self.assertIsNone(out["following"])
+        self.assertEqual(out["why"], "the TV is off")
+        self.assertIsNone(wallshow.playing(BED))
+        self.assertEqual(room(), self.before)
+
+    def test_a_theme_playing_ends_when_he_leaves(self) -> None:
+        themelights.follow(BED, True, "51-dusk-train")
+        with mock.patch.object(themelights, "unseen", return_value="nobody is home"):
+            themelights.follow(BED, True, "51-dusk-train")
+        wallshow.wait(BED)
+        self.assertIsNone(wallshow.playing(BED))
+        self.assertEqual(room(), self.before)
+
+    def test_a_show_he_started_plays_on(self) -> None:
+        wallshow.start("ocean", room=BED)
+        with mock.patch.object(themelights, "unseen", return_value="nobody is home"):
+            themelights.follow(BED, True, "51-dusk-train")
+        self.assertEqual(wallshow.playing(BED), "ocean")
+
+
+class UnseenTests(unittest.TestCase):
+
+    def setUp(self) -> None:
+        themelights._seen.clear()
+        self.addCleanup(themelights._seen.clear)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.cam = Path(folder.name) / "status.json"
+        p = mock.patch.object(themelights, "CAM_STATUS", self.cam)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def cam_says(self, home: bool) -> None:
+        self.cam.write_text(json.dumps({"home": home}))
+
+    def test_the_bedroom_needs_him_home_and_the_tv_on(self) -> None:
+        self.cam_says(True)
+        with mock.patch.object(themelights.firetv, "awake", return_value=True):
+            self.assertIsNone(themelights.unseen(BED))
+        themelights._seen.clear()
+        with mock.patch.object(themelights.firetv, "awake", return_value=False):
+            self.assertEqual(themelights.unseen(BED), "the TV is off")
+        themelights._seen.clear()
+        with mock.patch.object(themelights.firetv, "awake", return_value=None):
+            self.assertEqual(themelights.unseen(BED), "the TV is off", "a TV asleep for hours does not answer")
+        themelights._seen.clear()
+        self.cam_says(False)
+        with mock.patch.object(themelights.firetv, "awake", return_value=True):
+            self.assertEqual(themelights.unseen(BED), "nobody is home")
+
+    def test_a_stale_or_missing_camera_proves_nothing(self) -> None:
+        self.assertFalse(themelights.away())
+        self.cam_says(False)
+        old = time.time() - themelights.CAM_FRESH_S - 60
+        import os
+        os.utime(self.cam, (old, old))
+        self.assertFalse(themelights.away())
+
+    def test_the_living_room_asks_only_its_tv(self) -> None:
+        """Aaron lives there too, and the guess of who is home is Chris's phones."""
+        self.cam_says(False)
+        with mock.patch.object(themelights.livingtv, "status", return_value={"reachable": True, "on": True}):
+            self.assertIsNone(themelights.unseen(config.LIVING_ROOM))
+        themelights._seen.clear()
+        with mock.patch.object(themelights.livingtv, "status", return_value={"reachable": True, "on": False}):
+            self.assertEqual(themelights.unseen(config.LIVING_ROOM), "the TV is off")
+
+    def test_one_answer_lasts_a_while(self) -> None:
+        self.cam_says(True)
+        with mock.patch.object(themelights.firetv, "awake", return_value=True) as awake:
+            themelights.unseen(BED)
+            themelights.unseen(BED)
+        self.assertEqual(awake.call_count, 1)
+
+    def test_a_check_that_breaks_does_not_go_dark(self) -> None:
+        self.cam_says(True)
+        with mock.patch.object(themelights.firetv, "awake", side_effect=RuntimeError("adb")):
+            self.assertIsNone(themelights.unseen(BED))
+
+
+class TheBulbIsNotFloodedTests(unittest.TestCase):
+
+    def test_a_bulb_takes_one_colour_a_second_at_most(self) -> None:
+        """Ten a second, all day, and Govee called it abnormal (2026-10-18, 10-19)."""
+        self.assertGreaterEqual(wallshow.BULB_S, 1.0)
+        self.assertGreaterEqual(wallshow.RESEND_S, 10.0)
 
 
 class MayTakeTests(unittest.TestCase):

@@ -84,7 +84,7 @@ class TheWallPerformsAndComesBackTests(_Wall):
         self.assertEqual(out["slow"], [], "every light here can keep up")
         time.sleep(0.6)
         first = room()
-        time.sleep(0.4)
+        time.sleep(wallshow.BULB_S + 0.3)     # a bulb takes one colour a second
         second = room()
         self.assertTrue(all(first[n][0] for n in LEFT + RIGHT + [STRIP, ARCH]),
                         "every light is on during the show, the lamp that was off too")

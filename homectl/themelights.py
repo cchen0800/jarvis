@@ -38,25 +38,37 @@ the strip sits (design/screensavers/frame.js, `edge`):
 
 The lamps never follow the picture frame by frame: a bulb fed live colours
 changes in steps Chris called jagged (design/LAMPS.md).
+
+A theme plays only while someone can see it (Chris, 2026-10-20: "stop theme
+shows when the TV is off or nobody is home"). The Mini's own page reports
+its screensaver whether the panel is lit or not, so the bedroom played one
+show for three days with the TV off and nobody home. Govee read the
+colours sent to the bulb and the bars as "abnormal requests" and threatened
+to cut them off. unseen() says why a room has no one to see it.
 """
 from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 import threading
 import time
 
-from . import config, lights, strip, wallshow
+from . import config, firetv, lights, livingtv, strip, wallshow
 
 THEMES_FILE = config.APP_DIR / "design" / "screensavers" / "themes.js"
 THEME_ID = re.compile(r"^\d\d-[a-z0-9-]{1,56}$")
 KEEP_S = 180.0          # a theme's show plays this long past the TV's last word
 NIGHT_HOURS = (19, 6)   # from this hour to that one, a theme wears `lights_night` when it has one
 HAND_GRACE_S = 15 * 60  # after he sets a light by hand, a theme leaves the room alone this long
+SEEN_EVERY_S = 30.0     # one answer to "can anyone see the TV" is kept this long
+CAM_STATUS = Path(config.ENV.get("GUARD_ROOT", str(config.APP_DIR / "var" / "cam"))) / "status.json"
+CAM_FRESH_S = 300.0     # a camera status older than this says nothing about who is home
 
 _lock = threading.Lock()
 _following = threading.Lock()   # one word from the TV at a time, or two could start the same show
 _cache: dict = {"mtime": None, "themes": {}}
+_seen: dict[str, tuple[float, str | None]] = {}
 
 
 def themes() -> dict[str, dict]:
@@ -110,6 +122,49 @@ def may_take(playing: str | None, lit: int, since_hand_s: float) -> bool:
     return since_hand_s >= HAND_GRACE_S
 
 
+def away() -> bool:
+    """True when the camera's guess says nobody is home (guard.py writes it
+    to var/cam/status.json). A missing or stale file proves nothing, so it
+    answers False."""
+    try:
+        if time.time() - CAM_STATUS.stat().st_mtime > CAM_FRESH_S:
+            return False
+        return json.loads(CAM_STATUS.read_text()).get("home") is False
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _why_unseen(room: str) -> str | None:
+    if room == config.resolve_room(config.DEFAULT_ROOM):
+        if away():
+            return "nobody is home"
+        # A TV asleep for hours drops off the network, so no answer is off too.
+        if firetv.awake() is not True:
+            return "the TV is off"
+    elif room == config.resolve_room(config.LIVING_ROOM):
+        # The guess of who is home is Chris's phones, and Aaron lives here
+        # too, so only the TV decides.
+        got = livingtv.status()
+        if got.get("on") is False or got.get("reachable") is False:
+            return "the TV is off"
+    return None
+
+
+def unseen(room: str) -> str | None:
+    """Why nobody can see the room's screensaver now, or None when someone
+    may. Asked at most once in SEEN_EVERY_S: each asks the TV over adb."""
+    room = config.resolve_room(room)
+    at, why = _seen.get(room, (0.0, None))
+    if time.time() - at < SEEN_EVERY_S:
+        return why
+    try:
+        why = _why_unseen(room)
+    except Exception:
+        why = None      # a check that broke is not a reason to go dark
+    _seen[room] = (time.time(), why)
+    return why
+
+
 def follow(room: str, on: bool, view: str | None, screen_strip: bool = False) -> dict:
     """The TV said what its screensaver shows. Put the room in step.
     `screen_strip`: the TV drives the room's strip from its own screen, so a
@@ -141,6 +196,11 @@ def _follow(room: str, on: bool, view: str | None, screen_strip: bool = False) -
         if ours:
             wallshow.stop(room)
         return {"ok": True, "following": None}
+    why = unseen(room)
+    if why:
+        if ours:
+            wallshow.stop(room)
+        return {"ok": True, "following": None, "why": why}
     name = wallshow.THEME_PREFIX + view
     if playing == name:
         wallshow.extend(room, name, KEEP_S)
