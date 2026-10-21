@@ -680,8 +680,8 @@
   }
 
   // ------------------------------------------------------------ the type
-  // The TV's home screen sets its clock and date in this theme's type while
-  // the theme runs under it (tvos/standby.js, `wear`). The clock is the
+  // The TV's home screen sets its clock and date in this theme's type, and
+  // in its ink, while the theme runs under it (tvos/standby.js, `wear`). The clock is the
   // element marked data-clock, else a theme's own *-hm, else the frame's;
   // the date is data-date, else a theme's own *-date, else the frame's. A
   // theme that draws its words on a canvas names its faces with
@@ -692,7 +692,8 @@
     const c = getComputedStyle(node), size = parseFloat(c.fontSize) || 1, ls = parseFloat(c.letterSpacing);
     return {family: c.fontFamily, weight: c.fontWeight, style: c.fontStyle,
       spacing: Number.isFinite(ls) && ls ? (ls / size).toFixed(3) + 'em' : 'normal',
-      caps: c.textTransform === 'uppercase' ? 'uppercase' : 'none'};
+      caps: c.textTransform === 'uppercase' || c.textTransform === 'lowercase' ? c.textTransform : 'none',
+      color: c.color};
   }
   function sayType() {
     if (!framed) return;
@@ -700,7 +701,10 @@
       .find(n => !n.classList.contains('fr-hm') && !n.classList.contains('fr-date'));
     const clockNode = document.querySelector('[data-clock]') || pick(['[class*="-hm"]']) || hm;
     const dateNode = document.querySelector('[data-date]') || pick(['.pic-date', '[class$="-date"]']) || date;
+    // The am or pm: its case is the clock's, as the theme sets it.
+    const ampmNode = document.querySelector('[data-ampm]') || pick(['[class*="-ampm"]']) || document.querySelector('.fr-ampm');
     const type = {clock: ownFace?.clock || faceOf(clockNode), text: ownFace?.text || ownFace?.clock || faceOf(dateNode),
+      ampm: ownFace ? null : faceOf(ampmNode),
       css: [...document.querySelectorAll('link[rel="stylesheet"][href^="https://fonts.googleapis.com/"]')].map(l => l.href)};
     const text = JSON.stringify(type);
     if (text === saidType) return;

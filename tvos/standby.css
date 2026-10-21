@@ -217,8 +217,12 @@
 .jsb-under iframe{position:absolute;inset:-12px;width:calc(100% + 24px);height:calc(100% + 24px);border:0;
   display:block;pointer-events:none;background:#000}
 .jsb.themed .jsb-veil{background:transparent}
-/* while the screensaver fully covers the page, the page's stage is hidden */
-html.jsb-covered .stage,html.jsb-covered .tv-stage{visibility:hidden}
+/* while the screensaver fully covers the page, the page's stage is hidden.
+   The living room's Chrome (.tv-stage) is made see-through instead: when it
+   came back from hidden in the same moment as the rest of a wake, Chrome
+   left the home screen hidden under it, one wake in three (2026-10-21). */
+html.jsb-covered .stage{visibility:hidden}
+html.jsb-covered .tv-stage{opacity:0}
 .jsb.themed .jsb-shade,.jsb.themed .jsb-top,.jsb.themed .jsb-cards,.jsb.themed .jsb-credit,.jsb.themed .jsb-pager{display:none}
 /* the scene's name, for a few seconds after left or right */
 .jsb-name{position:absolute;left:50%;top:72px;transform:translateX(-50%);white-space:nowrap;padding:12px 22px;border-radius:999px;background:rgb(12 13 19 / .62);

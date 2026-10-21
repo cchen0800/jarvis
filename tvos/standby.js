@@ -69,8 +69,9 @@
 //
 // A theme says what type its clock is set in ({type} from frame.js). While
 // that theme runs under the page, the page's home clock and date wear the
-// same type: `html.jsb-typed` and the --theme-* variables on the root
-// element, with the theme's web font loaded into the page.
+// same type and ink: `html.jsb-typed` and the --theme-* variables on the
+// root element, with the theme's web font loaded into the page. Dark ink
+// adds `html.jsb-ink-dark`, for a light shade behind it.
 (function() {
   'use strict';
   // name -> [family, weight, style].
@@ -234,7 +235,13 @@
     const weight=Math.round(Number(f.weight)/100)*100;
     return {family,weight:weight>=100 && weight<=900?weight:400,style:f.style==='italic'?'italic':'normal',
       spacing:/^(-?\d{0,2}(\.\d{1,4})?(em|px)|normal)$/.test(String(f.spacing||''))?String(f.spacing):'normal',
-      caps:f.caps==='uppercase'?'uppercase':'none'};
+      caps:f.caps==='uppercase' || f.caps==='lowercase'?f.caps:'none',
+      color:/^rgba?\(\d{1,3}, \d{1,3}, \d{1,3}(, (0|1|0?\.\d{1,4}))?\)$/.test(String(f.color||''))?f.color:''};
+  }
+  // How light a colour is, 0 to 1. A clock in dark ink needs light behind it.
+  function lightness(color) {
+    const v=String(color).match(/\d+(\.\d+)?/g);
+    return v?(.2126*v[0]+.7152*v[1]+.0722*v[2])/255:1;
   }
   const stack=f=>[`"${f.family}"`,...(LOCAL[f.family]?[`"${LOCAL[f.family]}"`]:[]),'"JSB Geist"','sans-serif'].join(',');
   const FONT_CSS=/^https:\/\/fonts\.googleapis\.com\/css2?\?[A-Za-z0-9_.,:;@&=+%-]{1,600}$/,linked=new Set();
@@ -255,22 +262,28 @@
   }
   let worn='';
   function wear(type) {
-    const top=document.documentElement,clock=cleanFace(type?.clock),text=cleanFace(type?.text)||clock;
-    const key=clock?JSON.stringify([clock,text]):'';
+    const top=document.documentElement,clock=cleanFace(type?.clock),text=cleanFace(type?.text)||clock,ampm=cleanFace(type?.ampm);
+    const key=clock?JSON.stringify([clock,text,ampm?.caps]):'';
     if(key===worn) return;
     worn=key;
     top.classList.toggle('jsb-typed',Boolean(clock));
-    const PARTS=['font','weight','style','spacing','caps'];
+    // A theme in dark ink (Under the sky's sea blue) has light behind its
+    // words, so the home screen trades its dark shade for a light one.
+    top.classList.toggle('jsb-ink-dark',Boolean(clock?.color) && lightness(clock.color)<.45);
+    const PARTS=['font','weight','style','spacing','caps','color'];
+    top.style.removeProperty('--theme-ampm-caps');
     if(!clock) {
       for(const k of ['clock','text']) for(const p of PARTS) top.style.removeProperty(`--theme-${k}-${p}`);
       top.style.removeProperty('--theme-clock-scale');
       return refitSeats();
     }
+    if(ampm) top.style.setProperty('--theme-ampm-caps',ampm.caps);
     linkFonts(type.css);
     for(const [k,f] of [['clock',clock],['text',text]]) {
       top.style.setProperty(`--theme-${k}-font`,stack(f));top.style.setProperty(`--theme-${k}-weight`,String(f.weight));
       top.style.setProperty(`--theme-${k}-style`,f.style);top.style.setProperty(`--theme-${k}-spacing`,f.spacing);
       top.style.setProperty(`--theme-${k}-caps`,f.caps);
+      if(f.color) top.style.setProperty(`--theme-${k}-color`,f.color);else top.style.removeProperty(`--theme-${k}-color`);
     }
     // A wide face is set smaller, so the time keeps about the width the
     // home screen made room for.

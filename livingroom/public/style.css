@@ -2792,12 +2792,17 @@ html.jsb-typed .home-clock {
   text-transform: var(--theme-clock-caps);
   font-size: calc(76px * var(--theme-clock-scale, 1));
 }
+/* The am or pm in the clock's own face and ink, in the theme's case
+   (Under the sky writes "am"). Chris, 2026-10-21: the home should match the
+   screensaver's style and font. */
+html.jsb-typed .home-clock {
+  color: var(--theme-clock-color, inherit);
+}
 html.jsb-typed .home-clock small {
-  font-family: Geist, sans-serif;
   font-style: normal;
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
+  letter-spacing: -0.02em;
+  text-transform: var(--theme-ampm-caps, none);
+  color: var(--theme-clock-color, rgb(255 252 225 / 0.7));
 }
 html.jsb-typed .home-date {
   font-family: var(--theme-text-font);
@@ -2805,6 +2810,15 @@ html.jsb-typed .home-date {
   font-style: var(--theme-text-style);
   letter-spacing: var(--theme-text-spacing);
   text-transform: var(--theme-text-caps);
+  color: var(--theme-text-color, rgb(255 252 225 / 0.78));
+}
+/* Dark ink reads on light: no glow under the words, and a light shade at
+   the top in place of the dark one. */
+html.jsb-ink-dark .home-time {
+  text-shadow: none;
+}
+html.jsb-ink-dark .home-scrim.top {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.3), transparent);
 }
 /* A theme's clock sets its digits as the face draws them, with no fixed
    cells (those are for the big clock growing out of this one, which a

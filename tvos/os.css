@@ -350,9 +350,14 @@ fieldset{flex:1;min-height:0;border:0;padding:4px 0 0;margin:0;min-width:0;displ
    set smaller, so the time keeps about its width. */
 html.jsb-typed .home .clock{font-family:var(--theme-clock-font);font-weight:var(--theme-clock-weight);font-style:var(--theme-clock-style);
   letter-spacing:var(--theme-clock-spacing);text-transform:var(--theme-clock-caps);font-size:calc(76px * var(--theme-clock-scale,1))}
-html.jsb-typed .home .clock .ampm{font-style:normal;font-weight:400;letter-spacing:0;text-transform:none}
+html.jsb-typed .home .clock{color:var(--theme-clock-color,inherit)}
+html.jsb-typed .home .clock .ampm{font-family:inherit;font-style:normal;font-weight:inherit;letter-spacing:-.02em;
+  text-transform:var(--theme-ampm-caps,none);color:var(--theme-clock-color,rgb(255 252 225 / .7))}
 html.jsb-typed .home .date{font-family:var(--theme-text-font);font-weight:var(--theme-text-weight);font-style:var(--theme-text-style);
-  letter-spacing:var(--theme-text-spacing);text-transform:var(--theme-text-caps)}
+  letter-spacing:var(--theme-text-spacing);text-transform:var(--theme-text-caps);color:var(--theme-text-color,rgb(255 252 225 / .78))}
+/* Dark ink reads on light: no glow under the words, and a light shade at the top. */
+html.jsb-ink-dark .mn-top{text-shadow:none}
+html.jsb-ink-dark .scrim-top{background:linear-gradient(180deg,rgb(255 255 255 / .3),transparent)}
 /* A theme's clock sets its digits as the face draws them, with no fixed
    cells (those are for the big clock growing out of this one, which a
    theme does not do). */
