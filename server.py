@@ -50,7 +50,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      tvlock, wallpapers, ytsearch,
                      maps, projects, spotify, stage, standby, suggest, tvqueue,
                      voice_intents, voices, weather)
-from homectl import airmusic
+from homectl import airmusic, keysend
 from homectl import tvos as tvos_mod
 from homectl import activity as activity_mod
 from homectl import strip as strip_mod
@@ -9071,6 +9071,9 @@ def main() -> int:
               "use the API. Set it in .env to let the phone in.",
               file=sys.stderr)
     speech.clear_stale_speaking_flag()
+    # TV keys through one program kept running on each TV. Only this
+    # process turns it on, so a TV never runs two copies.
+    keysend.enable()
     timers.start_watcher()
     _load_room_snapshot()
     _schedule_room_snapshot_refresh(force=True)

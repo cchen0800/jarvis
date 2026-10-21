@@ -61,7 +61,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, devmode, lgtv
+from . import config, devmode, keysend, lgtv
 
 ADB = "/opt/homebrew/bin/adb"
 ADDR = config.ENV.get("LIVING_FIRETV_ADDR", "192.168.1.161:5555")
@@ -105,6 +105,7 @@ _READ = ('dumpsys display | grep -m1 mScreenState; '
          'dumpsys activity activities | grep -m1 ResumedActivity; '
          'dumpsys tv_input | sed -n "/sessionStateMap/,\\$p" | grep -m1 "inputId:"')
 
+_FAST = keysend.Sender(ADB, ADDR, "living")
 _lock = threading.Lock()
 _waking = threading.Lock()
 _wake = {"at": 0.0, "ok": None}
@@ -221,7 +222,15 @@ def _learn_mac() -> None:
 
 
 def _key(name: str) -> None:
-    _adb("shell", "input", "keyevent", name)
+    _keys(name)
+
+
+def _keys(*names: str) -> None:
+    """Through the program kept running on the TV when it is up
+    (homectl/keysend.py), in milliseconds. Each `input keyevent` costs this
+    TV 2 to 5 s, and it stays the way when that program is not there."""
+    if not _FAST.send(names):
+        _adb("shell", "input", "keyevent", *names)
 
 
 def _state() -> str:
@@ -251,6 +260,7 @@ def _inputs(roles: dict) -> list[dict]:
 
 def _read_tv() -> dict:
     out = _adb("shell", _READ)
+    _FAST.warm()
     roles = _roles()
     lit = "mScreenState=ON" in out.replace(" ", "") and "ON_SUSPEND" not in out
     current = None
@@ -392,7 +402,7 @@ def _walk(want: str) -> str:
             break
         step = 1 if focus is None else abs(target - focus)
         down = focus is None or target > focus
-        _adb("shell", "input", "keyevent", *(["KEYCODE_DPAD_DOWN" if down else "KEYCODE_DPAD_UP"] * step))
+        _keys(*(["KEYCODE_DPAD_DOWN" if down else "KEYCODE_DPAD_UP"] * step))
         rows, focus = _panel()
         if _row(rows, want) != target:
             return "The TV closed its inputs."

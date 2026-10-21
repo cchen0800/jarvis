@@ -31,10 +31,13 @@ import sys
 import threading
 import time
 
-from . import config, devmode, tvlock
+from . import config, devmode, keysend, tvlock
 
 ADB = "/opt/homebrew/bin/adb"
 TV = config.ENV.get("FIRETV_ADDR", "192.168.1.125:5555")
+# Keys through one program kept running on the TV (homectl/keysend.py), in
+# milliseconds. `input keyevent` is the fallback and still works alone.
+_FAST = keysend.Sender(ADB, TV, "bedroom")
 MINI_HW = "HW5"                       # HDMI 2, where the Mac Mini lives
 HDMI = {"hdmi1": "HW4", "hdmi2": "HW5", "hdmi3": "HW6"}
 PORT = {"HW4": 1, "HW5": 2, "HW6": 3}   # Fire OS id -> the socket's own label
@@ -185,7 +188,8 @@ def _key(name: str) -> None:
     # picker walk. Every caller either verifies by readback and retries, or
     # (wake/sleep) polls the panel state, so a lost key is recoverable.
     try:
-        _adb("shell", "input", "keyevent", name)
+        if devmode.faking("tv") or not _FAST.send([name]):
+            _adb("shell", "input", "keyevent", name)
     except Exception:
         pass
     finally:
@@ -211,7 +215,8 @@ def _keys(*names: str) -> None:
             _key(name)
         return
     try:
-        _adb("shell", "input", "keyevent", *names)
+        if not _FAST.send(names):
+            _adb("shell", "input", "keyevent", *names)
     except Exception:
         pass
 
@@ -291,6 +296,8 @@ def awake() -> bool | None:
     while after the screen goes dark, which made a sleeping TV look on."""
     try:
         line = _adb("shell", "dumpsys display | grep -m1 mScreenState")
+        if not devmode.faking("tv"):
+            _FAST.warm()
         if "mScreenState" in line:
             # Exact token: Fire OS also has OFF, DOZE, and ON_SUSPEND, and
             # the transition out of ON lags the key by a few seconds.

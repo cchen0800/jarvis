@@ -1,0 +1,203 @@
+"""Fast TV keys: the key message, the link, and the fall back to the old way.
+
+A pretend TV program listens on a local socket the way the scrcpy server
+answers through an adb forward. No TV and no adb are touched.
+"""
+import socket
+import struct
+import threading
+import time
+import unittest
+from unittest import mock
+
+from homectl import firetv, keysend, livingtv
+
+
+class PretendTV:
+    """Takes connections the way adb plus the scrcpy server do: the first
+    `refuse` connections close at once (the program is not listening yet),
+    the next one gets the one byte and then every key sent."""
+
+    def __init__(self, refuse=0, answer=True):
+        self.srv = socket.socket()
+        self.srv.bind(("127.0.0.1", 0))
+        self.srv.listen(8)
+        self.port = self.srv.getsockname()[1]
+        self.refuse = refuse
+        self.answer = answer
+        self.got = bytearray()
+        self.conn = None
+        self.accepted = 0
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        while True:
+            try:
+                c, _ = self.srv.accept()
+            except OSError:
+                return
+            self.accepted += 1
+            if self.refuse > 0:
+                self.refuse -= 1
+                c.close()
+                continue
+            self.conn = c
+            if self.answer:
+                c.sendall(b"\x00")
+            threading.Thread(target=self._read, args=(c,), daemon=True).start()
+
+    def _read(self, c):
+        while True:
+            try:
+                b = c.recv(4096)
+            except OSError:
+                return
+            if not b:
+                return
+            self.got += b
+
+    def keys(self, n, wait=1.0):
+        deadline = time.time() + wait
+        while len(self.got) < n * 28 and time.time() < deadline:
+            time.sleep(0.01)
+        out = []
+        for i in range(0, len(self.got), 14):
+            t, action, code, repeat, meta = struct.unpack(">BBiii", bytes(self.got[i:i + 14]))
+            out.append((action, code))
+        return out
+
+    def hang_up(self):
+        if self.conn:
+            self.conn.close()
+
+    def close(self):
+        self.srv.close()
+
+
+class FakeProc:
+    def __init__(self):
+        self.done = None
+
+    def poll(self):
+        return self.done
+
+    def terminate(self):
+        self.done = 0
+
+    def wait(self, timeout=None):
+        return 0
+
+    def kill(self):
+        self.done = -9
+
+
+class KeySendTest(unittest.TestCase):
+    def setUp(self):
+        keysend._state["enabled"] = True
+        self.addCleanup(keysend._state.update, enabled=False)
+        self.tv = PretendTV()
+        self.addCleanup(self.tv.close)
+        self.sender = keysend.Sender("/no/adb", "tv:5555", "test")
+        self.addCleanup(self.sender.close)
+        self.adb_calls = []
+
+        def adb(*args, timeout=8):
+            self.adb_calls.append(args)
+            if args[0] == "forward" and args[1] == "tcp:0":
+                return f"{self.tv.port}\n"
+            return ""
+        mock.patch.object(self.sender, "_adb", side_effect=adb).start()
+        mock.patch.object(self.sender, "_push").start()
+        self.popen = mock.patch.object(keysend.subprocess, "Popen",
+                                       side_effect=lambda *a, **k: FakeProc()).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def test_message_is_the_servers_layout(self):
+        self.assertEqual(keysend.message(224, 0), bytes([0, 0, 0, 0, 0, 224]) + bytes(8))
+        self.assertEqual(keysend.press(4), keysend.message(4, 0) + keysend.message(4, 1))
+        self.assertEqual(len(keysend.message(1, 1)), 14)
+
+    def test_the_command_starts_no_picture_sound_or_power(self):
+        cmd = keysend.command(0x1234)
+        for part in ("video=false", "audio=false", "control=true", "power_on=false",
+                     "cleanup=false", "clipboard_autosync=false", "scid=00001234",
+                     f"Server {keysend.VERSION} "):
+            self.assertIn(part, cmd)
+
+    def test_off_unless_enabled(self):
+        keysend._state["enabled"] = False
+        self.assertFalse(self.sender.send(["KEYCODE_WAKEUP"]))
+        self.popen.assert_not_called()
+
+    def test_an_unlisted_key_goes_the_old_way(self):
+        self.assertFalse(self.sender.send(["KEYCODE_NOT_A_KEY"]))
+        self.popen.assert_not_called()
+
+    def test_keys_arrive_down_then_up_on_one_link(self):
+        self.assertTrue(self.sender.send(["KEYCODE_WAKEUP"]))
+        self.assertTrue(self.sender.send(["KEYCODE_DPAD_UP", "KEYCODE_DPAD_CENTER"]))
+        self.assertEqual(self.tv.keys(3), [(0, 224), (1, 224), (0, 19), (1, 19), (0, 23), (1, 23)])
+        self.assertEqual(self.sender.starts, 1)
+        self.assertEqual(self.popen.call_count, 1)
+
+    def test_waits_through_connections_adb_closes(self):
+        self.tv.refuse = 2
+        self.assertTrue(self.sender.send(["KEYCODE_HOME"]))
+        self.assertEqual(self.tv.keys(1), [(0, 3), (1, 3)])
+        self.assertEqual(self.tv.accepted, 3)
+
+    def test_a_program_that_hung_up_is_started_again(self):
+        self.assertTrue(self.sender.send(["KEYCODE_HOME"]))
+        self.tv.keys(1)
+        self.tv.hang_up()
+        time.sleep(0.05)
+        self.assertTrue(self.sender.send(["KEYCODE_BACK"]))
+        self.assertEqual(self.sender.starts, 2)
+
+    def test_a_failed_start_waits_before_the_next_try(self):
+        self.tv.answer = False
+        with mock.patch.object(keysend, "ANSWER_S", 0.2):
+            self.assertFalse(self.sender.send(["KEYCODE_HOME"]))
+            self.assertFalse(self.sender.send(["KEYCODE_HOME"]))
+        self.assertEqual(self.popen.call_count, 1)
+        self.assertIn("did not answer", self.sender.error)
+        # The forward it made is taken down again.
+        self.assertIn(("forward", "--remove", f"tcp:{self.tv.port}"), self.adb_calls)
+
+    def test_warm_starts_it_in_the_background(self):
+        self.sender.warm()
+        deadline = time.time() + 2
+        while self.sender.starts == 0 and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(self.sender.starts, 1)
+        self.sender.warm()
+        time.sleep(0.05)
+        self.assertEqual(self.popen.call_count, 1)
+
+
+class CallersFallBackTest(unittest.TestCase):
+    def test_bedroom_key_uses_the_old_way_when_fast_fails(self):
+        with mock.patch.object(firetv._FAST, "send", return_value=False), \
+                mock.patch.object(firetv, "_adb", return_value="") as adb, \
+                mock.patch.object(firetv.devmode, "faking", return_value=False):
+            firetv._key("KEYCODE_SLEEP")
+        adb.assert_called_once_with("shell", "input", "keyevent", "KEYCODE_SLEEP")
+
+    def test_bedroom_key_skips_the_old_way_when_fast_works(self):
+        with mock.patch.object(firetv._FAST, "send", return_value=True) as send, \
+                mock.patch.object(firetv, "_adb", return_value="") as adb, \
+                mock.patch.object(firetv.devmode, "faking", return_value=False):
+            firetv._key("KEYCODE_SLEEP")
+            firetv._keys("KEYCODE_DPAD_UP", "KEYCODE_DPAD_UP")
+        adb.assert_not_called()
+        self.assertEqual(send.call_count, 2)
+
+    def test_living_room_key_falls_back(self):
+        with mock.patch.object(livingtv._FAST, "send", return_value=False), \
+                mock.patch.object(livingtv, "_adb", return_value="") as adb:
+            livingtv._key("KEYCODE_WAKEUP")
+        adb.assert_called_once_with("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+
+
+if __name__ == "__main__":
+    unittest.main()
