@@ -659,6 +659,39 @@ async function phoneRoom(browser, room, path, dark = false) {
   ok(t >= 0, 'a pasted video link comes up on the playback buttons', `${t} ms`);
   await shot('7-pasted-link');
 
+  // 12b. Words search YouTube on the phone: the list comes back here, and a
+  // tap plays that one video and goes full screen (Chris, 2026-10-21: "main
+  // difficulty is using youtube search"). It asks the real YouTube.
+  await tap('#now');
+  await waitFace('home', 4000);
+  await tap('#search');
+  const typedAt = Date.now();
+  await page.keyboard.type('crooked grind', {delay: 220});
+  const listed = await page.waitForFunction(() => document.querySelector('#yt-list')?.dataset.q === 'crooked grind'
+    && document.querySelectorAll('#yt-list .yt-row').length >= 5, null, {timeout: 6000})
+    .then(() => Date.now() - typedAt - 13 * 220, () => -1);
+  ok(listed >= 0, 'typing shows YouTube results on the phone', listed >= 0 ? `${listed} ms after the last letter` : 'no list');
+  ok(await page.evaluate(() => document.querySelectorAll('#yt-sugg button').length > 0), 'typing shows suggestions');
+  await shot('7b-youtube-list');
+  if (listed >= 0) {
+    const title = await page.evaluate(() => document.querySelector('#yt-list .yt-row .yt-title').textContent);
+    await tap('#yt-list .yt-row');
+    ok(await page.evaluate(t => document.querySelector('#now-title').textContent === t, title), 'Now shows the chosen video at once', title);
+    t = await waitFace('video', 9000);
+    ok(t >= 0, 'the chosen video comes up on the playback buttons', `${t} ms`);
+    // The phone asks for full screen once the TV says the video plays.
+    const fs = await page.waitForFunction(async api => {
+      const tok = document.body.dataset.token, headers = {'Content-Type': 'application/json', 'X-Jarvis-Remote': '1'};
+      if (tok && !tok.startsWith('__')) headers.Authorization = 'Bearer ' + tok;
+      const r = await fetch(api + '/actions', {method: 'POST', headers,
+        body: JSON.stringify({actions: [{type: 'media', verb: 'status'}]})});
+      return (await r.json()).media?.fullscreen === true;
+    }, room === 'living' ? '/living-room/api' : '/tvos/api', {timeout: 8000, polling: 500}).then(() => true, () => false);
+    ok(fs, 'the chosen video goes full screen by itself');
+    ok(await page.evaluate(() => JSON.parse(localStorage.getItem('remote.ytRecent') || '[]')[0] === 'crooked grind'),
+      'the search joins Recent searches');
+  }
+
   // 13. The other room keeps its own face, and this one comes back as it was.
   const other = room === 'living' ? 'bedroom' : 'living';
   // The room key takes turns through the rooms: one tap, and no menu opens.

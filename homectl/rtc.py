@@ -20,9 +20,13 @@ What travels on a line, one JSON message each:
 - page {"id", "ping": true}                       Mini {"id", "pong": true}
 - page {"id", "room": "bedroom"|"living", "actions": [...]}
   Mini {"id", "got": true} at once, then {"id", "status", "out"}
+- page {"id", "yt": {"q", "shorts", "warm"}}       a YouTube search, read only
+  Mini {"id", "got": true} at once, then {"id", "status", "out"}
 
-Only the two rooms' presses ride a line, never a path. A line runs with the
-owner's rights, so it must not become a way into the rest of the server.
+Only the two rooms' presses and a YouTube search ride a line, never a path.
+A line runs with the owner's rights, so it must not become a way into the
+rest of the server. A search reads YouTube and touches neither room, so a
+guest's line may carry one too (homectl/ytsearch.py).
 
 Every press has an id, and claim() remembers ids for two minutes. When the
 page gives up on a quiet line, it sends the same press through the door with
@@ -72,6 +76,8 @@ _lock = threading.Lock()
 _claims: dict[str, float] = {}
 _loop: asyncio.AbstractEventLoop | None = None
 _pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="rtc-press")
+# Searches wait on YouTube for half a second, so they never hold up a press.
+_search_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="rtc-search")
 _lines: dict[int, "_Line"] = {}   # changed only on the loop's own thread
 
 
@@ -220,6 +226,8 @@ async def _hear(line: _Line, channel, message, run: Run) -> None:
     if msg.get("ping"):
         return _say(channel, {"id": press, "pong": True})
     _say(channel, {"id": press, "got": True})
+    if isinstance(msg.get("yt"), dict):
+        return await _youtube(channel, press, msg["yt"])
     room, actions = msg.get("room"), msg.get("actions")
     if room not in ROOMS or not isinstance(actions, list) or not actions:
         return _say(channel, {"id": press, "status": 400, "out": {"ok": False, "error": "That is not a press."}})
@@ -231,6 +239,24 @@ async def _hear(line: _Line, channel, message, run: Run) -> None:
     except Exception as e:
         code, out = 500, {"ok": False, "error": str(e)}
     _say(channel, {"id": press, "status": code, "out": out})
+
+
+async def _youtube(channel, press: str, ask: dict) -> None:
+    """A YouTube search on the line: the same answer as GET /youtube/search."""
+    from homectl import ytsearch
+    warm = ask.get("warm")
+    if isinstance(warm, list):
+        ytsearch.warm([w for w in warm if isinstance(w, str)])
+    words = ask.get("q")
+    if not isinstance(words, str) or not words.strip():
+        ytsearch.prime()
+        return _say(channel, {"id": press, "status": 200, "out": {"ok": True}})
+    try:
+        out = await asyncio.get_running_loop().run_in_executor(
+            _search_pool, lambda: ytsearch.search(words, shorts=ask.get("shorts") is True))
+    except Exception as e:
+        out = {"ok": False, "error": str(e)}
+    _say(channel, {"id": press, "status": 200, "out": out})
 
 
 async def _reap() -> None:

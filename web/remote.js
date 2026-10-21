@@ -667,7 +667,7 @@
     volWarm(r);
     const x = s.status, o = s.opening;
     // An app pressed a moment ago stays drawn until the TV shows it.
-    if (o && (!x || Date.now() > o.until || (o.app ? x.app === o.app : (x.url || '') !== o.was))) s.opening = null;
+    if (o && (!x || Date.now() > o.until || (o.video ? (x.url || '').includes(o.video) : o.app ? x.app === o.app : (x.url || '') !== o.was))) s.opening = null;
     if (s.again) { s.again = false; poll(r); }
     if (r !== room) return;
     paintStatus();
@@ -962,7 +962,7 @@
     } else {
       a = BY_ID[(s.opening && s.opening.app) || x.app] || null;
       top = a ? a.name : 'On the TV';
-      if (s.opening) title = s.opening.link ? 'Opening the link…' : 'Opening…';
+      if (s.opening) title = s.opening.title || (s.opening.link ? 'Opening the link…' : 'Opening…');
       else if (m) {
         title = m.title || x.title || (a ? a.name : 'Playing');
         sub = [m.kind === 'music' ? m.artist : '', m.paused ? 'Paused' : '', elsewhere || sleep].filter(Boolean).join(' · ');
@@ -2053,7 +2053,7 @@
     const s = $('#search');
     s.focus();
     const a = BY_ID[here().status?.app];
-    if (a) s.placeholder = 'Search ' + a.name;
+    if (a) { s.placeholder = 'Search ' + a.name; searchFor = a.id; }
   });
   $('#open-typing').addEventListener('click', () => show('typing'));
 
@@ -2078,6 +2078,7 @@
   function setMedia(m, r = room) {
     const s = st[r.key];
     s.media = m || null; s.mediaAt = performance.now();
+    fullWhenPlaying(r, s, s.media);
     if (r === room) { paintFace(); paintNow(); }
   }
   async function readMedia() {
@@ -2447,23 +2448,31 @@
   });
 
   // One box searches inside an app (its own search page, no box to pick on
-  // the TV) or opens a pasted link.
+  // the TV) or opens a pasted link. Words search YouTube on the phone itself:
+  // the list comes back here and a tap plays that one video on the TV. Before
+  // (to 2026-10-20) the TV opened YouTube's results and he picked with one
+  // blind tap at the middle of the screen, often a Short. The other apps
+  // still search on the TV, below the list.
   const searchBox = $('#search'), searchIn = $('#search-in');
   const looksLikeLink = t => /^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?([/?#]\S*)?$/i.test(t) && !/\s/.test(t);
-  let searchKind = '';
+  let searchKind = '', searchFor = '';
+  // The search sheet is open while there are words in the box, or while the
+  // box has the focus and there are recent searches to offer.
+  const sheetOpen = q => Boolean(q) || (document.activeElement === searchBox && !searchFor && yt.recent.length > 0);
   function paintSearch() {
     const q = searchBox.value.trim();
+    const open = sheetOpen(q);
     // The first letter turns the page over to the places to search, and
     // an empty box turns it back: whichever comes, comes with a short fade.
     // After this function has drawn it, so its glass is counted.
-    if (searchIn.hidden === Boolean(q)) {
-      searchIn.hidden = !q;
-      $('#home-body').hidden = Boolean(q);
-      queueMicrotask(() => playSplit(q ? searchIn : $('#home-body'),
+    if (searchIn.hidden === open) {
+      searchIn.hidden = !open;
+      $('#home-body').hidden = open;
+      queueMicrotask(() => playSplit(open ? searchIn : $('#home-body'),
         [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 200}));
     }
-    if (!q) { searchKind = ''; return; }
-    const kind = looksLikeLink(q) ? 'link' : 'search';
+    if (!open) { searchKind = ''; return; }
+    const kind = !q ? 'recent' : looksLikeLink(q) ? 'link' : 'search';
     if (kind === 'link') {
       const go = searchIn.querySelector('.link-go span');
       if (searchKind === 'link' && go) { go.textContent = 'Open on the TV · ' + q.replace(/^https?:\/\/(www\.)?/i, ''); return; }
@@ -2474,33 +2483,59 @@
         : el('p', {class: 'note'}, 'This TV opens links once its new version is in.'));
       return;
     }
-    if (searchKind === 'search') return;
-    searchKind = 'search';
-    const ids = [...new Set([...recentIds(), ...SEARCH_FIRST, ...APPS.map(a => a.id)])].filter(id => BY_ID[id]?.search);
-    searchIn.replaceChildren(el('div', {class: 'app-grid'}, ...ids.map(id => appTile(BY_ID[id], () => {
-      const words = searchBox.value.trim();
-      if (words) openApp(id, {query: words});
-      clearSearch();
-    }, {more: 'Search'}))));
+    if (kind === 'recent') {
+      if (searchKind !== 'recent') { searchKind = 'recent'; searchIn.replaceChildren(ytRecentBox()); }
+      return;
+    }
+    if (searchKind !== 'search') {
+      searchKind = 'search';
+      // Searching one app from its own button (Browse, "Search Netflix")
+      // keeps that app's own search; YouTube's list is for everything else.
+      const tube = ytHere();
+      const ids = [...new Set([...recentIds(), ...SEARCH_FIRST, ...APPS.map(a => a.id)])]
+        .filter(id => BY_ID[id]?.search && !(tube && id === 'youtube'));
+      searchIn.replaceChildren(...(tube ? [ytBox()] : []),
+        el('div', {class: 'row-head'}, el('h3', {}, tube ? 'Search on the TV' : 'Search in')),
+        el('div', {class: 'app-grid'}, ...ids.map(id => appTile(BY_ID[id], () => {
+          const words = searchBox.value.trim();
+          if (words) openApp(id, {query: words});
+          clearSearch();
+        }, {more: 'Search'}))));
+    }
+    if (ytHere()) ytTyped(q);
   }
   function clearSearch() {
-    searchBox.value = ''; searchBox.blur(); searchBox.placeholder = 'Search or paste a link';
+    searchBox.value = ''; searchFor = ''; searchBox.blur(); searchBox.placeholder = 'Search or paste a link';
     paintSearch();
   }
   searchBox.addEventListener('input', paintSearch);
   searchBox.addEventListener('keydown', e => { if (e.key === 'Escape') clearSearch(); });
+  searchBox.addEventListener('focus', () => { ytPrime(); paintSearch(); });
+  // A tap on a recent search takes the focus from the box before its click
+  // lands, so an empty sheet waits a moment before it closes.
+  searchBox.addEventListener('blur', () => setTimeout(() => {
+    if (searchBox.value.trim() || searchIn.contains(document.activeElement) || document.activeElement === searchBox) return;
+    // An app's own Search key counts for that one search only.
+    if (searchFor) { searchFor = ''; searchBox.placeholder = 'Search or paste a link'; }
+    paintSearch();
+  }, 250));
   $('#search-form').addEventListener('submit', e => {
     e.preventDefault();
     const q = searchBox.value.trim();
     if (!q) return;
-    if (looksLikeLink(q)) openLink(q);
-    else {
-      // The app on the TV if it searches, else the one used last that does.
-      const now = here().status?.app;
+    if (looksLikeLink(q)) { openLink(q); clearSearch(); return; }
+    // With YouTube's list up, Search keeps the list on the phone and puts
+    // the keyboard away. Otherwise (an app's own Search key, or a TV that
+    // cannot open a link) the app searches on the TV, as before.
+    const now = searchFor || here().status?.app;
+    if (!ytHere()) {
       const id = BY_ID[now]?.search ? now : [...recentIds(), ...SEARCH_FIRST].find(i => BY_ID[i]?.search);
       if (id) openApp(id, {query: q});
+      clearSearch();
+      return;
     }
-    clearSearch();
+    searchBox.blur();
+    ytLoad(q);
   });
   // Paste: a link opens on the TV at once; words go into the box.
   $('#paste').addEventListener('click', async () => {
@@ -2511,6 +2546,254 @@
     if (looksLikeLink(text)) openLink(text);
     else { searchBox.value = text.slice(0, 200); paintSearch(); searchBox.focus(); }
   });
+
+  // ------------------------------------------------------ YouTube's list
+  // Speed is the point (Chris, 2026-10-21: "latency is critical here as in
+  // i don't want to see any"). YouTube takes about half a second to answer,
+  // so the list is asked for while he types, and nothing ever waits on a
+  // blank screen:
+  // - Suggestions come straight from YouTube to the phone (about 50 ms),
+  //   with no trip through the Mini.
+  // - The list for the words in the box is asked for after a 60 ms pause,
+  //   over the Wi-Fi line at home (rtc.py), else through the door.
+  // - The top two suggestions are fetched with it and kept on the phone,
+  //   pictures too, so a tap on one shows its list at once.
+  // - Every list is kept, so Back over a letter shows the last one at once.
+  // - An old list stays up until the new one is here, never a spinner.
+  const yt = {
+    seq: 0, shownSeq: 0, shownFor: '', timer: 0, aheadTimer: 0, sugg: [], suggFor: '',
+    cache: new Map(), suggCache: new Map(), asked: new Set(), primed: 0,
+    shorts: store.get('ytShorts', false) === true,
+    recent: (store.get('ytRecent', []) || []).filter(t => typeof t === 'string').slice(0, 8),
+  };
+  const ytWords = t => String(t || '').split(/\s+/).filter(Boolean).join(' ').slice(0, 200);
+  const ytKey = q => ytWords(q).toLowerCase() + (yt.shorts ? '|s' : '');
+  // YouTube's list shows unless he asked another app by its own button, or
+  // this TV cannot open a link.
+  const ytHere = () => (!searchFor || searchFor === 'youtube') && features().has('links') && Boolean(BY_ID.youtube);
+  const ytThumb = v => 'https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg';
+
+  function ytBox() {
+    const shortsKey = el('button', {type: 'button', class: 'pill yt-shorts', 'aria-pressed': String(yt.shorts),
+      onclick: () => {
+        haptic();
+        yt.shorts = !yt.shorts; store.set('ytShorts', yt.shorts);
+        shortsKey.setAttribute('aria-pressed', String(yt.shorts));
+        yt.shownFor = ''; yt.shownSeq = 0;
+        ytTyped(searchBox.value.trim(), true);
+      }}, 'Shorts');
+    return el('div', {class: 'yt', id: 'yt'},
+      el('div', {class: 'chips yt-sugg', id: 'yt-sugg', role: 'group', 'aria-label': 'Suggestions'}),
+      el('div', {class: 'row-head'}, el('h3', {}, 'YouTube'), shortsKey),
+      el('div', {class: 'yt-list glass', id: 'yt-list', role: 'list', 'aria-label': 'YouTube results'}),
+      el('p', {class: 'note yt-note', id: 'yt-note', hidden: true}));
+  }
+  function ytRecentBox() {
+    return el('div', {class: 'yt'},
+      el('div', {class: 'row-head'}, el('h3', {}, 'Recent searches'),
+        el('button', {type: 'button', class: 'pill', onclick: () => {
+          yt.recent = []; store.set('ytRecent', []); searchBox.focus(); paintSearch();
+        }}, 'Clear')),
+      el('div', {class: 'chips wrap yt-recent'}, ...yt.recent.map(t =>
+        el('button', {type: 'button', onclick: () => ytPick(t)}, icon('search', 's16'), t))));
+  }
+  // A suggestion or a recent search: into the box, the keyboard away, and
+  // its list, which is usually here already.
+  function ytPick(text) {
+    haptic();
+    searchBox.value = text;
+    searchBox.blur();
+    paintSearch();
+    ytLoad(text);
+  }
+  function ytPrime() {
+    // The Mini opens its connection to YouTube while he starts to type.
+    if (Date.now() - yt.primed < 30000) return;
+    yt.primed = Date.now();
+    ytAsk({}).catch(() => {});
+  }
+
+  function ytTyped(q, now = false) {
+    if (!q || !$('#yt')) return;
+    ytSuggest(q);
+    const hit = yt.cache.get(ytKey(q));
+    if (hit) ytPaint(q, hit, ++yt.seq);
+    clearTimeout(yt.timer);
+    // One or two letters find nothing he wants, and a list for them would
+    // only be tapped by mistake: those wait for a third letter, or Search.
+    if (!hit && (now || q.length > 2)) yt.timer = setTimeout(() => ytLoad(q), now ? 0 : 60);
+  }
+  async function ytLoad(q) {
+    clearTimeout(yt.timer);
+    q = ytWords(q);
+    if (!q) return;
+    const n = ++yt.seq, key = ytKey(q);
+    const hit = yt.cache.get(key);
+    if (hit) { ytPaint(q, hit, n); return; }
+    try {
+      const out = await ytFetch(q);
+      ytPaint(q, out, n);
+    } catch (e) {
+      if (ytWords(searchBox.value).toLowerCase() === q.toLowerCase() && !yt.shownFor) ytNote(e.message);
+    }
+  }
+  // One list, from the phone's own copy or from the Mini. Two asks for the
+  // same words share one trip.
+  const ytFlying = new Map();
+  function ytFetch(q) {
+    const key = ytKey(q);
+    if (yt.cache.has(key)) return Promise.resolve(yt.cache.get(key));
+    if (ytFlying.has(key)) return ytFlying.get(key);
+    const p = ytAsk({q, shorts: yt.shorts}).then(out => {
+      if (!out.ok) throw new Error(out.error || 'YouTube did not answer.');
+      const list = out.results || [];
+      yt.cache.set(key, list);
+      if (yt.cache.size > 80) yt.cache.delete(yt.cache.keys().next().value);
+      // The first pictures load now, so the list arrives whole.
+      for (const v of list.slice(0, 4)) new Image().src = ytThumb(v);
+      return list;
+    }).finally(() => ytFlying.delete(key));
+    ytFlying.set(key, p);
+    return p;
+  }
+  // A search over the Wi-Fi line when it is open (about 20 ms to the Mini),
+  // else through the door (100 to 260 ms).
+  async function ytAsk(ask) {
+    if (wifi.open) {
+      try {
+        const out = await wifiAsk({...ask});
+        if (out.ok !== false || 'q' in out) return out;
+      } catch { /* the door below */ }
+    }
+    const p = new URLSearchParams();
+    if (ask.q) p.set('q', ask.q); else p.set('prime', '1');
+    if (ask.shorts) p.set('shorts', '1');
+    return call('/youtube/search?' + p, undefined, {timeout: 8000});
+  }
+  function wifiAsk(ask, timeout = 6000) {
+    return new Promise((resolve, reject) => {
+      const dc = wifi.dc, id = pressId();
+      if (!dc || dc.readyState !== 'open') return reject(new Error('no line'));
+      let got = false;
+      const end = () => { clearTimeout(ack); clearTimeout(limit); wifi.waiting.delete(id); };
+      const ack = setTimeout(() => { if (!got) { end(); reject(new Error('quiet line')); } }, 700);
+      const limit = setTimeout(() => { end(); reject(new Error('YouTube did not answer in time.')); }, timeout);
+      wifi.waiting.set(id, {
+        hear(m) {
+          if (m.got) { got = true; clearTimeout(ack); return; }
+          if (!('status' in m)) return;
+          end(); resolve(m.out || {});
+        },
+        lost() { end(); reject(new Error('The Wi-Fi line dropped.')); },
+      });
+      try { dc.send(JSON.stringify({id, yt: ask})); } catch { end(); reject(new Error('no line')); }
+    });
+  }
+
+  // Suggestions straight from YouTube, the list its own search box shows.
+  // JSONP: the answer is a script that calls a function on this page.
+  let suggN = 0;
+  function ytSuggest(q) {
+    const key = q.toLowerCase();
+    if (yt.suggCache.has(key)) { ytSugg(q, yt.suggCache.get(key)); return; }
+    const n = ++suggN, name = '__ytSuggest' + n, tag = document.createElement('script');
+    const done = () => { window[name] = () => {}; tag.remove(); };
+    window[name] = data => {
+      done();
+      const list = (Array.isArray(data) && Array.isArray(data[1]) ? data[1] : [])
+        .map(x => Array.isArray(x) ? String(x[0] || '') : '').filter(Boolean).slice(0, 8);
+      yt.suggCache.set(key, list);
+      if (yt.suggCache.size > 200) yt.suggCache.delete(yt.suggCache.keys().next().value);
+      if (n === suggN) ytSugg(q, list);
+    };
+    tag.src = 'https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&ds=yt&hl=en&gl=us&q='
+      + encodeURIComponent(q) + '&callback=' + name;
+    tag.onerror = done;
+    setTimeout(done, 5000);
+    document.head.append(tag);
+  }
+  function ytSugg(q, list) {
+    const box = $('#yt-sugg');
+    if (!box || ytWords(searchBox.value).toLowerCase() !== ytWords(q).toLowerCase()) return;
+    yt.sugg = list; yt.suggFor = q;
+    const words = list.filter(s => s.toLowerCase() !== q.toLowerCase()).slice(0, 6);
+    const same = box.childElementCount === words.length && [...box.children].every((b, i) => b.textContent === words[i]);
+    if (!same) box.replaceChildren(...words.map(s => el('button', {type: 'button', onclick: () => ytPick(s)}, s)));
+    // The first three chips' lists are fetched ahead, kept on the phone with
+    // their pictures, so a tap on one shows its list at once. A short pause
+    // first, so a run of letters does not ask for every one of them.
+    clearTimeout(yt.aheadTimer);
+    yt.aheadTimer = setTimeout(() => {
+      if (yt.suggFor !== q || searchIn.hidden) return;
+      for (const s of words.slice(0, 3)) ytFetch(s).catch(() => {});
+    }, 120);
+  }
+
+  // The list. A newer ask always wins; an older one shows only while the
+  // box's own words have nothing yet.
+  function ytPaint(q, list, n) {
+    const box = $('#yt-list');
+    if (!box || !ytHere()) return;
+    const typed = ytWords(searchBox.value).toLowerCase(), mine = typed === q.toLowerCase();
+    if (!mine && (n < yt.shownSeq || yt.shownFor.toLowerCase() === typed)) return;
+    if (yt.shownFor === q && box.childElementCount) return;
+    yt.shownSeq = n; yt.shownFor = q;
+    box.dataset.q = q;
+    ytNote(list.length ? '' : 'Nothing on YouTube for that.');
+    box.replaceChildren(...list.slice(0, 30).map((v, i) => ytRow(v, q, i)));
+    box.scrollTop = 0;
+  }
+  function ytNote(text) {
+    const note = $('#yt-note');
+    if (!note) return;
+    note.textContent = text;
+    note.hidden = !text;
+  }
+  function ytRow(v, q, i) {
+    const img = el('img', {alt: '', decoding: 'async', loading: i < 6 ? 'eager' : 'lazy', src: ytThumb(v)});
+    img.addEventListener('load', () => img.classList.add('in'), {once: true});
+    if (img.complete) img.classList.add('in');
+    const tag = v.live ? 'Live' : v.short ? 'Short' : v.length;
+    const meta = [v.channel, v.views, v.age].filter(Boolean).join(' · ');
+    return el('button', {type: 'button', class: 'yt-row' + (v.short ? ' short' : ''), role: 'listitem',
+      'aria-label': 'Play ' + v.title + (v.channel ? ' by ' + v.channel : '') + ' on the TV',
+      onclick: () => ytPlay(v, q)},
+      el('span', {class: 'yt-thumb'}, img, tag ? el('span', {class: 'yt-tag' + (v.live ? ' live' : '')}, tag) : null),
+      el('span', {class: 'yt-text'}, el('span', {class: 'yt-title'}, v.title), meta ? el('span', {class: 'yt-meta'}, meta) : null));
+  }
+
+  // A tap plays that video on the TV. The phone shows it at once: Now wears
+  // its title and the face turns to Browse while the TV loads it. It goes
+  // full screen by itself once it plays, because he pressed full screen
+  // after nearly every video he picked (the press log, 2026-10-06 to 20).
+  function ytPlay(v, q) {
+    const s = here();
+    const url = 'https://www.youtube.com/' + (v.short ? 'shorts/' : 'watch?v=') + encodeURIComponent(v.id);
+    if (!send({type: 'open', url})) return;
+    haptic();
+    // Recent keeps the words he typed, which may be ahead of the list's own.
+    q = ytWords(searchBox.value) || q;
+    yt.recent = [q, ...yt.recent.filter(t => t.toLowerCase() !== q.toLowerCase())].slice(0, 8);
+    store.set('ytRecent', yt.recent);
+    s.opening = {app: 'youtube', video: v.id, title: v.title, link: true, was: s.status?.url || '', until: Date.now() + 15000};
+    s.wantFull = v.short || v.live ? null : {video: v.id, until: Date.now() + 30000};
+    s.media = null; s.mediaMiss = 0; shown = '';
+    speedOff();
+    clearSearch();
+    paintStatus();
+    pollSoon(350, 1000, 2000, 3500);
+    setTimeout(() => readMediaSoon(0), 1500);
+    tvFollows();
+  }
+  // Full screen once, when the chosen video plays on the TV.
+  function fullWhenPlaying(r, s, m) {
+    const w = s.wantFull;
+    if (!w) return;
+    if (Date.now() > w.until || (m && m.fullscreen)) { s.wantFull = null; return; }
+    if (!m || m.paused || r !== room || !(s.status?.url || '').includes(w.video)) return;
+    s.wantFull = null;
+    send({type: 'media', verb: 'fullscreen'});
+  }
 
   // The rest of Home: ultra scroll, the screensaver and light sync.
   for (const b of $$('[data-go]')) b.addEventListener('click', () => {

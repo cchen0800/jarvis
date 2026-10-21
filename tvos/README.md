@@ -232,6 +232,16 @@ How it works, in one line each:
 - **The strips trail the screen.** The TV spends time on its picture before it shows it, and a strip shows its colour almost at once. On 2026-10-01 Chris saw the strips about half a second early. So each strip shows the picture from `lead_s` seconds ago (`data/strips.json`, -0.4 to start). To tune it by eye, open the page with `&lead=-0.5`, or post `{"lead": -0.5}` to `/tvos/api/strip/show`, then write the number that looks right into `lead_s`.
 - **`/tvos/lightsync?preview`** shows the picture small, with the strips drawn round it as glows on a wall. Add `&dry` to send nothing. `&mode=pulse` holds one effect.
 
+## YouTube search on the phone
+
+Since 2026-10-21, words typed in the phone's search box search YouTube on the phone itself. Before, the TV opened YouTube's results page and Chris picked with one blind tap at the middle of the screen, often a Short.
+
+- **The list comes back to the phone.** The Mini asks YouTube's own web API (`homectl/ytsearch.py`, `GET /youtube/search`). A tap opens that one video on the TV as a link (`{type: "open"}`), and it goes full screen by itself once it plays.
+- **Nothing waits on a blank screen.** Suggestions come straight from YouTube to the phone. The list is asked for while he types, over the Wi-Fi line at home (`homectl/rtc.py`). The top three suggestions are fetched ahead, so a tap on one shows its list in about 20 ms. YouTube itself takes about 0.5 s for new words.
+- **Shorts stay out** unless the Shorts key is on. **Recent searches** show when the empty box is tapped.
+- **The other apps still search on the TV**, from the grid under the list, or from an app's own Search key on Browse.
+- **Jumping inside YouTube's page instead of loading a new one was tried and dropped:** 1.3 to 1.5 s against 1.3 to 1.7 s for a full load, measured in `tools/panel_probe` on 2026-10-21.
+
 ## Not built yet
 
 - **Search pages not yet checked on a TV:** HBO Max, Disney+, Prime Video, Apple TV, Crunchyroll, Tubi, ESPN, PBS and Apple Music have `search` templates written from memory on 2026-10-01. A wrong one lands on the app's front door, nothing worse. Netflix, YouTube, Hulu, Spotify and Twitch are known good.

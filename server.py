@@ -47,7 +47,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      express as express_mod, lightshow, echo as echo_mod, glow,
                      firetv, initiative, keys, lanepick, lights, presets, scenes, settings, speech,
                      doodle as doodle_mod, shape as shape_mod, today,
-                     tvlock, wallpapers,
+                     tvlock, wallpapers, ytsearch,
                      maps, projects, spotify, stage, standby, suggest, tvqueue,
                      voice_intents, voices, weather)
 from homectl import airmusic
@@ -245,6 +245,7 @@ REMOTE_PATHS = frozenset({
     "/lamps/themes", "/lamps/themes/save", "/lamps/themes/apply", "/lamps/themes/delete",
     "/photo",                 # a wallpaper's colours; the photo hosts only
     "/rtc/offer", "/rtc/status",      # the Wi-Fi line, living room presses only
+    "/youtube/search",        # YouTube's results, read only; nothing in either room
 })
 
 # Friends who may play Smiski Island and reach nothing else (Chris,
@@ -7372,6 +7373,22 @@ def _island_at(q: dict, body) -> dict:
     return out
 
 
+def _youtube_search(q: dict) -> dict:
+    """GET /youtube/search?q=words[&shorts=1][&warm=a|b|c][&prime=1].
+
+    `warm` names the phone's top suggestions, fetched in the background so a
+    tap on one finds its list here. `prime` alone opens the connection to
+    YouTube ahead of the first search."""
+    if q.get("warm"):
+        ytsearch.warm(str(q["warm"]).split("|"))
+    if not q.get("q"):
+        if q.get("prime") or q.get("warm"):
+            ytsearch.prime()
+            return {"ok": True}
+        raise ValueError("Type something to search for.")
+    return ytsearch.search(q["q"], shorts=q.get("shorts") in ("1", "true"))
+
+
 ROUTES = {
     "GET": {
         "/health":   lambda q, b: {"ok": True, "service": "homectl",
@@ -7437,6 +7454,9 @@ ROUTES = {
         "/glow":     lambda q, b: glow.status(),
         "/feeder":   lambda q, b: feeder.status(),
         "/living-tv": lambda q, b: _living_tv_state(),
+        # YouTube's results for the phone, so a tap opens the one video he
+        # chose (homectl/ytsearch.py). Also rides the Wi-Fi line (rtc.py).
+        "/youtube/search": lambda q, b: _youtube_search(q),
         # A path of its own, and a GET: a room that predates the history
         # answers 404 here. Sent as a POST action it would have fed him.
         "/feeder/history": lambda q, b: feeder.history(
