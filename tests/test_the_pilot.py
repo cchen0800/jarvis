@@ -20,6 +20,23 @@ from homectl import live, stage
 from homectl.pilot import job, narrate, see, skills
 
 
+class ThePilotHasOnlyItsOwnHands(unittest.TestCase):
+    """The pilot reads pages nobody vetted, under bypassPermissions. Its
+    session must load no MCP server but its own and see no built-in tool,
+    or a line on a page can call mcp__home (2026-10-21 audit)."""
+
+    def test_the_session_loads_nothing_it_did_not_bring(self):
+        import ast
+        import inspect
+        from homectl.pilot import loop
+        calls = [n for n in ast.walk(ast.parse(inspect.getsource(loop)))
+                 if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "ClaudeAgentOptions"]
+        self.assertEqual(len(calls), 1)
+        kw = {k.arg: k.value for k in calls[0].keywords}
+        self.assertIs(kw["strict_mcp_config"].value, True)
+        self.assertEqual(ast.literal_eval(kw["tools"]), [])
+
+
 def _quiet_voice():
     """The heartbeat must not try to speak in a unit test."""
     return patch("homectl.pilot.narrate.watch", lambda *a, **k: None)

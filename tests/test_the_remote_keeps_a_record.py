@@ -87,6 +87,34 @@ class WhatAPressKeepsTests(unittest.TestCase):
         for inside in ("http://192.168.1.20:18140/tv", "http://localhost:18130/", "file:///etc/passwd", ""):
             self.assertIsNone(activity.clean_url(inside), inside)
 
+    def test_the_islands_stick_and_drag_are_not_presses(self) -> None:
+        # They come about every 55 ms while a thumb is down, like the pointer.
+        stick = {"type": "island", "steer": {"x": 0.4, "y": -0.2}}
+        drag = {"type": "island", "look": {"turn": 12.0, "tilt": 3.0, "zoom": 1.0, "drag": True}}
+        self.assertEqual(activity.press_names([stick, drag, stick]), [])
+        for press in ({"type": "island", "press": True}, {"type": "island", "fly": "pier"},
+                      {"type": "island", "let_go": True}, {"type": "island", "look": {"zoom": 1}}):
+            self.assertEqual(activity.press_names([press]), ["island"], press)
+
+    def test_the_words_searched_never_reach_the_file(self) -> None:
+        # Until 2026-10-21 twelve of these pages kept the words in the
+        # address, and the title ("words - YouTube") kept them again.
+        words = "my private words"
+        searchable = [a for a in tvos.APPS if a.get("search")]
+        self.assertGreaterEqual(len(searchable), 15)
+        for app in searchable:
+            url = tvos.search_url(app, words)
+            with self.subTest(app.get("id")):
+                kept = activity.clean_url(url) or ""
+                for w in ("private", "my+private", "my%20private"):
+                    self.assertNotIn(w, kept)
+                screen = activity.screen_of({"connected": True, "app": app.get("id"),
+                                             "title": f"{words} - {app.get('name')}", "url": url})
+                self.assertNotIn("private", json.dumps(screen))
+        # A video's own page is still named.
+        self.assertEqual(activity.screen_of({"connected": True, "app": "youtube", "title": "Dune trailer",
+                                             "url": "https://www.youtube.com/watch?v=abc"})["title"], "Dune trailer")
+
     def test_the_pointer_and_the_phones_own_looks_are_not_presses(self) -> None:
         rec, _clock, path = recorder()
         rec.saw("bedroom", status=HBO)

@@ -19,6 +19,7 @@ import math
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from unittest import mock
 
@@ -231,6 +232,28 @@ class AShowTheServerDiedInTests(_Wall):
         self.assertEqual(room(), self.before)
         self.assertFalse(wallshow.SAVED_FILE.exists())
         self.assertEqual(wallshow.recover()["recovered"], [])
+
+    def test_a_show_started_after_a_restart_waits_for_the_room_to_be_put_back(self) -> None:
+        # A show asked for in the seconds after a deploy started beside the
+        # recovery, whose restores then landed on the new show and whose
+        # unlink erased its record (2026-10-21 audit).
+        names = LEFT + RIGHT + [STRIP, ARCH]
+        wallshow._remember(LIVING, wallshow._snapshot(names))
+        order: list[str] = []
+        real = wallshow._restore
+
+        def slow_restore(saved):
+            time.sleep(0.5)
+            real(saved)
+            order.append("put back")
+        with patch.object(wallshow, "_restore", side_effect=slow_restore):
+            wallshow.recover_in_background()
+            wallshow.start("glacier")
+            order.append("show")
+        self.addCleanup(wallshow.stop)
+        self.assertEqual(order, ["put back", "show"])
+        time.sleep(0.4)
+        self.assertIn(LIVING, json.loads(wallshow.SAVED_FILE.read_text()), "the new show's record survives")
 
 
 class TheRoomIsReadFromTheBulbsTests(unittest.TestCase):

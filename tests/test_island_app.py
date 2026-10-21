@@ -178,7 +178,9 @@ class TheIslandPress(unittest.TestCase):
         names = activity.press_names([{"type": "island", "look": {"turn": 0.4}},
                                       {"type": "island", "fly": "c4"},
                                       {"type": "island", "steer": {"x": 1, "y": 0}}])
-        self.assertEqual(names, ["island", "island", "island"])
+        # The stick comes every 55 ms while a thumb is down, like the
+        # pointer, so it is not a press (2026-10-21). The others are.
+        self.assertEqual(names, ["island", "island"])
 
 
 if __name__ == "__main__":

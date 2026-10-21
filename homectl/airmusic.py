@@ -224,10 +224,15 @@ class Bridge:
                                     stdin=asyncio.subprocess.PIPE)
         feed = asyncio.create_task(self.pump(player.stdout, encoder.stdin))
 
-        conf = await airplay.find(self.speaker)
-        atv = await pyatv.connect(conf, asyncio.get_running_loop())
-        self.streams += 1
+        # Everything after the two processes start is inside the finally.
+        # A HomePod that could not be found (NoSpeaker) used to skip it, and
+        # each retry left a librespot and an ffmpeg running: two more every
+        # 13 s while the speaker was away, on a Mini short of memory.
+        atv = None
         try:
+            conf = await airplay.find(self.speaker)
+            atv = await pyatv.connect(conf, asyncio.get_running_loop())
+            self.streams += 1
             try:
                 await atv.audio.set_volume(SPEAKER_VOLUME)
             except Exception as e:
@@ -238,7 +243,8 @@ class Bridge:
             await atv.stream.stream_file(encoder.stdout)
         finally:
             feed.cancel()
-            atv.close()
+            if atv is not None:
+                atv.close()
             await self._kill()
 
     async def _kill(self) -> None:

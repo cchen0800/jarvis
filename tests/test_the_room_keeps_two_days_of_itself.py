@@ -331,7 +331,23 @@ class TheCaptureItself(unittest.TestCase):
     def test_the_clips_are_named_by_the_clock(self):
         cmd = guard.ffmpeg_command()
         self.assertIn("-strftime", cmd)
-        self.assertTrue(any("%Y-%m-%d_%H-%M-%S.mp4" in a for a in cmd))
+        # With the clock's offset: on 2026-11-01 the hour from 01:00 runs
+        # twice, and without it the second hour wrote over the first.
+        self.assertTrue(any("%Y-%m-%d_%H-%M-%S%z.mp4" in a for a in cmd))
+
+    def test_the_clip_being_written_is_the_last_even_in_the_hour_that_runs_twice(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        d = Path(tempfile.mkdtemp())
+        # 01:55 in daylight time, then 01:05 standard time, 10 minutes later.
+        first, second = d / "2026-11-01_01-55-00-0700.mp4", d / "2026-11-01_01-05-00-0800.mp4"
+        for i, f in enumerate((first, second)):
+            f.write_bytes(b"x")
+            os.utime(f, (1000 + i * 600, 1000 + i * 600))
+        with mock.patch.object(guard, "CLIPS", d):
+            self.assertEqual(guard.clips()[-1], second)
 
     def test_the_motion_frame_is_a_grey_pgm_this_file_can_read(self):
         cmd = guard.ffmpeg_command()

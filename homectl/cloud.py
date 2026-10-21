@@ -105,6 +105,18 @@ def segment_colours(device: str, model: str,
     return out
 
 
+# When the old list last failed to come back, and how long the saved list
+# then stands before Govee is asked again. Each ask is a counted call, and a
+# room read asks about ten times.
+LIST_RETRY_S = 300.0
+_list_failed_at = 0.0
+
+
+def _failed_list(failed: bool = True) -> None:
+    global _list_failed_at
+    _list_failed_at = time.time() if failed else 0.0
+
+
 def devices(refresh: bool = False) -> list[dict]:
     """Device inventory, cached for an hour. The cache holds what Govee said;
     what comes back is Jarvis's reading of it (config.own_devices).
@@ -126,14 +138,31 @@ def devices(refresh: bool = False) -> list[dict]:
                 return config.own_devices(kept["devices"] + (kept.get("newer") or []))
         except (ValueError, KeyError, TypeError):
             kept = {}
-    res = call("/devices")
-    found = res.get("data", {}).get("devices", [])
+    # The old list did not answer lately: the saved one stands, and Govee is
+    # not asked again on every read while it is away.
+    if (not refresh and kept.get("devices")
+            and time.time() - _list_failed_at < LIST_RETRY_S):
+        _note_newer(kept.get("newer") or [])
+        return config.own_devices(kept["devices"] + (kept.get("newer") or []))
+    try:
+        res = call("/devices")
+        found = (res.get("data") or {}).get("devices") or []
+    except Exception as e:      # no internet, a timeout, the day's budget spent
+        res, found = {"error": f"{type(e).__name__}: {e}"}, []
+    if not found and kept.get("devices"):
+        # No list came back. The lights did not leave the room: keep the ones
+        # Govee gave last time. Before this an outage past the hour's cache
+        # raised here, and every light failed, the LAN and Matter ones too.
+        _failed_list()
+        _note_newer(kept.get("newer") or [])
+        return config.own_devices(kept["devices"] + (kept.get("newer") or []))
     newer = _newer_lights({str(d.get("device", "")).upper() for d in found})
     if newer is None:
         # The newer list did not answer. Keep the lights it gave last time:
         # a bulb must not leave the room because of one failed call.
         newer = kept.get("newer") or []
     if found:
+        _failed_list(False)
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps({"fetched": time.time(), "devices": found, "newer": newer}))
     _note_newer(newer)

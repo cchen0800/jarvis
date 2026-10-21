@@ -19,7 +19,8 @@ from . import config
 # Every bulb of both lamps at once.
 BOTH = "Lamps"
 _BOTH_WORDS = ("lamps", "the lamps", "both lamps", "floor lamps",
-               "the floor lamps", "tall lamps", "the tall lamps")
+               "the floor lamps", "tall lamps", "the tall lamps",
+               "floor lamp", "the floor lamp")
 
 
 def _norm(s: str) -> str:

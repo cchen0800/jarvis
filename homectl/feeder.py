@@ -158,7 +158,19 @@ def feed(portions: int = 1, by: str = "voice") -> dict:
                     "said": f"Fed TJ {n}."}
         try:
             dev = _device()
-            dev.set_value(int(FEED_DP), n)
+            # nowait: one send, then the reads below confirm it. Waiting for
+            # the answer let tinytuya send "drop n" again on every 5 s
+            # timeout, up to five more times, while the log counted one.
+            # raw_sent is set by tinytuya only once a whole command went out.
+            dev.raw_sent = None
+            got = dev.set_value(int(FEED_DP), n, nowait=True)
+            went = getattr(dev, "raw_sent", "unknown") is not None
+            if not went:
+                # tinytuya answers an unreachable feeder with an error, not
+                # a raise. Before this an offline feeder read as fed, used
+                # up the day's cap and kept its stale address.
+                raise RuntimeError((got or {}).get("Error") if isinstance(got, dict)
+                                   else "nothing reached the feeder")
         except Exception as e:
             _forget_ip()
             rec.update(sent=False, error=str(e))

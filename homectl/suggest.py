@@ -114,7 +114,10 @@ def _watching() -> dict:
     out: dict = {"queue": [tvqueue.label(i)[:90] for i in tvqueue.items()][:4]}
     row = tvqueue.resumable()
     if row:
-        out["resume"] = {"title": tvqueue.label(row)[:90], "at": row.get("at")}
+        # tvqueue keeps the place as position_s; "at" was never written, so
+        # the line always said "You did not finish it." with no place.
+        out["resume"] = {"title": tvqueue.label(row)[:90],
+                         "at": row.get("position_s", row.get("at"))}
     return out
 
 
@@ -125,15 +128,17 @@ def _reminders(now: float) -> list[dict]:
         due = r.get("due")
         if r.get("state") != "active" or not due or not r.get("text"):
             continue
-        if now - 3600 <= float(due) <= now + SOON_S:
+        if now - 3600 <= float(due) <= now + SOON_S and not private(r["text"]):
             out.append({"text": str(r["text"])[:160], "due": float(due)})
     return sorted(out, key=lambda r: r["due"])[:2]
 
 
 def _notices() -> list[str]:
+    # Dropped here, not only in _clean: a notice also goes into the model's
+    # prompt, and drinks and the knee never reach the model.
     from . import initiative
     return [str(r["text"])[:240] for r in initiative.noticing()
-            if not r.get("kind")][:2]      # a drawing is logged there too
+            if not r.get("kind") and not private(r.get("text"))][:2]   # a drawing is logged there too
 
 
 def facts(now: float | None = None) -> dict:
@@ -334,14 +339,21 @@ def _ask(prompt: str) -> str:
 def _parse(text: str) -> list[dict]:
     """The model's answer as rows. A model wraps JSON in words and fences
     often enough that the array is cut out of whatever came back."""
+    return _rows(text) or []
+
+
+def _rows(text: str) -> list | None:
+    """The rows, or None when no array came back at all. Prose and a broken
+    array are not "nothing matters": read as [], they emptied the panel
+    until the facts changed, which could be the whole night."""
     start, end = text.find("["), text.rfind("]")
     if start < 0 or end <= start:
-        return []
+        return None
     try:
         rows = json.loads(text[start:end + 1])
     except ValueError:
-        return []
-    return rows if isinstance(rows, list) else []
+        return None
+    return rows if isinstance(rows, list) else None
 
 
 def _short(text, limit: int) -> str:
@@ -352,7 +364,38 @@ def _short(text, limit: int) -> str:
     return cut + "…"
 
 
-_MONEY = re.compile(r"[$€£]\s?\d|\b\d[\d,.]*\s?(?:dollars|bucks|usd)\b", re.I)
+# A TV is a screen a guest can see: no amount of money, no drinks and no
+# knee score. A line that looks like one is dropped whole, and the test runs
+# on the full text, before it is cut short (a cut once turned "1,200
+# dollars" into "1,200…", which passed). Wrong both ways is not equal: a
+# lost line costs nothing, a leaked one is the bug (2026-10-21 audit).
+_NUM = r"(?:\d[\d,.]*|one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|hundred|thousand|million)"
+_MONEY = re.compile(
+    r"[$€£¥₹₩₽¢₿]"                                         # any currency sign
+    rf"|\b{_NUM}\s?(?:k|m|bn)?\s?(?:dollars?|bucks|grand|usd|eur|euros?|gbp|quid)\b"
+    r"|\b(?:usd|eur|gbp)\s?\d"
+    r"|\b\d[\d,.]*\s?k\b(?!\s*(?:run|race|walk|jog|steps))"  # 1.2k, not a 5k run
+    r"|\bowe[sd]?\b[^.]*\d|\d[^.]*\bowe[sd]?\b"            # owes you 340
+    r"|\bnet worth\b[^.]*\d|\d[^.]*\bnet worth\b"
+    # A market's move in points or percent is not his money, and a Kalshi
+    # notice is meant to show (tests: "down 12 points since noon").
+    # A bill or a payment with a sum that has no sign: "Pay rent, 2,450".
+    # One or two digits stay ("Rent day in 3 days", "due at 9:30").
+    r"|\b(?:pay|paid|pays|rent|bill|bills|costs?|spent|spend|transfer|venmo|zelle|bilt)\b"
+    r"[^.]*(?:\b\d{1,3}(?:,\d{3})+\b|\b\d{3,}\b|\b\d+\.\d{2}\b)",
+    re.I)
+_BODY = re.compile(
+    r"\b(?:drinks?|drank|beers?|wine|alcohol|booze|cocktails?|hangover|sober)\b"
+    # A knee score, not a knee exercise: "knee was 5", "knee pain 4", "5/10".
+    r"|\bknee\b[^.]{0,40}?\b(?:was|is|at|scored?|rated|pain|feels?|felt)\b[^.]{0,20}?\d"
+    r"|\bknee\b[^.]*\b\d+\s*(?:/|out of)\s*10\b|\b\d+\s*(?:/|out of)\s*10\b[^.]*\bknee\b",
+    re.I)
+
+
+def private(text) -> bool:
+    """True for a line that must not reach the TV or the model."""
+    text = str(text or "")
+    return bool(_MONEY.search(text) or _BODY.search(text))
 
 
 def _clean(rows, limit: int = MAX) -> list[dict]:
@@ -361,11 +404,12 @@ def _clean(rows, limit: int = MAX) -> list[dict]:
     for row in rows if isinstance(rows, list) else []:
         if not isinstance(row, dict) or not isinstance(row.get("title"), str):
             continue
+        whole = row["title"] + " " + (row.get("body") if isinstance(row.get("body"), str) else "")
+        if private(whole):
+            continue
         title = _short(row["title"], TITLE_MAX).rstrip(".")
         body = _short(row.get("body") if isinstance(row.get("body"), str) else "", BODY_MAX)
         if not title or title.lower() in seen:
-            continue
-        if _MONEY.search(title + " " + body):
             continue
         seen.add(title.lower())
         clean = {"title": title, "body": body,
@@ -436,13 +480,17 @@ def refresh(now: float | None = None, watching: bool = True, force: bool = False
             _save(state)
         if due:
             answer = _guard(lambda: _ask(_prompt(f, floor)), "")
-            rows = _clean(_parse(answer or ""))
-            print(f"suggest: the model wrote {len(rows)} line(s)" if answer
-                  else "suggest: the model did not answer, the rules' lines stay", file=sys.stderr)
+            got = _rows(answer or "")
+            rows = _clean(got or [])
+            # An empty array is an answer too: nothing matters now. Prose,
+            # a broken array, or lines that were all dropped are not: the
+            # rules' lines stay.
+            usable = got is not None and (rows or not got)
+            print(f"suggest: the model wrote {len(rows)} line(s)" if usable
+                  else "suggest: no usable answer from the model, the rules' lines stay", file=sys.stderr)
             with _LOCK:
                 state = _load()
-                if answer:
-                    # An empty array is an answer too: nothing matters now.
+                if usable:
                     state.update(model=rows, model_sig=sig, model_at=t)
                 _save(state)
         with _LOCK:

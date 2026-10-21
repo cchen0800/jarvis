@@ -34,6 +34,11 @@ MAX_BODY_BYTES = 64 * 1024
 KEEPER_TICK_S = 20
 
 TOOLS = ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "mcp__home"]
+# The built-in tools the session can see at all. `allowed_tools` only skips
+# the prompt, and bypassPermissions skips it for every tool, so without this
+# list Bash, Write and Edit were live too, next to WebFetch reading pages
+# nobody vetted (2026-10-21 audit).
+BUILT_IN = [t for t in TOOLS if not t.startswith("mcp__")]
 
 
 def _options(tools: bool = True, turns: int = 10):
@@ -41,7 +46,11 @@ def _options(tools: bool = True, turns: int = 10):
     return ClaudeAgentOptions(
         model="claude-haiku-4-5-20251001",
         system_prompt=SYSTEM,
+        tools=BUILT_IN if tools else [],
         allowed_tools=TOOLS if tools else [],
+        # No tools means none: the MCP servers the CLI would inherit
+        # (mcp__home among them) stay out too.
+        strict_mcp_config=not tools,
         disallowed_tools=["mcp__home__say"],
         permission_mode="bypassPermissions",
         cwd="/Users/chris/context",

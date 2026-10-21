@@ -104,6 +104,16 @@ class TheCapsHoldTests(_Base):
 class TheRealPathReportsTheFeederTests(_Base):
     """The non-dev branch, with a fake device standing in for the feeder."""
 
+    @staticmethod
+    def _device(**kw):
+        """A feeder that takes the command whole, as tinytuya marks it."""
+        dev = mock.Mock(**kw)
+
+        def sent(*a, **k):
+            dev.raw_sent = b"header"
+        dev.set_value.side_effect = sent
+        return dev
+
     def _feed_with(self, dev, **kw):
         with mock.patch.object(devmode, "faking", return_value=False), \
              mock.patch.object(feeder, "_device", return_value=dev), \
@@ -111,15 +121,16 @@ class TheRealPathReportsTheFeederTests(_Base):
             return feeder.feed(**kw)
 
     def test_it_sends_data_point_three_and_reads_back_done(self):
-        dev = mock.Mock()
+        dev = self._device()
         dev.status.return_value = {"dps": {"4": "done"}}
         out = self._feed_with(dev, portions=2)
-        dev.set_value.assert_called_once_with(3, 2)
+        # Once, and without waiting: a wait let tinytuya send it again.
+        dev.set_value.assert_called_once_with(3, 2, nowait=True)
         self.assertTrue(out["confirmed"])
         self.assertEqual(out["observed"], "done")
 
     def test_silence_from_the_feeder_is_said_plainly(self):
-        dev = mock.Mock()
+        dev = self._device()
         dev.status.return_value = {"dps": {"4": "standby"}}
         out = self._feed_with(dev, portions=1)
         self.assertFalse(out["confirmed"])
@@ -134,6 +145,27 @@ class TheRealPathReportsTheFeederTests(_Base):
         self.assertFalse(out["ok"])
         forget.assert_called_once()
         self.assertEqual(feeder.given_today(), 0)
+
+    def test_an_offline_feeder_is_not_counted_as_fed(self):
+        # tinytuya answers an unreachable feeder with an error dict and does
+        # not raise. That read as fed, and six taps used up the day.
+        dev = mock.Mock()
+        dev.set_value.return_value = {"Error": "Network Error: Device Unreachable", "Err": "905"}
+        with mock.patch.object(feeder, "_forget_ip") as forget:
+            out = self._feed_with(dev, portions=2)
+        self.assertFalse(out["ok"])
+        self.assertIn("not answering", out["said"])
+        forget.assert_called_once()
+        self.assertEqual(feeder.given_today(), 0)
+
+    def test_a_send_that_left_still_counts_whatever_came_back(self):
+        # Food may have fallen, so the cap errs towards less.
+        dev = self._device()
+        dev.status.return_value = {"Error": "timeout"}
+        out = self._feed_with(dev, portions=2)
+        self.assertTrue(out["ok"])
+        self.assertFalse(out["confirmed"])
+        self.assertEqual(feeder.given_today(), 2)
 
 
 class TheVoiceReachesTheRouteTests(unittest.TestCase):
@@ -380,7 +412,7 @@ class EveryDropIsInTheHistoryTests(_Base):
 
     def test_a_feed_makes_the_next_read_ask_the_cloud(self):
         self._history(_cloud_lines(self.day))
-        dev = mock.Mock()
+        dev = TheRealPathReportsTheFeederTests._device()
         dev.status.return_value = {"dps": {"4": "done"}}
         with mock.patch.object(devmode, "faking", return_value=False), \
              mock.patch.object(feeder, "_device", return_value=dev), \

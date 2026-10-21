@@ -255,6 +255,10 @@ class TheBedroomByAnotherName(AtTheDoor):
         self.assertEqual(ask("/remote/scenes/delete", body={"id": "movie_night"})[0], 400)
         self.assertEqual(ask("/remote/scenes/save", body={
             "id": "movie_night", "name": "Mine now", "room": "living", "app": "hulu"})[0], 400)
+        # The same id written another way is saved as movie_night too.
+        for sneaky in ("Movie Night", "MOVIE-NIGHT", " movie night "):
+            self.assertEqual(ask("/remote/scenes/save", body={
+                "id": sneaky, "name": "Mine now", "room": "living", "app": "hulu"})[0], 400, sneaky)
         self.assertEqual({s["id"]: s["room"] for s in remote_scenes.load()},
                          {"movie_night": "bedroom", "game_day": "living"})
 

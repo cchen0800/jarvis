@@ -426,7 +426,7 @@ class Player:
                 at = self.clock() + LEAD_S
                 if wanted is not None and wanted >= self.clock() + SOONEST_S:
                     at = wanted
-                skew, tell = self.skew[1], {}
+                skew, tell, before = self.skew[1], {}, {}
                 for name, bulb in self.bulbs.items():
                     if bulb["state"] not in ("up", "loaded", "playing") or name not in moments or name in told:
                         continue
@@ -437,12 +437,23 @@ class Player:
                     # The beat that comes again every round, kept for extend.
                     again = [line.split() for line in lines if line.startswith("beat ") and line.split()[2] != "0"]
                     bulb["beat"] = (int(again[-1][1]), int(again[-1][2])) if again else None
+                    before[name] = bulb["state"]
                     bulb["state"] = "told"
                     told.append(name)
-                if tell and self._tell(tell) is None:
-                    break
-                waiting = any(b["state"] == "linking" or (b["state"] == "told" and n not in told)
-                              for n, b in self.bulbs.items())
+                lost = bool(tell) and self._tell(tell) is None
+                if lost:
+                    # The lines did not reach the P3, so these bulbs were not
+                    # told. Left "told", nothing ever told them again: one
+                    # lost request at a speed change kept the lamps on the
+                    # old program for the rest of the show (2026-10-21
+                    # audit). They go back as they were and are told again
+                    # on the next pass; a P3 that is away ends the wait below.
+                    for name, state in before.items():
+                        if self.bulbs.get(name, {}).get("state") == "told":
+                            self.bulbs[name]["state"] = state
+                    told = [n for n in told if n not in before]
+                waiting = lost or any(b["state"] == "linking" or (b["state"] == "told" and n not in told)
+                                      for n, b in self.bulbs.items())
             self._tell_show()
             if not waiting or self.clock() >= end:
                 break

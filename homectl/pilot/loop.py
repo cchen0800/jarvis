@@ -476,6 +476,11 @@ async def _run(job: dict) -> None:
         model=job["model"],
         system_prompt=system,
         mcp_servers={"pilot": server},
+        # Only the pilot's own hands. Without this the CLI also loads the
+        # MCP servers in the user's config, mcp__home among them, and
+        # bypassPermissions lets a page the pilot reads call them.
+        strict_mcp_config=True,
+        tools=[],
         allowed_tools=allowed,
         disallowed_tools=["Bash", "Read", "Write", "Edit", "MultiEdit", "Glob",
                           "Grep", "WebSearch", "WebFetch", "Task", "Agent",

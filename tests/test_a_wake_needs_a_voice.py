@@ -302,6 +302,10 @@ class FailOpenTests(unittest.TestCase):
         finally:
             vad.MODEL, vad._SESSION, vad._BROKEN = real, session, broken
 
+    # Needs the model: without it the gate never runs a stream, so there is
+    # no stream to throw. A worktree's var/ has no model, and this test read
+    # red on every one of them from 2026-09-10 (2026-10-21 audit).
+    @unittest.skipUnless(vad.MODEL.exists(), f"{vad.MODEL} has not been fetched")
     def test_a_stream_that_throws_stops_asking(self):
         g = vad.Gate()
         g.state = "not an array"          # the next run() will raise

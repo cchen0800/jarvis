@@ -26,7 +26,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -404,8 +404,12 @@ def _living_only(path: str, q: dict, b: dict) -> None:
         b["to"] = key
     elif path == "/remote/scenes/save":
         b["room"] = key
-        if b.get("id") and any(r["id"] == b["id"] and r["room"] != key
-                               for r in remote_scenes.load()):
+        # Compared as save() will store it: "Movie Night" is saved as
+        # movie_night, and the raw id once slipped past this to replace
+        # the bedroom's scene.
+        sid = remote_scenes._slug(b["id"]) if b.get("id") else ""
+        if sid and any(r["id"] == sid and r["room"] != key
+                       for r in remote_scenes.load()):
             raise ValueError("That scene belongs to the bedroom.")
     elif path in ("/remote/scenes/delete", "/remote/scenes/run"):
         if remote_scenes.find(b.get("id"))["room"] != key:
@@ -505,10 +509,16 @@ ROOM_SNAPSHOT_MAX_AGE = 10.0
 # the camera, and nothing here imports guard, so a broken app still leaves
 # the eye recording.
 CAM_ROOT = Path(config.ENV.get("GUARD_ROOT", str(config.APP_DIR / "var" / "cam")))
+# guard.py writes status.json every 5 s; older than this, guard has stopped.
+CAM_STATUS_STALE_S = 60.0
 # A clip is named by its start time and nothing else. The name is the only
 # thing the phone sends back, and this is the whole of what it may say, so
 # the path can never walk out of the clips folder.
-CLIP_NAME = re.compile(r"^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})\.mp4$")
+# A clip's name is its start in local time, and since 2026-10-21 the clock's
+# offset too (guard.py, "%z"): on 2026-11-01 the hour from 01:00 runs twice,
+# and without it the second hour's clips took the first hour's names and
+# ffmpeg wrote over them. A name without an offset is older footage.
+CLIP_NAME = re.compile(r"^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})([+-]\d{4})?\.mp4$")
 CLIP_CHUNK = 1 << 20
 CLIP_SEGMENT_S = float(config.ENV.get("GUARD_SEGMENT_S", "300"))
 # The live stream. guard.py rewrites live.jpg ten times a second; this sends
@@ -557,9 +567,13 @@ def clip_started(name: str) -> float:
     m = CLIP_NAME.match(name)
     if not m:
         return 0.0
-    y, mo, d, h, mi, sec = (int(x) for x in m.groups())
+    y, mo, d, h, mi, sec = (int(x) for x in m.groups()[:6])
+    zone = None
+    if m.group(7):
+        sign = -1 if m.group(7)[0] == "-" else 1
+        zone = timezone(sign * timedelta(hours=int(m.group(7)[1:3]), minutes=int(m.group(7)[3:])))
     try:
-        return datetime(y, mo, d, h, mi, sec).timestamp()
+        return datetime(y, mo, d, h, mi, sec, tzinfo=zone).timestamp()
     except ValueError:
         return 0.0
 
@@ -588,10 +602,17 @@ def cam_report() -> dict:
     """Recorder status and a report of every retained clip and observation."""
     out: dict = {"ok": True, "guard": False, "clips": [], "snap_at": None}
     try:
-        status = json.loads((CAM_ROOT / "status.json").read_text())
+        path = CAM_ROOT / "status.json"
+        age = time.time() - path.stat().st_mtime
+        status = json.loads(path.read_text())
         if isinstance(status, dict):
             out.update(status)
-            out["guard"] = True
+            # guard writes this every 5 s. A file a minute old is a guard
+            # that stopped, and its last word stood: the phone said
+            # "Recording · armed" over a dead recorder (2026-10-21 audit).
+            out["guard"] = age < CAM_STATUS_STALE_S
+            if not out["guard"]:
+                out.update(recording=False, stale_s=round(age))
     except (OSError, ValueError):
         pass
     # The file, not guard's copy of it: status.json is up to five seconds old,
@@ -603,7 +624,10 @@ def cam_report() -> dict:
         pass
     clips = []
     try:
-        files = sorted((CAM_ROOT / "clips").glob("*.mp4"), reverse=True)
+        # By start, not by name: in the hour that runs twice the names of
+        # the two hours sort into each other.
+        files = sorted((CAM_ROOT / "clips").glob("*.mp4"),
+                       key=lambda f: (clip_started(f.name), f.name), reverse=True)
     except OSError:
         files = []
     for f in files:
@@ -1014,6 +1038,10 @@ def _tv_action(b: dict) -> dict:
         return {"ok": True, "tv": "on", "landing": True,
                 "note": "waking and switching to the Mini in the background"}
     if act == "off":
+        # The phone's power key comes here, not through the remote's batch,
+        # so the bedroom's sleep timer is cancelled here too.
+        if "remote" in _TVOS:
+            _TVOS["remote"]._sleep(0)
         return firetv.power(False)
     if act == "fire_home":
         return firetv.home()
@@ -6248,7 +6276,10 @@ def _island_refused(actions, player: bool) -> str | None:
         try:
             actions = json.loads(actions).get("actions")
         except (ValueError, AttributeError):
-            return None          # the P3 refuses what it cannot read
+            # Refused here, not left to the P3: Node reads a bad UTF-8 byte
+            # as U+FFFD and parses what Python could not, so a hand-made
+            # press with one bad byte once walked past this door.
+            return "The living room could not read that press."
     for a in actions if isinstance(actions, list) else []:
         if not isinstance(a, dict):
             continue
@@ -6958,6 +6989,7 @@ def _tvos() -> "tvos_mod.Remote":
         _TVOS["remote"] = tvos_mod.Remote(tvos_mod.Hands(
             show_page=_tvos_show,
             home=_tvos_home,
+            home_quiet=lambda: _stage_home(wake=False),
             launcher=_tvos_launcher,
             panel=_tvos_panel,
             keys=lambda k: _panel_key({"keys": k, "quick": True, "confirm": True}),
@@ -7427,7 +7459,7 @@ ROUTES = {
                                                    "show": q.get("show", "1") not in ("0", "no")}),
         "/projects": lambda q, b: _project_action({"action": "projects"}),
         "/weather":  lambda q, b: weather.forecast(
-            days=int((q.get("days") or ["5"])[0])),
+            days=int(q.get("days") or 5)),   # a string: [0] read "10" as 1
         "/power":    lambda q, b: _power_state(),
         "/voices":   lambda q, b: dict(voices.roster(), **voices.clips()),
         "/settings/voices": lambda q, b: _voice_options(),
@@ -7706,6 +7738,14 @@ ROUTES = {
 # simulator all sit on long polls, so this is the single most common way a
 # request ends here. It is not an error and it never reaches the log.
 GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+# The largest JSON body a route takes. The stage's 4K photograph rides in as
+# base64 (a few MB); everything else is far smaller.
+MAX_POST_BYTES = 16 * 1024 * 1024
+# How long a connection may sit with nothing arriving or leaving. A long
+# poll waits in the handler, not on the socket, so it is not cut by this.
+# Without it a client that connected and sent nothing (a phone dropping off
+# the Wi-Fi, or anyone on the LAN) held a thread for the life of the server.
+SOCKET_IDLE_S = 120
 
 
 class QuietHTTPServer(ThreadingHTTPServer):
@@ -7724,6 +7764,7 @@ class QuietHTTPServer(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "homectl/1.0"
+    timeout = SOCKET_IDLE_S
 
     QUIET_PATHS = ("/tv/state", "/screen", "/dev/room", "/tvos/api/strip/frame", "/tvos/api/standby/strip", "/island/live", "/island/at", "/island/town")
 
@@ -7734,8 +7775,10 @@ class Handler(BaseHTTPRequestHandler):
         if any(f" {path}" in line for path in self.QUIET_PATHS):
             return
         # A page opened as /app?token=... would otherwise write the control
-        # token into the log with every request.
-        line = re.sub(r"token=[^ &\"]+", "token=***", line)
+        # token into the log with every request. The words of a search
+        # (/youtube/search?q=..., asked at every few letters he types) stay
+        # out the same way: names only, never the text typed.
+        line = re.sub(r"\b(token|q|query|search_query)=[^ &\"]+", r"\1=***", line)
         sys.stderr.write(f"{self.log_date_time_string()} {line}\n")
 
     def _reply(self, code: int, payload) -> None:
@@ -8716,8 +8759,23 @@ class Handler(BaseHTTPRequestHandler):
                                      "routes": known})
         body = {}
         if method == "POST":
-            length = int(self.headers.get("Content-Length") or 0)
-            raw = self.rfile.read(length).decode() if length else ""
+            # A cap, and a 400 for a length or a body that cannot be read.
+            # The read had no limit, so one post through the public door (an
+            # island friend's, or anyone's with the token) could hold 100 MB
+            # three times over on a Mini short of memory. The largest real
+            # body is the stage's 4K photograph as base64, a few MB.
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if not 0 <= length <= MAX_POST_BYTES:
+                self.close_connection = True
+                return self._reply(413 if length > 0 else 400,
+                                   {"ok": False, "error": "That request is too large or unreadable."})
+            try:
+                raw = self.rfile.read(length).decode() if length else ""
+            except UnicodeDecodeError:
+                return self._reply(400, {"ok": False, "error": "That request is not text."})
             if raw:
                 try:
                     body = json.loads(raw)
@@ -8868,7 +8926,7 @@ def main() -> int:
     threading.Thread(target=_airmusic_boot, daemon=True).start()
     # A light show the last server was playing when it stopped: put the
     # living room back the way it was before the show.
-    threading.Thread(target=wallshow.recover, daemon=True).start()
+    wallshow.recover_in_background()
     # The record of presses: a line for this start, then a look at the
     # bedroom's own stage state every few seconds. No TV is asked anything.
     _ACTIVITY.note("start")

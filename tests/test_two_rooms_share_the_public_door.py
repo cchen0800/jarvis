@@ -117,9 +117,26 @@ class TheP3HasTwoAddresses(unittest.TestCase):
         def opener(request, timeout):
             seen.append(request)
             if any(request.full_url.startswith(d) for d in down):
-                raise OSError('no route to host')
+                # What urllib raises when the connect fails: the press never left.
+                raise urllib.error.URLError(OSError('no route to host'))
             return Reply(b'{"ok":true}')
         return opener
+
+    def test_a_press_that_went_out_is_not_sent_again(self):
+        # A slow P3 (ten Ultra windows loading) is not a dead one. The press
+        # reached it, so the second address, the same P3, must not get it too.
+        seen = []
+
+        def opener(request, timeout):
+            seen.append(request)
+            raise TimeoutError('timed out')        # urllib's read timeout is not wrapped
+        gate = gw.Gateway('http://192.168.1.148:18140', 'a' * 64, opener=opener, also=['http://192.168.1.51:18140'])
+        status, *_ = gate.request('/living-room/api/actions', 'POST', b'{"actions":[{"type":"key","key":"enter"}]}')
+        self.assertEqual(status, 503)
+        self.assertEqual(len(seen), 1, 'one press, one send')
+        seen.clear()
+        gate.request('/living-room/api/status', 'GET')
+        self.assertEqual(len(seen), 2, 'a read may still try the other address')
 
     def test_a_press_goes_to_the_other_address_and_stays_there(self):
         seen = []

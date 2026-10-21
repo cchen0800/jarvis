@@ -280,7 +280,7 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   (`lampprog.compile_bands`). A change to its colours changes that: run
   the tests, they hold it.
 - **How fast a show moves is his.** The phone has a Speed bar under the
-  shows (0.25× to 4×, `wallshow.set_speed`, kept in
+  shows (0.25× to 10×, `wallshow.set_speed`, kept in
   `var/wallshow_speed.json`). Two paces he was given were "too slow". Do
   not pick a pace for him: change what 1× means only if he asks.
 - **In a show a lamp bulb plays a program stored inside it.** No feed of

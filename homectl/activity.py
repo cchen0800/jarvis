@@ -53,7 +53,12 @@ SAMPLE_S = 5.0                     # the bedroom's slow clock
 JUMP_S = 20                        # a video this far from where it should be has jumped
 # The parts of an address that say which page it is. Everything else in a
 # query can be a sign-in code or a tracking id, and is dropped.
-KEEP_QUERY = frozenset(("v", "list", "q", "query", "search_query", "k", "jbv"))
+KEEP_QUERY = frozenset(("v", "list", "jbv"))
+# The words searched stay out (CLAUDE.md, "The record of presses"). Until
+# 2026-10-21 these were kept, so twelve of the fifteen search pages wrote his
+# words into the file, and the page's title ("words - YouTube") with them.
+SEARCH_KEYS = frozenset(("q", "query", "search_query", "k", "term", "phrase", "keyword", "keywords"))
+SEARCH_PARTS = frozenset(("search", "results"))
 ROOMS = {"bedroom": "Bedroom", "living": "Living room"}
 # The games, by the names both rooms know them by (tvos.GAMES).
 GAMES = frozenset(tvos.GAMES)
@@ -79,10 +84,29 @@ def clean_url(url) -> str | None:
     except ValueError:
         pass                                   # a name, not a number
     keep = [(k, v) for k, v in urllib.parse.parse_qsl(u.query) if k in KEEP_QUERY]
-    out = f"{u.scheme}://{host}{u.path}"
+    path, parts = u.path, u.path.split("/")
+    for i, part in enumerate(parts):
+        if part.lower() in SEARCH_PARTS:
+            path = "/".join(parts[:i + 1])      # /search/his%20words -> /search
+            break
+    out = f"{u.scheme}://{host}{path}"
     if keep:
         out += "?" + urllib.parse.urlencode(keep)
     return out[:300]
+
+
+def searched(url) -> bool:
+    """A page that holds the words he searched for, in its address and so
+    most likely in its title."""
+    try:
+        u = urllib.parse.urlsplit(str(url or ""))
+    except ValueError:
+        return False
+    if any(k.lower() in SEARCH_KEYS for k, _ in urllib.parse.parse_qsl(u.query)):
+        return True
+    parts = [p.lower() for p in u.path.split("/")]
+    return any(p in SEARCH_PARTS and i + 1 < len(parts) and parts[i + 1]
+               for i, p in enumerate(parts))
 
 
 def screen_of(status) -> dict:
@@ -90,8 +114,10 @@ def screen_of(status) -> dict:
     one shape (homectl/tvos.py Remote.status, livingroom/server.mjs)."""
     if not isinstance(status, dict) or status.get("connected") is False:
         return {"off": True}
-    out: dict = {"app": status.get("app") or None,
-                 "title": str(status.get("title") or "")[:120]}
+    title = str(status.get("title") or "")[:120]
+    if searched(status.get("url")):
+        title = "Search"          # "his words - YouTube" is the words again
+    out: dict = {"app": status.get("app") or None, "title": title}
     url = clean_url(status.get("url"))
     if url:
         out["url"] = url
@@ -155,7 +181,12 @@ def _name(a) -> str | None:
         key = a.get("key")
         return key if key in tvos.PANEL_KEYS or key in tvos.SPECIAL_KEYS else "other"
     if kind == "island":
-        # A drag or the stick: one name, and none of its numbers or places.
+        # The stick and a drag of the view come about every 55 ms while a
+        # thumb is down, like the pointer: they are not presses. Named, they
+        # were a row each and read as "Island pressed N times" (2026-10-21
+        # audit). A fly, a press, a let go and the view's reset are presses.
+        if "steer" in a or (isinstance(a.get("look"), dict) and "drag" in a["look"]):
+            return None
         return "island"
     if kind == "media":
         verb = a.get("verb")

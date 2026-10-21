@@ -105,6 +105,35 @@ class TheBulbIsOnTheAccountTests(_Account):
         self.answers["/user/devices"] = {"error": "HTTP 503", "message": "busy"}
         self.assertIn(BULB, {r["device"] for r in cloud.devices(refresh=True)})
 
+    def test_no_internet_past_the_hour_keeps_every_light(self) -> None:
+        # An outage once raised here, and every light failed, LAN ones too.
+        import urllib.error
+        cloud.devices(refresh=True)
+        saved = json.loads(config.CACHE_FILE.read_text())
+        saved["fetched"] -= 7200          # the hour is up
+        config.CACHE_FILE.write_text(json.dumps(saved))
+        with patch.object(cloud, "_list_failed_at", 0.0), \
+                patch.object(cloud, "call", side_effect=urllib.error.URLError("no route")) as asked:
+            got = {r["device"] for r in cloud.devices()}
+            self.assertEqual(got, {STRIP, ARCH, BULB})
+            # The saved list stands for a while: a room read does not ask
+            # Govee again on every light.
+            for _ in range(5):
+                self.assertEqual({r["device"] for r in cloud.devices()}, got)
+            self.assertEqual(asked.call_count, 1)
+
+    def test_an_error_answer_keeps_the_old_list_too(self) -> None:
+        cloud.devices(refresh=True)
+        with patch.object(cloud, "_list_failed_at", 0.0), \
+                patch.object(cloud, "call", return_value={"error": "HTTP 429", "message": "slow down"}):
+            self.assertIn(ARCH, {r["device"] for r in cloud.devices(refresh=True)})
+
+    def test_the_spent_budget_is_not_a_crash(self) -> None:
+        cloud.devices(refresh=True)
+        with patch.object(cloud, "_list_failed_at", 0.0), \
+                patch.object(cloud, "call", side_effect=RuntimeError("Govee daily budget spent")):
+            self.assertIn(STRIP, {r["device"] for r in cloud.devices(refresh=True)})
+
     def test_the_bulb_takes_the_name_its_place_in_a_lamp_gives_it(self) -> None:
         lamp = {"name": "Left lamp", "room": config.LIVING_ROOM, "x": -0.5,
                 "bulbs": [{"name": "Left lamp top", "y": 0.3, "device": BULB}]}

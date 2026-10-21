@@ -391,7 +391,10 @@ def ffmpeg_command() -> list[str]:
         "-segment_format_options",
         "movflags=+frag_keyframe+empty_moov+default_base_moof",
         "-reset_timestamps", "1", "-strftime", "1",
-        str(CLIPS / "%Y-%m-%d_%H-%M-%S.mp4"),
+        # The clock's offset is in the name ("-0700"). On 2026-11-01 the
+        # hour from 01:00 runs twice, and without it the second hour's clips
+        # took the first hour's names and ffmpeg wrote over them.
+        str(CLIPS / "%Y-%m-%d_%H-%M-%S%z.mp4"),
         # 2. the motion frame
         # `-r 2 -fps_mode cfr` rather than an `fps=2` filter: the output owns
         # its rate, so it does not depend on the input guess described above.
@@ -434,8 +437,16 @@ def ffmpeg_command() -> list[str]:
 
 
 def clips() -> list[Path]:
+    """Every clip, oldest first by when it was last written, so the last one
+    is the one being written. By name it was wrong for an hour a year: in the
+    hour that runs twice the names of the two hours sort into each other."""
+    def written(clip: Path) -> tuple[float, str]:
+        try:
+            return clip.stat().st_mtime, clip.name
+        except OSError:
+            return 0.0, clip.name
     try:
-        return sorted(CLIPS.glob("*.mp4"))
+        return sorted(CLIPS.glob("*.mp4"), key=written)
     except OSError:
         return []
 

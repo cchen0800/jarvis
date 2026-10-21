@@ -496,6 +496,20 @@ class ResumeSearchAndTheTelevisionTests(unittest.TestCase):
         self.assertEqual(fake.calls[-1], ("home",))
         self.assertEqual(tv[-1], ("power", False))
         self.assertEqual(r.status()["resume"]["hulu"]["title"], "The Bear")
+        # TV off cancels it too: left running, the timer woke the dark TV
+        # when it fired, only to turn it off again.
+        r.run_all([{"type": "sleep", "minutes": 30}])
+        r.run_all([{"type": "tv", "what": "off"}])
+        self.assertIsNone(r.status()["sleep_at"])
+        # With a quiet home, the timer closes the app without the plain
+        # home, which is allowed to wake the TV and move its input.
+        quiet: list = []
+        hands.home_quiet = lambda: (quiet.append("quiet"), {"ok": True})[1]
+        before = len(fake.calls)
+        r._sleep_now()
+        self.assertEqual(quiet, ["quiet"])
+        self.assertNotIn(("home",), fake.calls[before:])
+        self.assertEqual(tv[-1], ("power", False))
         # A room with no television control says so instead of pretending.
         plain = remote(FakeHands(open_=False))
         self.assertFalse(plain.run_all([{"type": "tv", "what": "off"}])["ok"])

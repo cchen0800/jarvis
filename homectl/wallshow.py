@@ -820,9 +820,36 @@ def _remember(room: str, saved: dict | None) -> None:
         pass
 
 
+# Set while no recovery runs. A show started in the seconds after a restart
+# used to start beside recover(): its restores landed on the new show's bulbs
+# (each one let go of the show as if Chris had set it), the new show saved
+# half-restored colours as the look to go back to, and the unlink at the end
+# erased the new show's record (2026-10-21 audit). start() waits for it.
+_recovered = threading.Event()
+_recovered.set()
+RECOVER_WAIT_S = 30.0
+
+
+def recover_in_background() -> threading.Thread:
+    """The server's way in: marked as running before the thread starts, so a
+    start() that comes in first still waits."""
+    _recovered.clear()
+    t = threading.Thread(target=recover, name="wallshow-recover", daemon=True)
+    t.start()
+    return t
+
+
 def recover() -> dict:
     """Server start: a show the last server was playing when it stopped never
     put the room back. Do that now, from the look kept on disk."""
+    _recovered.clear()
+    try:
+        return _recover()
+    finally:
+        _recovered.set()
+
+
+def _recover() -> dict:
     try:
         kept = json.loads(SAVED_FILE.read_text())
     except (OSError, ValueError):
@@ -1699,6 +1726,7 @@ def start(show: str | None = None, room: str | None = None, minutes=None, speed=
     lights the show must not take (a new show only: one already playing
     keeps its lights)."""
     name, where, secs = pick(show), _room(room), _seconds(minutes)
+    _recovered.wait(RECOVER_WAIT_S)
     if speed not in (None, ""):
         set_speed(speed, where)
     with _lock:

@@ -23,6 +23,7 @@ list and puts each address on the Google gate's own list.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import threading
 from pathlib import Path
@@ -46,6 +47,24 @@ def default_file(gate: str) -> Path:
 
 def _lines(path: Path) -> list[str]:
     return [line.strip().lower() for line in path.read_text().splitlines() if line.strip()]
+
+
+def _write_list(path: Path, emails: list[str]) -> None:
+    """The friends' list, whole or not at all. A write in place empties the
+    file first, and a request read in that moment (or a deploy that killed
+    the server in it) saw no friends, so every friend on the gate's list
+    read as an owner. Nothing watches this file, so a rename is safe here
+    (the gate's own file is the one that must be changed in place)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        with open(tmp, "w") as f:
+            f.write("".join(e + "\n" for e in emails))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 class Friends:
@@ -96,8 +115,7 @@ class Friends:
                 if len(now) >= MOST:
                     raise Refused(f"The island has {MOST} friends. Remove one first.")
                 kept = _lines(self.path) if self.path.exists() else []
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                self.path.write_text("".join(e + "\n" for e in kept + [who]))
+                _write_list(self.path, kept + [who])
                 self._seen = None
                 if who not in (self.emails() or ()):
                     raise Refused("The friends list did not take it. Nothing changed.")
@@ -115,7 +133,7 @@ class Friends:
             if who in self.first:
                 raise Refused("That friend is written in the code.")
             self._gate(lambda lines: [e for e in lines if e != who])
-            self.path.write_text("".join(e + "\n" for e in _lines(self.path) if e != who))
+            _write_list(self.path, [e for e in _lines(self.path) if e != who])
             self._seen = None
         return who
 

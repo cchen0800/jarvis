@@ -381,8 +381,11 @@ ALIASES = {
     # flat table because a name is looked up inside a room first: "lamp" in
     # the bedroom is the bulb, and "lamp" in the living room is the Govee one,
     # with no argument between them.
-    "Living room ikea lamp": ("ikea lamp", "the ikea lamp", "ikea",
-                              "floor lamp", "the floor lamp", "plug",
+    # Not "floor lamp": since 2026-10-09 the plug is the floor lamps' power,
+    # and "turn off the floor lamp" cut it, taking the bulbs off the Wi-Fi.
+    # Nothing switches the plug off but a press on it (lamps._BOTH_WORDS
+    # now has the floor lamp, which means its bulbs).
+    "Living room ikea lamp": ("ikea lamp", "the ikea lamp", "ikea", "plug",
                               "the plug", "smart plug"),
     "Living room lamp": ("living room lamp", "the living room lamp",
                          "arch lamp", "the arch lamp"),
@@ -585,9 +588,16 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
     if not use_lan:
         # Govee accepts commands for offline lights and returns Success, so check
         # first rather than reporting a change that never happened.
-        probe = cloud.state(light["id"], light["model"])
+        try:
+            probe = cloud.state(light["id"], light["model"])
+        except Exception:
+            # No internet, a timeout, the day's budget spent. Raised here it
+            # ended a whole look after its other lights were sent, with no
+            # claims, no TV half and a 500 (2026-10-21 audit). The commands
+            # below report their own failure.
+            probe = {}
         offline = any(p.get("online") is False
-                      for p in probe.get("data", {}).get("properties", []))
+                      for p in (probe.get("data") or {}).get("properties", []))
         if offline:
             return {"light": light["name"], "via": "cloud", "applied": [],
                     "errors": ["light is offline (Govee reports it disconnected); "

@@ -232,7 +232,8 @@ the light lamps."
 - **The Speed bar is on the phone**, under the show tiles (Lights, living
   room). Its middle is 1×, the pace a show is written for. The left end is
   0.25× (32 seconds from a lamp's top to its bottom) and the right end is
-  4× (2 seconds). Each step along the bar is the same share faster.
+  10× since 2026-10-14 (649c85e6; it was 4×, 2 seconds). A slow show tops
+  out at the bulb's fastest. Each step along the bar is the same share faster.
 - **The room keeps the speed**, for every show, in `var/wallshow_speed.json`
   on the Mini. A deploy does not forget it.
 - **A show that is playing takes a new speed at once**, from the place in

@@ -77,8 +77,12 @@ def now_line(now: float | None = None) -> str:
     the bedroom. Handed a bare "23:28" it twice preferred its own and told
     Chris it was 6:28 in the morning, adding that he was up early. A bare
     number is an invitation to convert; a named place is not.
+
+    The line names Los Angeles, so it reads Los Angeles's clock, not the
+    machine's: a laptop abroad said "8:28 AM in Los Angeles" at 11:28 PM.
     """
-    t = datetime.fromtimestamp(now or time.time())
+    from zoneinfo import ZoneInfo
+    t = datetime.fromtimestamp(now or time.time(), ZoneInfo("America/Los_Angeles"))
     return t.strftime("%A %-d %B %Y, %-I:%M %p") + " in Los Angeles"
 
 

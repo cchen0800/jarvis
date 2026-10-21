@@ -133,6 +133,36 @@ class TheReport(unittest.TestCase):
         clip = server.cam_report()["clips"][0]
         self.assertEqual(clip["seconds"], 600)
 
+    def test_the_hour_that_runs_twice_has_two_sets_of_clips(self):
+        # 2026-11-01: 01:30 daylight time and 01:30 standard time are an hour
+        # apart, and the newest is first.
+        for name in ("2026-11-01_01-30-00-0700.mp4", "2026-11-01_01-30-00-0800.mp4",
+                     "2026-11-01_01-55-00-0700.mp4", "2026-11-01_01-05-00-0800.mp4"):
+            (self.root / "clips" / name).write_bytes(b"x")
+        a = server.clip_started("2026-11-01_01-30-00-0700.mp4")
+        b = server.clip_started("2026-11-01_01-30-00-0800.mp4")
+        self.assertEqual(b - a, 3600)
+        names = [c["name"] for c in server.cam_report()["clips"]]
+        self.assertEqual(names, ["2026-11-01_01-30-00-0800.mp4", "2026-11-01_01-05-00-0800.mp4",
+                                 "2026-11-01_01-55-00-0700.mp4", "2026-11-01_01-30-00-0700.mp4"])
+        self.assertIsNotNone(server.clip_path("2026-11-01_01-30-00-0800.mp4"))
+        for bad in ("2026-11-01_01-30-00-07.mp4", "2026-11-01_01-30-00+0700/../x.mp4"):
+            self.assertIsNone(server.clip_path(bad), bad)
+
+    def test_a_status_guard_stopped_writing_is_not_recording(self):
+        # guard writes every 5 s. Its last word stood after it died, and the
+        # phone said "Recording · armed" over a dead recorder.
+        import os
+        import time
+        path = self.root / "status.json"
+        path.write_text(json.dumps({"recording": True, "home_because": "his phone answers"}))
+        old = time.time() - 600
+        os.utime(path, (old, old))
+        r = server.cam_report()
+        self.assertFalse(r["guard"])
+        self.assertFalse(r["recording"])
+        self.assertGreaterEqual(r["stale_s"], 590)
+
     def test_a_broken_status_file_is_not_fatal(self):
         (self.root / "status.json").write_text("{not json")
         self.assertFalse(server.cam_report()["guard"])

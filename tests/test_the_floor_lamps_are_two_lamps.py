@@ -261,6 +261,16 @@ class ThePlugIsTheLampsPowerTests(_DarkRoom):
         self.assertTrue(self.plug(), "the bulbs keep their power")
         self.assertTrue(all(not on for on, *_ in room().values()), "and are off")
 
+    def test_the_floor_lamp_off_means_its_bulbs_not_its_power(self) -> None:
+        # "the floor lamp" named the plug, so a spoken or MCP "turn off the
+        # floor lamp" cut the bulbs off the Wi-Fi (2026-10-21 audit).
+        for words in ("floor lamp", "the floor lamp"):
+            lights.set_light("all", room=LIVING, on=True, brightness=50)
+            out = lights.set_light(words, room=LIVING, on=False)
+            self.assertTrue(out["ok"], words)
+            self.assertTrue(self.plug(), words)
+            self.assertTrue(all(not on for on, *_ in room().values()), words)
+
     def test_a_press_on_the_plug_itself_switches_it(self) -> None:
         lights.set_light(PLUG, room=LIVING, strict=True, on=False)
         self.assertFalse(self.plug())

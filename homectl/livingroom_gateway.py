@@ -163,8 +163,18 @@ class Gateway:
                     response = self.opener(request, timeout=timeout)
                 except urllib.error.HTTPError as err:
                     response = err
-            except Exception as e:
+            except (urllib.error.URLError, ConnectionRefusedError) as e:
                 last = e            # nothing answered here: the P3 may be at its other address
+                continue
+            except Exception as e:
+                # The press went out and no answer came in time (urllib
+                # wraps only a failed connect or send in URLError). Both
+                # addresses are the same P3, so sending it again ran it
+                # twice: a second launch, or a second toggle that undid the
+                # first. A read can go again; a press cannot.
+                if method == "POST":
+                    raise
+                last = e
                 continue
             if target != self.target:
                 self.target = target

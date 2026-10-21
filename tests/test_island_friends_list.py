@@ -53,14 +53,24 @@ class TheList(unittest.TestCase):
         self.assertEqual(seen, [True], "the gate let a friend in before the server knew the friend")
         self.friends._gate = real
         seen.clear()
-        real_write = Path.write_text
-        def watch(path, text, *a, **k):
+        real_write = island_friends._write_list
+        def watch(path, emails):
             if path == self.file:
                 seen.append(NEW in self.gated())
-            return real_write(path, text, *a, **k)
-        with patch.object(Path, "write_text", watch):
+            return real_write(path, emails)
+        with patch.object(island_friends, "_write_list", watch):
             self.friends.remove(NEW)
         self.assertEqual(seen, [False], "a removed friend was still on the gate's list when the server forgot them")
+
+    def test_the_friends_list_is_whole_or_untouched(self):
+        # Written in place, the file was empty for a moment, and every friend
+        # on the gate's list read as an owner in that moment.
+        self.friends.add(NEW, self.house)
+        with patch.object(island_friends.os, "replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.friends.remove(NEW)
+        self.assertEqual(self.file.read_text(), NEW + "\n", "a failed write must leave the old list")
+        self.assertEqual([p.name for p in self.file.parent.iterdir() if p.name.endswith(".tmp")], [])
 
     def test_the_gates_list_is_changed_in_place(self):
         before = os.stat(self.gate).st_ino

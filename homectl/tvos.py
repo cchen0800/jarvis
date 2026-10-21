@@ -876,6 +876,9 @@ class Hands:
     # bedroom. A person pressed the button, so the input may move.
     tv_power: Callable[[bool], dict] | None = None
     tv_input: Callable[[str], dict] | None = None
+    # Home that never wakes the TV or moves its input: the sleep timer's.
+    # Optional; without it the timer uses `home`.
+    home_quiet: Callable[[], dict] | None = None
     # Ultra scroll, optional like light sync: (address, feeds, site) puts
     # the grid up, and (way, feed or None for all) moves to another video.
     ultra: Callable[[str, int, str], dict] | None = None
@@ -1396,8 +1399,9 @@ class Remote:
         if not h.tv_power:
             return {"ok": False, "error": "This TV cannot be switched from here."}
         on = action["what"] == "on"
-        if on:
-            self._sleep(0)
+        # Either way the timer is done: left running after Off, it woke the
+        # dark TV when it fired, only to turn it off again.
+        self._sleep(0)
         got = h.tv_power(on) or {}
         if got.get("ok") is False:
             return {"ok": False, "error": got.get("why") or got.get("error") or "The TV did not answer."}
@@ -1429,7 +1433,10 @@ class Remote:
             self._sleep_timer = None
             try:
                 self._leaving()
-                self.hands.home()
+                # Close the app without waking the TV or moving its input:
+                # the plain home is "a person asked", and woke a dark panel
+                # and walked the picker to HDMI 2 just before going off.
+                (self.hands.home_quiet or self.hands.home)()
                 if self.hands.tv_power:
                     self.hands.tv_power(False)
             except Exception:

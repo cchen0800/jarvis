@@ -24,6 +24,10 @@ function pretendRoom() {
   const rpc = async body => {
     if (body.action === 'snapshot') return { ok: true, scene: null, lights: room, lamps: bulbs, themes };
     if (body.action === 'looks') return { ok: true, looks };
+    // The page reports its screensaver by itself (lightsync.mjs ThemeStrip),
+    // at a change and once a minute. It is not a press on the menu, and under
+    // load it landed inside a press's window and failed the run.
+    if (body.action === 'standby') return { ok: true, following: null };
     seen.push(body);
     if (body.action === 'save') { looks.push({ name: 'living_room_lamps', label: 'Lamps' }); return { ok: true, message: 'Saved as Lamps.', name: 'living_room_lamps' }; }
     if (body.action === 'gradient') for (const b of members(body.name)) { const stop = body.stops[lampPlaces.findIndex(place => b.name.endsWith(place))]; put(b, { on: true, ...(/k$/.test(stop) ? { color_temp: parseInt(stop, 10) } : { color: stop }) }); }

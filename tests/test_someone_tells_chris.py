@@ -57,6 +57,24 @@ class PlanTests(unittest.TestCase):
                                 snoozed=False, quiet=False)
         self.assertEqual(morning["notify"], ["ears down"])
 
+    def test_a_fault_whose_error_changes_is_still_one_fault(self) -> None:
+        # A dead server went from refused to timed out, and he was told
+        # "back to normal" and "a problem" at once while it was still down.
+        first = "the server does not answer /health: Connection refused"
+        p = watchdog.plan([first], {}, now=1000.0, snoozed=False, quiet=False)
+        p = watchdog.plan(["the server does not answer /health: timed out"], p["sent"],
+                          now=1300.0, snoozed=False, quiet=False)
+        self.assertEqual(p["notify"], [])
+        self.assertEqual(p["clears"], [])
+        gone = watchdog.plan([], p["sent"], now=1600.0, snoozed=False, quiet=False)
+        self.assertEqual(gone["clears"], ["the server does not answer /health"])
+
+    def test_a_map_saved_with_whole_lines_folds_onto_the_names(self) -> None:
+        sent = {"the server does not answer /health: Connection refused": 1000.0}
+        p = watchdog.plan(["the server does not answer /health: timed out"], sent,
+                          now=1300.0, snoozed=False, quiet=False)
+        self.assertEqual((p["notify"], p["clears"]), ([], []))
+
     def test_the_snooze_is_a_dial_that_is_not_the_off_switch(self) -> None:
         p = watchdog.plan(["ears down"], {}, now=1000.0,
                           snoozed=True, quiet=False)

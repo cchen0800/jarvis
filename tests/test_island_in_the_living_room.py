@@ -61,7 +61,14 @@ class WhatTheDoorTakes(unittest.TestCase):
     def test_every_other_press_goes_as_before(self) -> None:
         for press in ({"type": "home"}, {"type": "game", "id": "golf"}, {"type": "key", "key": "up"}):
             self.assertIsNone(server._island_refused([press], False))
-        self.assertIsNone(server._island_refused(b"not json", False))
+
+    def test_a_press_this_door_cannot_read_is_turned_away(self) -> None:
+        # Python cannot read a bad UTF-8 byte; Node reads it as U+FFFD and
+        # parses the rest. Passing it on let a guest open the island by hand.
+        sneaky = b'{"actions":[{"type":"game","id":"island"}],"pad":"\xff"}'
+        for body in (b"not json", sneaky, b'[1, 2]'):
+            for player in (True, False):
+                self.assertTrue(server._island_refused(body, player), body)
 
     def test_a_guest_cannot_open_it_by_hand(self) -> None:
         p3 = Backend()

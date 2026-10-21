@@ -153,6 +153,47 @@ class SilenceHoldsTheLinkOpenTests(unittest.TestCase):
         self.assertEqual(sink.drains, len(sink.writes))
 
 
+class AMissingSpeakerLeavesNothingRunningTests(unittest.TestCase):
+    """2026-10-21 audit: _serve started librespot and ffmpeg, then looked
+    for the HomePod outside its finally. Each NoSpeaker retry left both
+    running, two more processes every 13 s while the speaker was away."""
+
+    def test_no_homepod_means_no_player_left_behind(self) -> None:
+        class Proc:
+            def __init__(self) -> None:
+                self.returncode, self.killed = None, False
+                self.stdout = self.stdin = None
+
+            def kill(self) -> None:
+                self.killed, self.returncode = True, -9
+
+        made: list = []
+
+        async def spawn(argv, stdin=None):
+            p = Proc()
+            made.append(p)
+            music._procs.append(p)
+            return p
+
+        async def pump(src, dst):
+            await asyncio.sleep(3600)
+
+        async def nobody(name):
+            raise airmusic.airplay.NoSpeaker(f"No speaker named {name!r}")
+
+        music = airmusic.Bridge()
+        with mock.patch.object(music, "_spawn", side_effect=spawn), \
+                mock.patch.object(music, "pump", side_effect=pump), \
+                mock.patch.object(airmusic.airplay, "_pyatv", return_value=mock.Mock()), \
+                mock.patch.object(airmusic.airplay, "find", side_effect=nobody), \
+                mock.patch.object(airmusic, "CACHE", mock.Mock()):
+            with self.assertRaises(airmusic.airplay.NoSpeaker):
+                asyncio.run(music._serve())
+        self.assertEqual(len(made), 2)
+        self.assertTrue(all(p.killed for p in made), "librespot and ffmpeg outlived the try")
+        self.assertEqual(music._procs, [])
+
+
 class ItNeverRefusesToPlayTests(unittest.TestCase):
     """The bridge can be missing: not signed in, not running, HomePod off the
     network. Falling back to the old speaker is better than silence, because

@@ -100,6 +100,39 @@ class TheRulesAModelCannotBreak(unittest.TestCase):
                                {"title": "Skate today", "body": "Rain lands Wednesday."}])
         self.assertEqual([r["title"] for r in rows], ["Skate today"])
 
+    # Lines the 2026-10-21 audit put through the old filter onto the TV.
+    PRIVATE = ["Aaron still owes you 340 for the lamps", "Your knee was 5 out of 10 this morning",
+               "Drinks are at 4 of 5 this week", "Net worth is 81,500",
+               "Pay rent, 2,450 to Bilt", "USD 340", "fifty bucks", "two hundred dollars",
+               "1.2k left", "5€", "¥500", "$.50", "Knee pain 4 today", "No drinks tonight",
+               "Knee 6/10", "Spent 120 on groceries", "The Spectrum bill is 89.99"]
+    # Lines that are his day and must still show.
+    PLAIN = ["Tomorrow is 9° warmer", "91° tomorrow", "Rain lands Wednesday at 70%", "Payday",
+             "Rent day in 3 days", "Sherwood pays today", "Easy 5k run",
+             "Single-leg balance, 3 x 30 s", "Terminal knee extensions, 3 sets of 12",
+             "Spectrum is due Friday", "Due Friday 9:30 PM", "Leg day: 4 sets of squats",
+             "Rent is due on the 1st", "Lakers at 7:30"]
+
+    def test_no_amount_no_drink_and_no_knee_score_however_it_is_written(self) -> None:
+        for line in self.PRIVATE:
+            self.assertEqual(suggest._clean([{"title": "Today", "body": line}]), [], line)
+            self.assertEqual(suggest._clean([{"title": line, "body": ""}]), [], line)
+
+    def test_his_plain_day_still_shows(self) -> None:
+        for line in self.PLAIN:
+            self.assertEqual(len(suggest._clean([{"title": line, "body": ""}])), 1, line)
+
+    def test_an_amount_cut_short_is_still_an_amount(self) -> None:
+        # Cut at the body's limit, "1,200 dollars" became "1,200…" and passed.
+        body = "He owes about " + "very " * 20 + "much, 1,200 dollars for the trip."
+        self.assertEqual(suggest._clean([{"title": "Aaron", "body": body}]), [])
+
+    def test_a_private_notice_never_reaches_the_model_either(self) -> None:
+        rows = [{"text": "Your knee was 5 out of 10 this morning"},
+                {"text": "Skate park opens at 9"}]
+        with mock.patch("homectl.initiative.noticing", return_value=rows):
+            self.assertEqual(suggest._notices(), ["Skate park opens at 9"])
+
     def test_three_lines_at_most_and_each_one_short(self) -> None:
         rows = suggest._clean([{"title": f"Line {i} " + "word " * 30, "body": "b " * 100} for i in range(6)])
         self.assertEqual(len(rows), suggest.MAX)
@@ -164,6 +197,23 @@ class WhenTheModelIsAsked(Kept):
         self.assertEqual(len(got["suggestions"]), suggest.MAX)
         self.assertEqual(got["suggestions"][0]["title"], "Kalshi moved against you")
 
+    def test_words_instead_of_lines_leave_the_rules_lines(self) -> None:
+        # Read as [], prose emptied the panel until the facts changed.
+        for answer in ("Sorry, I cannot see anything worth saying.", '[{"title": "x",]',
+                       '[{"title": "Aaron owes you 340"}]'):
+            with self.subTest(answer), mock.patch.object(suggest, "_ask", return_value=answer):
+                suggest._STATE = None
+                if suggest.CACHE.exists():
+                    suggest.CACHE.unlink()
+                got = suggest.refresh(watching=True)
+            self.assertEqual(got["by"], "rules")
+            self.assertEqual(len(got["suggestions"]), suggest.MAX)
+
+    def test_an_empty_list_is_still_an_answer(self) -> None:
+        with mock.patch.object(suggest, "_ask", return_value="[]"):
+            got = suggest.refresh(watching=True)
+        self.assertEqual(got["by"], "model")
+
     def test_nobody_watching_means_nobody_is_asked(self) -> None:
         with mock.patch.object(suggest, "_ask") as ask:
             suggest.refresh(watching=False)
@@ -220,6 +270,21 @@ class TheServerHandsThemToTheTV(unittest.TestCase):
         for role in server.GUEST_ROLES:
             self.assertNotIn("/tvos/api/suggestions", server.allowed_paths(role))
             self.assertNotIn("/tvos/api/standby", server.allowed_paths(role))
+
+    def test_the_place_he_stopped_is_the_one_the_queue_kept(self) -> None:
+        # tvqueue writes position_s; reading "at" lost the place every time.
+        row = {"title": "Dune trailer", "url": "https://youtu.be/x", "position_s": 754.0}
+        with mock.patch("homectl.tvqueue.items", return_value=[]), \
+                mock.patch("homectl.tvqueue.resumable", return_value=row), \
+                mock.patch("homectl.tvqueue.label", return_value="Dune trailer"):
+            got = suggest._watching()
+        self.assertEqual(got["resume"]["at"], 754.0)
+        self.assertEqual(suggest._clock(got["resume"]["at"]), "12:34")
+
+    def test_ten_days_of_weather_are_ten(self) -> None:
+        with mock.patch.object(server.weather, "forecast", return_value={"ok": True}) as asked:
+            server.ROUTES["GET"]["/weather"]({"days": "10"}, {})
+        self.assertEqual(asked.call_args.kwargs["days"], 10)
 
 
 class TheForecastHasItsDays(unittest.TestCase):

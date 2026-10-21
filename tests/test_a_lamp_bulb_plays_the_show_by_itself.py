@@ -366,6 +366,29 @@ class ThePlayerTests(unittest.TestCase):
             self.assertEqual(words, ["fast", "load", "beat", "then", "load", "beat"])
         self.assertEqual((self.lost, self.taken), ([], []))
 
+    def test_one_lost_request_at_a_new_speed_is_sent_again(self) -> None:
+        """2026-10-21 audit: the bulbs were marked "told" before the request
+        went, and a lost one left them "told" for good. No later speed, show
+        or extend reached them. Now they go back and are told again."""
+        self.player.add(TOP, TOP_AT)
+        self.player.add(MID, MID_AT)
+        self.player.play(self.program, {TOP: 0.0, MID: 8.9}, time.time())
+        self.assertTrue(wait_for(lambda: self.player.playing() == sorted([TOP, MID])), self.pc.told)
+        real, dropped = self.pc.tell, []
+
+        def lose_the_first_load(bulbs=None, since=0):
+            if not dropped and any(l.startswith("load") for ls in (bulbs or {}).values() for l in ls):
+                dropped.append(bulbs)
+                return None
+            return real(bulbs, since)
+        self.pc.tell = lose_the_first_load
+        faster = lampprog.compile_show(OCEAN, 30.0)
+        self.player.play(faster, {TOP: 0.0, MID: 8.9}, time.time(), at=time.time() + 1.2)
+        self.assertTrue(wait_for(lambda: dropped and all(len(self.pc.said_to(a, "load")) == 2 for a in (TOP_AT, MID_AT)), 6.0),
+                        "the new program never reached the bulbs")
+        self.assertTrue(wait_for(lambda: self.player.playing() == sorted([TOP, MID]), 6.0),
+                        {n: b["state"] for n, b in self.player.bulbs.items()})
+
     def test_a_bulb_linked_before_the_show_gets_its_program_at_once(self) -> None:
         """wallshow.ready links a bulb while the phone shows the shows. A
         show that starts after finds the link up and does not wait for it."""

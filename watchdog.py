@@ -80,10 +80,13 @@ SNOOZE_H = float(ENV.get("WATCHDOG_SNOOZE_H", "12"))
 LOG_MAX_MB = float(ENV.get("WATCHDOG_LOG_MAX_MB", "50"))
 TG_TOKEN = ENV.get("WATCHDOG_TG_TOKEN", "")
 TG_CHAT = ENV.get("WATCHDOG_TG_CHAT", "")
+# The camera's recorder too: when it stopped, nothing said so, and the
+# phone showed its last status as if it still recorded (2026-10-21 audit).
 AGENTS = [a for a in ENV.get(
     "WATCHDOG_AGENTS",
     "com.chris.homectl,com.chris.jarvis-ears,com.chris.jarvis-brain,"
-    "com.chris.homectl-watcher,com.chris.burse-stage").split(",") if a]
+    "com.chris.homectl-watcher,com.chris.burse-stage,"
+    "com.chris.jarvis-guard").split(",") if a]
 STAGE_APP = Path(ENV.get(
     "WATCHDOG_STAGE_APP",
     str(Path.home() / "apps/homectl/BurseStage/BurseStage.app"
@@ -277,6 +280,11 @@ def _save_state(state: dict) -> None:
         log(f"could not save state: {e}")
 
 
+def fault_key(fault: str) -> str:
+    """What is wrong, without the error text that follows it."""
+    return str(fault).split(": ", 1)[0]
+
+
 def plan(faults: list[str], sent: dict, now: float,
          snoozed: bool, quiet: bool) -> dict:
     """Which faults go out, which clears go out, and the new sent map.
@@ -287,16 +295,24 @@ def plan(faults: list[str], sent: dict, now: float,
     notice rather than dropping it (nothing is marked sent, so the first
     tick after 08:00 delivers it: a dead room at 3am waits for morning).
     """
-    current = set(faults)
-    cleared = [f for f in sent if f not in current]
-    fresh = [f for f in faults
-             if f not in sent or now - sent[f] > RENOTIFY_H * 3600]
-    new_sent = {f: t for f, t in sent.items() if f in current}
+    # A fault is known by what is wrong, not by the error text after it: a
+    # dead server that went from "refused" to "timed out" was a new fault,
+    # and Chris got "back to normal" and "a problem" in one tick while it
+    # was still down (2026-10-21 audit). A saved map with whole lines in it
+    # folds onto the same names.
+    current = {fault_key(f): f for f in faults}
+    known: dict[str, float] = {}
+    for f, t in sent.items():
+        known[fault_key(f)] = max(t, known.get(fault_key(f), 0.0))
+    cleared = [k for k in known if k not in current]
+    fresh = [f for k, f in current.items()
+             if k not in known or now - known[k] > RENOTIFY_H * 3600]
+    new_sent = {k: t for k, t in known.items() if k in current}
     if snoozed or quiet:
         return {"notify": [], "clears": [], "sent": new_sent,
                 "held": fresh, "cleared_quietly": cleared}
     for f in fresh:
-        new_sent[f] = now
+        new_sent[fault_key(f)] = now
     return {"notify": fresh, "clears": cleared, "sent": new_sent,
             "held": [], "cleared_quietly": []}
 

@@ -262,6 +262,18 @@ class PersonalFollowthrough(unittest.TestCase):
         self.assertEqual(opts.permission_mode, 'dontAsk')
         self.assertLessEqual(opts.max_budget_usd, 0.50)
 
+    def test_the_warm_brain_sees_no_shell_and_no_write_tool(self):
+        # allowed_tools only skips the prompt. Under bypassPermissions every
+        # built-in the session can see runs unasked, so `tools` is the limit.
+        import brain
+        for opts in (brain._options(), brain._options(tools=True, turns=3)):
+            self.assertEqual(set(opts.tools), {'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch'})
+            for never in ('Bash', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit'):
+                self.assertNotIn(never, opts.tools)
+        bare = brain._options(tools=False)
+        self.assertEqual(bare.tools, [])
+        self.assertTrue(bare.strict_mcp_config, "no tools must not inherit mcp__home")
+
 
 class PreparationSession(unittest.IsolatedAsyncioTestCase):
     async def test_partial_or_budget_limited_output_is_not_reported_as_finished(self):

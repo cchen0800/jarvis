@@ -197,6 +197,18 @@ class TheDoor(AtTheDoor):
         code, _, out = ask("/youtube/search?q=skate&shorts=1", who=CHRIS)
         self.assertEqual(len(json.loads(out)["results"]), 5)
 
+    def test_the_words_never_reach_the_log(self):
+        # The phone asks at every few letters, so the log held everything
+        # he typed, letter by letter (2026-10-21 audit).
+        import io
+        h = server.Handler.__new__(server.Handler)
+        with patch("sys.stderr", new=io.StringIO()) as err:
+            h.log_message('"%s" %s %s', "GET /youtube/search?q=my+private+words&shorts=1 HTTP/1.1", "200", "-")
+        line = err.getvalue()
+        self.assertIn("/youtube/search", line)
+        self.assertIn("shorts=1", line)
+        self.assertNotIn("private", line)
+
     def test_aaron_searches_too(self):
         # A search reads YouTube and touches neither room.
         code, _, out = ask("/youtube/search?q=fox", who=AARON)
