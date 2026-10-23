@@ -137,7 +137,8 @@ def held(clear: bool = False) -> list[dict]:
 # ------------------------------------------------------------------ announce
 
 def announce(text: str, signal: str = "message", urgent: bool = False,
-             speak: bool = True, speaker: str | None = None) -> dict:
+             speak: bool = True, speaker: str | None = None,
+             volume: float | None = None) -> dict:
     """Say something Chris did not ask for.
 
     **The pulse follows the same permission as the words.** If the room may not
@@ -192,7 +193,7 @@ def announce(text: str, signal: str = "message", urgent: bool = False,
         return {"ok": True, "spoken": False, "reason": "signal only",
                 "text": text, "signal": pulsed}
     try:
-        spoken = speech.announce(text, speaker=speaker)
+        spoken = speech.announce(text, speaker=speaker, volume=volume)
     except Exception as e:
         hold(text, kind=signal or "event")
         return {"ok": False, "spoken": False, "error": str(e), "held": True,
@@ -636,10 +637,11 @@ def screen_tick(now: float | None = None, force: bool = False) -> dict | None:
     return {"cards": len(cards)}
 
 
-def compose_brief(now: float | None = None) -> str:
-    """Write the morning brief, folding in whatever the night held back."""
+def compose_brief(now: float | None = None, keep_held: bool = False) -> str:
+    """Write the morning brief, folding in whatever the night held back.
+    `keep_held` leaves the night's list for the real morning brief."""
     now = now or time.time()
-    overnight = held(clear=True)
+    overnight = held(clear=not keep_held)
     when = datetime.fromtimestamp(now).strftime("%A, %B %-d")
     prompt = (
         f"Give Chris his morning brief out loud. Today is {when}. "
@@ -685,12 +687,25 @@ def compose_brief(now: float | None = None) -> str:
     return f"Good morning. It is {when}. I have nothing for you this morning."
 
 
-def deliver_brief(now: float | None = None) -> dict:
-    """Speak the brief, and put it on the TV if the TV is already on the Mini."""
+def deliver_brief(now: float | None = None, asked: bool = False,
+                  speak: bool = True, speaker: str | None = None) -> dict:
+    """Speak the brief, and put it on the TV if the TV is already on the Mini.
+
+    `asked` is a brief Chris asked for ("what's my brief"). It is an answer,
+    so it goes out the way every answer does: spoken only if the asker wants
+    it spoken, never through the off switch, and not as an urgent
+    announcement. Asked before the morning brief is due (quiet hours, or
+    before BRIEF_HOUR), it is a look ahead: it does not mark the day done
+    and does not use up what the night held back, so the morning brief
+    still comes. Asked at 1 AM, it used to do both, and the morning brief
+    never came (2026-10-21 audit)."""
     now = now or time.time()
-    today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
-    config.update_state(brief_done_on=today, brief_done_at=now)
-    text = compose_brief(now)
+    stamp = datetime.fromtimestamp(now)
+    due = stamp.hour >= BRIEF_HOUR and not is_quiet(now)
+    if not asked or due:
+        config.update_state(brief_done_on=stamp.strftime("%Y-%m-%d"),
+                            brief_done_at=now)
+    text = compose_brief(now, keep_held=asked and not due)
     shown = None
     try:
         from . import firetv
@@ -699,7 +714,12 @@ def deliver_brief(now: float | None = None) -> dict:
                                        "body": text})
     except Exception:
         shown = None
-    spoken = announce(text, signal="", urgent=True)
+    if not asked:
+        spoken = announce(text, signal="", urgent=True)
+    elif speak and not speech.hush(asked=True):
+        spoken = speech.say(text, speaker=speaker)
+    else:
+        spoken = None
     return {"ok": True, "brief": text, "spoken": spoken, "shown": shown}
 
 

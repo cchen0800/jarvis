@@ -160,6 +160,11 @@ def note(text: str) -> dict:
     return room.post("/stage/note", {"text": text}, timeout=5)
 
 
-def say(text: str) -> dict:
-    """One spoken line in the room. The pilot's own voice, used sparingly."""
-    return room.post("/say", {"text": text}, timeout=20)
+def say(text: str, asked: bool = False) -> dict:
+    """One spoken line in the room. The pilot's own voice, used sparingly.
+
+    Narration is speech nobody asked for, so quiet hours hold it back and
+    off is off (server.py `_say`). `asked` is for the lines of a question
+    the pilot put to Chris and its outcome: the question needs his answer
+    in seconds, so it speaks at any hour while Jarvis is on."""
+    return room.post("/say", {"text": text, "asked": bool(asked)}, timeout=20)

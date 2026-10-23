@@ -299,9 +299,13 @@ def qa_tv() -> None:
           expect=lambda r: "brightness" in r)
     check("tv", "brightness set 102", lambda: firetv.brightness(102),
           expect=lambda r: r.get("brightness") == 102)
+    # The kiosk is retired, so the page is refused, and the pretend TV says
+    # so too rather than drawing a page the real room cannot open.
+    from homectl import kiosk
     check("tv", "page (url)",
           lambda: firetv.show_page("http://127.0.0.1/x", asked=True),
-          expect=lambda r: r.get("ok"))
+          expect=lambda r: r.get("ok") if kiosk.ENABLED
+          else "retired" in (r.get("why") or ""))
     check("tv", "page_close", lambda: firetv.close_page(),
           expect=lambda r: r.get("ok"))
 

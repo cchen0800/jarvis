@@ -849,7 +849,15 @@ def show_page(url: str, asked: bool = False) -> dict:
     """Flip the TV to the Mini's input and open a fullscreen browser there.
 
     `asked` rides along to switch_input: opening a page is not a reason to
-    take the television off something Chris is watching."""
+    take the television off something Chris is watching.
+
+    The kiosk is asked first. It used to be asked after the input moved, so
+    "tv page" took the screen off whatever Chris was watching and then said
+    the kiosk was retired, which is every time now (2026-10-21 audit)."""
+    from . import kiosk
+    if not kiosk.ENABLED:
+        return {"ok": False, "page": url, "why": "the kiosk is retired; "
+                "BurseStage.app owns the screen. Use the browser panel."}
     if devmode.faking("tv"):
         devmode.tv(power=True, input=MINI_HW, app="page", page=url)
         return {"ok": True, "page": url, "simulated": True}
@@ -857,8 +865,7 @@ def show_page(url: str, asked: bool = False) -> dict:
     if sw.get("held") is True:
         return dict(sw, page=url)
     if not _launch_kiosk(url):
-        return {"ok": False, "page": url, "why": "the kiosk is retired; "
-                "BurseStage.app owns the screen. Use the browser panel."}
+        return {"ok": False, "page": url, "why": "the kiosk did not start"}
     return {"ok": True, "page": url}
 
 

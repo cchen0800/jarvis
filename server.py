@@ -1991,9 +1991,14 @@ def _wake_greeting() -> str:
     return text or "I'm up. What are we doing?"
 
 
-def _fast_intent(question: str, speak: bool = True) -> str | None:
+def _fast_intent(question: str, speak: bool = True,
+                 by: str = "voice") -> str | None:
     """Execute unambiguous room commands directly. Returns the short answer,
-    or None to fall through to Claude. The caller speaks a cached acknowledgment."""
+    or None to fall through to Claude. The caller speaks a cached acknowledgment.
+
+    `by` is the door the words came through, as the server judged it: "voice"
+    for anything the room heard, "text" only for Chris's own signed-in page.
+    It decides nothing but whether a yes may answer the pilot."""
     import re as _re
     q = _re.sub(r"[^a-z0-9% ]", " ", question.lower())
     q = _re.sub(r"\s+", " ", q).strip()
@@ -2043,11 +2048,16 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
             return "Okay."
     # A question the pilot is holding open takes his yes or no, from the
     # text door too. The ceremony speaks for itself, so nothing is said here.
+    # The door is passed through as the server judged it. This lane used to
+    # call every answer "text", and the ear posts what the room heard to
+    # /ask, so any voice in the room could say yes to a purchase. The ear
+    # sends no fingerprint, so a yes it heard is refused; the live session's
+    # fingerprinted yes and Chris's own page still work.
     from homectl.pilot import ceremony as pilot_ceremony, job as pilot_job
     cur = pilot_job.current()
     if cur and cur["status"] == "running" and cur.get("waiting") and (
             pilot_ceremony.policy.YES.search(q) or pilot_ceremony.policy.NO.search(q)):
-        pilot_ceremony.answer(cur, q, by="text")
+        pilot_ceremony.answer(cur, q, by=by)
         return ""
     if (stage.state() or {}).get("kind") == "panel":
         # "Twelve", "click twelve", "press 12", "one two": the badge number
@@ -2692,6 +2702,25 @@ def _ask_burse(question: str, cap: float | None = None) -> str | None:
     return answer
 
 
+def _brain_word(hedge_id: str, go: bool) -> None:
+    """The word on Burse for one hedged question (brain.Hedge). Loopback and
+    short: a brain that never hears it refuses the held command, which is
+    the safe way round, so a failure here is only logged."""
+    import http.client
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", 18134, timeout=1.0)
+        try:
+            conn.request("POST", "/hedge",
+                         body=json.dumps({"id": hedge_id, "go": bool(go)}),
+                         headers={"Content-Type": "application/json"})
+            conn.getresponse().read()
+        finally:
+            conn.close()
+    except Exception as e:
+        print(f"warm brain: the word on Burse did not arrive ({e!r})",
+              file=sys.stderr)
+
+
 class _WarmStream:
     """The warm brain, generating while Burse is still thinking.
 
@@ -2708,6 +2737,12 @@ class _WarmStream:
     it to the end would make the next question queue behind an answer nobody
     is ever going to hear. Dropping the connection is what tells the brain to
     stop generating.
+
+    The words were held; the room commands were not. Burse and the brain
+    both have the room's tools, so a spoken "skip" or "feed TJ" that missed
+    the lanes ran twice (2026-10-21 audit). The question now carries a hedge
+    id, the brain holds every room command until it hears which way this
+    went (brain.Hedge), and `open_mouth` and `discard` are that word.
     """
 
     URL = "http://127.0.0.1:18134/ask-stream"
@@ -2725,13 +2760,24 @@ class _WarmStream:
         self._lock = threading.Lock()
         self._open = False
         self._dropped = False
+        self.hedge_id = os.urandom(8).hex()
+        self._worded = False
         self._thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> None:
         self._thread.start()
 
+    def _word(self, go: bool) -> None:
+        """Tell the brain once whether its room commands may run."""
+        with self._lock:
+            if self._worded:
+                return
+            self._worded = True
+        _brain_word(self.hedge_id, go)
+
     def open_mouth(self) -> None:
         """Burse is out. Say what is already written, then keep streaming."""
+        self._word(True)
         with self._lock:
             if self._open or self._dropped:
                 return
@@ -2744,7 +2790,10 @@ class _WarmStream:
                 self._held = ""
 
     def discard(self) -> None:
-        """Burse answered, so nothing here reaches the room."""
+        """Burse answered, so nothing here reaches the room, and no command
+        it was about to run does either. After `open_mouth` the word is
+        already given, and this only stops the feed."""
+        self._word(False)
         with self._lock:
             self._dropped = True
 
@@ -2786,7 +2835,8 @@ class _WarmStream:
             if self._cap is None:
                 raise TimeoutError("no budget left for the warm brain")
             req = urllib.request.Request(
-                self.URL, data=json.dumps({"text": self._text}).encode(),
+                self.URL, data=json.dumps({"text": self._text,
+                                           "hedge": self.hedge_id}).encode(),
                 headers={"Content-Type": "application/json"}, method="POST")
             with urllib.request.urlopen(req, timeout=self._cap) as r:
                 for raw in r:
@@ -2813,7 +2863,8 @@ class _WarmStream:
             self.elapsed = time.perf_counter() - started
 
 
-def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
+def ask(question: str, speak: bool = True, speaker: str | None = None,
+        by: str = "voice") -> dict:
     """Answer a spoken question, and write the turn down.
 
     The conversation log used to hold only the Gemini-live half of the day:
@@ -2825,7 +2876,7 @@ def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
     turn = convo.Turn("voice-ask")
     turn.hear(question)
     try:
-        result = _ask_route(question, speak=speak, speaker=speaker)
+        result = _ask_route(question, speak=speak, speaker=speaker, by=by)
     except Exception as e:
         turn.error(str(e))
         turn.write()
@@ -2905,12 +2956,12 @@ def _answer_action(b):
     raise ValueError("use show, list, previous, keep or send")
 
 
-def ask_fast(question: str, speak: bool = True) -> dict:
+def ask_fast(question: str, speak: bool = True, by: str = "voice") -> dict:
     """Execute a complete local command once; a miss never calls a model."""
     turn = convo.Turn("ask/local-first")
     turn.hear(question)
     try:
-        answer = _fast_intent(question, speak=speak)
+        answer = _fast_intent(question, speak=speak, by=by)
     except Exception as e:
         turn.error(type(e).__name__)
         turn.write()
@@ -2928,7 +2979,7 @@ def ask_fast(question: str, speak: bool = True) -> dict:
 
 
 def _ask_route(question: str, speak: bool = True,
-               speaker: str | None = None) -> dict:
+               speaker: str | None = None, by: str = "voice") -> dict:
     """Route one spoken question: brief, fast lanes, Burse, warm brain, cold
     CLI, queue, in that order."""
     import re as _re
@@ -2937,14 +2988,14 @@ def _ask_route(question: str, speak: bool = True,
     plain = _re.sub(r"\s+", " ", _re.sub(r"[^a-z0-9% ]", " ",
                                          question.lower())).strip()
     if _re.fullmatch(FAST_FILLER + BRIEF_RE, plain):
-        out = ambient.deliver_brief()
+        out = ambient.deliver_brief(asked=True, speak=speak, speaker=speaker)
         return {"ok": True, "source": "brief", "question": question,
                 "answer": out["brief"], "spoken": out.get("spoken")}
     # A stale login makes claude hang rather than fail, and no pre-check can tell
     # a valid credential from an expired one without calling it. So cap the wait
     # and remember the failure briefly, or every voice query pays the full timeout.
     try:
-        fast = _fast_intent(question, speak=speak)
+        fast = _fast_intent(question, speak=speak, by=by)
     except Exception as e:
         fast = f"That did not work: {e}"
     if fast is not None:
@@ -5227,12 +5278,49 @@ def _pilot_stop(body: dict | None = None) -> dict:
     return pilot_job.stop(str((body or {}).get("why") or "asked to stop"))
 
 
-def _pilot_yes(body: dict) -> dict:
-    """His answer to a question the pilot is holding open. Any door."""
+def _say(b: dict) -> dict:
+    """POST /say: one line out loud, if the room may speak now.
+
+    The ear marks its own lines `asked` ("Yes?", an answer, "my voice just
+    dropped out"): Chris spoke first, so they speak at any hour. Anything
+    else here (the pilot's narration among them) is speech nobody asked for,
+    so quiet hours hold it back, and off is off for both (speech.hush)."""
+    why = speech.hush(asked=bool(b.get("asked")))
+    if why:
+        return {"ok": True, "spoken": False, "reason": why,
+                "text": str(b.get("text") or "")}
+    return speech.announce(b["text"], speaker=b.get("speaker"),
+                           volume=b.get("volume"))
+
+
+def _ask_door(query: dict) -> str:
+    """How words posted to /ask count for the pilot's yes. Chris's own
+    signed-in page is the text door. Everything else is something the room
+    heard: the ear on this machine, the phone's hold-to-talk, the live
+    session asking the brain."""
+    return "text" if query.get("door") == "owner" else "voice"
+
+
+def _pilot_yes(body: dict, door: str = "") -> dict:
+    """His answer to a question the pilot is holding open.
+
+    The server names the door, never the body; the handler puts it in the
+    query (`Handler._door`). A yes in the voice's name counts only from this
+    machine, where the live session posts the fingerprint of the exact
+    words. Chris's own signed-in page or app is the text door, whatever its
+    body says. A test yes counts only in the dev profile, from here.
+    Anything else reaches the ceremony with no door, and it refuses a yes."""
     from homectl.pilot import ceremony, job as pilot_job
+    claimed = str(body.get("by") or "").strip().lower()
+    by, speaker = "", ""
+    if door == "owner":
+        by = "text"
+    elif door == "local" and claimed == "voice":
+        by, speaker = "voice", str(body.get("speaker") or "")
+    elif door == "local" and claimed == "test" and devmode.ACTIVE:
+        by = "test"
     return ceremony.answer(pilot_job.current(), str(body.get("words") or ""),
-                           by=str(body.get("by") or ""),
-                           speaker=str(body.get("speaker") or ""))
+                           by=by, speaker=speaker)
 
 
 def _pilot_run(body: dict) -> dict:
@@ -7611,7 +7699,7 @@ ROUTES = {
         # The pilot. See design/BROWSER.md.
         "/pilot/start": lambda q, b: _pilot_start(b),
         "/pilot/stop": lambda q, b: _pilot_stop(b),
-        "/pilot/yes": lambda q, b: _pilot_yes(b),
+        "/pilot/yes": lambda q, b: _pilot_yes(b, door=q.get("door", "")),
         "/pilot/run": lambda q, b: _pilot_run(b),
         # The hands. See design/BROWSER.md.
         "/stage/key": lambda q, b: _panel_key(b),
@@ -7682,14 +7770,14 @@ ROUTES = {
         "/settings/preview": lambda q, b: _settings_preview(b),
         "/devices/mic": lambda q, b: _set_mic(b),
         "/mic/inputs": lambda q, b: _mic_set(b),
-        "/say":      lambda q, b: speech.announce(
-                        b["text"], speaker=b.get("speaker"), volume=b.get("volume")),
+        "/say":      lambda q, b: _say(b),
         "/answers": lambda q, b: _answer_action(b),
         "/watches": lambda q, b: _watch_reminder(b),
         "/personal": lambda q, b: _personal_task(b),
-        "/ask/fast": lambda q, b: ask_fast(b["text"], speak=b.get("speak", True)),
+        "/ask/fast": lambda q, b: ask_fast(b["text"], speak=b.get("speak", True),
+                                           by=_ask_door(q)),
         "/ask":      lambda q, b: ask(b["text"], speak=b.get("speak", True),
-                                      speaker=b.get("speaker")),
+                                      speaker=b.get("speaker"), by=_ask_door(q)),
         "/initiative": lambda q, b: initiative.notice(
                         b.get("text", ""), int(b.get("rung", 0)),
                         reason=b.get("reason", ""),
@@ -8092,6 +8180,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def _by_device(self) -> bool:
         return self._device() is not None
+
+    def _door(self, query: dict) -> str:
+        """Where an authorised request came from, as the pilot's yes needs it.
+
+        "local": a process on this machine, straight at the port (the ear,
+        the live session). "owner": Chris's own page or app from anywhere
+        else, signed in a way a page on another site cannot borrow (the
+        remote's header or the token through the public door; the token or a
+        device key on the Wi-Fi). "" for anyone else, a guest among them."""
+        if self._proxied():
+            if sso_role(self._sso()) != OWNER:
+                return ""
+            if (self.headers.get("X-Jarvis-Remote") == "1"
+                    or (TOKEN and self._sent_token(query) == TOKEN)):
+                return "owner"
+            return ""
+        if _loopback(self.client_address[0]):
+            return "local"
+        return "owner"
 
     def _serve_town(self) -> None:
         """GET /island/town: the one town as it goes, down one open connection.
@@ -8522,6 +8629,10 @@ class Handler(BaseHTTPRequestHandler):
         query.pop("role", None)
         if here:
             query["role"] = here
+        # The same for the door a request came through. The pilot's yes reads
+        # it (`_pilot_yes`, `_ask_door`), and neither the body nor the address
+        # may name it: this overwrites any ?door= the client sent.
+        query["door"] = self._door(query)
         # Smiski Island: the server names the player, never the page. A test
         # player and a test clock count only in the dev profile, from this
         # machine, straight at the port.

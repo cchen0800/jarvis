@@ -301,10 +301,12 @@ def _lessons_pass(day: str) -> tuple[str, int]:
     known_text = "\n".join(f"{name}: {line}"
                            for name, got in sorted(known.items())
                            for line in got) or "(nothing yet)"
+    # No tools, as the prompt says. The evidence quotes the room, and the
+    # room is anyone in it; a prompt line is not a lock (2026-10-21 audit).
     body = ambient.brain(
         LESSONS_PROMPT.format(day=day, evidence="\n".join(seen)[-6000:],
                               catalog=known_text[-3000:]),
-        timeout=300, background=True)
+        timeout=300, background=True, tools=False)
     if not body.strip():
         return "", 0
     report: list[str] = []
@@ -357,10 +359,12 @@ def distill(day: str | None = None) -> dict:
     # cold, and a cold first ask pays the full CLI-and-MCP boot, which blew a
     # 120s timeout on the very first real run. Nobody is waiting at this hour;
     # patience is free.
+    # No tools, as the prompt says: the transcript is whatever anyone in the
+    # room said, and the session that reads it must not be able to act on it.
     prompt = DISTILL_PROMPT.format(day=day, transcript=text)
-    body = ambient.brain(prompt, timeout=300, background=True)
+    body = ambient.brain(prompt, timeout=300, background=True, tools=False)
     if not body.strip():
-        body = ambient.brain(prompt, timeout=300, background=True)
+        body = ambient.brain(prompt, timeout=300, background=True, tools=False)
     if not body.strip():
         # The deep brain is down. Keep the raw material rather than nothing:
         # a journal of plain turns still beats a day that evaporated.

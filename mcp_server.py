@@ -683,7 +683,9 @@ def tv(action: str, value: str = "") -> str:
     if action == "app":
         return _j(firetv.launch(value))
     if action == "page":
-        return _j(firetv.show_page(value, asked=True))
+        # A model opening a page is not Chris naming an input, so this never
+        # takes the television off what he is watching (firetv.his_screen).
+        return _j(firetv.show_page(value, asked=False))
     if action == "page_close":
         return _j(firetv.close_page())
     return _j({"error": f"unknown action {action!r}"})
@@ -803,8 +805,14 @@ def echo(text: str) -> str:
 def say(text: str, speaker: str | None = None, volume: float | None = None) -> str:
     """Speak text aloud in the room. Defaults to the announcement speaker
     (the HomePod) and falls back to the TV. Use this to reach Chris when he
-    is not looking at a screen."""
-    return _j(speech.announce(text, speaker=speaker, volume=volume))
+    is not looking at a screen. Nothing is said while Jarvis is off or
+    announcements are off, and in quiet hours the words wait for the morning
+    brief; the answer says which."""
+    # Speech nobody asked for, so it takes the same door as every other
+    # announcement. It went straight to the speaker until the 2026-10-21
+    # audit, through the off switch and at any hour.
+    from homectl import ambient
+    return _j(ambient.announce(text, signal="", speaker=speaker, volume=volume))
 
 
 @mcp.tool()
@@ -892,10 +900,27 @@ def finances(full: bool = False) -> str:
     return _homectl_get(f"/finances{'?full=1' if full else ''}")
 
 
+def _money_write(preview: dict, path: str, body: dict, confirm: bool) -> str:
+    """A FinHub write waits for his yes here too, in code, as it does in the
+    live session (live.Tools._finances). This door wrote at once until the
+    2026-10-21 audit, so a model on it could change a balance he never saw."""
+    if not confirm:
+        from homectl import finhub
+        return _j({"needs_confirm": True,
+                   "read_this_back": finhub.preview(preview),
+                   "note": "Nothing was written. Read the preview to Chris, "
+                           "and call again with confirm=true only after he "
+                           "says yes."})
+    return _homectl_post(path, body)
+
+
 @mcp.tool()
-def set_balance(account: str, amount: float) -> str:
+def set_balance(account: str, amount: float, confirm: bool = False) -> str:
     """Update one account's balance in FinHub. This is what "update my balance"
     means: not a spreadsheet, not a note, this.
+
+    Without confirm=true nothing is written: the answer is a sentence to read
+    to Chris. Call again with confirm=true only after he says yes to it.
 
     The account is matched by name, so "bilt" finds the Bilt card. Returns the
     old and new figures, which is worth reading back to him: a balance that
@@ -904,38 +929,52 @@ def set_balance(account: str, amount: float) -> str:
     Writes go through FinHub's own endpoint so its bookkeeping runs, which is
     why this never touches the database directly.
     """
-    return _homectl_post("/finances/balance",
-                         {"account": account, "amount": float(amount)})
+    return _money_write({"action": "set_balance", "account": account,
+                         "amount": amount},
+                        "/finances/balance",
+                        {"account": account, "amount": float(amount)}, confirm)
 
 
 @mcp.tool()
-def set_bill_paid(bill: str, paid: bool = True) -> str:
+def set_bill_paid(bill: str, paid: bool = True, confirm: bool = False) -> str:
     """Mark a bill paid or unpaid for the current month in FinHub.
+
+    Without confirm=true nothing is written: the answer is a sentence to read
+    to Chris. Call again with confirm=true only after he says yes to it.
 
     Paid status is per month. Marking one paid does not archive it, and it
     comes back unpaid next month, which is what he wants.
     """
-    return _homectl_post("/finances/bill", {"bill": bill, "paid": bool(paid)})
+    return _money_write({"action": "pay_bill" if paid else "unpay_bill",
+                         "bill": bill},
+                        "/finances/bill", {"bill": bill, "paid": bool(paid)},
+                        confirm)
 
 
 @mcp.tool()
 def owes(person: str, amount: float, direction: str = "in",
-         description: str = "", paid: bool = False) -> str:
+         description: str = "", paid: bool = False,
+         confirm: bool = False) -> str:
     """The who-owes-who ledger in FinHub.
 
     direction "in" means they owe Chris, "out" means Chris owes them. Set
     paid=True to log a payment against an existing open row instead of adding
     a new one; FinHub settles the row itself once it reaches zero.
 
+    Without confirm=true nothing is written: the answer is a sentence to read
+    to Chris. Call again with confirm=true only after he says yes to it.
+
     Roommate splits and shared expenses live here. No money moves, this is
     bookkeeping.
     """
     body = {"person": person, "amount": float(amount),
             "direction": direction, "description": description}
+    preview = {"action": "owes_add", **body}
     if paid:
         body = {"action": "paid", "person": person, "amount": float(amount),
                 "note": description}
-    return _homectl_post("/finances/owes", body)
+        preview = {"action": "owes_paid", "person": person, "amount": amount}
+    return _money_write(preview, "/finances/owes", body, confirm)
 
 
 @mcp.tool()

@@ -203,7 +203,7 @@ class AskTests(unittest.TestCase):
     def setUp(self):
         self.voice = patch("homectl.pilot.narrate.watch", lambda *a, **k: None)
         self.voice.start()
-        self.say = patch("homectl.pilot.act.say", lambda t: {"ok": True})
+        self.say = patch("homectl.pilot.act.say", lambda t, **k: {"ok": True})
         self.say.start()
         self.silence = patch("homectl.pilot.act.silence", lambda on: {"ok": True,
                                                                       "silent": on})

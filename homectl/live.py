@@ -2353,23 +2353,8 @@ class Tools:
 
     @staticmethod
     def _finance_preview(a: dict) -> str:
-        action = a.get("action", "")
-        amt = float(a.get("amount") or 0)
-        if action == "set_balance":
-            return f"Set {a.get('account')} to ${amt:,.2f} for this month."
-        if action == "pay_bill":
-            return f"Mark the {a.get('bill')} bill paid this month."
-        if action == "unpay_bill":
-            return f"Mark the {a.get('bill')} bill unpaid this month."
-        if action == "owes_add":
-            who = a.get("person", "someone")
-            what = a.get("description") or "no description"
-            if a.get("direction", "in") == "in":
-                return f"Log that {who} owes Chris ${amt:,.2f} ({what})."
-            return f"Log that Chris owes {who} ${amt:,.2f} ({what})."
-        if action == "owes_paid":
-            return f"Log a ${amt:,.2f} payment from {a.get('person')}."
-        return action
+        from . import finhub
+        return finhub.preview(a)
 
     def _running_cost(self, a: dict):
         from . import costs

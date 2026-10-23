@@ -1944,7 +1944,8 @@ class Session:
                 try:
                     await loop.run_in_executor(
                         None, lambda: _post("/say", {"text": "My voice just "
-                                                     "dropped out."}, 30))
+                                                     "dropped out.",
+                                                     "asked": True}, 30))
                 except Exception:
                     pass
         finally:
@@ -2056,7 +2057,7 @@ class Session:
             await self.send(state="answer", text="Yes?")
             if self.in_room:
                 await asyncio.get_running_loop().run_in_executor(
-                    None, lambda: _post("/say", {"text": "Yes?"}, 30))
+                    None, lambda: _post("/say", {"text": "Yes?", "asked": True}, 30))
             else:
                 await self.send_self(say="Yes?")
             self.last_answer_at = time.time()
@@ -2105,7 +2106,7 @@ class Session:
                 self.prompt_until = time.time() + PROMPT_WINDOW_S
                 await self.send(state="answer", text="Yes?")
                 if self.in_room:
-                    await loop.run_in_executor(None, lambda: _post("/say", {"text": "Yes?"}, 30))
+                    await loop.run_in_executor(None, lambda: _post("/say", {"text": "Yes?", "asked": True}, 30))
                 else:
                     await self.send_self(say="Yes?")
                 self.prompt_until = max(time.time(), speaking_until()) + PROMPT_WINDOW_S
@@ -2170,7 +2171,7 @@ class Session:
             if self.in_room:
                 try:
                     await loop.run_in_executor(
-                        None, lambda: _post("/say", {"text": answer}, 30))
+                        None, lambda: _post("/say", {"text": answer, "asked": True}, 30))
                 except Exception:
                     pass
         await self.send(state="answer", heard=text, text=answer)

@@ -370,7 +370,7 @@ async def _run(job: dict) -> None:
         may = policy.may_buy(order["total"])
         if not may.get("ok"):
             jobs.note(job, "buying refused")
-            act.say("I can't place that: " + may["why"])
+            act.say("I can't place that: " + may["why"], asked=True)
             return answer("buying refused", {"ok": False, "why": may["why"]},
                           with_page=False, act_row={"do": "place_order", "refused": may["why"]})
         button = next((e for e in page.get("elements") or []
@@ -385,7 +385,7 @@ async def _run(job: dict) -> None:
         yes = await asyncio.to_thread(ceremony.ask, job, question, order["total"],
                                       bool(may.get("needs_amount")), 60.0)
         if not yes.get("ok") or yes.get("verified_by") != permissions.CHRIS:
-            act.say("Not placing it. " + (yes.get("why") or ""))
+            act.say("Not placing it. " + (yes.get("why") or ""), asked=True)
             return answer("he did not say yes", {"ok": False, "why": yes.get("why", "no")},
                           with_page=False, act_row={"do": "place_order", "yes": False})
         # A yes is for the review that was read, not merely for this URL. Read
@@ -434,7 +434,8 @@ async def _run(job: dict) -> None:
         words = yes.get("words") or "yes"
         host = (page.get("url") or "").split("/")[2] if "//" in (page.get("url") or "") else ""
         rec = policy.record(order["total"], items, number, words, site=host)
-        act.say(f"Order placed. {('Number ' + number + '.') if number else ''}")
+        act.say(f"Order placed. {('Number ' + number + '.') if number else ''}",
+                asked=True)
         return answer(f"order placed {number}",
                       {"ok": True, "order": number, "total": order["total"],
                        "filed": rec.get("filed", "")},

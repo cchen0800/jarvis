@@ -264,11 +264,16 @@ class TheAnnouncersUseTheDoorTests(unittest.TestCase):
         self.assertIn("speech.announce(", inspect.getsource(ambient.announce))
 
     def test_the_say_route_and_the_mcp_tool_announce(self):
+        # Since the 2026-10-21 audit both ask first whether the room may
+        # speak (tests/test_off_is_off_for_every_voice.py): /say through
+        # speech.hush, the MCP tool through ambient.announce.
+        import server as server_mod
         root = Path(__file__).resolve().parent.parent
         server = (root / "server.py").read_text()
-        self.assertIn('"/say":      lambda q, b: speech.announce(', server)
+        self.assertIn('"/say":      lambda q, b: _say(b),', server)
+        self.assertIn("speech.announce(", inspect.getsource(server_mod._say))
         self.assertIn("speech.announce(text)", server)   # the wake opener
-        self.assertIn("speech.announce(text, speaker=speaker, volume=volume)",
+        self.assertIn("ambient.announce(text, signal=\"\", speaker=speaker, volume=volume)",
                       (root / "mcp_server.py").read_text())
         self.assertIn("speech.announce(a.text", (root / "cli.py").read_text())
 

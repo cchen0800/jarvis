@@ -118,6 +118,11 @@ class RouteTestCase(unittest.TestCase):
         p = mock.patch.object(server.speech, "SentenceSpeaker", FakeSpeaker)
         p.start()
         self.addCleanup(p.stop)
+        # The word on Burse goes to the brain on this machine; the brain is
+        # faked here, so nothing is sent (test_one_spoken_command_runs_once).
+        p = mock.patch.object(server, "_brain_word")
+        p.start()
+        self.addCleanup(p.stop)
         p = mock.patch.object(server.speech, "say",
                               side_effect=lambda t, **k: self.said.append(t))
         p.start()

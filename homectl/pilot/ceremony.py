@@ -13,7 +13,10 @@ Two shapes of question, one mechanism:
 The yes has to come from Chris. A voice yes carries the fingerprint made
 from that exact utterance; no enrolled voice, no fingerprint or a classifier
 failure is a refusal. A text-door yes is already an authenticated action by
-Chris and is marked separately.
+Chris and is marked separately. The server names the door, never the
+caller (server.py, `_pilot_yes` and the ear's `/ask`). Until the 2026-10-21
+audit the ear's transcript reached here as "text", so any voice in the room
+could say yes to a purchase.
 
 Nothing here clicks. The loop clicks, after this says yes.
 """
@@ -73,7 +76,7 @@ def ask(job: dict, question: str, total: float = 0.0,
                       "page_silent": bool(quiet.get("ok"))}
     jobs.note(job, f"waiting for your yes" + (f": ${total:.2f}" if total else ""))
     jobs.durable_wait(job, question)
-    act.say(question)
+    act.say(question, asked=True)
     deadline = time.time() + wait_s
     try:
         while time.time() < deadline:
@@ -110,7 +113,11 @@ def answer(job: dict, words: str, by: str = "", speaker: str = "") -> dict:
                 his, who = _spoken_by_chris(speaker)
                 if not his:
                     ok, why = False, who
-        elif source not in ("text", "test"):
+        elif source == "test":
+            from .. import devmode
+            if not devmode.ACTIVE:
+                ok, why = False, "a test yes counts only in the dev profile"
+        elif source != "text":
             ok, why = False, "the yes did not come through a trusted door"
     elif not policy.NO.search(words or ""):
         # Neither a yes nor a no: "what's the total again?", a cough, the

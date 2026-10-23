@@ -87,7 +87,11 @@ class TheInputStaysPut(unittest.TestCase):
         self.assertFalse(out["retry"])
 
     def test_opening_a_page_does_not_take_the_tv_either(self) -> None:
+        # With the kiosk live. Retired, the page is refused before the input
+        # is touched at all (tests/test_a_retired_page_does_not_take_the_tv.py).
+        from homectl import kiosk
         with patch.object(firetv.devmode, "faking", return_value=False), \
+             patch.object(kiosk, "ENABLED", True), \
              patch.object(firetv, "his_screen", return_value=True), \
              patch.object(firetv, "_launch_kiosk") as launch:
             out = firetv.show_page("http://127.0.0.1/x")

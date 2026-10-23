@@ -933,6 +933,25 @@ def say(text: str, speaker: str | None = None, volume: float | None = None,
         audio.unlink(missing_ok=True)
 
 
+def hush(asked: bool = False) -> str:
+    """Why the room must not speak now, or "" when it may.
+
+    Off is off for every voice, asked or not. Quiet hours hold back only what
+    nobody asked for; an answer to Chris speaks at any hour. say() and
+    announce() read neither switch, and ambient.announce always read both,
+    so the doors that came straight here did not: /say, the MCP say tool and
+    the pilot's narration spoke through the off switch and at 3 AM
+    (2026-10-21 audit). Those doors ask this first."""
+    from . import standby
+    if standby.is_off():
+        return "Jarvis is off"
+    if not asked:
+        from . import ambient
+        if ambient.is_quiet():
+            return "quiet hours"
+    return ""
+
+
 # ------------------------------------------------------------ announcements
 # Anything nobody talks back to (the brief, a timer, a message) goes to the
 # room speaker over one kept-open AirPlay link, and falls back to say()'s TV

@@ -39,10 +39,21 @@ TOOLS = ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "mcp__home"]
 # list Bash, Write and Edit were live too, next to WebFetch reading pages
 # nobody vetted (2026-10-21 audit).
 BUILT_IN = [t for t in TOOLS if not t.startswith("mcp__")]
+# How long a room command waits for the word on Burse (see Hedge). The room
+# gives the whole question 60 s (server.ASK_DEADLINE), so the word always
+# comes first; this only ends a hold whose word was lost, and then the
+# command does not run. The hook's own limit sits above it, because a hook
+# the CLI times out is skipped and the command would run after all.
+HEDGE_HOLD_S = 75.0
 
 
-def _options(tools: bool = True, turns: int = 10):
+def _options(tools: bool = True, turns: int = 10, hold=None):
     from claude_agent_sdk import ClaudeAgentOptions
+    extra = {}
+    if tools and hold is not None:
+        from claude_agent_sdk import HookMatcher
+        extra["hooks"] = {"PreToolUse": [HookMatcher(
+            matcher="mcp__home__.*", hooks=[hold], timeout=HEDGE_HOLD_S + 15)]}
     return ClaudeAgentOptions(
         model="claude-haiku-4-5-20251001",
         system_prompt=SYSTEM,
@@ -56,7 +67,66 @@ def _options(tools: bool = True, turns: int = 10):
         cwd="/Users/chris/context",
         max_turns=turns,
         include_partial_messages=True,
+        **extra,
     )
+
+
+class Hedge:
+    """Whether Burse answered the question a round is a hedge for.
+
+    server.py asks Burse and this brain at the same time and speaks only
+    one answer. The words were held back; the tools were not. Both have the
+    room's tools, so "skip this song" or "feed TJ" ran twice: once from
+    Burse, once from here (2026-10-21 audit). Now a room command waits here
+    until server.py says which of the two answers. Burse out: it runs.
+    Burse answered: it is refused, and the round is dropped anyway. No word
+    by HEDGE_HOLD_S: refused, because running it twice is the worse fault.
+    Reading files and the web is not held; it changes nothing in the room.
+    """
+
+    def __init__(self) -> None:
+        self.go: bool | None = None
+        self._event = asyncio.Event()
+
+    def decide(self, go: bool) -> None:
+        """The first word stands. Call it on the brain's loop."""
+        if self.go is None:
+            self.go = bool(go)
+            self._event.set()
+
+    async def wait(self, timeout: float) -> bool | None:
+        try:
+            await asyncio.wait_for(self._event.wait(), timeout)
+        except (asyncio.TimeoutError, TimeoutError):
+            pass
+        return self.go
+
+
+# Open hedges by the id server.py sent. The word can arrive before the
+# question does (Burse is out at once when he is not installed), so either
+# side may create the entry.
+HEDGES: dict[str, Hedge] = {}
+_HEDGES_LOCK = threading.Lock()
+HEDGES_KEEP = 32
+
+
+def open_hedge(hid: str) -> Hedge:
+    with _HEDGES_LOCK:
+        h = HEDGES.get(hid)
+        if h is None:
+            h = HEDGES[hid] = Hedge()
+            while len(HEDGES) > HEDGES_KEEP:
+                HEDGES.pop(next(iter(HEDGES)))
+        return h
+
+
+def decide(hid: str, go: bool) -> None:
+    """The word from server.py, from a handler thread."""
+    h = open_hedge(hid)
+    if LOOP is not None:
+        LOOP.call_soon_threadsafe(h.decide, go)
+    else:
+        h.decide(go)
 
 
 def _personal_options():
@@ -161,6 +231,8 @@ class Brain:
         # code; the session has to be rebuilt, but the daemon does not have
         # to die to do it.
         self.recycle_wanted = False
+        # The hedge for the round being answered now, if server.py sent one.
+        self.hedge: Hedge | None = None
 
     def stale(self) -> bool:
         """Whether this session should be thrown away before the next answer.
@@ -176,7 +248,25 @@ class Brain:
         return self.turns > 0 and time.time() - self.last_used > IDLE_RESET_S
 
     def _options(self):
-        return _options()
+        return _options(hold=self._hold_room_tools)
+
+    async def _hold_room_tools(self, input_data, tool_use_id, context) -> dict:
+        """PreToolUse for the room's tools: wait for the word on Burse."""
+        h = self.hedge
+        if h is None:
+            return {}
+        name = (input_data or {}).get("tool_name") or "a room tool"
+        if h.go is None:
+            log(f"holding {name} until Burse is out")
+            await h.wait(HEDGE_HOLD_S)
+        if h.go:
+            return {}
+        why = ("Burse answered this one and ran it himself" if h.go is False
+               else "no word on whether Burse answered, so it does not run twice")
+        log(f"not running {name}: {why}")
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                       "permissionDecision": "deny",
+                                       "permissionDecisionReason": why}}
 
     async def _ensure(self) -> None:
         from claude_agent_sdk import ClaudeSDKClient
@@ -205,13 +295,15 @@ class Brain:
         self.client = None
 
     async def ask(self, text: str,
-                  on_delta: Callable[[str], None] | None = None) -> str:
+                  on_delta: Callable[[str], None] | None = None,
+                  hedge: Hedge | None = None) -> str:
         from claude_agent_sdk import AssistantMessage, StreamEvent, TextBlock
         async with self.lock:
             await self._ensure()
             self.last_used = time.time()
             self.turns += 1
             t0 = time.time()
+            self.hedge = hedge
             try:
                 async def _round() -> str:
                     await self.client.query(text)
@@ -250,6 +342,8 @@ class Brain:
                 log(f"ask failed ({e!r}); resetting session")
                 await self._reset()
                 raise
+            finally:
+                self.hedge = None
 
 
 BRAIN = Brain()
@@ -370,18 +464,22 @@ class Handler(BaseHTTPRequestHandler):
     def _request_text(self) -> str:
         return self._request_body()["text"]
 
-    def _stream(self, text: str) -> None:
+    def _stream(self, text: str, hedge_id: str = "") -> None:
         events: queue.Queue[tuple[str, str]] = queue.Queue()
+        held = open_hedge(hedge_id) if hedge_id else None
 
         def on_delta(delta: str) -> None:
             events.put(("delta", delta))
 
         async def run() -> None:
             try:
-                answer = await BRAIN.ask(text, on_delta=on_delta)
+                answer = await BRAIN.ask(text, on_delta=on_delta, hedge=held)
                 events.put(("final", answer))
             except Exception as e:
                 events.put(("error", str(e)))
+            finally:
+                with _HEDGES_LOCK:
+                    HEDGES.pop(hedge_id, None)
 
         fut = asyncio.run_coroutine_threadsafe(run(), LOOP)
         self.send_response(200)
@@ -434,6 +532,21 @@ class Handler(BaseHTTPRequestHandler):
             log("recycle asked for; the session will be rebuilt")
             self._send(200, {"ok": True, "recycling": True})
             return
+        if path == "/hedge":
+            # server.py's word on Burse for a round it is hedging (Hedge).
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(n)) if 0 < n <= 1024 else {}
+                hid = str(body.get("id") or "")[:64]
+                go = bool(body.get("go"))
+            except Exception:
+                hid, go = "", False
+            if not hid:
+                self._send(400, {"ok": False, "error": "id is required"})
+                return
+            decide(hid, go)
+            self._send(200, {"ok": True})
+            return
         if path not in ("/ask", "/ask-stream"):
             self._send(404, {"ok": False})
             return
@@ -441,7 +554,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self._request_body()
             text = body["text"]
             if path == "/ask-stream":
-                self._stream(text)
+                self._stream(text, str(body.get("hedge") or "")[:64])
                 return
             if body.get("background"):
                 # Slow, unwatched work. Its own session, so the room stays
