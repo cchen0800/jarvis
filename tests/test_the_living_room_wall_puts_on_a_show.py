@@ -125,7 +125,7 @@ class TheWallPerformsAndComesBackTests(_Wall):
 
     def test_a_lamp_whose_plug_is_off_gets_its_power(self) -> None:
         lights.set_light(PLUG, room=LIVING, on=False)
-        lights._power_seen_on = 0.0
+        lights._power_seen_on = lights._power_on_at = 0.0
         wallshow.start("sunset")
         time.sleep(0.4)
         self.assertTrue(room()[PLUG][0])
@@ -254,6 +254,92 @@ class AShowTheServerDiedInTests(_Wall):
         self.assertEqual(order, ["put back", "show"])
         time.sleep(0.4)
         self.assertIn(LIVING, json.loads(wallshow.SAVED_FILE.read_text()), "the new show's record survives")
+
+
+    def test_a_show_asked_for_while_the_last_one_ends_waits_for_it(self) -> None:
+        """2026-10-21 audit: a start while the last show was still putting
+        the room back built a second show beside it. It read half-restored
+        colours as the look to go back to, and the old show's end erased the
+        new one's record. Now the new show reads the room when the old one
+        is over."""
+        wallshow.start("ocean")
+        time.sleep(0.4)
+        order: list[str] = []
+        real_restore, real_read = wallshow._restore, wallshow._snapshot
+
+        def slow_restore(saved):
+            time.sleep(0.6)
+            real_restore(saved)
+            order.append("put back")
+
+        def read(names):
+            order.append("read")
+            return real_read(names)
+        with patch.object(wallshow, "_restore", side_effect=slow_restore), \
+                patch.object(wallshow, "_snapshot", side_effect=read):
+            wallshow.stop(timeout=0.0)          # it is still ending
+            old = wallshow._runs[LIVING]
+            wallshow.start("rose")
+            new = wallshow._runs[LIVING]
+            self.assertIsNot(new, old)
+            deadline = time.time() + 5
+            while "read" not in order and time.time() < deadline:
+                time.sleep(0.02)
+        self.assertEqual(order[:2], ["put back", "read"])
+        time.sleep(0.3)
+        kept = json.loads(wallshow.SAVED_FILE.read_text())[LIVING]
+        self.assertEqual(kept["show"], "rose", "the new show's record survives the old one's end")
+        self.assertEqual(sorted(kept["saved"]), sorted(LEFT + RIGHT + [STRIP, ARCH]))
+        wallshow.stop()
+        self.assertEqual(room(), self.before, "and the look it saved is the room's own")
+
+
+class TheClockLeavesHisShowAloneTests(_Wall):
+    """2026-10-21 audit: the clock's mood runs in the watcher, where no show
+    plays and wallshow.stop does nothing. Its look went on top of a show he
+    had started and ended it."""
+
+    def test_the_record_says_a_show_he_started_plays(self) -> None:
+        wallshow.start("ocean")
+        time.sleep(0.3)
+        self.assertEqual(wallshow.his_show(LIVING), "ocean")
+        wallshow.start("rose")
+        self.assertEqual(wallshow.his_show(LIVING), "rose", "the record follows a switch")
+        wallshow.stop()
+        self.assertIsNone(wallshow.his_show(LIVING))
+
+    def test_a_screensavers_show_or_a_record_past_its_end_is_not_his(self) -> None:
+        wallshow._remember(LIVING, {}, "theme:51-dusk-train", time.time() + 60)
+        self.assertIsNone(wallshow.his_show(LIVING))
+        wallshow._remember(LIVING, {}, "ocean", time.time() - 1)
+        self.assertIsNone(wallshow.his_show(LIVING), "a server that died left it")
+        wallshow._remember(LIVING, {}, "ocean", time.time() + 60)
+        self.assertEqual(wallshow.his_show(LIVING), "ocean")
+
+    def test_a_show_he_starts_is_his_hand_on_the_lights(self) -> None:
+        config.update_state(last_manual_at=0)
+        wallshow.start("ocean")
+        self.assertGreater(config.read_state().get("last_manual_at", 0), time.time() - 5)
+        wallshow.stop()
+        config.update_state(last_manual_at=0)
+        name = wallshow.theme_show("51-dusk-train", "Dusk train", ["0b2a8c", "4a3cc8", "c85a8c", "ff9a3c"])
+        self.addCleanup(wallshow.SHOWS.pop, name, None)
+        wallshow.start(name)
+        self.assertEqual(config.read_state().get("last_manual_at", 0), 0, "a screensaver's show is not his")
+
+    def test_the_mood_clock_waits_for_his_show(self) -> None:
+        from homectl import ambient, scenes
+        now = time.time()
+        config.update_state(mood_slot=None, last_manual_at=0)
+        with mock.patch.object(ambient, "MOOD_ENABLED", True), \
+                mock.patch.object(ambient, "_slot_for", return_value=("evening", now - 5)), \
+                mock.patch.object(ambient, "_room_is_lit", return_value=True), \
+                mock.patch.object(scenes, "apply_scene", return_value={"ok": True}) as apply:
+            with mock.patch.object(wallshow, "his_show", return_value="ocean"):
+                self.assertIsNone(ambient.mood_tick(now))
+            apply.assert_not_called()
+            self.assertIsNotNone(ambient.mood_tick(now), "with no show of his, the clock goes on")
+        apply.assert_called_once()
 
 
 class TheRoomIsReadFromTheBulbsTests(unittest.TestCase):

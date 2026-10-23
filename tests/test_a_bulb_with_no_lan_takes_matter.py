@@ -129,6 +129,33 @@ class TheLocalWayFirstTests(unittest.TestCase):
                          (True, True, 58, 2700, "matter"))
         self.wire["state"].assert_not_called()
 
+    def test_a_live_read_asks_the_bulb_and_never_the_copy(self) -> None:
+        """The Matter server's copy can be two minutes old (design/LAMPS.md).
+        A look that is kept (a lamp theme, a saved look) is read live."""
+        asked = []
+
+        def state(node, live=False):
+            asked.append(live)
+            return {"on": True, "brightness": 40, "colorTemInKelvin": 3000} if live else {"on": True, "brightness": 99}
+        with mock.patch.object(lights, "resolve", return_value=BULB), \
+                mock.patch.object(matter, "state", side_effect=state):
+            got = lights.get_state("Left lamp middle", live=True)
+        self.assertEqual((got["brightness"], got["colorTemInKelvin"], got["transport"]), (40, 3000, "matter"))
+        self.assertEqual(asked, [True])
+        self.wire["state"].assert_not_called()
+
+    def test_a_bulb_that_does_not_answer_a_live_read_is_read_from_govee(self) -> None:
+        asked = []
+
+        def state(node, live=False):
+            asked.append(live)
+            return None if live else {"on": True, "brightness": 99}
+        with mock.patch.object(lights, "resolve", return_value=BULB), \
+                mock.patch.object(matter, "state", side_effect=state):
+            lights.get_state("Left lamp middle", live=True)
+        self.assertEqual(asked, [True], "the copy is never the answer")
+        self.wire["state"].assert_called_once()
+
     def test_no_matter_server_and_the_cloud_is_asked(self) -> None:
         with mock.patch.object(lights, "resolve", return_value=BULB), \
                 mock.patch.object(matter, "state", return_value=None):

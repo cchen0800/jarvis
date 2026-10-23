@@ -41,6 +41,7 @@ ROOM = {"bedroom": config.DEFAULT_ROOM, "living": config.LIVING_ROOM}
 FLOOR = 14             # where a hit falls to, in percent
 FALL_STEPS = 5
 SNAPSHOT_WAIT_S = 0.5
+ASK_WAIT_S = 2.0       # a lamp bulb's own answer for its look is waited for this long (matter.LIVE_WAIT_S and more)
 BULB_STEP_S = 0.45     # a lamp bulb answers one change in about 0.4 s
 BULB_MERGE_S = 0.3     # hits closer than this are one hit to a bulb
 BULB_SPLIT_S = 0.7     # hits closer than this are dealt out lamp by lamp
@@ -105,9 +106,19 @@ def _bulb(target: dict, fake: bool) -> bool:
     return bool(node) and not fake and target.get("transport") != "lan" and node.get("available", True)
 
 
+# A lamp bulb, and the thread that asks the bulb itself for its look (_ask).
+_asking: dict[str, threading.Thread] = {}
+
+
 def _snapshot(names: list[str]) -> dict:
     """Each light's look, read side by side. One that has not answered when
-    the wait ends is left out, so it is never changed."""
+    the wait ends is left out, so it is never changed.
+
+    A lamp bulb's look comes from the Matter server's copy, which answers
+    at once and can be two minutes old (design/LAMPS.md): the room was put
+    back on colours from before (2026-10-21 audit). So each lamp bulb is
+    also asked itself, in the background. Its answer wins, and the bulb's
+    first hit waits for it (_follow): one question to a bulb at a time."""
     saved: dict = {}
 
     def read(name: str) -> None:
@@ -121,7 +132,28 @@ def _snapshot(names: list[str]) -> dict:
     end = time.time() + SNAPSHOT_WAIT_S
     for t in threads:
         t.join(max(0.0, end - time.time()))
-    return dict(saved)
+    out = dict(saved)
+    for name, look in out.items():
+        if look.get("transport") == "matter" and not devmode.faking("lights"):
+            ask = threading.Thread(target=_ask, args=(name, out), daemon=True, name="fx-ask")
+            _asking[name] = ask
+            ask.start()
+    return out
+
+
+def _ask(name: str, saved: dict) -> None:
+    """The bulb's own answer for its look, over the copy's."""
+    try:
+        light = lights.resolve(name, room=config.EVERYWHERE)
+        live = matter.state(light["matter"], live=True) if light.get("matter") else None
+    except Exception:
+        live = None
+    if live and name in saved:
+        look = dict(saved[name])
+        for key in ("color", "colorTemInKelvin"):
+            look.pop(key, None)
+        look.update(live)
+        saved[name] = look
 
 
 def _paint(target: dict, colour: str | None, level: int, fake: bool) -> None:
@@ -205,6 +237,9 @@ def _follow(target: dict, hits: list, t0: float, saved: dict, halt: threading.Ev
     """Feed one lamp bulb its hits: one change, then its answer, then the
     next. The bulb sets the pace, so it is never sent more than it can take."""
     node, misses, i = target["matter"], 0, 0
+    ask = _asking.pop(target["name"], None)
+    if ask is not None:
+        ask.join(ASK_WAIT_S)        # the bulb answers its look before its first hit
     try:
         while i < len(hits):
             # A bulb that fell behind plays the newest hit that is due.

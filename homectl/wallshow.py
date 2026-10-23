@@ -798,8 +798,12 @@ def _look_again(room: str, saved: dict) -> None:
             return
 
 
-def _remember(room: str, saved: dict | None) -> None:
-    """Keep the look from before the show on disk while it plays."""
+def _remember(room: str, saved: dict | None, show: str | None = None, until: float | None = None,
+              held=None) -> None:
+    """Keep the look from before the show on disk while it plays. The record
+    also names the show, when it ends and the lights it holds: the watcher
+    reads the first two (his_show), and a server that starts again reads
+    the third (_recover)."""
     try:
         try:
             kept = json.loads(SAVED_FILE.read_text())
@@ -808,7 +812,14 @@ def _remember(room: str, saved: dict | None) -> None:
         if saved is None:
             kept.pop(room, None)
         else:
-            kept[room] = {"at": time.time(), "saved": saved}
+            row: dict = {"at": time.time(), "saved": saved}
+            if show:
+                row["show"] = show
+            if until:
+                row["until"] = until
+            if held is not None:
+                row["lights"] = sorted(held)
+            kept[room] = row
         if kept:
             SAVED_FILE.parent.mkdir(parents=True, exist_ok=True)
             tmp = SAVED_FILE.with_suffix(".tmp")
@@ -820,6 +831,28 @@ def _remember(room: str, saved: dict | None) -> None:
         pass
 
 
+def his_show(room: str | None = None) -> str | None:
+    """The show he started that plays in this room, or None. It reads the
+    record on disk, so it answers in any process: the watcher's mood clock
+    runs where no show plays, and its look used to end a show he had
+    started (2026-10-21 audit). A screensaver's show is not his, and a
+    record whose show is past its end is a server that died: neither counts."""
+    try:
+        where = _room(room)
+        kept = json.loads(SAVED_FILE.read_text())
+    except (OSError, ValueError):
+        return None
+    row = kept.get(where) if isinstance(kept, dict) else None
+    show = row.get("show") if isinstance(row, dict) else None
+    if not isinstance(show, str) or show.startswith(THEME_PREFIX):
+        return None
+    try:
+        until = float(row.get("until") or 0.0)
+    except (TypeError, ValueError):
+        return None
+    return show if until > time.time() else None
+
+
 # Set while no recovery runs. A show started in the seconds after a restart
 # used to start beside recover(): its restores landed on the new show's bulbs
 # (each one let go of the show as if Chris had set it), the new show saved
@@ -828,6 +861,7 @@ def _remember(room: str, saved: dict | None) -> None:
 _recovered = threading.Event()
 _recovered.set()
 RECOVER_WAIT_S = 30.0
+AFTER_WAIT_S = 30.0     # the longest a new show waits for the last one to put the room back
 
 
 def recover_in_background() -> threading.Thread:
@@ -868,10 +902,17 @@ def _recover() -> dict:
                 pass
             # A lamp bulb plays its program by itself, and the living room PC
             # starts it again at every round. That must end before the room
-            # is put back.
+            # is put back. A bulb the show held that has no look to go back
+            # to (it did not answer when the show read the room) gets a warm
+            # white, which ends its program: let go and nothing more, it
+            # played on for good (2026-10-21 audit). A bulb he took back
+            # in the middle is in neither list, and is his.
             try:
-                lampble.let_go([a for a in (lampble.address(b["device"]) for b in lamps.bulbs(room)
-                                            if b["name"] in saved) if a])
+                held = row.get("lights")
+                names = set(saved) | (set(held) if isinstance(held, list) else set())
+                addrs = {b["name"]: lampble.address(b["device"]) for b in lamps.bulbs(room) if b["name"] in names}
+                lampble.let_go(sorted(a for a in addrs.values() if a),
+                               ends=sorted(a for n, a in addrs.items() if a and n not in saved))
             except Exception:
                 pass
         _restore(saved)
@@ -921,12 +962,46 @@ class _Run:
         self.froms: dict[str, RGB] = {}         # what each light wore, where the show comes in from
         self.screen: dict[str, tuple[float, list]] = {}     # a strip, and the TV's last colours for it
         self.screen_w: dict[str, tuple[float, float]] = {}  # a strip, how much of the screen it wears, and when
+        self.after: _Run | None = None          # the last show in the room, if it was still ending
+        self.over = False                       # set when the show begins to end: its record is not written again
         self.thread = threading.Thread(target=self._play, daemon=True,
                                        name=f"wallshow-{room}")
 
+    def _keep(self) -> None:
+        """Write this show's record to disk. The caller holds self.mutex.
+        Nothing once the show has begun to end: its end erases the record,
+        and a late write would leave a show on disk that is not playing."""
+        if not self.over:
+            _remember(self.room, self.saved, self.name, self.until, [m["name"] for m in self.live])
+
     # -- taking and giving back
-    def _take(self, members: list[dict]) -> None:
-        """Read these lights, mark them as the show's, and wake them."""
+    def _unfed(self, members: list[dict]) -> list[dict]:
+        """The lights a screensaver's show may take. Such a show never feeds
+        a lamp bulb live colours over Matter: fed that way a bulb moves in
+        steps Chris called jagged (see _feed). So a lamp bulb the living
+        room PC cannot give a program stays out of it from the start. It is
+        not read, claimed, powered or sent anything, and keeps its look.
+        Until 2026-10-21 such a bulb was fed live colours when the PC had
+        no sender (audit). A show he starts takes every light."""
+        if self.fake or not self.name.startswith(THEME_PREFIX) or not any(m.get("matter") for m in members):
+            return members
+        way = self.player is not None or lampble.door() is not None
+        out = [m for m in members if not m.get("matter") or (way and lampble.address(m["light"].get("id")))]
+        left = [m for m in members if not any(m is o for o in out)]
+        if left:
+            with self.mutex:
+                self.live = [m for m in self.live if not any(m is x for x in left)]
+            # Out of this show, as a light he took back is: a show he starts
+            # next takes it again (switch).
+            self.yielded.update(m["name"] for m in left)
+        return out
+
+    def _take(self, members: list[dict]) -> list[dict]:
+        """Read these lights, mark them as the show's, and wake them.
+        Answers the lights it took."""
+        members = self._unfed(members)
+        if not members:
+            return []
         names = [m["name"] for m in members]
         # A lamp whose plug is off has no power: switch it on, and its bulbs
         # join the show when they are back on the Wi-Fi.
@@ -934,7 +1009,7 @@ class _Run:
             lights.power_lamps(self.room)
         saved = _snapshot(names)
         if self.halt.is_set():
-            return                          # stopped while they were read: nothing was changed
+            return []                       # stopped while they were read: nothing was changed
         # The show is a room command, so stamp it: any other borrower of
         # these lights lets go. Our own stamp must not block our own
         # restore, so the snapshot carries it.
@@ -945,7 +1020,7 @@ class _Run:
                 saved[name]["_claimed_at"] = self.stamp[name]
         with self.mutex:
             self.saved.update(saved)
-            _remember(self.room, self.saved)
+            self._keep()
         own = self._programs(members)
         for m in members:
             light = m["light"]
@@ -959,6 +1034,8 @@ class _Run:
                     lan.turn(light["ip"], True)
                 elif m["name"] in own:
                     pass                    # it plays the show by itself
+                elif m.get("matter") and self.name.startswith(THEME_PREFIX):
+                    pass                    # never fed live colours (_unfed): the PC went away in between
                 elif m.get("matter"):
                     th = threading.Thread(target=self._follow, args=(m,), daemon=True,
                                           name="wallshow-matter")
@@ -976,6 +1053,7 @@ class _Run:
         self._scenes(members)
         with self.mutex:
             self.taken.update(names)
+        return members
 
     # -- the lamp bulbs' own programs
     #
@@ -1027,7 +1105,7 @@ class _Run:
                     # the next plain "on" would start it again (see _still).
                     self.saved[m["name"]]["_scene"] = True
         with self.mutex:
-            _remember(self.room, self.saved)
+            self._keep()
         self.score_due = 0.0
         return {m["name"] for m, _ in wanted}
 
@@ -1161,7 +1239,7 @@ class _Run:
                     return
                 self.live.remove(member)
                 look = self.saved.pop(name, None)
-                _remember(self.room, self.saved)
+                self._keep()
             self.yielded.add(name)
             if look and not self.halt.is_set():
                 threading.Thread(target=_back, args=(name, look), daemon=True, name="wallshow-back").start()
@@ -1185,7 +1263,7 @@ class _Run:
                 return
             self.live.remove(member)
             self.saved.pop(name, None)
-            _remember(self.room, self.saved)
+            self._keep()
         self.yielded.add(name)
 
     def _unprogram(self, name: str) -> bool | None:
@@ -1353,7 +1431,7 @@ class _Run:
                     self.scened.pop(name, None)
             elif name in self.saved and not self.saved[name].get("_scene"):
                 self.saved[name]["_scene"] = True
-                _remember(self.room, self.saved)
+                self._keep()
 
     def _let_go(self, member: dict, before: dict | None = None) -> None:
         """He set this light by hand: it leaves the show wearing what he
@@ -1397,7 +1475,7 @@ class _Run:
                 return
             self.live.remove(member)
             self.saved.pop(name, None)
-            _remember(self.room, self.saved)
+            self._keep()
         self.yielded.add(name)
         self._rest(name)
         self._unprogram(name)
@@ -1412,7 +1490,7 @@ class _Run:
                 self.live.remove(m)
                 before[m["name"]] = self.saved.pop(m["name"], None)
             if taken:
-                _remember(self.room, self.saved)
+                self._keep()
         for m in taken:
             self._let_go(m, before.get(m["name"]))
 
@@ -1434,16 +1512,20 @@ class _Run:
         if joining:
             self.left_out = set()
             _pc_lets_go(self.room)
-            self._take(joining)
+            took = self._take(joining)
             with self.mutex:
                 self.cast.extend(joining)
-                self.live.extend(joining)
+                self.live.extend(took)
         if back:
-            self._take(back)
+            # A screensaver's show leaves out a lamp bulb it would have to
+            # feed (_unfed): only the lights _take took join.
+            took = self._take(back)
             with self.mutex:
-                for m in back:
+                for m in took:
                     self.yielded.discard(m["name"])
                     self.live.append(m)
+        with self.mutex:
+            self._keep()            # the record names the show that plays now, and its end
 
     # -- the picture
     def pace(self, value: float) -> None:
@@ -1509,6 +1591,14 @@ class _Run:
 
     def _play(self) -> None:
         try:
+            if self.after is not None:
+                # The last show is still putting the room back. This one
+                # reads the room after that, so it never saves half-restored
+                # colours as the look to go back to (start).
+                self.after.thread.join(AFTER_WAIT_S)
+                self.after = None
+            if self.halt.is_set():
+                return
             # A tap must move the room at once (Chris, 2026-10-14: "when I
             # click an animation it starts immediately"). A strip and a bulb
             # on the local network are read in a moment, and play from the
@@ -1649,6 +1739,7 @@ class _Run:
         with self.mutex:
             live, saved = list(self.live), dict(self.saved)
             self.live = []
+            self.over = True
         if self.player is not None:
             # Each bulb gets its look's colour over Bluetooth first. That
             # ends its program for certain, and the PC lets the bulb go.
@@ -1679,7 +1770,12 @@ class _Run:
             if m["name"] in self.scened and m["name"] not in saved and m["name"] not in self.leave:
                 _still(m["name"], None)
         _restore(saved)
-        _remember(self.room, None)
+        # A show started while this one ended waits for it (_play), and its
+        # record is its own: erased here, it was lost (2026-10-21 audit).
+        with _lock:
+            newer = _runs.get(self.room) not in (None, self)
+        if not newer:
+            _remember(self.room, None)
         if not self.fake and any(look.get("transport") == "matter" for look in saved.values()):
             threading.Thread(target=_look_again, args=(self.room, saved), daemon=True,
                              name="wallshow-again").start()
@@ -1735,15 +1831,34 @@ def start(show: str | None = None, room: str | None = None, minutes=None, speed=
         previous = run.name
         run.switch(name, secs)
         if run.thread.is_alive() and not run.halt.is_set():
+            _his_hand(name)
             return dict(status(where), started=True, switched_from=previous)
-        run.thread.join(8)          # it ended while the next one was being asked for
     with _lock:
+        before = _runs.get(where)
         run = _Run(where, name, secs, leave_out)
         if not run.cast:
             return {"ok": False, "error": f"No light in the {where} can play a show."}
+        # The last show may still be ending (a stop a moment ago, or its end
+        # came while this one was asked for). Putting the room back takes
+        # seconds: a bulb's last fade is waited for. Started beside it, the
+        # new show read half-restored colours as the look to go back to, and
+        # the old end then erased the new show's record (2026-10-21 audit).
+        # So the new show begins when the old one is over (_play).
+        if before is not None and before.thread.is_alive():
+            run.after = before
         _runs[where] = run
         run.thread.start()
+    _his_hand(name)
     return dict(status(where), started=True)
+
+
+def _his_hand(name: str) -> None:
+    """A show he starts is his hand on the lights, as a light he sets is
+    (lights.set_light): the clock's mood leaves the room alone for a while
+    after (ambient.mood_tick), as lightshow.py has always said. A
+    screensaver's show is not his."""
+    if not name.startswith(THEME_PREFIX):
+        config.update_state(last_manual_at=time.time())
 
 
 def screen_frame(room: str | None, strips) -> dict:

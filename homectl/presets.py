@@ -415,12 +415,29 @@ def reorder(names: list[str]) -> list[dict]:
 # ------------------------------------------------------------------ capture
 
 def snapshot(room: str | None = None) -> dict:
-    """What every light in one room looks like right now, in preset shape."""
-    body = {}
-    for target in lights.inventory(room=home(room)):
+    """What every light in one room looks like right now, in preset shape.
+
+    A lamp bulb is asked itself (live): the Matter server's copy of it can
+    be two minutes old, and a look saved from it kept colours the room wore
+    before (2026-10-21 audit). The lights are read side by side, as a live
+    read waits for the bulb's Wi-Fi to wake."""
+    targets = lights.inventory(room=home(room))
+
+    def read(target: dict):
         try:
-            state = lights.get_state(target["name"])
+            return lights.get_state(target["name"], live=True)
         except Exception:
+            return None
+
+    if targets:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(targets)) as pool:
+            states = list(pool.map(read, targets))
+    else:
+        states = []
+    body = {}
+    for target, state in zip(targets, states):
+        if state is None:
             continue
         # A light that will not answer is left OUT of the preset, never written
         # down as "off": recording a guess would make applying this look switch

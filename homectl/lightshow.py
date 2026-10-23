@@ -6,9 +6,9 @@ was Jarvis's own (a breathe while he listens, a pulse when a text lands), and
 none of it was something Chris could ask for.
 
 A show is a small pure function: light index, light count, seconds elapsed,
-in; colour and brightness, out. The runner paints that at 10 fps over LAN,
-the same rate the voice lights use, and gives a cloud light a fresh colour
-every few seconds instead, because per-frame cloud calls would eat the day's
+in; colour and brightness, out. The runner gives a LAN light the picture
+once a second (LAN_EACH_S: Govee flags more), and a cloud light a fresh
+colour every few seconds, because per-frame cloud calls would eat the day's
 quota. When the show ends, or Chris says stop, the room goes back to how it
 looked before the first frame.
 
@@ -39,7 +39,16 @@ import time
 
 from . import config, devmode, express, lan, lights
 
-FRAME_S = 0.1            # 10 fps over LAN; free, and the voice lights' rate
+FRAME_S = 0.1            # the show's clock: it looks for a light he took back this often
+# A light on the local network takes a change at most once a second, the
+# same as in wallshow.py (BULB_S). Every frame used to send it a level and a
+# colour, 20 packets a second, and Govee emailed "abnormal requests" and
+# then "connection exception" for the bedroom's bars and bulb when a show
+# sent them 10 a second (2026-10-18 to 10-20). A change is sent only when
+# it differs from the last one, and the whole look again every LAN_RESEND_S,
+# because a UDP packet can be lost.
+LAN_EACH_S = 1.0
+LAN_RESEND_S = 10.0
 CLOUD_KEY_S = 6.0        # a cloud light gets a fresh colour this often
 FLAG_REFRESH_S = 1.0     # how often the "a show is on" flag is re-stamped
 DEFAULT_S = 30.0
@@ -209,12 +218,16 @@ def showing() -> bool:
     return _flag_fresh()
 
 
-def _paint(target: dict, rgb, bright: int, fake: bool) -> None:
-    """One frame to one light. LAN and the simulator take every frame."""
+def _paint(target: dict, rgb, bright: int, fake: bool, last: tuple | None = None) -> None:
+    """One frame to one light. A light on the local network is sent only
+    what differs from `last` (the colour and level it was sent before).
+    The simulator takes every frame."""
     try:
         if target.get("transport") == "lan" and not fake:
-            lan.brightness(target["ip"], bright, repeat=1)
-            lan.color(target["ip"], *rgb, repeat=1)
+            if last is None or bright != last[1]:
+                lan.brightness(target["ip"], bright, repeat=1)
+            if last is None or tuple(rgb) != tuple(last[0]):
+                lan.color(target["ip"], *rgb, repeat=1)
         else:
             lights.apply(target, on=True, brightness=bright,
                          color=f"{rgb[0]},{rgb[1]},{rgb[2]}")
@@ -257,6 +270,7 @@ def _run(name: str, targets: list[dict], seconds: float,
     last_flag = 0.0
     last_cloud = -CLOUD_KEY_S
     frames = 0
+    sent: dict[str, tuple] = {}     # a LAN light -> (colour, level, when sent, when sent whole)
     try:
         while not _stop.is_set():
             now = time.time()
@@ -282,8 +296,19 @@ def _run(name: str, targets: list[dict], seconds: float,
 
             n = len(targets)
             for t_ in lan_like:
+                if fake:
+                    rgb, bright = fn(targets.index(t_), n, t)
+                    _paint(t_, rgb, bright, fake)
+                    continue
+                was = sent.get(t_["name"])
+                if was is not None and now - was[2] < LAN_EACH_S:
+                    continue
                 rgb, bright = fn(targets.index(t_), n, t)
-                _paint(t_, rgb, bright, fake)
+                whole = was is None or now - was[3] >= LAN_RESEND_S
+                if not whole and (tuple(rgb), bright) == (tuple(was[0]), was[1]):
+                    continue
+                _paint(t_, rgb, bright, fake, None if whole else was)
+                sent[t_["name"]] = (tuple(rgb), bright, now, now if whole else was[3])
             if cloud and t - last_cloud >= CLOUD_KEY_S:
                 last_cloud = t
                 for t_ in cloud:

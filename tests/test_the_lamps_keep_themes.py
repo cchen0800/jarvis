@@ -95,5 +95,30 @@ class LampThemeTests(unittest.TestCase):
         lampthemes.save("Theme 3")          # a name that exists still saves
 
 
+
+class AKeptLookIsReadLiveTests(unittest.TestCase):
+    """2026-10-21 audit: a lamp theme and a saved look were read from the
+    Matter server's copy of each bulb, which can be two minutes old."""
+
+    def read(self, call) -> list:
+        asked = []
+
+        def get_state(name, room=None, live=False):
+            asked.append(live)
+            return {"reachable": True, "on": True, "brightness": 50}
+        with patch.object(lights, "get_state", side_effect=get_state):
+            call()
+        return asked
+
+    def test_a_lamp_theme_asks_each_bulb(self) -> None:
+        asked = self.read(lampthemes.wearing)
+        self.assertTrue(asked and all(asked), asked)
+
+    def test_a_saved_look_asks_each_light(self) -> None:
+        from homectl import presets
+        asked = self.read(lambda: presets.snapshot(config.LIVING_ROOM))
+        self.assertTrue(asked and all(asked), asked)
+
+
 if __name__ == "__main__":
     unittest.main()

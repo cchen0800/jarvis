@@ -115,6 +115,46 @@ class TheRoomPerformsAndComesBackTests(unittest.TestCase):
         self.assertEqual(out["said"], "Show's on.")
 
 
+class TheRealNetworkIsSparedTests(unittest.TestCase):
+    """2026-10-21 audit: every frame sent each light on the local network a
+    level and a colour, 20 packets a second. Govee emailed "abnormal
+    requests" for the bedroom's bars and bulb at 10 a second (2026-10-18).
+    A light there now takes a change once a second at most, and only what
+    changed. No real light: pretend wires stand in for the network."""
+
+    def test_a_lan_light_takes_a_change_once_a_second_at_most(self):
+        bars = {"name": "Chris Light Bars", "transport": "lan", "ip": "192.0.2.7"}
+        bulb = {"name": "Bedroom bulb", "transport": "lan", "ip": "192.0.2.8"}
+        sent: list[tuple[float, str, str]] = []
+        lights.clear_claims()
+        began = time.time()
+        with mock.patch.object(lightshow.devmode, "faking", return_value=False), \
+                mock.patch.object(lightshow.lan, "turn"), \
+                mock.patch.object(lightshow.lan, "color",
+                                  side_effect=lambda ip, *rgb, **k: sent.append((time.time() - began, ip, "colour"))), \
+                mock.patch.object(lightshow.lan, "brightness",
+                                  side_effect=lambda ip, *a, **k: sent.append((time.time() - began, ip, "level"))), \
+                mock.patch.object(lightshow, "_flag"), \
+                mock.patch.object(lightshow.express, "_restore"):
+            lightshow._stop.clear()
+            lightshow._run("wave", [bars, bulb], 2.5, {})
+        for ip in (bars["ip"], bulb["ip"]):
+            times = sorted({round(at, 1) for at, where, _ in sent if where == ip})     # a change is a level and a colour together
+            self.assertTrue(times, ip)
+            self.assertLessEqual(len(times), 3, (ip, times))
+            gaps = [b - a for a, b in zip(times, times[1:])]
+            self.assertTrue(all(g >= lightshow.LAN_EACH_S - 0.15 for g in gaps), gaps)
+            self.assertLessEqual(len([w for _, where, w in sent if where == ip]), 6)
+
+    def test_a_change_sends_only_what_changed(self):
+        light = {"name": "Bedroom bulb", "transport": "lan", "ip": "192.0.2.8"}
+        with mock.patch.object(lightshow.lan, "color") as colour, \
+                mock.patch.object(lightshow.lan, "brightness") as level:
+            lightshow._paint(light, (10, 20, 30), 50, False, ((10, 20, 30), 40, 0.0, 0.0))
+        colour.assert_not_called()
+        level.assert_called_once_with("192.0.2.8", 50, repeat=1)
+
+
 class ALightHeTouchesIsHisTests(unittest.TestCase):
 
     def setUp(self):

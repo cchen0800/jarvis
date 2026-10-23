@@ -230,6 +230,18 @@ def _room_is_lit() -> bool:
     return False
 
 
+def _his_show_plays() -> bool:
+    """A light show he started plays in the room the clock changes. This
+    runs in the watcher, where no show plays and wallshow.stop does
+    nothing: the clock's look went on top of his show and ended it
+    (2026-10-21 audit). So the show's record on disk is asked."""
+    try:
+        from . import wallshow
+        return wallshow.his_show(config.DEFAULT_ROOM) is not None
+    except Exception:
+        return False
+
+
 def mood_tick(now: float | None = None) -> dict | None:
     """Move the room to the look the clock asks for. Returns what it did."""
     now = now or time.time()
@@ -248,6 +260,8 @@ def mood_tick(now: float | None = None) -> dict | None:
         return None
     if state.get("last_manual_at", 0) > now - MANUAL_GRACE_S:
         return None                      # Chris is driving; try again in a minute
+    if _his_show_plays():
+        return None                      # a light show he started; try again in a minute
     if not _room_is_lit():
         return None                      # dark room, leave it dark
     prior_manual = state.get("last_manual_at", 0)

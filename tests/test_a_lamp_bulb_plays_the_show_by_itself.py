@@ -18,6 +18,7 @@ No test here has a radio or a PC: a pretend PC stands in for both.
 """
 from __future__ import annotations
 
+import json
 import tempfile
 import threading
 import time
@@ -628,6 +629,33 @@ class ThePlayerTests(unittest.TestCase):
             self.assertTrue(wait_for(lambda: len(self.pc.said_to(TOP_AT, "beat")) == 4, 5.0), self.pc.told)
         self.assertEqual(len(self.pc.said_to(TOP_AT, "fast")), 2)
 
+    def test_a_sender_that_goes_idle_is_linked_again_and_not_lost(self) -> None:
+        """A sender with nothing to do for two minutes prints "idle", then
+        "end", and its process exits. Read in one poll, the idle and the exit
+        counted twice, and the bulb went back to the Matter feed for good
+        (2026-10-21 audit). One ending is one try: it is linked again."""
+        self.player.add(TOP, TOP_AT)
+        self.player.play(self.program, {TOP: 0.0}, time.time())
+        self.assertTrue(wait_for(lambda: self.player.playing() == [TOP]), self.pc.told)
+        with self.pc.lock:
+            self.pc.say(TOP_AT, "idle")
+            self.pc.say(TOP_AT, "end")
+            self.pc.alive[TOP_AT] = False
+            self.pc.say(TOP_AT, "exit 0")
+        self.assertTrue(wait_for(lambda: len(self.pc.said_to(TOP_AT, "fast")) == 2, 6.0), self.pc.told)
+        self.assertTrue(wait_for(lambda: self.player.playing() == [TOP], 6.0),
+                        {n: b["state"] for n, b in self.player.bulbs.items()})
+        self.assertEqual(self.lost, [])
+
+    def test_a_bulb_let_go_with_no_look_gets_a_white_that_ends_its_program(self) -> None:
+        """A bulb plays its program by itself. "still" only stops the PC
+        starting it again at every round, so a bulb with no look to go back
+        to needs a plain colour, or it plays on for good."""
+        with mock.patch.object(lampble, "door", return_value=self.pc):
+            self.assertTrue(lampble.let_go([TOP_AT, MID_AT], ends=[MID_AT]))
+        self.assertEqual([line for a, line in self.pc.told if a == TOP_AT], ["still", "quit"])
+        self.assertEqual([line for a, line in self.pc.told if a == MID_AT], ["white 2700", "quit"])
+
     def test_a_pretend_room_has_no_door_to_the_pc(self) -> None:
         self.assertIsNone(lampble.door())
 
@@ -946,8 +974,68 @@ class TheShowUsesTheProgramTests(unittest.TestCase):
                 mock.patch.object(wallshow.devmode, "faking", return_value=False), \
                 mock.patch.object(wallshow.lamps, "bulbs", return_value=[{"name": TOP, "device": TOP_ID}]):
             wallshow.recover()
-        let_go.assert_called_once_with([TOP_AT])
+        let_go.assert_called_once_with([TOP_AT], ends=[])
         self.wire["restore"].assert_called_once()
+
+    def test_a_bulb_the_last_server_held_with_no_look_is_ended_too(self) -> None:
+        """2026-10-21 audit: after a deploy only the bulbs with a saved look
+        were let go. A bulb that did not answer when the show read the room
+        has none, and it played its program on for good. A bulb he took back
+        in the middle is in neither list, and is left alone."""
+        bottom_id = "AA:BB:CC:DD:EE:FF:00:11"
+        wallshow.SAVED_FILE.write_text(json.dumps(
+            {LIVING: {"at": 1, "saved": {TOP: {"on": True}}, "show": "ocean", "until": time.time() + 60,
+                      "lights": [TOP, MID, "living room TV light"]}}))
+        bulbs = [{"name": TOP, "device": TOP_ID}, {"name": MID, "device": MID_ID},
+                 {"name": "Left lamp bottom", "device": bottom_id}]
+        with mock.patch.object(lampble, "let_go", return_value=True) as let_go, \
+                mock.patch.object(wallshow.devmode, "faking", return_value=False), \
+                mock.patch.object(wallshow.strip, "end"), \
+                mock.patch.object(wallshow.lamps, "bulbs", return_value=bulbs):
+            wallshow.recover()
+        let_go.assert_called_once_with(sorted([TOP_AT, MID_AT]), ends=[MID_AT])
+
+    def theme(self) -> str:
+        name = wallshow.theme_show("51-dusk-train", "Dusk train", ["0b2a8c", "4a3cc8", "c85a8c", "ff9a3c"])
+        self.addCleanup(wallshow.SHOWS.pop, name, None)
+        return name
+
+    def test_a_screensavers_show_never_feeds_a_lamp_bulb_live_colours(self) -> None:
+        """2026-10-21 audit: with no sender on the PC, a theme's show fed the
+        lamp bulbs colours over Matter, the way Chris called jagged. The bulb
+        now stays out of it: not read, not powered, sent nothing. The strip
+        plays on its own."""
+        self.wire["door"].side_effect = lambda: None
+        self.lamp["group"] = "Left lamp"
+        with mock.patch.object(lights, "power_lamps") as power:
+            run = self.begin(self.theme())
+            self.assertTrue(wait_for(lambda: TOP in run.yielded))
+            self.assertTrue(wait_for(lambda: self.wire["frame"].called))
+            time.sleep(0.4)
+        self.assertEqual(run.followers, {})
+        self.wire["m_level"].assert_not_called()
+        self.wire["m_colour"].assert_not_called()
+        power.assert_not_called()
+        self.assertNotIn(TOP, run.saved)
+        self.assertNotIn(TOP, [m["name"] for m in run.live])
+        self.assertFalse(any(TOP in c.args[0] for c in self.wire["snapshot"].call_args_list), "the bulb is not read")
+        self.assertTrue(run.thread.is_alive(), "the strip plays on")
+
+    def test_a_screensavers_show_still_gives_a_lamp_bulb_its_program(self) -> None:
+        self.begin(self.theme())
+        self.assertTrue(wait_for(lambda: wallshow.status()["program"] == [TOP]), self.pc.told)
+        self.wire["m_colour"].assert_not_called()
+
+    def test_his_show_after_a_screensavers_takes_the_lamp_bulb_back(self) -> None:
+        """A show he starts feeds a bulb over Matter when the PC is away, as
+        before. The theme's show left the bulb out, and his takes it."""
+        self.wire["door"].side_effect = lambda: None
+        run = self.begin(self.theme())
+        self.assertTrue(wait_for(lambda: TOP in run.yielded))
+        run.switch("ocean", 60.0)
+        self.assertTrue(wait_for(lambda: TOP in run.followers, 3.0))
+        self.assertIn(TOP, [m["name"] for m in run.live])
+        self.assertNotIn(TOP, run.yielded)
 
 
 if __name__ == "__main__":

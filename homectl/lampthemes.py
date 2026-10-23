@@ -54,10 +54,12 @@ def all_themes() -> list[dict]:
 
 def wearing() -> dict:
     """What each lamp bulb looks like right now, in a look's shape. A bulb
-    that does not answer is left out, never written down as off."""
+    that does not answer is left out, never written down as off. Each bulb
+    is asked itself: the Matter server's copy can be two minutes old, and a
+    theme saved from it kept colours the lamps wore before (2026-10-21 audit)."""
     def one(name: str):
         try:
-            state = lights.get_state(name, room=config.LIVING_ROOM)
+            state = lights.get_state(name, room=config.LIVING_ROOM, live=True)
         except Exception:
             return None
         if not (state.get("reachable", True) and state.get("online", True)):

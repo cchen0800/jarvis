@@ -564,6 +564,11 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
     # clamping it up to a visible one percent.
     if brightness is not None and int(brightness) <= 0:
         on, brightness = False, None
+    if on is False and light.get("driver") == "kasa":
+        # The lamps' power goes off. power_lamps trusted "on" for 30 s after
+        # it last looked, so a lamp command in that time went to bulbs with
+        # no power (2026-10-21 audit).
+        _power_cut()
     if devmode.faking("lights"):
         return devmode.apply_light(light["name"], on=on, brightness=brightness,
                                    color=color, color_temp=color_temp)
@@ -922,7 +927,15 @@ POWER_WAIT_S = 0.7      # how long a command waits to hear from the plug
 POWER_TRUST_S = 30.0    # a plug seen on this recently is not asked again
 BULB_WAKE_S = 8.0       # power on to a bulb back on the Wi-Fi
 _power_seen_on = 0.0
+_power_on_at = 0.0      # when this process switched the plug on: its bulbs wake for BULB_WAKE_S after
 _power_lock = threading.Lock()      # six bulbs set at once ask the plug once
+
+
+def _power_cut() -> None:
+    """The plug is being switched off: what was seen of it is old."""
+    global _power_seen_on, _power_on_at
+    with _power_lock:
+        _power_seen_on = _power_on_at = 0.0
 
 
 def _turns_off(kw: dict) -> bool:
@@ -943,12 +956,21 @@ def power_lamps(room: str | None = None) -> bool:
     The plug is asked for its state on the local network and given
     POWER_WAIT_S to answer. A plug that says nothing in that time is left
     alone: a lamp command must not wait eight seconds on a plug that is
-    unplugged."""
-    global _power_seen_on
+    unplugged.
+
+    The plug is trusted for POWER_TRUST_S once it is seen on. A caller in
+    the first BULB_WAKE_S after this process switched it on hears True
+    too: the bulbs are still coming back on the Wi-Fi, and its command
+    needs sending again (again_soon). Before 2026-10-21 only the first
+    caller heard it, and the others' commands reached bulbs that were still
+    booting (audit)."""
+    global _power_seen_on, _power_on_at
     plug = next((d for d in inventory(room=room) if feeds_lamps(d)), None)
     if plug is None:
         return False
     with _power_lock:
+        if time.time() - _power_on_at < BULB_WAKE_S:
+            return True
         if time.time() - _power_seen_on < POWER_TRUST_S:
             return False
         heard: dict = {}
@@ -962,6 +984,8 @@ def power_lamps(room: str | None = None) -> bool:
         if not heard.get("on") and not apply(plug, on=True)["ok"]:
             return False
         _power_seen_on = time.time()
+        if not heard.get("on"):
+            _power_on_at = _power_seen_on
         return not heard.get("on")
 
 
@@ -1035,7 +1059,13 @@ def snapshot(room: str | None = None) -> list[dict]:
     return out
 
 
-def get_state(name: str, room: str | None = None) -> dict:
+def get_state(name: str, room: str | None = None, live: bool = False) -> dict:
+    """What a light shows. A lamp bulb is read from the Matter server's
+    copy, which is quick, and can be two minutes old with nothing to say so
+    (design/LAMPS.md). `live` asks the bulb itself, and when it does not
+    answer, Govee, which says what its light shows: never the copy. For a
+    look that is kept (a lamp theme, a saved look), not for a page that
+    asks every few seconds."""
     light = resolve(name, room=room)
     if devmode.faking("lights"):
         return devmode.light_state(light["name"])
@@ -1064,7 +1094,7 @@ def get_state(name: str, room: str | None = None) -> dict:
         # Fall through to cloud if the device did not answer.
 
     if light.get("matter"):
-        st = matter.state(light["matter"])
+        st = matter.state(light["matter"], live=live)
         if st is not None:
             return dict(st, name=light["name"], transport="matter", reachable=True, online=True)
 

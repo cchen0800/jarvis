@@ -163,6 +163,37 @@ Each fix has a test that fails on the old code and passes on the new.
 25. **Small ones.** `/weather?days=10` gave 1 day (`server.py`). The clock
     line used the machine's time zone (`ambient.py`).
 
+## Fixed on 2026-10-23, after the audit
+
+Nine light and show findings from the list below, each with a test that
+fails on the code before the fix. Branch `claude/loving-franklin-5ffd05`,
+on top of d473bbba. Not pushed, and not yet seen on the real lamps.
+
+1. **A screensaver's show no longer feeds the lamp bulbs live colours.**
+   With no sender on the P3, a lamp bulb now stays out of a theme's show:
+   not read, not powered, sent nothing. A show Chris starts still feeds it
+   over Matter, as before. `wallshow.py` (`_unfed`).
+2. **The mood clock waits for a show Chris started.** A show writes its
+   name and end into its record on disk, and the watcher reads it
+   (`wallshow.his_show`). Starting a show also counts as his hand on the
+   lights (`last_manual_at`), as the old bedroom show always did.
+3. **A start while the last show ends waits for it.** The new show reads
+   the room after the old one has put it back, and the old end no longer
+   erases the new show's record.
+4. **After a deploy, every bulb the show held stops.** A bulb with no saved
+   look gets a warm white over Bluetooth, which ends its program. The
+   record now lists the show's lights for this.
+5. **An idle sender is linked again, not lost.** Its "idle", "end" and exit
+   count as one ending. `lampble.py`.
+6. **The plug is not trusted after it goes off,** and every command in the
+   8 s while the bulbs boot is sent again. `lights.py`.
+7. **A lamp theme, a saved look and an effect ask each bulb itself** for
+   its look (`get_state(live=True)`), never the Matter server's copy alone.
+8. **A LAN scan that hears nothing keeps the map,** and a quiet scan is not
+   run again for every caller. `lan.py`.
+9. **The old bedroom show sends a LAN light one change a second at most,**
+   and only what changed. `lightshow.py`.
+
 ## Still open, worst first
 
 ### Needs your decision
@@ -217,12 +248,8 @@ Each fix has a test that fails on the old code and passes on the new.
 - **Burse and the brain can both run one spoken command**, for example two
   skips or two feeds. `server.py:3001`.
 - **The model is asked while nobody can see the screen.** `server.py:6715`.
-- **A theme show feeds the lamp bulbs live colours over Matter** when the P3
-  has no sender, the jagged way Chris turned down. `wallshow.py:963`.
 - **A lamp bulb Chris sets by hand can get the show's colour a few seconds
   later**, while its link is still coming up. `lampble.py:194`.
-- **The mood clock ends a wall show Chris started.** `ambient.py:249`. A
-  wall show never marks a manual touch.
 - **"For you" can show weather twice**, because the model's weather lines
   are not marked as weather, and the list is cut to 3 before weather lines
   are dropped. `suggest.py:416`, `suggest.py:463`.
@@ -237,18 +264,10 @@ Each fix has a test that fails on the old code and passes on the new.
 
 ### Edge cases and slow leaks
 
-- Lights: the plug's "already on" trust lasts 30 s and survives the plug
-  being switched off (`lights.py:940`); reads come from the Matter server's
-  copy, which can be 2 minutes old (`lights.py:1038`); a quiet LAN rescan
-  wipes the local light map (`lan.py:157`); reads of port 4002 steal each
-  other's replies (`lan.py:220`); a cloud light spends 4 to 5 calls a tap
-  against a limit of 10 a minute (`lights.py:592`).
-- Shows: a start while the last show is still ending makes a second show
-  (`wallshow.py:1721`); after a deploy, a bulb with no saved look is never
-  let go (`wallshow.py:852`); an idle sender is counted as lost
-  (`lampble.py:290`); a stall sends a burst of strip frames
-  (`wallshow.py:1588`); the old bedroom `lightshow.py` still sends 20
-  commands a second per light.
+- Lights: reads of port 4002 steal each other's replies (`lan.py:220`); a
+  cloud light spends 4 to 5 calls a tap against a limit of 10 a minute
+  (`lights.py:592`).
+- Shows: a stall sends a burst of strip frames (`wallshow.py:1588`).
 - TV: the phone's own video read lifts Night's black frame
   (`tvos.py:1000`); the TV can move to HDMI 2 after an adb blip
   (`firetv.py:728`); two living room presses log as "other"

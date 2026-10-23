@@ -86,13 +86,17 @@ def door() -> Door | None:
     return Door(gateway) if gateway is not None else None
 
 
-def let_go(addresses) -> bool:
+def let_go(addresses, ends=()) -> bool:
     """Tell the P3 to hold none of these bulbs. For a server that starts and
-    finds a show the last server left on the wall."""
-    way = door()
+    finds a show the last server left on the wall. A bulb in `ends` has no
+    look to go back to: it gets a warm white first, which ends the program
+    it plays by itself, as Player.stop gives such a bulb. "still" alone
+    only stops the P3 starting the program again at every round."""
+    way, addresses, ends = door(), list(addresses), set(ends)
     if way is None or not addresses:
         return False
-    return way.tell({a: ["still", "quit"] for a in addresses}) is not None
+    return way.tell({a: (look_lines(None)[:1] if a in ends else ["still"]) + ["quit"]
+                     for a in addresses}) is not None
 
 
 def look_lines(look: dict | None) -> list[str]:
@@ -287,15 +291,22 @@ class Player:
                         self.news.append((self.on_taken, name))
                         self.drop.append(addr)
                         break
-                    elif word in ("gone", "exit", "idle", "load-failed", "load-refused"):
+                    elif word in ("gone", "exit", "load-failed", "load-refused"):
                         # "gone": no link reached the bulb in four tries. The
                         # load words: it never took its program, on a second
                         # link too. Those bulbs go back to the show. A sender
                         # that ended while its bulb played is started again,
                         # a few times.
+                        #
+                        # A sender with nothing to do for two minutes says
+                        # "idle", then "end", and its process exits: three
+                        # lines of one ending, often read in one poll. Only
+                        # the exit counts. Counted at "idle" too, the bulb
+                        # was "new" by the exit, and the exit then counted
+                        # it as lost (2026-10-21 audit).
                         bulb["tries"] += 1
                         played = bulb["state"] in ("up", "told", "loaded", "playing")
-                        if word in ("exit", "idle") and played and bulb["tries"] <= RETRIES:
+                        if word == "exit" and played and bulb["tries"] <= RETRIES:
                             bulb["state"] = "new"
                             if self.done and not self.job and not self.closed:
                                 self.job = self.done

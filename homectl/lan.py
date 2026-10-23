@@ -22,6 +22,7 @@ CONTROL_PORT = 4003
 
 _cache: dict[str, dict] = {}
 _cache_at = 0.0
+_scanned_at = 0.0           # the last scan, heard or not: a quiet one is not run again at once
 # A light's IP does not move on a home LAN with reserved leases, but the scan
 # to find it costs three seconds. Serving a stale map instantly and refreshing
 # behind the request is the difference between a command that feels instant
@@ -101,13 +102,15 @@ def _socket() -> socket.socket:
 
 def discover(timeout: float = 3.0, refresh: bool = False) -> dict[str, dict]:
     """Map of device id -> {ip, sku}. Cached, since scanning costs a few seconds."""
-    global _cache, _cache_at
+    global _cache, _cache_at, _scanned_at
     if not refresh:
         _load_cache()
         if _cache and time.time() - _cache_at < CACHE_TTL:
-            if time.time() - _cache_at > REFRESH_AFTER:
+            if time.time() - max(_cache_at, _scanned_at) > REFRESH_AFTER:
                 _rescan_soon()      # returns the old map now, fresh one later
             return _cache
+        if time.time() - _scanned_at < REFRESH_AFTER:
+            return {}               # a scan heard no light a moment ago: nobody waits for another
 
     LAN_SCAN_LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
     with open(LAN_SCAN_LOCK_FILE, "w") as lock_file:
@@ -154,9 +157,15 @@ def discover(timeout: float = 3.0, refresh: bool = False) -> dict[str, dict]:
             finally:
                 s.close()
 
-            if found or refresh:
-                _cache, _cache_at = found, time.time()
-                _save_cache()
+            _scanned_at = time.time()
+            # A scan that heard nothing is a quiet radio, not a room with no
+            # lights. Saved, the empty map made every later inventory wait
+            # for a scan of its own (2026-10-21 audit). The map stays, and
+            # it still ends at CACHE_TTL from the last scan that heard a light.
+            if not found:
+                return _cache if time.time() - _cache_at < CACHE_TTL else {}
+            _cache, _cache_at = found, time.time()
+            _save_cache()
             return found
         finally:
             fcntl.flock(lock_file, fcntl.LOCK_UN)

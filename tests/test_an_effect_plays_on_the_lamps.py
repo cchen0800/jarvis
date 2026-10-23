@@ -202,12 +202,59 @@ class TheLampsPlayTests(unittest.TestCase):
         self.assertEqual(len(self.link.hits(2)), 4, "the bulb below it played on")
         self.assertIn("Left lamp top", self.given, "and his look was sent to it once more")
 
+    def test_a_bulbs_first_hit_waits_for_its_own_answer(self) -> None:
+        """One question to a bulb at a time: its look is asked live before
+        the pattern sends it anything (fxlights._snapshot)."""
+        answered = []
+        ask = threading.Thread(target=lambda: (time.sleep(0.5), answered.append(time.time())), daemon=True)
+        fxlights._asking["Left lamp top"] = ask
+        ask.start()
+        self.play("chime").join(10)
+        first = min(s[0] for s in self.link.sent if s[1] == 1) + self.link.began
+        self.assertGreaterEqual(first, answered[0])
+        self.assertNotIn("Left lamp top", fxlights._asking)
+
     def test_a_bulb_that_stops_answering_is_left_alone(self) -> None:
         real = self.link._take
         self.link._take = lambda node, what, *a: real(node, what, *a) and node["node"] != 3
         self.play("fireworks").join(10)
         self.assertEqual(len([s for s in self.link.sent if s[1] == 3]), fxlights.BULB_MISSES)
         self.assertEqual(len(self.link.hits(2)), 4)
+
+
+class TheLookIsAskedOfTheBulbTests(unittest.TestCase):
+    """2026-10-21 audit: an effect read each lamp bulb from the Matter
+    server's copy, which can be two minutes old, and put the room back on
+    colours from before. The copy answers at once, so the effect starts at
+    once, and the bulb's own answer wins when it comes."""
+
+    def test_the_bulbs_own_answer_is_the_look_put_back(self) -> None:
+        copy = {"reachable": True, "on": True, "brightness": 100, "color": {"r": 255, "g": 0, "b": 0},
+                "transport": "matter", "_claimed_at": 1.0}
+        bulb = {"name": "Left lamp top", "matter": {"node": 1, "endpoint": 1}}
+        self.addCleanup(fxlights._asking.pop, "Left lamp top", None)
+        with patch.object(fxlights.express, "_snapshot", side_effect=lambda names: {n: dict(copy) for n in names}), \
+                patch.object(fxlights.devmode, "faking", return_value=False), \
+                patch.object(fxlights.lights, "resolve", return_value=bulb), \
+                patch.object(fxlights.matter, "state",
+                             return_value={"on": True, "brightness": 30, "colorTemInKelvin": 2700}) as state:
+            saved = fxlights._snapshot(["Left lamp top"])
+            fxlights._asking["Left lamp top"].join(2)
+        state.assert_called_once_with(bulb["matter"], live=True)
+        look = saved["Left lamp top"]
+        self.assertEqual((look["brightness"], look["colorTemInKelvin"], look["_claimed_at"]), (30, 2700, 1.0))
+        self.assertNotIn("color", look)
+
+    def test_a_bulb_that_does_not_answer_keeps_the_copy(self) -> None:
+        copy = {"reachable": True, "on": True, "brightness": 100, "transport": "matter", "_claimed_at": 1.0}
+        self.addCleanup(fxlights._asking.pop, "Left lamp top", None)
+        with patch.object(fxlights.express, "_snapshot", side_effect=lambda names: {n: dict(copy) for n in names}), \
+                patch.object(fxlights.devmode, "faking", return_value=False), \
+                patch.object(fxlights.lights, "resolve", return_value={"name": "Left lamp top", "matter": {"node": 1}}), \
+                patch.object(fxlights.matter, "state", return_value=None):
+            saved = fxlights._snapshot(["Left lamp top"])
+            fxlights._asking["Left lamp top"].join(2)
+        self.assertEqual(saved["Left lamp top"]["brightness"], 100)
 
 
 if __name__ == "__main__":

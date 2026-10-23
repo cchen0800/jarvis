@@ -39,7 +39,7 @@ def room(names=None) -> dict:
 class _DarkRoom(unittest.TestCase):
     def setUp(self) -> None:
         devmode.reset()
-        lights._power_seen_on = 0.0
+        lights._power_seen_on = lights._power_on_at = 0.0
 
 
 class TwoLampsOfThreeTests(_DarkRoom):
@@ -250,7 +250,7 @@ class ThePlugIsTheLampsPowerTests(_DarkRoom):
     def setUp(self) -> None:
         super().setUp()
         lights.set_light("all", room=LIVING, on=True, brightness=50)
-        lights._power_seen_on = 0.0
+        lights._power_seen_on = lights._power_on_at = 0.0
 
     def plug(self) -> bool:
         return devmode._LIGHTS[PLUG]["on"]
@@ -334,6 +334,32 @@ class ThePlugIsTheLampsPowerTests(_DarkRoom):
             devmode.reset()
             time.sleep(0.7)
         self.assertFalse(any(on for on, *_ in room(LEFT).values()), "the reset room stays dark")
+
+    def test_every_command_while_the_bulbs_wake_hears_that_they_wake(self) -> None:
+        """2026-10-21 audit: only the command that switched the plug on was
+        told. One a second later trusted the plug, sent its look once, and
+        the look reached bulbs still coming back on the Wi-Fi."""
+        lights.set_light(PLUG, room=LIVING, on=False)
+        with mock.patch.object(lights, "BULB_WAKE_S", 0.6):
+            first = lights.set_light("Left lamp", room=LIVING, on=True, brightness=60)
+            second = lights.set_light("Right lamp", room=LIVING, on=True, brightness=60)
+            time.sleep(0.9)
+            third = lights.set_light("Right lamp", room=LIVING, on=True, brightness=40)
+        self.assertEqual(first.get("note"), lights.LAMPS_WAKING)
+        self.assertEqual(second.get("note"), lights.LAMPS_WAKING, "the second is sent again too")
+        self.assertNotIn("note", third, "once they are awake the plug is trusted")
+
+    def test_a_plug_switched_off_is_asked_again(self) -> None:
+        """2026-10-21 audit: a plug seen on was trusted for 30 seconds, even
+        after a press switched it off. A lamp command in that time went to
+        bulbs with no power."""
+        lights.set_light("Left lamp", room=LIVING, on=True, brightness=50)     # the plug is seen on
+        lights.set_light(PLUG, room=LIVING, strict=True, on=False)
+        with mock.patch.object(lights, "BULB_WAKE_S", 0.05):
+            out = lights.set_light("Left lamp", room=LIVING, on=True, brightness=60)
+            time.sleep(0.3)
+        self.assertTrue(self.plug(), "switched back on, not trusted as on")
+        self.assertEqual(out.get("note"), lights.LAMPS_WAKING)
 
     def test_a_plug_that_does_not_answer_does_not_hold_the_lamp_up(self) -> None:
         def silent(name, room=None):
