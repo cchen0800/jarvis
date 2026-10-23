@@ -60,6 +60,11 @@ final class Taps: XCTestCase {
             XCTAssertEqual(numbers.count, 5, "hold needs AT x,y,dx,dy,seconds")
             point(numbers[0], numbers[1]).press(forDuration: 0.05, thenDragTo: point(numbers[0] + numbers[2], numbers[1] + numbers[3]),
                                                 withVelocity: .default, thenHoldForDuration: numbers[4])
+        case "press":
+            // AT is "x,y,seconds": one finger down at x,y for that long, then
+            // up, with no move: a hold that ends soon after the buzz.
+            XCTAssertEqual(numbers.count, 3, "press needs AT x,y,seconds")
+            point(numbers[0], numbers[1]).press(forDuration: numbers[2])
         case "turn":
             // NAME "wide" turns the phone on its side (landscape), anything else upright.
             XCUIDevice.shared.orientation = value("NAME") == "wide" ? .landscapeLeft : .portrait

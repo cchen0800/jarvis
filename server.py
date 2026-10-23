@@ -6406,10 +6406,18 @@ def _living_island_push(isl: dict | None = None, now: datetime | None = None) ->
 LIVING_VOLUME_KEYS = {"volume_up": "up", "volume_down": "down", "mute": "mute"}
 
 
+def _is_living_volume(a) -> bool:
+    return isinstance(a, dict) and (a.get("type") == "volume" or (
+        a.get("type") == "key" and a.get("key") in LIVING_VOLUME_KEYS))
+
+
 def _living_volume(tail: str, method: str, body: bytes | None) -> tuple[int, dict] | None:
     """A living room volume request answered from the TV itself, or None
-    for a request that goes on to the P3. A press with anything but the
-    volume in it goes on whole."""
+    for a request that goes on to the P3 as it is. The phone sends the
+    presses made in one moment together, so a Mute can ride with an arrow:
+    the volume goes to the TV here and the rest goes on to the P3
+    (_living_volume_rest). Before (to 2026-10-21) such a press went to the
+    P3 whole, and its Mute muted Windows."""
     if tail == "/api/volume" and method == "GET":
         if not livingtv.has_volume():
             return None
@@ -6421,25 +6429,63 @@ def _living_volume(tail: str, method: str, body: bytes | None) -> tuple[int, dic
         actions = json.loads(body).get("actions")
     except (ValueError, AttributeError):
         return None
-    if not isinstance(actions, list) or not actions or not all(
-            isinstance(a, dict) and (a.get("type") == "volume" or (
-                a.get("type") == "key" and a.get("key") in LIVING_VOLUME_KEYS))
-            for a in actions):
+    if not isinstance(actions, list):
         return None
-    if not livingtv.has_volume():
+    mine = [a for a in actions if _is_living_volume(a)]
+    if not mine or not livingtv.has_volume():
         return None
+    for a in mine:
+        level = a.get("level") if a["type"] == "volume" else 0
+        if type(level) not in (int, float) or level != level or not 0 <= level <= 100:
+            return 400, {"ok": False, "error": "Set the volume from 0 to 100."}
     out: dict = {"ok": True}
-    for a in actions:
+    for a in mine:
         if a["type"] == "volume":
-            level = a.get("level")
-            if type(level) not in (int, float) or level != level or not 0 <= level <= 100:
-                return 400, {"ok": False, "error": "Set the volume from 0 to 100."}
-            out = livingtv.volume_set(round(level))
+            out = livingtv.volume_set(round(a["level"]))
         else:
             out = livingtv.volume_key(LIVING_VOLUME_KEYS[a["key"]])
         if not out.get("ok"):
             break
-    return (200 if out.get("ok") or "volume" in out else 503), out
+    code = 200 if out.get("ok") or "volume" in out else 503
+    rest = [a for a in actions if not _is_living_volume(a)]
+    if not rest:
+        return code, out
+    try:
+        return _living_volume_rest(rest, code, out)
+    except Exception as e:
+        # The volume already went: never let the gateway send the press
+        # on whole, Mute and all.
+        return 503, {"ok": False, "error": f"The living room did not take that: {e}"}
+
+
+def _living_volume_rest(rest: list, code: int, out: dict) -> tuple[int, dict]:
+    """The presses sent with the volume, on to the P3 after the TV took
+    the volume. One answer for both: the P3's, with the TV's level, and
+    the TV's error when its part failed."""
+    from homectl import livingroom_gateway as gw
+    gateway = gw.Gateway.from_file()
+    if gateway is None:
+        return 503, {"ok": False, "error": "Living-room connection is not configured."}
+    sent, data, _mime, _csp = gateway.request(gw.PREFIX + "/api/actions", "POST",
+                                              json.dumps({"actions": rest}).encode())
+    try:
+        there = json.loads(data)
+    except ValueError:
+        there = None
+    if not isinstance(there, dict):
+        there = {"ok": sent < 400}
+    if sent == 200:
+        try:
+            _living_after(rest)
+        except Exception:
+            pass                # never the reason a press goes unanswered
+    if "volume" in out:
+        there["volume"] = out["volume"]
+    if not out.get("ok"):
+        there.update(ok=False, error=out.get("error") or "The living room TV did not take the volume.")
+    elif out.get("message") and there.get("message") in (None, "", "Sent", "Sent."):
+        there["message"] = out["message"]
+    return (sent if sent != 200 else code), there
 
 
 def _living_status_volume(tail: str, data: bytes) -> bytes:

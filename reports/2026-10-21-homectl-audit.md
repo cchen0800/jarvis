@@ -194,6 +194,39 @@ on top of d473bbba. Not pushed, and not yet seen on the real lamps.
 9. **The old bedroom show sends a LAN light one change a second at most,**
    and only what changed. `lightshow.py`.
 
+## The phone remote, fixed on 2026-10-23
+
+Eight remote faults from the lists below, on the branch
+`claude/goofy-greider-5c9237`, which sits on this one. Each has a check in
+`tools/remote_rpa.mjs` ("the phone, after a slip") or `tests/`, and each
+check fails on the old code (`--js` runs the robot on an old copy of
+`web/remote.js`).
+
+1. **Wake could open the app under the finger.** The click that Wake's guard
+   ate still reached the app, a moment later, through the haptic layer's
+   own timer. That timer now skips an eaten click.
+2. **One failed status read showed Off and refused every key.** The last
+   good status now stands for 15 seconds.
+3. **Holding a scene closed its sheet again** when the finger lifted. The
+   lift's click is now eaten, as Wake's is.
+4. **Typing on the TV went out of step after one failed request.** The phone
+   now knows what the TV's box holds, and the next letter types what was
+   lost.
+5. **A failed YouTube search showed nothing after the first list.** The old
+   list now goes, and the reason shows.
+6. **"Search Netflix" opened YouTube's recent searches.** The app is now set
+   before the box takes the focus.
+7. **A show speed could go to the other room.** Each room now sends its own.
+8. **A living room Mute sent with another press muted Windows.** The server
+   now sends the volume to the TV and the rest to the P3.
+
+**What the simulated iPhone showed.** iOS sends no click at all when the
+page changes under the finger: not after Wake, and not after a hold that
+opens a sheet. So faults 1 and 3 do not happen there even on the old code,
+and the fixed code behaves the same. Chrome does send that click, which is
+how the robot finds both. Wake opened 4 apps in 4 taps on Chris's iPhone on
+2026-10-09, so a real phone may still send it at some timings.
+
 ## Still open, worst first
 
 ### Needs your decision
@@ -236,11 +269,6 @@ on top of d473bbba. Not pushed, and not yet seen on the real lamps.
 
 ### Wrong behaviour in normal use
 
-- **Wake on the iPhone opens the app under the finger again.**
-  `web/remote.js:500`. The haptic layer's own timer beats the guard that
-  eats the click. Desktop tests do not see it.
-- **One failed status read flips the phone to "Off"** and refuses every key
-  until a read succeeds. `web/remote.js:661`.
 - **Every Home press fetches the weather, news and money** for a deck the TV
   never draws, while it holds the remote's lock. `server.py:5392`.
 - **An unreachable bedroom TV restarts the shared adb server every 5 s**,
@@ -273,13 +301,6 @@ on top of d473bbba. Not pushed, and not yet seen on the real lamps.
   (`firetv.py:728`); two living room presses log as "other"
   (`activity.py:172`); names like `127.0.0.1.nip.io` pass the link check
   (`tvos.py:625`).
-- Remote: a hold on a scene chip opens its sheet and the lift closes it
-  (`remote.js:3194`); typing on the TV goes out of step after one failed
-  request (`remote.js:1046`); a failed YouTube search shows nothing after
-  the first list (`remote.js:2637`); "Search Netflix" opens YouTube's recent
-  searches (`remote.js:2051`); a show speed can land on the other room
-  (`remote.js:4075`); a living room Mute in a batch mutes Windows
-  (`server.py:6321`).
 - Camera and feeder: a feed whose log write fails is never counted
   (`feeder.py:190`); an unconfirmed meal plan is shown as saved
   (`feeder.py:302`); log rotation renames a file a process still writes

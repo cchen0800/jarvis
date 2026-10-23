@@ -16,6 +16,7 @@
 #   tools/phone_sim/sim.sh tap 302,860            a tap, in points from the top left
 #   tools/phone_sim/sim.sh drag 210,500,-250      press at 210,500 and drag 250 points up
 #   tools/phone_sim/sim.sh hold 90,700,0,-50,3    press at 90,700, drag 50 points up, hold 3 s
+#   tools/phone_sim/sim.sh press 90,700,0.6       a finger down at 90,700 for 0.6 s, no move
 #   tools/phone_sim/sim.sh turn wide [bundle id]  the phone on its side (landscape); `turn tall` upright
 #   tools/phone_sim/sim.sh js "scrollTo(0, 0)"    run a script in the page
 #   tools/phone_sim/sim.sh measure note           the page reports its sizes; prints the line
@@ -83,10 +84,11 @@ case ${1:-} in
   tap) step tap "" ${3:-$WEBAPP} $2 ;;
   drag) step drag "" ${3:-$WEBAPP} $2 ;;
   hold) step hold "" ${3:-$WEBAPP} $2 ;;
+  press) step press "" ${3:-$WEBAPP} $2 ;;
   turn) step turn ${2:-wide} ${3:-$WEBAPP} ;;
   tree) step tree "" ${2:-$WEBAPP}; echo $OUT/tree.txt ;;
   js) page "$2" ;;
   measure) page "__probe('${2:-now}')"; tail -1 $OUT/log.jsonl ;;
   shot) xcrun simctl io "$(device)" screenshot $OUT/${2:-shot}.png >/dev/null 2>&1 && echo $OUT/${2:-shot}.png ;;
-  *) sed -n '2,32p' $0 ;;
+  *) sed -n '2,33p' $0 ;;
 esac

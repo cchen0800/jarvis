@@ -192,10 +192,47 @@ class AtTheMini(AtTheDoor, TvBase):
         self.post({"type": "key", "key": "volume_down"})
         self.assertEqual(self.pressed, ["/api/actions"])
 
-    def test_a_press_with_more_than_the_volume_goes_to_the_p3_whole(self):
+    # The phone sends the presses made in one moment together, so a Mute
+    # can ride with an arrow. Until 2026-10-21 such a press went to the P3
+    # whole, and its Mute muted Windows while the TV played on.
+    def sent_to_p3(self):
+        return [json.loads(body)["actions"] for path, _m, body in self.p3.got
+                if path.endswith("/api/actions")]
+
+    def test_a_mute_sent_with_an_arrow_mutes_the_tv_and_the_p3_gets_the_arrow(self):
+        code, out = self.post({"type": "key", "key": "right"}, {"type": "key", "key": "mute"})
+        self.assertEqual(code, 200)
+        self.assertTrue(self.tv.muted)
+        self.assertEqual(self.sent_to_p3(), [[{"type": "key", "key": "right"}]])
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["message"], "Muted", "the phone says what the TV did")
+        self.assertTrue(out["volume"]["muted"])
+
+    def test_a_level_sent_with_home_sets_the_tv_and_the_p3_goes_home(self):
         self.post({"type": "volume", "level": 50}, {"type": "home"})
-        self.assertEqual(self.tv.level, 20)
-        self.assertEqual(len(self.p3.got), 1)
+        self.assertEqual(self.tv.level, 50)
+        self.assertEqual(self.sent_to_p3(), [[{"type": "home"}]])
+
+    def test_the_p3s_part_still_does_what_a_press_does_after(self):
+        followed = []
+        with patch.object(server, "_living_after", followed.append):
+            self.post({"type": "launch", "app": "netflix"}, {"type": "key", "key": "volume_up"})
+        self.assertEqual(followed, [[{"type": "launch", "app": "netflix"}]])
+        self.assertEqual(self.tv.level, 21)
+
+    def test_a_silent_tv_still_lets_the_rest_go_and_says_so(self):
+        self.tv.silent = True
+        code, out = self.post({"type": "key", "key": "down"}, {"type": "key", "key": "mute"})
+        self.assertEqual(code, 503)
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "The living room TV is not answering.")
+        self.assertEqual(self.sent_to_p3(), [[{"type": "key", "key": "down"}]])
+
+    def test_a_bad_level_beside_a_press_sends_nothing_anywhere(self):
+        code, _ = self.post({"type": "key", "key": "up"}, {"type": "volume", "level": 140})
+        self.assertEqual(code, 400)
+        self.assertEqual(self.tv.sent, [])
+        self.assertEqual(self.p3.got, [])
 
     def test_a_level_out_of_range_is_refused_and_sends_nothing(self):
         for level in (101, -1, "loud", True, None):
@@ -242,6 +279,12 @@ class AtTheMini(AtTheDoor, TvBase):
         self.assertEqual(out["volume"]["level"], 26)
         self.assertEqual(self.tv.level, 26)
         self.assertEqual(self.p3.got, [])
+
+    def test_the_wifi_line_splits_a_mixed_press_too(self):
+        code, out = server._rtc_run("living", [{"type": "key", "key": "mute"}, {"type": "key", "key": "left"}])
+        self.assertEqual(code, 200)
+        self.assertTrue(self.tv.muted)
+        self.assertEqual(self.sent_to_p3(), [[{"type": "key", "key": "left"}]])
 
 
 if __name__ == "__main__":

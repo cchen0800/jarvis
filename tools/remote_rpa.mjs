@@ -16,12 +16,13 @@
 //          server with the real TV app behind it. tools/remote_real.py starts
 //          both and runs this; "YouTube" there is a test menu and a silent film.
 //
-//   node tools/remote_rpa.mjs [--only tv|phone|saver|games] [--live] [--shots DIR] [--media FILE] [--css FILE]
+//   node tools/remote_rpa.mjs [--only tv|phone|saver|games|slips] [--live] [--shots DIR] [--media FILE] [--css FILE] [--js FILE]
 //   node tools/remote_rpa.mjs --real URL [--shots DIR]
 //
 // --media runs the TV part on another copy of media.js, such as the last
 // commit's (git show HEAD:tvos/media.js > old.js), to see what changed.
-// --css does the same for the phone page's styles (web/remote.css).
+// --css does the same for the phone page's styles (web/remote.css), and
+// --js for its script (web/remote.js), to see that a check fails without a fix.
 //
 // It needs Node, ffmpeg (for the test videos) and Playwright. Without a
 // Playwright of its own, it uses the copy in ~/.claude/skills/qa/scripts.
@@ -43,6 +44,7 @@ const SHOTS = opt('--shots') || '';
 const PORT = Number(opt('--port') || 18149);
 const REAL = opt('--real') || '';
 const CSS = opt('--css') || '';
+const JS = opt('--js') || '';
 const KEYS = opt('--keys') || '';      // where remote_real.py says which keys its pretend TV got
 const SELECTED = opt('--selected') || '';   // and what its TV app's page has selected
 if (SHOTS) mkdirSync(SHOTS, {recursive: true});
@@ -372,6 +374,7 @@ async function phoneRoom(browser, room, path, dark = false) {
   page.on('request', r => { if (r.method() === 'POST' && /\/actions$/.test(new URL(r.url()).pathname)) posts.push(r.postData() || ''); });
   const touch = await ctx.newCDPSession(page);
   if (CSS) await ctx.route('**/remote.css*', route => route.fulfill({status: 200, contentType: 'text/css; charset=utf-8', body: readFileSync(CSS, 'utf8')}));
+  if (JS) await ctx.route('**/remote.js*', route => route.fulfill({status: 200, contentType: 'text/javascript; charset=utf-8', body: readFileSync(JS, 'utf8')}));
   const url = `http://127.0.0.1:${PORT}${path}`;
   const state = () => page.evaluate(() => ({
     up: [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(','),
@@ -1182,6 +1185,7 @@ async function narrowHome(browser) {
   const page = await ctx.newPage();
   await ctx.route('**/rtc/offer', route => route.fulfill({status: 200, contentType: 'application/json', body: '{"ok":true,"sdp":""}'}));
   if (CSS) await ctx.route('**/remote.css*', route => route.fulfill({status: 200, contentType: 'text/css; charset=utf-8', body: readFileSync(CSS, 'utf8')}));
+  if (JS) await ctx.route('**/remote.js*', route => route.fulfill({status: 200, contentType: 'text/javascript; charset=utf-8', body: readFileSync(JS, 'utf8')}));
   const state = () => page.evaluate(() => ({
     up: [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(',')}));
   await page.goto(`http://127.0.0.1:${PORT}/remote`);
@@ -1281,6 +1285,7 @@ async function gamesPad(browser, width, height) {
   const page = await ctx.newPage();
   await ctx.route('**/rtc/offer', route => route.fulfill({status: 200, contentType: 'application/json', body: '{"ok":true,"sdp":""}'}));
   if (CSS) await ctx.route('**/remote.css*', route => route.fulfill({status: 200, contentType: 'text/css; charset=utf-8', body: readFileSync(CSS, 'utf8')}));
+  if (JS) await ctx.route('**/remote.js*', route => route.fulfill({status: 200, contentType: 'text/javascript; charset=utf-8', body: readFileSync(JS, 'utf8')}));
   const sent = [];
   page.on('request', r => {
     if (r.method() !== 'POST' || !r.url().endsWith('/living-room/api/actions')) return;
@@ -1604,11 +1609,212 @@ async function gamesPad(browser, width, height) {
   await ctx.close();
 }
 
+// The slips the audit of 2026-10-21 found: what one failed request, or a
+// press at the wrong moment, used to do to the phone. Real taps on /remote,
+// with the requests that should fail made to fail here.
+async function phoneSlips(browser) {
+  console.log('\n== the phone, after a slip (real taps on /remote)');
+  const ctx = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
+  await ctx.addInitScript(() => localStorage.setItem('remote.ytRecent', JSON.stringify(['crooked grind'])));
+  await ctx.route('**/rtc/offer', route => route.fulfill({status: 200, contentType: 'application/json', body: '{"ok":true,"sdp":""}'}));
+  if (CSS) await ctx.route('**/remote.css*', route => route.fulfill({status: 200, contentType: 'text/css; charset=utf-8', body: readFileSync(CSS, 'utf8')}));
+  if (JS) await ctx.route('**/remote.js*', route => route.fulfill({status: 200, contentType: 'text/javascript; charset=utf-8', body: readFileSync(JS, 'utf8')}));
+  // One scene in the bedroom, and nothing saved.
+  await ctx.route('**/remote/scenes', route => route.fulfill({status: 200, contentType: 'application/json',
+    body: JSON.stringify({ok: true, scenes: [{id: 'movie', name: 'Movie night', room: 'bedroom', look: '', app: '', sleep: 0, resume: true}]})}));
+  // Shows in both rooms. A speed is held for a moment, as a slow room would.
+  const speeds = [];
+  const shows = speed => ({ok: true, running: false, speed, speed_min: 0.25, speed_max: 10,
+    shows: [{name: 'aurora', label: 'Aurora', colours: ['1e5bff', '5cc8ff', '9a5cff']}]});
+  await ctx.route(u => new URL(u).pathname.startsWith('/wallshow'), async route => {
+    const r = route.request(), path = new URL(r.url()).pathname;
+    if (path === '/wallshow/speed') {
+      const b = JSON.parse(r.postData() || '{}');
+      speeds.push(b);
+      await sleep(1500);
+      return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(shows(b.speed))});
+    }
+    return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(shows(1))});
+  });
+  // YouTube, made up: words that find a list, and words whose search fails.
+  await ctx.route(/suggestqueries|i\.ytimg\.com/, route => route.abort());
+  await ctx.route('**/youtube/search*', route => {
+    const q = new URL(route.request().url()).searchParams.get('q') || '';
+    const results = Array.from({length: 6}, (_, i) => ({id: 'vid' + i + 'abcdefg'.slice(0, 7), title: q + ' ' + i, channel: 'A channel', length: '3:0' + i}));
+    return route.fulfill({status: 200, contentType: 'application/json',
+      body: JSON.stringify(q === 'no answer here' ? {ok: false, q, error: 'YouTube did not answer.'} : {ok: true, q, results})});
+  });
+  // The bedroom's TV box: what the presses that reached it typed. A press
+  // can be made to fail on its way, and then it types nothing.
+  let tvBox = '', failPress = false, statusDown = false, statusFailed = 0;
+  const pressed = [];
+  await ctx.route('**/tvos/api/actions', async route => {
+    const actions = JSON.parse(route.request().postData() || '{}').actions || [];
+    if (failPress) { failPress = false; return route.abort('failed'); }
+    pressed.push(...actions);
+    for (const a of actions) {
+      if (a.type === 'text') tvBox += a.text;
+      if (a.type === 'key' && a.key === 'backspace') tvBox = Array.from(tvBox).slice(0, -1).join('');
+    }
+    return route.continue();
+  });
+  await ctx.route('**/tvos/api/status', route => {
+    if (statusDown) { statusFailed++; return route.abort('failed'); }
+    return route.continue();
+  });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const face = () => page.evaluate(() => [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(','));
+  const until = async (want, ms = 6000) => { for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(50)) if (await face() === want) return true; return false; };
+  await page.goto(`http://127.0.0.1:${PORT}/remote`);
+  if (await settledFace(async () => ({up: await face()})) === 'off') await page.tap('#turn-on');
+  ok(await until('home'), 'the phone starts on Home', await face());
+  await sleep(1200);
+
+  // 1. One status read that fails: the face stays, and a key still goes.
+  statusDown = true;
+  for (const t0 = Date.now(); !statusFailed && Date.now() - t0 < 5000;) await sleep(50);
+  const seen = new Set();
+  for (let i = 0; i < 6; i++) { seen.add(await face()); await sleep(100); }
+  pressed.length = 0;
+  await page.tap('#dock [data-key="back"]');
+  await sleep(500);
+  ok(statusFailed > 0 && [...seen].every(f => f === 'home'), 'a status read that fails leaves the face as it was', `${statusFailed} failed, faces ${[...seen].join(' then ')}`);
+  ok(pressed.some(a => a.key === 'back'), 'and a key pressed then still reaches the TV', JSON.stringify(pressed));
+  statusDown = false;
+  await sleep(3500);
+
+  // 2. A hold on a scene opens its sheet, and the lift does not close it.
+  // The lift makes a click on whatever is under the finger by then, here
+  // and on an iPhone: the sheet's shade.
+  // The scenes come with the page, and Settings reads them again.
+  await page.tap('[data-tab="settings"]');
+  await sleep(800);
+  await page.tap('[data-tab="tv"]');
+  await sleep(600);
+  const touch = await ctx.newCDPSession(page);
+  const chip = await page.locator('#scene-chips button', {hasText: 'Movie night'}).boundingBox({timeout: 5000});
+  const at = {x: chip.x + chip.width / 2, y: chip.y + chip.height / 2};
+  const sheetUp = () => page.evaluate(() => document.querySelector('#scene-dialog').open);
+  await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [at]});
+  await sleep(800);
+  const held = await sheetUp();
+  await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+  await sleep(600);
+  const lifted = await sheetUp();
+  ok(held && lifted, 'a hold on a scene opens it, and lifting the finger leaves it open', `open while held ${held}, after the lift ${lifted}`);
+  if (lifted) await page.tap('#scene-cancel');
+  await sleep(500);
+
+  // 3. A search that fails after a first list says so, and the old list goes.
+  await page.tap('#search');
+  await page.fill('#search', 'first words');
+  const listed = await page.waitForFunction(() => document.querySelector('#yt-list')?.dataset.q === 'first words', null, {timeout: 5000}).then(() => true, () => false);
+  await page.fill('#search', 'no answer here');
+  await sleep(1200);
+  const after = await page.evaluate(() => ({rows: document.querySelectorAll('#yt-list .yt-row').length,
+    note: document.querySelector('#yt-note')?.hidden === false ? document.querySelector('#yt-note').textContent : ''}));
+  ok(listed && after.rows === 0 && /did not answer/.test(after.note), 'a search that fails after a first list says why, and the old list goes', JSON.stringify(after));
+  await page.keyboard.press('Escape');
+  await sleep(400);
+
+  // 4. Typing on the TV after one request that failed: the TV's box ends
+  // the same as the phone's.
+  await page.tap('#apps [data-app="netflix"]');
+  ok(await until('browse'), 'Netflix opens', await face());
+  await sleep(500);
+  await page.tap('#open-typing');
+  await sleep(500);
+  tvBox = '';
+  await page.keyboard.type('hel', {delay: 120});
+  await sleep(400);
+  failPress = true;
+  await page.keyboard.type('lo', {delay: 120});
+  await sleep(600);
+  await page.keyboard.type(' w', {delay: 120});
+  await sleep(800);
+  const phoneBox = await page.inputValue('#type-text');
+  ok(phoneBox === 'hello w' && tvBox === phoneBox, 'after a typing request fails, the next letters bring the TV\'s box level with the phone\'s', `phone "${phoneBox}", TV "${tvBox}"`);
+  await page.tap('#typing-done');
+  await sleep(500);
+
+  // 5. Search on the Browse face searches that app: no YouTube recent searches.
+  await page.tap('#app-search');
+  await sleep(500);
+  const sheet = await page.evaluate(() => ({open: !document.querySelector('#search-in').hidden,
+    recent: Boolean(document.querySelector('#search-in .yt-recent')), says: document.querySelector('#search').placeholder}));
+  ok(!sheet.open && !sheet.recent && sheet.says === 'Search Netflix', '"Search Netflix" shows no YouTube recent searches', JSON.stringify(sheet));
+  await page.keyboard.press('Escape');
+  await page.tap('#dock [data-home]');
+  await until('home');
+
+  // 6. A show speed set in one room while the other room's is on its way
+  // goes to the room it was set in.
+  await page.tap('[data-tab="lights"]');
+  await page.waitForSelector('#show-speed', {state: 'visible', timeout: 5000}).catch(() => {});
+  const bar = async () => page.locator('#show-speed').boundingBox();
+  let b = await bar();
+  await page.touchscreen.tap(b.x + b.width * 0.8, b.y + b.height / 2);
+  await sleep(150);
+  await page.tap('#room-button');
+  await page.waitForFunction(() => document.body.dataset.room === 'living', null, {timeout: 3000}).catch(() => {});
+  await page.waitForSelector('#show-speed', {state: 'visible', timeout: 5000}).catch(() => {});
+  await sleep(300);
+  b = await bar();
+  await page.touchscreen.tap(b.x + b.width * 0.2, b.y + b.height / 2);
+  await sleep(3500);
+  const rooms = speeds.map(x => `${x.room} ${x.speed}`);
+  ok(speeds.length === 2 && speeds[0].room === 'bedroom' && speeds[1].room === 'living room' && speeds[1].speed < speeds[0].speed,
+    'a show speed set in the other room goes to that room', rooms.join(', '));
+  await page.tap('#room-button');
+  ok(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
+  await ctx.close();
+
+  // 7. Wake from the iPhone's Home Screen. There every button wears a
+  // see-through switch for the buzz (remote.js, BUZZ), and a click on one
+  // reaches its button a moment later, on a timer of its own. Wake's guard
+  // ate the click, and the timer still opened the app under the finger.
+  // Chrome has no switch, so the page is told it has one: a checkbox then
+  // does what the iPhone's switch does.
+  const buzz = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
+  await buzz.addInitScript(() => {
+    if (!('switch' in HTMLInputElement.prototype)) Object.defineProperty(HTMLInputElement.prototype, 'switch', {configurable: true,
+      get() { return this.hasAttribute('switch'); }, set(v) { this.toggleAttribute('switch', Boolean(v)); }});
+  });
+  await buzz.route('**/rtc/offer', route => route.fulfill({status: 200, contentType: 'application/json', body: '{"ok":true,"sdp":""}'}));
+  if (JS) await buzz.route('**/remote.js*', route => route.fulfill({status: 200, contentType: 'text/javascript; charset=utf-8', body: readFileSync(JS, 'utf8')}));
+  const opened = [];
+  await buzz.route('**/tvos/api/actions', route => {
+    const actions = JSON.parse(route.request().postData() || '{}').actions || [];
+    opened.push(...actions.filter(a => ['open', 'launch', 'app'].includes(a.type)));
+    return route.continue();
+  });
+  const bp = await buzz.newPage();
+  const bface = () => bp.evaluate(() => [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(','));
+  await bp.goto(`http://127.0.0.1:${PORT}/remote`);
+  if (await settledFace(async () => ({up: await bface()})) === 'off') await bp.tap('#turn-on');
+  await sleep(1200);
+  const armed = await bp.evaluate(() => document.querySelectorAll('label.buzz').length);
+  await bp.tap('[data-go="screensaver"]');
+  await sleep(4500);
+  const saver = await bface();
+  opened.length = 0;
+  const w = await bp.locator('#wake').boundingBox();
+  await bp.touchscreen.tap(w.x + w.width / 2, w.y + w.height / 2);
+  await sleep(3000);
+  const woke = await bface();
+  ok(armed > 0 && saver === 'screensaver' && woke === 'home' && opened.length === 0, 'with the iPhone\'s buzz on every button, a tap on Wake opens no app',
+    `${armed} buttons wear a switch, ${saver} then ${woke}${opened.length ? ', opened ' + JSON.stringify(opened) : ''}`);
+  await buzz.close();
+}
+
 async function phonePart() {
   const browser = await launch();
   const proc = await preview();
   try {
     if (ONLY === 'games') { await gamesPad(browser, 390, 844); await gamesPad(browser, 375, 812); await gamesPad(browser, 320, 568); return; }
+    if (ONLY === 'slips') { await phoneSlips(browser); return; }
     if (ONLY !== 'saver') {
       await phoneRoom(browser, 'bedroom', '/remote');
       await phoneRoom(browser, 'living', '/living-room/');
@@ -1616,6 +1822,7 @@ async function phonePart() {
       await narrowHome(browser);
       await gamesPad(browser, 390, 844);
       await gamesPad(browser, 320, 568);
+      await phoneSlips(browser);
     }
     await saverFaces(browser, 'bedroom', `http://127.0.0.1:${PORT}/remote`);
     await saverFaces(browser, 'living', `http://127.0.0.1:${PORT}/living-room/`);
@@ -1632,7 +1839,7 @@ if (REAL) {
     await saverFaces(browser, 'bedroom, the real TV app', REAL);
   } finally { await browser.close(); }
 } else {
-  if (ONLY !== 'phone' && ONLY !== 'saver' && ONLY !== 'games') { await tvPart(); if (LIVE) await livePart(); }
+  if (!['phone', 'saver', 'games', 'slips'].includes(ONLY)) { await tvPart(); if (LIVE) await livePart(); }
   if (ONLY !== 'tv') await phonePart();
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nevery check passed');

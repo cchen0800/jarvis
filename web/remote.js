@@ -131,9 +131,9 @@
   // yet; `media` is the video or song the open app is playing.
   const blank = () => ({status: null, err: '', tv: null, lock: null, lights: [], rows: [], scene: null,
     looks: [], shows: null, pick: null, lightsErr: '', lightsRead: false, pending: null,
-    opening: null, media: null, mediaAt: 0, mediaMiss: 0, again: false, vol: null});
+    opening: null, media: null, mediaAt: 0, mediaMiss: 0, again: false, vol: null, goodAt: 0});
   const st = {bedroom: blank(), living: blank()};
-  if (BOOT.bedroom && typeof BOOT.bedroom === 'object') st.bedroom.status = BOOT.bedroom;
+  if (BOOT.bedroom && typeof BOOT.bedroom === 'object') Object.assign(st.bedroom, {status: BOOT.bedroom, goodAt: Date.now()});
   const here = () => st[room.key];
   let panel = 'tv', pad = 'pointer', editing = false, typeTo = 'tv';
   // A face the phone shows over the TV's own for a moment: 'apps' (Now was
@@ -504,7 +504,13 @@
       const b = lab.parentElement;
       handing = {b, from: e};
       // Safari found no switch to click: the button still gets its click.
-      setTimeout(() => { if (handing && handing.b === b) handOn(b, e); }, 0);
+      // Not a click that was eaten after this listener (eatLift below): on
+      // 2026-10-21 Wake's click went on to the app under the finger here.
+      setTimeout(() => {
+        if (!handing || handing.b !== b) return;
+        if (e.defaultPrevented) handing = null;
+        else handOn(b, e);
+      }, 0);
     }, true);
     armIn(body);
     // New buttons, and a button whose text was rewritten, which drops its label.
@@ -652,14 +658,21 @@
   // ------------------------------------------------------- the TV's status
   const features = () => new Set(here().status?.features || []);
   const polling = {bedroom: false, living: false};
+  const STATUS_KEPT_MS = 15000;
   async function poll(r = room) {
     const s = st[r.key];
     // A read already on its way may have left before the press that asked
     // for this one, so it reads once more when it lands.
     if (polling[r.key]) { s.again = true; return; }
     polling[r.key] = true;
-    try { s.status = await call(r.api + '/status', undefined, {timeout: 9000}); s.err = ''; }
-    catch (e) { s.status = null; s.err = e.message; }
+    try { s.status = await call(r.api + '/status', undefined, {timeout: 9000}); s.err = ''; s.goodAt = Date.now(); }
+    catch (e) {
+      // One read that failed is a blip, not a TV that went away. The last
+      // good answer stands for a few seconds, so the face stays and the
+      // keys still go. Before (to 2026-10-21) one failed read showed Off
+      // and refused every key until a read came back.
+      if (!s.status || Date.now() - s.goodAt > STATUS_KEPT_MS) { s.status = null; s.err = e.message; }
+    }
     finally { polling[r.key] = false; }
     saverHeld(s);
     homeHeld(s);
@@ -1001,7 +1014,15 @@
   const MOTION = {move: 33, scroll: 100}, FLYING = 4;
   const drift = {move: null, scroll: null}, sentAt = {move: 0, scroll: 0};
   let flying = 0, motionTimer = 0;
-  const forget = () => { queue = []; drift.move = drift.scroll = null; };
+  // What the TV's text box holds once the presses already sent land, and
+  // what each typed press leaves there (syncTyped). A press that is dropped,
+  // or whose request fails, never reached the box, so the phone's idea of
+  // the box goes back and the next letter types the rest again. Before
+  // (to 2026-10-21) the phone believed every letter landed, and one failed
+  // request left the two boxes out of step. A new box starts a new round.
+  const typedAfter = new WeakMap();
+  let tvTyped = '', typedRound = 0;
+  const forget = () => { queue = []; drift.move = drift.scroll = null; typed = tvTyped; };
   const takeMotion = () => ['move', 'scroll'].flatMap(k => {
     const a = drift[k];
     drift[k] = null;
@@ -1036,7 +1057,8 @@
     // Movement still in the air lands first; its answer calls flush again.
     if (busy || !queue.length || flying) return;
     busy = true;
-    const r = room, actions = queue.splice(0, 32);
+    const r = room, actions = queue.splice(0, 32), tvHad = tvTyped, round = typedRound;
+    for (const a of actions) { const t = typedAfter.get(a); if (t && t.round === round) tvTyped = t.text; }
     try {
       const out = await call(r.api + '/actions', {actions}, {timeout: 30000});
       if (out.ok === false) throw new Error(failed(out, 'The TV did not take that.'));
@@ -1044,6 +1066,7 @@
       // A TV that stayed on another input says so, every time.
       else if (out.tv_held || (actions.some(a => loud.has(a)) && out.message && !PLAIN.has(out.message))) say(out.message);
     } catch (e) {
+      if (round === typedRound) tvTyped = tvHad;
       forget(); say(e.message, true);
       if (actions.some(a => a.type === 'launch' || a.type === 'open')) st[r.key].opening = null;
       // A press the TV refused changed nothing: the TV's word counts again.
@@ -1146,7 +1169,7 @@
     const box = $('#type-text');
     if (next === 'typing') {
       // The TV's box is a new one each time, so the phone's starts empty too.
-      if (typeTo === 'tv') { box.value = ''; typed = ''; }
+      if (typeTo === 'tv') { box.value = ''; typedFresh(); }
       box.focus();
     } else box.blur();
     if (prev === 'tv' && next !== 'tv' && !wide) endTouches();
@@ -1386,10 +1409,12 @@
   function keyPress(key) {
     if (key === 'backspace' && panel === 'typing' && typeTo === 'tv') {
       // Delete on the TV, and the same letter off the box here.
-      const t = $('#type-text');
-      t.value = t.value.slice(0, -1); typed = t.value;
+      const t = $('#type-text'), after = t.value.slice(0, -1);
+      t.value = after;
+      if (sendTyped({type: 'key', key}, after)) typed = after;
+      return;
     }
-    if (key === 'tab' && panel === 'typing') { $('#type-text').value = ''; typed = ''; }
+    if (key === 'tab' && panel === 'typing') { $('#type-text').value = ''; typedFresh(); }
     send({type: 'key', key}, KEY_SAYS.has(key));
     if (key === 'back') { pollSoon(400, 1500); mediaAfterPress(true); }
   }
@@ -2051,9 +2076,11 @@
   $('#app-search').addEventListener('click', () => {
     shown = 'apps'; paintFace();
     const s = $('#search');
-    s.focus();
+    // The app first: the focus paints the search sheet, and with no app
+    // named it drew YouTube's recent searches under "Search Netflix".
     const a = BY_ID[here().status?.app];
     if (a) { s.placeholder = 'Search ' + a.name; searchFor = a.id; }
+    s.focus();
   });
   $('#open-typing').addEventListener('click', () => show('typing'));
 
@@ -2458,7 +2485,8 @@
   let searchKind = '', searchFor = '';
   // The search sheet is open while there are words in the box, or while the
   // box has the focus and there are recent searches to offer.
-  const sheetOpen = q => Boolean(q) || (document.activeElement === searchBox && !searchFor && yt.recent.length > 0);
+  const sheetOpen = q => Boolean(q) || (document.activeElement === searchBox
+    && (!searchFor || searchFor === 'youtube') && yt.recent.length > 0);
   function paintSearch() {
     const q = searchBox.value.trim();
     const open = sheetOpen(q);
@@ -2634,7 +2662,15 @@
       const out = await ytFetch(q);
       ytPaint(q, out, n);
     } catch (e) {
-      if (ytWords(searchBox.value).toLowerCase() === q.toLowerCase() && !yt.shownFor) ytNote(e.message);
+      // The words in the box found nothing to show: the list for the words
+      // before goes, and the reason shows. Before (to 2026-10-21) only a
+      // first search said it failed, and a later one left the old list up.
+      const box = $('#yt-list');
+      if (!box || ytWords(searchBox.value).toLowerCase() !== q.toLowerCase()
+        || yt.shownFor.toLowerCase() === q.toLowerCase() || n < yt.shownSeq) return;
+      yt.shownFor = ''; yt.shownSeq = n;
+      box.replaceChildren(); delete box.dataset.q;
+      ytNote(e.message);
     }
   }
   // One list, from the phone's own copy or from the Mini. Two asks for the
@@ -3151,13 +3187,21 @@
   // Wake acts the moment the finger goes down, and Home with its apps
   // comes up under the finger at once. The click of that same tap must not
   // open whatever app is now under it (2026-10-09: it opened one in 4 of 4
-  // tries), so the next click within a moment is eaten.
-  let eatClickUntil = 0;
+  // tries), so the click the finger makes when it lifts is eaten. A hold
+  // that opens a sheet is the same: the lift's click lands on the sheet's
+  // shade and closes it (a scene chip, 2026-10-21). eatLift() eats the
+  // click of the touch on the glass now, and a new touch ends it.
+  let eatClickUntil = 0, eatOnLift = false;
+  const eatLift = () => { eatOnLift = true; eatClickUntil = performance.now() + 10000; };
+  window.addEventListener('pointerdown', () => { eatOnLift = false; eatClickUntil = 0; }, true);
+  window.addEventListener('pointerup', () => {
+    if (eatOnLift) { eatOnLift = false; eatClickUntil = performance.now() + 900; }
+  }, true);
   window.addEventListener('click', e => {
     if (performance.now() > eatClickUntil || e.target.closest?.('#wake')) return;
     eatClickUntil = 0; e.preventDefault(); e.stopImmediatePropagation();
   }, true);
-  $('#wake').addEventListener('pointerdown', e => { if (e.button === 0) eatClickUntil = performance.now() + 900; }, true);
+  $('#wake').addEventListener('pointerdown', e => { if (e.button === 0) eatLift(); }, true);
   onPress($('#wake'), () => {
     const s = here(), r = room;
     lastTheme[r.key] = null;
@@ -3191,7 +3235,7 @@
       const b = el('button', {type: 'button', class: 'chip-btn', 'aria-label': 'Start ' + sc.name},
         icon('sparkle', 's18'), sc.name);
       let holdTimer = 0, held = false;
-      b.addEventListener('pointerdown', () => { held = false; holdTimer = setTimeout(() => { held = true; haptic('strong'); editScene(sc); }, 520); });
+      b.addEventListener('pointerdown', () => { held = false; holdTimer = setTimeout(() => { held = true; haptic('strong'); eatLift(); editScene(sc); }, 520); });
       for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, () => clearTimeout(holdTimer));
       b.addEventListener('click', e => { if (held) { e.preventDefault(); return; } runScene(sc, b); });
       b.addEventListener('contextmenu', e => e.preventDefault());
@@ -3221,6 +3265,14 @@
   // Enter presses the TV's Enter. Ask Jarvis sends the whole request at the
   // end, as before.
   let typed = '';
+  // A typed press, marked with what the TV's box holds after it.
+  function sendTyped(action, after) {
+    if (!send(action)) return false;
+    typedAfter.set(action, {round: typedRound, text: after});
+    return true;
+  }
+  // A new box on both sides: a new card, Enter, the other target.
+  function typedFresh() { typed = ''; tvTyped = ''; typedRound++; }
   function setTypeTo(next) {
     const was = typeTo;
     typeTo = next === 'jarvis' ? 'jarvis' : 'tv';
@@ -3234,7 +3286,7 @@
     if (was !== typeTo) {
       // A request half written for Jarvis never lands on the TV, and the
       // other way round.
-      box.value = ''; typed = '';
+      box.value = ''; typedFresh();
       play($(jarvis ? '#jarvis-tools' : '#tv-tools'), [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 260});
       play($('#type-title'), [{opacity: .2}, {opacity: 1}], {duration: 220});
     }
@@ -3252,11 +3304,15 @@
     const a = Array.from(typed), b = Array.from(now);
     let same = 0;
     while (same < a.length && same < b.length && a[same] === b[same]) same++;
-    // Presses made together ride one request, 32 to a trip.
-    const gone = a.length - same, add = b.slice(same).join('');
-    for (let i = 0; i < Math.min(gone, 100); i++) send({type: 'key', key: 'backspace'});
-    if (add) send({type: 'text', text: add});
-    typed = now;
+    // Presses made together ride one request, 32 to a trip. `typed` moves
+    // only as far as the presses that went.
+    const gone = Math.min(a.length - same, 100), add = b.slice(same).join('');
+    for (let i = 1; i <= gone; i++) {
+      const after = a.slice(0, a.length - i).join('');
+      if (!sendTyped({type: 'key', key: 'backspace'}, after)) return;
+      typed = after;
+    }
+    if (add && sendTyped({type: 'text', text: add}, typed + add)) typed += add;
   }
   const typeBox = $('#type-text');
   typeBox.addEventListener('input', e => { if (!e.isComposing) syncTyped(); });
@@ -3271,7 +3327,7 @@
       // Whatever is still in flight goes first, then Enter.
       syncTyped();
       send({type: 'key', key: 'enter'});
-      input.value = ''; typed = '';
+      input.value = ''; typedFresh();
       pollSoon(600, 2000);
       return;
     }
@@ -4055,7 +4111,11 @@
   // to 10× (2026-10-14). The room keeps the speed
   // for every show, and a show that is playing takes it at once.
   const speedBar = $('#show-speed');
-  let speedHeld = false, speedBusy = false, speedNext = null;
+  let speedHeld = false;
+  // Each room sends one speed at a time, and the last place the finger was
+  // in that room always goes to that room. One queue for both sent a speed
+  // set in one room to the other (2026-10-21).
+  const speedSend = {bedroom: {busy: false, next: null}, living: {busy: false, next: null}};
   const speedEnds = () => { const w = here().shows || {}; return [w.speed_min || .25, w.speed_max || 10]; };
   const speedAt = f => {
     const [lo, hi] = speedEnds(), v = lo * Math.pow(hi / lo, Math.max(0, Math.min(1, f)));
@@ -4071,17 +4131,17 @@
     speedBar.dataset.speed = String(v);
     $('#show-speed-text').textContent = v + '×';
   }
-  // One request at a time, and the last place the finger was always goes.
   async function sendSpeed(r, v) {
-    if (speedBusy) { speedNext = v; return; }
-    speedBusy = true;
+    const q = speedSend[r.key];
+    if (q.busy) { q.next = v; return; }
+    q.busy = true;
     try {
       const out = await call('/wallshow/speed', {room: r.lights, speed: v}, {timeout: 15000});
       if (out && out.shows) st[r.key].shows = out;
     } catch (e) { say(e.message, true); }
     finally {
-      speedBusy = false;
-      if (speedNext !== null) { const next = speedNext; speedNext = null; sendSpeed(r, next); }
+      q.busy = false;
+      if (q.next !== null) { const next = q.next; q.next = null; sendSpeed(r, next); }
     }
   }
   {
