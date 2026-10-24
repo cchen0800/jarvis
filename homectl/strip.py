@@ -238,6 +238,10 @@ def page_layout(room: str | None = None) -> dict:
             "lead_s": DEFAULT_LEAD_S if lead is None else lead}
 
 
+class Dark(ValueError):
+    """Every strip asked for is off, and the caller may not turn one on."""
+
+
 class Sync:
     """One light sync at a time, fed by the page, ended by its silence."""
 
@@ -255,7 +259,11 @@ class Sync:
         self.last_frame: dict[str, list] = {}   # for status and the tests
 
     # -- the page's side
-    def frame(self, payload: dict) -> dict:
+    def frame(self, payload: dict, wake: bool = True) -> dict:
+        """One frame. `wake` False: a strip that is off stays off, and with
+        every strip off nothing starts (Dark). The video sync asks that
+        (homectl/videosync.py): a person opened the light sync page, but a
+        video playing is nobody asking for the light."""
         strips = (payload or {}).get("strips")
         if not isinstance(strips, dict) or not strips:
             raise ValueError("send {strips: {name: colours}}")
@@ -263,7 +271,7 @@ class Sync:
         now = time.time()
         with self._lock:
             if not self._targets:
-                self._begin_locked(set(frames), now)
+                self._begin_locked(set(frames), now, wake)
             self._last = now
             lightshow._flag(now + IDLE_S + 1)
             sent = []
@@ -294,6 +302,19 @@ class Sync:
             self._end_locked()
         return {"ok": True, "was_running": was}
 
+    def let_go(self, names) -> list[str]:
+        """Another sender has these strips now: a light show that the video
+        sync hands the strip to (homectl/videosync.py). They leave the sync
+        with no stop packet, which would end the new sender's stream, and no
+        look is put back over its picture. The show puts the strip back at
+        its own end. Answers the strips it let go."""
+        with self._lock:
+            gone = [n for n in names if n in self._targets]
+            for name in gone:
+                self._targets.pop(name)
+                self._saved.pop(name, None)
+            return gone
+
     def status(self) -> dict:
         with self._lock:
             return {"running": bool(self._targets),
@@ -304,7 +325,7 @@ class Sync:
                     "idle_s": round(time.time() - self._last, 2) if self._last else None}
 
     # -- inside the lock
-    def _begin_locked(self, names: set[str], now: float) -> None:
+    def _begin_locked(self, names: set[str], now: float, wake: bool = True) -> None:
         lays = layouts()
         inv = {d["name"]: d for d in lights.inventory(room=config.EVERYWHERE)}
         targets = {n: inv[n] for n in names
@@ -313,7 +334,14 @@ class Sync:
         if not targets:
             raise ValueError("none of those strips can stream: they need LAN "
                              "Control and an entry in data/strips.json")
-        self._saved = express._snapshot(list(targets))
+        saved = express._snapshot(list(targets))
+        if not wake:
+            for name in [n for n in targets if saved.get(n, {}).get("on") is False]:
+                targets.pop(name)
+                saved.pop(name, None)
+            if not targets:
+                raise Dark("the strip is off")
+        self._saved = saved
         for d in targets.values():
             try:
                 lights.apply(d, on=True, brightness=BRIGHTNESS)

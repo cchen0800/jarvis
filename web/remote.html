@@ -375,6 +375,13 @@
       <div id="show-speed" class="track lp-level" role="slider" tabindex="0" aria-label="Show speed" aria-valuemin="0" aria-valuemax="100"><i class="fill"></i><i class="knob"></i></div>
       <p id="shows-note" class="note" role="status" hidden></p>
     </div>
+    <!-- Video sync: the strip behind the TV copies the video that plays on
+         it (homectl/videosync.py). One switch for the room, and a line under
+         it only when a film cannot be copied. -->
+    <div class="video-sync" data-needs="videosync">
+      <label class="row slim"><span>Video sync</span><input type="checkbox" switch class="switch" id="video-sync"></label>
+      <p id="video-sync-note" class="note" role="status" hidden></p>
+    </div>
     <!-- The two floor lamps have a screen of their own (the Lamps dialog
          below): every bulb, any colour, any white. This card opens it. -->
     <button type="button" class="lamps-card" id="open-lamps" hidden>

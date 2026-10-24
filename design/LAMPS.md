@@ -988,6 +988,65 @@ Chris, 2026-10-15, about the thirteen gradient and shape screensavers (51 to
   `--webkit` for the bedroom's engine) compares the colours each screensaver
   sends with the pixels it drew.
 
+## The strip copies a video
+
+Chris, 2026-10-24: "Is it possible to have a similar effect as like the
+Govee strips that mimic the color on the screen?", then "yes build the first
+one" (read the video inside the TV app, no new hardware). The strips already
+copied what Jarvis draws itself (the section above, and light sync). This
+copies a video on any site. The bedroom only, for now.
+
+- **One switch for each room:** "Video sync" on the phone's Lights tab, under
+  the shows. It is off until he turns it on (`var/videosync.json`). On turns
+  the strip on if it was off.
+- **How the picture is read.** While the switch is on and an app is open, the
+  bedroom TV app runs `tvos/videosync.js` inside the page about 20 times a
+  second, in a script world of its own that the site cannot see
+  (`BurseStage/Sources/BurseStage/VideoSync.swift`). It shrinks the frame on
+  screen to a small picture, about 64 by 36, and averages the stretch of
+  picture nearest each piece of the strip. The video is read as if it filled
+  the screen, so the top of the picture lights the top of the wall. Black bars
+  inside a wide film are left out. Colours are made a little stronger, glide
+  over a tenth of a second, and trail the screen by `lead_s`, as the
+  screensaver's do.
+- **Which video:** the biggest one with a picture that covers a sixth of the
+  window or more. A muted preview in a corner is not it.
+- **What it costs:** 5 to 7 ms of the page's time for each read on the
+  laptop, 20 reads a second (`tools/panel_probe/videosync.json` on a real
+  YouTube video). Reading the pixels back is 3 ms of that. No frame of the
+  video was dropped, and the film kept time. The size of the small picture
+  hardly matters, but the canvas's `'low'` smoothing saves 1 to 2 ms over
+  `'medium'`. The Mini's number is `ms` under `videosync` in the TV app's
+  `status.json`. How often to read is `EVERY_S` in `homectl/videosync.py`,
+  so a slower pace needs no rebuild.
+- **Where the colours go** (`homectl/videosync.py`): with a light show
+  playing, through the show, which keeps the lamps, the bars and the bulb and
+  puts the video on the strip (`wallshow.screen_frame` with `theme_only`
+  False). With none, straight to the strip (`strip.SYNC`). A show he starts
+  mid-video takes the strip's stream with no stop packet (`strip.SYNC.let_go`):
+  a stop would end the show's stream too.
+- **When it does nothing:** the switch is off; the strip is off (a video
+  never turns it on); the TV is off or shows another input (asked over adb at
+  most every 30 seconds); or the film locks its picture. Netflix, HBO Max,
+  Disney+ and Apple TV use DRM, and a page reads their picture as black, so
+  the phone says "This app locks its picture" and the strip keeps its look. A
+  video from another site with no permission to be read says so too.
+- **The video stops or closes:** the frames stop, and the strip has its own
+  look back within two seconds.
+- **Read it:** `GET /videosync?room=bedroom` (the switch, what the TV app last
+  found, and the phone's line); `GET /tvos/api/strip/status` (the stream);
+  `videosync` in the TV app's `status.json` (its last state, the cost of a
+  read, frames sent); the TV app's log says when it starts and stops reading
+  and why a read failed.
+- **Checks:** `livingroom/test/videosync.test.mjs` (the script, on pretend
+  pictures), `tests/test_the_strip_follows_the_video.py` (the room), and
+  `tools/remote_real.py` (the real TV app reads a test film and the pretend
+  strip gets twelve different colours).
+- **Not built:** the living room. Its PC plays apps in Chrome, so the same
+  script needs a sender there (`livingroom/browser.mjs`, through Chrome's
+  DevTools link) and the strip is streamed from the PC (`lightsync.mjs`).
+  Also not the Ultra scroll feeds, which have web views of their own.
+
 ## Super themes: a bulb flashes when the screen does
 
 Chris, 2026-10-23: "design a few super themes for the living room that

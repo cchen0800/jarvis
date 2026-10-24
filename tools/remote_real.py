@@ -361,6 +361,32 @@ def main() -> int:
            "captions are there and off, and it is not full screen",
            f"captions {row.get('captions')}, full screen {row.get('fullscreen')}")
 
+        # --- video sync: the strip behind the TV copies the film
+        # (homectl/videosync.py). The TV app reads the film in its own page
+        # with tvos/videosync.js, and the pretend strip gets the frames.
+        from homectl import firetv, strip as strip_mod, videosync
+        was_tv = dict(devmode._TV)
+        devmode._TV.update(power=True, input=firetv.MINI_HW)    # the TV is on, and shows the Mini
+        videosync._seen.clear()
+        videosync.FILE = tmp / "videosync.json"
+        got = call("/videosync", {"room": "bedroom", "on": True})
+        ok(got.get("on") is True, "Video sync turns on from the phone", got)
+        ran = until(lambda: strip_mod.SYNC.status()["running"] and strip_mod.SYNC.status()["frames"] >= 20, 15)
+        ok(bool(ran), "the TV app reads the film and the strip streams it", strip_mod.SYNC.status())
+        cols = strip_mod.SYNC.last_frame.get("RGBIC TV Backlight") or []
+        ok(len(cols) == 12 and len(set(cols)) >= 4, "each piece of the strip wears its own part of the film",
+           [("%02x%02x%02x" % c) for c in cols])
+        ok(call("/videosync?room=bedroom").get("state") == "playing", "the phone hears that a film is copied")
+        try:
+            read = json.loads((tmp / "status.json").read_text()).get("videosync") or {}
+            print(f"      (a read costs the page {read.get('ms')} ms; {read.get('sent')} frames sent)")
+        except (OSError, ValueError):
+            pass
+        call("/videosync", {"room": "bedroom", "on": False})
+        ok(until(lambda: not strip_mod.SYNC.status()["running"], 5) is not None, "off gives the strip back at once")
+        devmode._TV.clear()
+        devmode._TV.update(was_tv)
+
         # --- a move is only a move (2026-10-04: Full screen on an HBO Max
         # title went back to HBO Max's Home, and the app closed a minute on).
         # The film is one click past the address the app opened on, so a move

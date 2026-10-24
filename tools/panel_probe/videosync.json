@@ -1,0 +1,12 @@
+[
+ {"until": "document.querySelector('#movie_player video') && document.querySelector('#movie_player video').readyState > 2 && !document.querySelector('#movie_player video').paused", "timeout": 30, "what": "the video plays"},
+ {"wait": 3},
+ {"js": "(() => { const v = document.querySelector('#movie_player video'), q = v.getVideoPlaybackQuality(); window.__base = {dropped: q.droppedVideoFrames, total: q.totalVideoFrames}; return {w: v.videoWidth, h: v.videoHeight, t: v.currentTime}; })()", "as": "before"},
+ {"wait": 10},
+ {"js": "(() => { const q = document.querySelector('#movie_player video').getVideoPlaybackQuality(); return {dropped: q.droppedVideoFrames - window.__base.dropped, frames: q.totalVideoFrames - window.__base.total}; })()", "as": "10 s with no reading"},
+ {"define": "tvos/videosync.js", "as": "videosync"},
+ {"js": "(() => { const v = document.querySelector('#movie_player video'), q = v.getVideoPlaybackQuality(); const cfg = {strips: [{name: 'RGBIC TV Backlight', points: [[1.02, 0.75], [1.02, 0.25], [0.875, -0.03], [0.625, -0.03], [0.375, -0.03], [0.125, -0.03], [-0.02, 0.25], [-0.02, 0.75], [0.125, 1.03], [0.375, 1.03], [0.625, 1.03], [0.875, 1.03]]}], lead_s: -0.4}; window.__vs = {times: [], states: {}, sent: 0, last: null, base: {dropped: q.droppedVideoFrames, total: q.totalVideoFrames}}; window.__vsTimer = setInterval(() => { const t = performance.now(), r = window.videosync(cfg), ms = performance.now() - t; window.__vs.times.push(ms); window.__vs.states[r.state] = (window.__vs.states[r.state] || 0) + 1; if (r.send) { window.__vs.sent++; window.__vs.last = r.strips; } if (r.why) window.__vs.why = r.why; }, 50); return {reading: true}; })()", "as": "start reading 20 a second"},
+ {"wait": 10},
+ {"js": "(() => { clearInterval(window.__vsTimer); const s = window.__vs, q = document.querySelector('#movie_player video').getVideoPlaybackQuality(), t = s.times.slice().sort((a, b) => a - b), at = f => Math.round(t[Math.min(t.length - 1, Math.floor(f * t.length))] * 100) / 100; return {calls: t.length, mean_ms: Math.round(t.reduce((a, b) => a + b, 0) / t.length * 100) / 100, p50_ms: at(.5), p95_ms: at(.95), max_ms: at(1), states: s.states, sent: s.sent, why: s.why, last: s.last, dropped: q.droppedVideoFrames - s.base.dropped, frames: q.totalVideoFrames - s.base.total}; })()", "as": "10 s reading 20 a second"},
+ {"shot": "videosync"}
+]

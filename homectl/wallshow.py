@@ -1889,10 +1889,13 @@ def _his_hand(name: str) -> None:
         config.update_state(last_manual_at=time.time())
 
 
-def screen_frame(room: str | None, strips) -> dict:
+def screen_frame(room: str | None, strips, theme_only: bool = True) -> dict:
     """The TV's own picture at the strip's pieces, while its screensaver
     shows a theme. It goes on the strip only while that theme's show plays
-    there: `take` False tells the page to stop sending."""
+    there: `take` False tells the page to stop sending. `theme_only` False:
+    any show takes it, his own too. That is a video the strip copies
+    (homectl/videosync.py): the show keeps the lamps, the strip wears the
+    video, and only one sender ever drives the strip."""
     if not isinstance(strips, dict) or not strips or len(strips) > 4:
         raise ValueError("send {strips: {name: colours}}")
     frames = {str(n): strip._colours(c) for n, c in strips.items()}
@@ -1903,7 +1906,7 @@ def screen_frame(room: str | None, strips) -> dict:
     with _lock:
         run = _runs.get(where)
     if (run is None or not run.thread.is_alive() or run.halt.is_set()
-            or not run.name.startswith(THEME_PREFIX)):
+            or (theme_only and not run.name.startswith(THEME_PREFIX))):
         return {"ok": True, "take": False}
     took = [name for name, cols in frames.items() if run.take_screen(name, cols)]
     return {"ok": True, "take": bool(took)}

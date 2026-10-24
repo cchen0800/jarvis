@@ -19,6 +19,8 @@ import WebKit
 // {"measure": name}, {"media": verb, "arg": {}}, {"shot": name},
 // {"click": [fx, fy]}, {"dblclick": [fx, fy]}, {"move": [fx, fy]}, {"key": "f"}
 // (also "left", "right", "up", "down", "enter"), and
+// {"define": "tvos/videosync.js", "as": "name"}: a script of the repo's as
+// a function on window, for the steps after it, and
 // {"wheel": [fx, fy, points, frames]}: real wheel events at a point, so many
 // points down the page, spread over so many frames (1 when left out). It is
 // the event the TV app's scroll sends (BrowserPanel+Wheel.swift). A wheel at
@@ -53,6 +55,20 @@ import WebKit
 // and 14. With the photo on, one group every 3 seconds each time, so the
 // photo cost every app the same, not YouTube alone.
 
+//
+// videosync.json reads a playing YouTube video 20 times a second with
+// tvos/videosync.js, the way the TV app does for the strip, and says what a
+// read cost and whether the video dropped a frame:
+//
+//   /tmp/panel_probe "https://www.youtube.com/watch?v=aqz-KE-bpKQ" tools/panel_probe/videosync.json /tmp/shots tvos/media.js
+//
+// Measured 2026-10-24 on the M5 laptop, a 720p video: 5 to 7 ms a read,
+// no frame dropped, and the film kept time. Reading the pixels back is 3 ms
+// of that, and the canvas's 'medium' smoothing adds 1 to 2 ms more. The
+// video's own frame count moves up and down with or without the reads, so
+// it says nothing either way. Keep the screen awake (caffeinate -u): with
+// the display idle, WebKit ran the page's timer about once a second and the
+// video dropped frames, read or not.
 //
 // screensaver.json watches the screensaver come up and go away
 // (tvos/standby.js) on its test page, which a small server must hand out:
@@ -266,6 +282,13 @@ let MEASURE = """
                 say(i, "until", ["ok": ok, "s": (Date().timeIntervalSince(t0) * 10).rounded() / 10, "what": (s["what"] as? String) ?? cond]); continue
             }
             if let src = s["js"] as? String { say(i, (s["as"] as? String) ?? "js", await js(src)); continue }
+            if let path = s["define"] as? String, let name = s["as"] as? String {
+                // A script of the repo's as a function on window, for the
+                // next steps to call (tvos/videosync.js in videosync.json).
+                let file = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+                say(i, "define " + name, file.isEmpty ? "no file at \(path)" : await js("(window[\(String(reflecting: name))] = (\n\(file)\n), true)"))
+                continue
+            }
             if s["measure"] != nil { say(i, (s["measure"] as? String) ?? "measure", await js(MEASURE)); continue }
             if let verb = s["media"] as? String {
                 let arg = (s["arg"] as? [String: Any]) ?? [:]

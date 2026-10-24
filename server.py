@@ -63,6 +63,7 @@ from homectl import remote_scenes
 from homectl import fx as fx_mod
 from homectl import island as island_mod, island_store, island_live, island_town, island_friends as island_friends_mod
 from homectl import fxlights, themelights, wallshow
+from homectl import videosync
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
                                                    # shortcut, phone panel) can
@@ -7664,6 +7665,9 @@ ROUTES = {
         "/tvos/api/headlines": lambda q, b: _tvos_headlines(),
         "/tvos/api/strip/layout": lambda q, b: strip_mod.page_layout(),
         "/tvos/api/strip/status": lambda q, b: strip_mod.SYNC.status(),
+        # The TV app asks this every few seconds while an app is open: read
+        # the video for the strip or not, and the script that reads it.
+        "/tvos/api/videosync/page": lambda q, b: videosync.page(),
         "/tvos/api/lights": lambda q, b: _tvos_lights(),
         "/tvos/api/looks": lambda q, b: _tvos_looks(),
         # The brain runs in its own process and has no panel cache; this is
@@ -7702,6 +7706,8 @@ ROUTES = {
         "/reactive": lambda q, b: audio.status(),
         "/lightshow": lambda q, b: lightshow.status(),
         "/wallshow": lambda q, b: _wallshow_status(q.get("room")),
+        # Video sync: the strip behind the TV copies the video (homectl/videosync.py).
+        "/videosync": lambda q, b: videosync.status(q.get("room")),
         "/echo":     lambda q, b: echo_mod.status(),
         "/glow":     lambda q, b: glow.status(),
         "/feeder":   lambda q, b: feeder.status(),
@@ -7800,6 +7806,7 @@ ROUTES = {
         "/wallshow": lambda q, b: _wallshow(b),
         "/wallshow/stop": lambda q, b: wallshow.stop(b.get("room")),
         "/wallshow/speed": lambda q, b: _wallshow_speed(b),
+        "/videosync": lambda q, b: videosync.set_on(b.get("room"), bool(b.get("on"))),
         "/lamps/themes/save": lambda q, b: lampthemes.save(b.get("label") or b.get("name") or ""),
         "/lamps/themes/apply": lambda q, b: lampthemes.apply(b.get("name") or ""),
         "/lamps/themes/delete": lambda q, b: lampthemes.delete(b.get("name") or ""),
@@ -7867,6 +7874,8 @@ ROUTES = {
         # the page goes quiet.
         "/tvos/api/strip/frame": lambda q, b: _strip_frame(b),
         "/tvos/api/strip/stop": lambda q, b: strip_mod.SYNC.stop(),
+        # What the TV app read off the video, 20 times a second while one plays.
+        "/tvos/api/videosync/frame": lambda q, b: videosync.frame(None, b),
         "/tvos/api/strip/show": lambda q, b: _lightsync_show(b),
         "/tvos/api/lights/set": lambda q, b: _tvos_light_set(b),
         "/tvos/api/looks/apply": lambda q, b: _tvos_look(b),
@@ -7990,7 +7999,8 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "homectl/1.0"
     timeout = SOCKET_IDLE_S
 
-    QUIET_PATHS = ("/tv/state", "/screen", "/dev/room", "/tvos/api/strip/frame", "/tvos/api/standby/strip", "/island/live", "/island/at", "/island/town")
+    QUIET_PATHS = ("/tv/state", "/screen", "/dev/room", "/tvos/api/strip/frame", "/tvos/api/standby/strip",
+                   "/tvos/api/videosync/frame", "/tvos/api/videosync/page", "/island/live", "/island/at", "/island/town")
 
     def log_message(self, fmt, *args):
         # The stage polls a couple of paths several times a second. Logging

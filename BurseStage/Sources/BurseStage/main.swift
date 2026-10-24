@@ -68,6 +68,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         w.makeKeyAndOrderFront(nil)
         window = w
         Shot.shared.start(w)
+        // The strip behind the TV copies a video that plays in the panel.
+        VideoSync.shared.start(w.panel)
 
         // Keep working while something covers the window.
         //

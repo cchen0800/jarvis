@@ -71,7 +71,7 @@ SLEEP_MINUTES = (0, 15, 30, 45, 60, 90, 120)
 FEATURES = ("volume", "volume_level", "ambient", "fullscreen", "standby", "lights", "looks",
             "tv_power", "tv_input", "sleep", "search", "lightsync", "ultra", "media",
             "themes", "picture", "links", "arrows", "feed", "feed_buttons", "feed_speed",
-            "games", "island")
+            "games", "island", "videosync")
 VOLUME_TOP = 100       # the slider's range: 0 to this
 # An app with `arrows` in apps.json moves its own highlight with the arrow
 # keys (HBO Max). It does so only once something on its page is selected,

@@ -3500,6 +3500,7 @@
     finally { loading[r.key] = false; s.lightsRead = true; }
     if (r === room && panel === 'lights' && !dragging) { paintLights(); paintLooks(); }
     loadShows(r);
+    loadVideoSync(r);
   }
   async function loadLooks(r = room) {
     const s = st[r.key];
@@ -4245,6 +4246,32 @@
     } catch (e) { say(e.message, true); }
     finally { tile.classList.remove('busy'); await loadShows(r); rereadSoon(stop ? 700 : 2500); }
   }
+
+  // ---------------------------------------------------------- video sync
+  // The strip behind the TV copies the video that plays on it
+  // (homectl/videosync.py). One switch for the room. The line under it
+  // shows only when a film cannot be copied: Netflix locks its picture.
+  async function loadVideoSync(r = room) {
+    const s = st[r.key];
+    if (!(s.status?.features || []).includes('videosync')) return;
+    try { s.videosync = await call('/videosync?room=' + encodeURIComponent(r.lights)); }
+    catch { s.videosync = null; }
+    if (r === room && panel === 'lights') paintVideoSync();
+  }
+  function paintVideoSync() {
+    const v = here().videosync, note = v?.on ? v.note : null;
+    $('#video-sync').checked = Boolean(v?.on);
+    if (note) setText($('#video-sync-note'), note);
+    appear($('#video-sync-note'), Boolean(note));
+  }
+  $('#video-sync').addEventListener('change', async e => {
+    const r = room, on = e.target.checked;
+    try {
+      st[r.key].videosync = await call('/videosync', {room: r.lights, on}, {timeout: 15000});
+      say(on ? 'Video sync on' : 'Video sync off');
+    } catch (err) { e.target.checked = !on; say(err.message, true); }
+    if (r === room) paintVideoSync();
+  });
 
   // ---------------------------------------------------------- the looks
   // The phone app's own tiles (web/index.html): a stripe in the look's
