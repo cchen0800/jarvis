@@ -14,6 +14,9 @@ tv everytime something moves". He picked three from moving previews
   lamp, over the TV and down the other.
 - Orbit (66): three moons circle a glass planet, one for each bulb height.
   A bulb glows in its moon's colour as the moon swings out to its side.
+- Clouds (69), from his own picture, 2026-10-24: three rows of pastel clouds
+  drift right, and each bulb wears the cloud passing its lamp. It glides
+  from cloud to cloud and never flashes (data/clouds.json).
 
 These flash on purpose, unlike the shows. His rule for a show (2026-10-11)
 is no flashing and no colour hops: "too corny". Here one bulb at a time
@@ -48,6 +51,7 @@ import json
 import math
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 from . import lampprog
 
@@ -213,7 +217,79 @@ def _orbit() -> dict[tuple[int, int], Bulb]:
     return out
 
 
-THEMES = {"64-bounce": _bounce, "65-laser-spin": _laser, "66-orbit": _orbit}
+# -- Clouds
+# Chris, 2026-10-24, from his own picture of pastel clouds: "make the clouds a
+# variety of similar colors but with enough contrast and similarity move
+# across the screen with the colors starting at the lamp and ending at the
+# other, utilize the govee strip as well". Three rows of clouds drift right,
+# each at its own pace. Each bulb height follows one row (the top bulb the
+# high clouds), and a bulb wears the cloud passing its lamp, so a colour
+# reaches the left lamp first, crosses the screen and the strip, and lands
+# on the right lamp. No flash: a bulb glides from cloud to cloud.
+CLOUDS = json.loads((Path(__file__).resolve().parent.parent / "data" / "clouds.json").read_text())
+
+
+def cloud_anchors(row: dict) -> list[tuple[float, tuple]]:
+    """Where in a row a lamp bulb's colour turns: each cloud's right edge
+    (its right lamp colour), its left edge (its left lamp colour), and the
+    middle of each gap of sky. A cloud drawn over the one to its right hides
+    that one's left part, so the bulb reaches the next cloud a seam past the
+    left edge of the one before. (place in the row, plain colour), the place
+    in screen heights from the row's start."""
+    width, clouds = row["speed"] * row["loop"], sorted(row["clouds"])
+    out = []
+    for i, (c, w, _, _, _, left, right) in enumerate(clouds):
+        nc, nw = clouds[(i + 1) % len(clouds)][:2]
+        nc += width if i == len(clouds) - 1 else 0
+        edge = min(c + w, nc - nw - CLOUDS["seam"])
+        out.append((edge, _mix(_rgb(left), _rgb(right), (edge - (c - w)) / (2 * w))))
+        out.append((c - w, _rgb(left)))
+        pc, pw = clouds[i - 1][0] - (width if i == 0 else 0), clouds[i - 1][1]
+        if (c - w) - (pc + pw) >= CLOUDS["gap"]:
+            out.append((((c - w) + (pc + pw)) / 2, _rgb(row["sky"])))
+    return [(place % width, colour) for place, colour in out]
+
+
+def cloud_round(row: dict, x: float) -> tuple[float, tuple]:
+    """A bulb that stands at x (screen heights from the screen's left edge)
+    and follows this row: (the second of a round on the hour's clock at
+    which its round starts, its keys). The row drifts right, so at second t
+    the bulb sees the row's place x - speed * t."""
+    speed, loop = row["speed"], row["loop"]
+    times = sorted((((x - place) / speed) % loop, colour) for place, colour in cloud_anchors(row))
+    start = times[0][0]
+    keys = [(round(t - start, 3), colour) for t, colour in times]
+    # Back to the first colour as the round ends, so the next start is not seen.
+    keys.append((loop - 0.4, keys[0][1]))
+    return start, tuple(keys)
+
+
+def _clouds() -> dict[tuple[int, int], Bulb]:
+    out, here, there = {}, -CLOUDS["out"], ASPECT + CLOUDS["out"]
+    for height, row in enumerate(CLOUDS["rows"]):
+        start, keys = cloud_round(row, here)
+        program = lampprog.compile_keys(keys, row["loop"])
+        # The right lamp sees what the left one saw, as long after as the
+        # row takes to drift from one lamp to the other.
+        out[(0, height)] = Bulb(program, start, keys)
+        out[(1, height)] = Bulb(program, (start + (there - here) / row["speed"]) % row["loop"], keys)
+    return out
+
+
+def cloud_passes() -> list[dict]:
+    """When each cloud's middle crosses the middle of the screen, in its
+    row's round, and where to look for it: near its top, where no cloud of
+    a lower row covers it. For the check that looks at the screen."""
+    out = []
+    for height, row in enumerate(CLOUDS["rows"]):
+        for c, w, tall, _, _, left, right in row["clouds"]:
+            out.append({"t": ((ASPECT / 2 - c) / row["speed"]) % row["loop"], "x": ASPECT / 2,
+                        "y": row["base"] - 0.75 * w * tall, "height": HEIGHTS[height], "period": row["loop"],
+                        "colour": "%02x%02x%02x" % _mix(_rgb(left), _rgb(right), 0.5)})
+    return out
+
+
+THEMES = {"64-bounce": _bounce, "65-laser-spin": _laser, "66-orbit": _orbit, "69-clouds": _clouds}
 _made: dict[str, dict] = {}
 
 
@@ -253,7 +329,7 @@ def colour(bulb: Bulb, now_ms: float) -> tuple[int, int, int]:
 def flashes() -> dict[str, list[dict]]:
     """Every moment a bulb is brightest, by theme, for the check that looks
     at the screen at those moments (tools/super_theme_check.mjs)."""
-    out = {"64-bounce": [], "65-laser-spin": laser_passes(), "66-orbit": moon_peaks()}
+    out = {"64-bounce": [], "65-laser-spin": laser_passes(), "66-orbit": moon_peaks(), "69-clouds": cloud_passes()}
     for h in bounce_hits():
         if h["side"]:
             out["64-bounce"].append({"t": h["t"], "side": h["side"], "height": HEIGHTS[_height(h["y"])],

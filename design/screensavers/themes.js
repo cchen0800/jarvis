@@ -682,5 +682,13 @@ window.THEMES = [
   "family": "super / moons",
   "pitch": "Three glowing moons circle a dark glass planet, and each lights the lamp bulb at its height as it swings out.",
   "lights": ["ffc46a", "ff9a8a", "d07aff", "8a9aff", "4ad8ff"]
+ },
+ {
+  "id": "69-clouds",
+  "name": "Clouds",
+  "group": "Super",
+  "family": "super / clouds",
+  "pitch": "Pastel clouds drift from one lamp, over the TV, to the other, and each lamp bulb wears the cloud passing it.",
+  "lights": ["5a88ea", "94e0f6", "ffc840", "ff9a8a", "c4b8ff"]
  }
 ];

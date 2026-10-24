@@ -1042,6 +1042,45 @@ How it works:
   late the TV shows a picture and how late a start reaches a bulb are each
   a few hundredths of a second, and were not measured.
 
+### Clouds: a colour starts at one lamp and ends at the other
+
+Chris, 2026-10-24, from his own picture of pastel clouds: "make the clouds a
+variety of similar colors but with enough contrast and similarity move
+across the screen with the colors starting at the lamp and ending at the
+other, utilize the govee strip as well". He saw it first as a moving
+preview (claude.ai/artifact/5yoCCA2PPpmycdQp5zQVQn).
+
+- **Three rows of clouds drift right** (Clouds, 69): high clouds in cool
+  pastels, middle ones warm (yellow to orange, pink to coral), low ones
+  lilac and blush. Each row has its own pace (0.032, 0.045 and 0.06 screen
+  heights a second) and comes round after 120, 90 and 72 s, each of which
+  divides an hour. The three never line up the same way for 6 minutes.
+- **Each bulb height follows one row.** The top bulb wears the high
+  clouds, the bottom bulb the low ones. A bulb wears the cloud passing its
+  lamp: the cloud's own colour on its right edge, then on its left edge,
+  and blue sky in a gap. It glides from cloud to cloud and never flashes.
+- **A lamp stands 0.35 screen heights beyond the screen's edge.** So the
+  left lamp takes a cloud's colour a few seconds before the cloud comes on
+  screen, and the right lamp after it leaves. The right lamp plays the left
+  lamp's round, late by the time the row takes to drift from one lamp to
+  the other (77, 55 and 41 s).
+- **The strip's top run looks a third of the way down** (`Frame.edgeTop`
+  in `design/screensavers/frame.js`), because the top of the picture is
+  plain sky. The clouds cross the top of the strip too. The sides and the
+  bottom wear the edge, as in every theme.
+- **One list of clouds:** `data/clouds.json`. `tools/glow_themes.py`
+  writes it into the shader (where the shader says `#CLOUDS`), and
+  `homectl/themebeats.py` reads it for the bulbs. The pace, the places and
+  the colours cannot disagree. The motion (a row moves `speed` times the
+  second of the hour) is written in both, and `node
+  tools/super_theme_check.mjs` looks at the screen as each cloud passes
+  the middle: the colour there must be the cloud's.
+- **Change a cloud:** edit `data/clouds.json`, run `python3
+  tools/glow_themes.py`, then the tests
+  (`tests/test_the_lamps_wear_the_clouds.py`) and the check. A row may
+  hold four clouds at most, and each bulb's round must stay within 12
+  steps: the tests say when it does not.
+
 ## The phone's Lights tab is one screen
 
 He called the tab "way too crowded" (2026-10-11) and picked layout A from

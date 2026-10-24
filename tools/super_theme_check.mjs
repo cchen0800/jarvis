@@ -15,6 +15,10 @@
 //   Orbit       the moon furthest out on the bulb's side, at its height
 //
 // and at a moment when the thing is somewhere else, where it must be dark.
+// Clouds has no flash: its bulbs wear the cloud passing their lamp
+// (data/clouds.json). For each cloud it looks at the middle of the screen
+// as the cloud's middle passes there, near the cloud's top, and wants the
+// cloud's colour there.
 //
 //   node tools/super_theme_check.mjs
 //
@@ -119,6 +123,17 @@ function where(id, f) {
 let failed = 0;
 for (const [id, list] of Object.entries(flashes)) {
   const bad = [];
+  if (id === '69-clouds') {
+    for (const f of list) {
+      const [got] = await look(id, f.t, [[f.x, f.y]]);
+      const off = got.error ? 999 : apart(got.mean, rgb(f.colour));
+      if (off > 30) bad.push(`${f.height} cloud at ${f.t.toFixed(2)}: ${got.error || got.mean.map(Math.round) + ' (hue off ' + Math.round(off) + '°, wanted ' + f.colour + ')'}`);
+    }
+    if (bad.length) failed++;
+    console.log((bad.length ? 'FAIL' : 'ok  ') + ' ' + id.padEnd(15) + `${list.length - bad.length} of ${list.length} clouds on the screen in their colour`);
+    for (const line of bad) console.log('       ' + line);
+    continue;
+  }
   for (const f of list) {
     const w = where(id, f);
     // Several places for one moment (an arc): the brightest is the thing.

@@ -84,7 +84,7 @@ for (const id of ids) {
     // The frozen picture, read square by square as frame.js reads it, in
     // the theme's own mode (Frame.edgeMode): the edge, the middle, or the
     // brightest place on the way in.
-    const mode = f.contentWindow.Frame.edgeMode || 'edge';
+    const mode = f.contentWindow.Frame.edgeMode || 'edge', edgeTop = f.contentWindow.Frame.edgeTop || 0;
     const W = canvas.width, H = canvas.height, B = mode === 'glow' ? 8 : Math.min(48, Math.max(8, Math.round(H * .08)));
     const c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
     const x2 = c2.getContext('2d'); x2.drawImage(canvas, 0, 0);
@@ -99,7 +99,7 @@ for (const id of ids) {
     };
     const want = STRIPS[0].points.map(([u, v]) => {
       if (mode === 'centre') return mean(.5, Math.min(.85, Math.max(.15, v))).map(Math.round);
-      if (mode !== 'glow') return mean(u, v).map(Math.round);
+      if (mode !== 'glow') return mean(u, v < 0 && edgeTop ? edgeTop : v).map(Math.round);
       const eu = Math.min(.97, Math.max(.03, u)), ev = Math.min(.96, Math.max(.04, v));
       let best = null, top = -1;
       for (let k = 0; k < 11; k++) { const c = mean(eu + (.5 - eu) * k * .07, ev + (.5 - ev) * k * .07), l = c[0] + c[1] + c[2]; if (l > top) { top = l; best = c; } }

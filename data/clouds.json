@@ -1,0 +1,34 @@
+{
+ "_about": [
+  "The Clouds theme (design/screensavers/69-clouds.html): three rows of pastel clouds drift right across the living room TV.",
+  "tools/glow_themes.py writes these rows into the theme's shader, and homectl/themebeats.py gives each lamp bulb the colours of the clouds that pass it. Change them here, run the tool, and run the tests.",
+  "A row: loop is how many seconds it takes to come round again (it must divide an hour), speed is screen heights a second, base is how far down the screen its clouds stand (1 is the bottom), blur softens their edges, haze mixes some sky into them, sky is a lamp bulb's colour in a gap between clouds.",
+  "A cloud: [where it sits in the row, half its width, how tall, its colour on the left, its colour on the right, a lamp bulb's colour for its left, a lamp bulb's colour for its right]. Places and widths are in screen heights.",
+  "out is how far beyond the screen's edge each lamp stands, seam is how far past a cloud's left edge a bulb takes to reach the cloud behind it, gap is the narrowest gap of sky a bulb shows."
+ ],
+ "out": 0.35,
+ "seam": 0.12,
+ "gap": 0.12,
+ "sky": ["5a88ea", "aea6f4"],
+ "rows": [
+  {"name": "high", "loop": 120, "speed": 0.032, "base": 0.74, "blur": 0.012, "haze": 0.06, "sky": "5a7aff",
+   "clouds": [
+    [0.55, 0.46, 1.05, "e6f4c4", "8ee0ff", "d8f070", "30c8ff"],
+    [1.85, 0.52, 0.95, "c0b4ff", "f8b0e0", "9070ff", "f070d0"],
+    [3.05, 0.42, 1.10, "b8d0ff", "9ef0e0", "6090ff", "30e8c0"]
+   ]},
+  {"name": "middle", "loop": 90, "speed": 0.045, "base": 0.98, "blur": 0.008, "haze": 0.0, "sky": "7a80ff",
+   "clouds": [
+    [0.62, 0.52, 1.00, "ffd030", "ff9a38", "ffc010", "ff7a18"],
+    [1.98, 0.50, 0.95, "ffa8c0", "ff9670", "ff6098", "ff5a38"],
+    [3.30, 0.50, 1.05, "ffbc60", "f8a0d8", "ffa030", "ff68c8"]
+   ]},
+  {"name": "low", "loop": 72, "speed": 0.060, "base": 1.30, "blur": 0.016, "haze": 0.0, "sky": "9a88ff",
+   "clouds": [
+    [0.52, 0.56, 1.00, "fcb8ec", "a8b8ff", "f080e0", "7080ff"],
+    [1.62, 0.52, 0.92, "c4b8ff", "ffb0d0", "a080ff", "ff80b0"],
+    [2.70, 0.56, 1.05, "aec4ff", "d8b0ff", "6a90ff", "b080ff"],
+    [3.76, 0.50, 0.95, "ffc4a8", "f4acf0", "ff9a70", "e080f0"]
+   ]}
+ ]
+}

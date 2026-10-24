@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the gradient and shape themes (51 to 68) from one template.
+"""Write the gradient and shape themes (51 to 69) from one template.
 
 Chris, 2026-10-15, after ten scenic picture themes: "delete all these, i want
 more either beautiful gradients or really cool almost Psychedelic animations
@@ -24,6 +24,16 @@ reaches their side: Bounce, Laser spin and Orbit (64 to 66, group "Super").
 Their page counts the living room PC's own clock, as the lamp bulbs do
 (homectl/themebeats.py), so the two keep time with no message between
 them. Two are wallpapers: Glass orbs and Glass bloom (67 and 68).
+
+Chris, 2026-10-24, from his own picture of pastel clouds: "make the clouds a
+variety of similar colors but with enough contrast and similarity move
+across the screen with the colors starting at the lamp and ending at the
+other, utilize the govee strip as well". Clouds (69) drifts three rows of
+clouds to the right on the same clock, and each lamp bulb wears the cloud
+passing its lamp. The rows and their colours are data/clouds.json, which
+this tool writes into the shader where it says #CLOUDS, and which
+homectl/themebeats.py reads for the bulbs. The strip's top run looks a
+third of the way down the picture (TOP below), so the clouds cross it too.
 
     python3 tools/glow_themes.py            write the pages
     python3 tools/glow_themes.py --entries  also print their themes.js rows
@@ -100,12 +110,15 @@ THEMES = [
     ("68-glass-bloom", "Glass bloom", "Glass bloom", "Shapes", "shape / glass",
      "Petals of coloured glass open and turn slowly, making new colours where they overlap.",
      ("Gloock", 400), "light", ["ffb84a", "ff8a5a", "ff6a9a", "b06aff", "5a8aff"], 1.0),
+    ("69-clouds", "Clouds", "Clouds", "Super", "super / clouds",
+     "Pastel clouds drift from one lamp, over the TV, to the other, and each lamp bulb wears the cloud passing it.",
+     ("Quicksand", 600), "dark", ["5a88ea", "94e0f6", "ffc840", "ff9a8a", "c4b8ff"], 1.0),
 ]
 
 # The super themes keep time with their lamps: the picture is drawn at the
 # second of the hour on this PC's clock, as homectl/themebeats.py starts the
 # lamp bulbs' rounds. ?at= still sets a moment, for a picture of one.
-HOUR = {"64-bounce", "65-laser-spin", "66-orbit"}
+HOUR = {"64-bounce", "65-laser-spin", "66-orbit", "69-clouds"}
 CLOCK = "Frame.loop(t => s.draw(t * {speed} + {offset} + at));"
 HOUR_CLOCK = ("// The lamps flash on this PC's clock (homectl/themebeats.py), so the picture counts it too.\n"
               "const hour = () => (Date.now() % 3600000) / 1000, fixed = new URLSearchParams(location.search).has('at');\n"
@@ -116,6 +129,12 @@ HOUR_CLOCK = ("// The lamps flash on this PC's clock (homectl/themebeats.py), so
 # the picture for most, the pill itself for Light pill, and the brightest
 # beam on the way in for Laser fan, whose edges are black.
 EDGE = {"55-light-pill": "centre", "59-laser-fan": "glow", "65-laser-spin": "glow", "68-glass-bloom": "centre"}
+# How far down the picture the strip's top run looks (Frame.edgeTop), for a
+# theme whose top edge is plain sky: Clouds, so its clouds cross the strip.
+TOP = {"69-clouds": 0.32}
+
+# Clouds: the rows and clouds of data/clouds.json, shared with the lamp bulbs.
+CLOUDS = json.loads((ROOT / "data" / "clouds.json").read_text())
 
 INK = {
     "dark": {"ink": "#1b1a24", "muted": "rgb(27 26 36 / .62)", "shadow": "0 1px 18px rgb(255 255 255 / .35)",
@@ -154,7 +173,7 @@ c.width = 960; c.height = 540;
 Frame.scene.append(c);
 Frame.fps = 30;
 Frame.edgeMode = '{edge}';
-const s = Frame.gl(c, {shader});
+{top}const s = Frame.gl(c, {shader});
 const at = Number(new URLSearchParams(location.search).get('at') || 0);
 {clock}
 
@@ -189,9 +208,28 @@ Frame.onData((data, changed) => {{
 """
 
 
+def _v3(code: str) -> str:
+    return "vec3(" + ",".join(f"{int(code[k:k + 2], 16) / 255:.3f}".rstrip("0").rstrip(".") or "0" for k in (0, 2, 4)) + ")"
+
+
+def cloud_glsl() -> str:
+    """The shader's part of data/clouds.json: row(), cl() and sky()."""
+    rows = "".join(f"if(r=={r}){{sp={row['speed']};W={row['speed'] * row['loop']:.4f};ba={row['base']};bl={row['blur']};hz={row['haze']};}}"
+                   for r, row in enumerate(CLOUDS["rows"]))
+    clouds = "\n".join(f"if(r=={r}&&k=={k}){{g=vec4({c},{w},{tall},{r * 7 + k + 1}.);a={_v3(a)};b={_v3(b)};return;}}"
+                       for r, row in enumerate(CLOUDS["rows"]) for k, (c, w, tall, a, b, *_) in enumerate(row["clouds"]))
+    assert all(len(row["clouds"]) <= 4 for row in CLOUDS["rows"]) and len(CLOUDS["rows"]) == 3
+    top, low = CLOUDS["sky"]
+    return (f"void row(int r,out float sp,out float W,out float ba,out float bl,out float hz){{{rows}}}\n"
+            f"void cl(int r,int k,out vec4 g,out vec3 a,out vec3 b){{g=vec4(0.);a=vec3(0.);b=a;\n{clouds}}}\n"
+            f"vec3 sky(vec2 p){{float k=ss(.02,.9,p.y+(.5-p.x/AS)*.22);return mix({_v3(top)},{_v3(low)},k);}}")
+
+
 def shader(name: str) -> str:
     row = SHADERS["shaders"][name]
     src = row["src"].replace("void main(){", "void scene(){", 1)
+    if "\n#CLOUDS\n" in src:
+        src = src.replace("\n#CLOUDS\n", "\n" + cloud_glsl() + "\n", 1)
     assert "void scene(){" in src, name
     body = SHADERS["common"] + src + "\nvoid main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;scene();}\n"
     assert "`" not in body
@@ -211,6 +249,7 @@ def write() -> list[Path]:
         page = PAGE.format(id=tid, name=name, pitch=pitch, font=font, font_q=font.replace(" ", "+"),
                            weight=weight, shader=shader(sh), clock=clock,
                            edge=EDGE.get(tid, "edge"),
+                           top=f"Frame.edgeTop = {TOP[tid]};\n" if tid in TOP else "",
                            **INK[ink])
         assert LONG_DASH not in page, tid
         path = OUT / f"{tid}.html"

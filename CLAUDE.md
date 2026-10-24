@@ -269,6 +269,13 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   (`homectl/themebeats.py`, `design/LAMPS.md`, "Super themes"). The
   numbers live in the shader and in themebeats: change both, then run
   `node tools/super_theme_check.mjs`. A show still never flashes.
+- **Clouds (69) moves a colour from one lamp to the other, because he
+  asked.** 2026-10-24, from his own picture: "the colors starting at the
+  lamp and ending at the other, utilize the govee strip as well". Three
+  rows of clouds drift right, each bulb height wears one row as it passes
+  its lamp, and the right lamp plays the left lamp's round late. No flash.
+  The rows live in `data/clouds.json` only: the shader and the bulbs both
+  read them (`design/LAMPS.md`, "Clouds").
 - **Four shows go their own way, because he asked for each one.**
   2026-10-13: "a lava lamp version where colors go up and maybe alternate
   on both lights", and later that day "i want to make stunning shows",

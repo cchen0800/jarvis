@@ -89,7 +89,8 @@
   after each frame the shader is drawn once more, into a small square at the
   edge nearest each piece only, off the screen. Its average goes back as
   {edge: {name: "rrggbb..."}}. {edge: null} stops it. Frame.edgeMode =
-  'centre' or 'glow' changes where a piece looks (see edge() below).
+  'centre' or 'glow' changes where a piece looks (see edge() below), and
+  Frame.edgeTop = 0.32 sends the top run that far down the picture.
   Opened on its own (not on a TV) the frame turns the sample headlines over
   every 15 seconds, so the news animation can be watched (a shot at
   ?still=16 or 17 catches it). ?quiet stops that.
@@ -377,6 +378,9 @@
     //             with one shape on black (Light pill) lends the shape
     //   'glow'    the brightest place on the way in from the edge: beams of
     //             light on black (Laser fan) light the wall in their colour
+    // With Frame.edgeTop set, a piece above the picture looks that far down
+    // it instead (a share of its height): Clouds' top edge is plain sky, and
+    // its clouds cross the strip there.
     function target(W, H, w, h) {
       const tex = g.createTexture();
       g.bindTexture(g.TEXTURE_2D, tex);
@@ -391,7 +395,7 @@
     }
     const GLOW_STEPS = 11;   // places looked at on the way in from the edge
     function places(want, mode, W, H, B) {
-      const out = [];
+      const out = [], top = window.Frame?.edgeTop || 0;
       const box = (u, v) => [Math.max(0, Math.min(W - B, Math.round(u * W - B / 2))), Math.max(0, Math.min(H - B, Math.round((1 - v) * H - B / 2)))];
       for (const s of want) for (const [u, v] of s.points) {
         if (mode === 'centre') out.push([box(.5, Math.min(.85, Math.max(.15, v)))]);
@@ -399,7 +403,7 @@
           const eu = Math.min(.97, Math.max(.03, u)), ev = Math.min(.96, Math.max(.04, v)), row = [];
           for (let k = 0; k < GLOW_STEPS; k++) { const f = k * .07; row.push(box(eu + (.5 - eu) * f, ev + (.5 - ev) * f)); }
           out.push(row);
-        } else out.push([box(u, v)]);
+        } else out.push([box(u, v < 0 && top ? top : v)]);
       }
       return out;
     }
