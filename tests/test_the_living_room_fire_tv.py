@@ -120,6 +120,8 @@ class Base(unittest.TestCase):
         self.packets = []
         for p in (patch.object(livingtv, "wake_packet", lambda: self.packets.append(1) or self.tv.woken()),
                   patch.object(livingtv, "_learn_mac", lambda: None),
+                  # Nor may a test knock on the real TV's door.
+                  patch.object(livingtv, "_on_network", lambda timeout=1.0: not self.tv.silent),
                   patch.object(livingtv, "_faked", lambda: False),
                   patch.object(livingtv, "_run", lambda *a, **k: self.tv.run(*a, **k)),
                   patch.object(livingtv, "STORE", Path(self.dir.name) / "firetv.json"),

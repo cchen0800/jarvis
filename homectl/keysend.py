@@ -8,7 +8,9 @@ power-on, only its key channel. A key is then 14 bytes on a socket through
 an adb forward, and it lands in milliseconds.
 
 - Only server.py turns this on (`enable()`), so each TV runs one copy at
-  most. Every other process keeps the old way.
+  most. Every other process keeps the old way. It names the TVs that get
+  it (TV_FAST_KEYS in .env, "bedroom,living"): none until a TV has had its
+  trial, because the program stays running on a TV that is short of memory.
 - A fault never loses a key. `send()` answers False, and the caller sends
   the key the old way. Every caller already reads the TV back after a key.
 - The program on the TV ends by itself when its socket closes: a restart
@@ -53,15 +55,17 @@ KEYCODES = {
     "KEYCODE_TV_INPUT": 178, "KEYCODE_SLEEP": 223, "KEYCODE_WAKEUP": 224,
 }
 
-_state = {"enabled": False}
+_state: dict = {"enabled": False, "rooms": None}
 
 
-def enable() -> None:
-    _state["enabled"] = True
+def enable(rooms=None) -> None:
+    """Turn it on in this process, for the TVs named (None: every TV)."""
+    _state.update(enabled=True, rooms=None if rooms is None else frozenset(rooms))
 
 
-def enabled() -> bool:
-    return _state["enabled"]
+def enabled(label: str | None = None) -> bool:
+    rooms = _state["rooms"]
+    return _state["enabled"] and (label is None or rooms is None or label in rooms)
 
 
 def keycode(name: str) -> int | None:
@@ -108,7 +112,7 @@ class Sender:
     def send(self, names) -> bool:
         """True when every key went to the program on the TV. False means
         nothing was sent this way: send the keys the old way."""
-        if not enabled():
+        if not enabled(self.label):
             return False
         codes = [keycode(n) for n in names]
         if not codes or any(c is None for c in codes):
@@ -127,7 +131,7 @@ class Sender:
     def warm(self) -> None:
         """Start the program in the background, so the next key does not
         wait for it. Free when it already runs or a start failed lately."""
-        if not enabled() or self._recently_failed():
+        if not enabled(self.label) or self._recently_failed():
             return
         if self._sock is not None and self._proc is not None and self._proc.poll() is None:
             return

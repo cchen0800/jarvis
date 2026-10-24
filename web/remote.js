@@ -732,27 +732,84 @@
     for (const ms of after.length ? after : [250, 1200]) setTimeout(() => { if (r === room && !document.hidden) poll(r); }, ms);
   }
   // The TV itself: its power and its input (and the bedroom's lock). The
-  // bedroom's is the Fire TV (/tv), which is slow. The living room's is the
-  // LG (/living-tv), which does not answer at all while it is off. So each
-  // is asked only every half minute and after a press.
+  // Mini keeps a live picture of each TV (homectl/tvwatch.py) and answers
+  // one held request the moment it changes, so a TV turned on with its own
+  // remote, or from the other phone, shows here within about two seconds.
+  // Until 2026-10-23 the phone asked every half minute (Chris: "the remote
+  // should reflect the state of the TV as much as possible").
   const TV_PATH = {bedroom: '/tv', living: '/living-tv'};
-  // The Fire TV says `awake`, the LG says `on`.
+  const WATCH_PATH = {bedroom: '/tv/watch', living: '/living-tv/watch'};
+  // The bedroom's Fire TV says `awake`, the living room's says `on`.
   const tvIsOn = (tv, r = room) => Boolean(tv && (r.key === 'bedroom' ? tv.awake : tv.on === true));
-  async function readTv(r = room) {
+  // The input on screen, in the names the input buttons carry.
+  const tvInput = (tv, r = room) => (tvIsOn(tv, r) && tv.input) || '';
+  const BEDROOM_INPUTS = {mini: 'Mac Mini', hdmi1: 'HDMI 1', hdmi3: 'HDMI 3'};
+  function inputName(id, r = room) {
+    if (r.key === 'bedroom') return BEDROOM_INPUTS[id] || id;
+    const i = (st[r.key].tv?.inputs || []).find(x => x.id === id);
+    return i ? i.name || i.label || id : id;
+  }
+  // What is on its way to the TV: this phone's own press, or one the Mini
+  // says is running (the other phone's, or Jarvis's own).
+  function tvGoing(s = here()) {
+    if (s.pending) return {what: s.pending.on ? 'on' : 'off'};
+    if (s.pendingInput) return {what: 'input', to: s.pendingInput.to};
+    const b = s.tv && s.tv.busy;
+    return b && Date.now() / 1000 - b.since < 90 ? b : null;
+  }
+  // A press is over when the TV agrees, gives up, or the clock runs out.
+  function settleTv(r) {
+    const s = st[r.key], tv = s.tv || {}, busy = Boolean(tv.busy);
+    if (s.pending && (Date.now() > s.pending.until || (!busy && tvIsOn(tv, r) === s.pending.on)
+      || (s.pending.on && !busy && tv.wake === 'failed'))) s.pending = null;
+    if (s.pendingInput && (Date.now() > s.pendingInput.until
+      || (!busy && tvInput(tv, r) === s.pendingInput.to))) s.pendingInput = null;
+  }
+  function takeTv(r, tv) {
+    if (!tv) return;
     const s = st[r.key];
-    try {
-      if (r.key === 'bedroom') {
-        const [tv, lock] = await Promise.all([call('/tv', {action: 'status'}, {timeout: 20000}),
-          call('/tv/lock').catch(() => s.lock)]);
-        s.tv = tv; s.lock = lock;
-      } else s.tv = await call('/living-tv', undefined, {timeout: 20000});
-      // A wake the room has given up on is over, whatever the clock says.
-      if (s.pending && (Date.now() > s.pending.until || tvIsOn(s.tv, r) === s.pending.on
-        || (s.pending.on && s.tv.wake === 'failed'))) s.pending = null;
-    } catch (e) { s.tv = {reachable: false, error: e.message}; s.pending = null; }
+    if (r.key === 'bedroom' && tv.lock) s.lock = tv.lock;
+    s.tv = tv;
+    settleTv(r);
     if (room !== r) return;
     paintStatus();
     if (panel === 'settings') paintSettings();
+  }
+  // The picture the Mini holds now: no wait, and nothing asked of the TV.
+  async function readTv(r = room) {
+    const s = st[r.key];
+    try { takeTv(r, (await call(WATCH_PATH[r.key] + '?wait=0', undefined, {timeout: 15000})).tv); }
+    catch (e) {
+      s.tv = {reachable: false, error: e.message}; s.pending = null; s.pendingInput = null;
+      if (room === r) { paintStatus(); if (panel === 'settings') paintSettings(); }
+    }
+    watchTv();
+  }
+  // One request held open for the room on screen. The Mini answers it when
+  // the TV's picture changes, or after 25 seconds with nothing new.
+  const tvWatch = {gen: 0, key: ''};
+  async function watchTv() {
+    const r = room;
+    if (tvWatch.key === r.key || document.hidden) return;
+    const gen = ++tvWatch.gen;
+    tvWatch.key = r.key;
+    let after = null, misses = 0;
+    try {
+      while (gen === tvWatch.gen && r === room && !document.hidden) {
+        try {
+          const q = after == null ? '?wait=0' : '?wait=25&after=' + after;
+          const out = await call(WATCH_PATH[r.key] + q, undefined, {timeout: 30000});
+          if (gen !== tvWatch.gen) return;
+          misses = 0;
+          after = out.version;
+          takeTv(r, out.tv);
+        } catch {
+          if (gen !== tvWatch.gen) return;
+          misses++;
+          await new Promise(done => setTimeout(done, Math.min(10000, 1000 * misses)));
+        }
+      }
+    } finally { if (gen === tvWatch.gen) tvWatch.key = ''; }
   }
 
   // ------------------------------------------------------------ the faces
@@ -761,9 +818,15 @@
   // keeps only the buttons that work there (Chris, 2026-10-02: "a custom
   // remote page for each app so it is tailored and not cluttered").
   function tvOff() {
-    const s = here(), tv = s.tv;
-    if (s.pending) return !s.pending.on;
-    if (room.key === 'bedroom') return Boolean(tv && tv.reachable !== false && tv.awake === false);
+    const s = here(), tv = s.tv, going = tvGoing(s);
+    // An Off shows Off at the press. A wake keeps the Off face, with
+    // "Waking…" on its button, until the TV says it is on: the faces of a
+    // lit TV on a dark one were the remote saying something untrue.
+    if (going && going.what !== 'input') return true;
+    // A bedroom TV off the Wi-Fi is asleep: Turn on wakes it with a wake
+    // packet (homectl/firetv.py).
+    if (room.key === 'bedroom') return Boolean(tv && ((tv.reachable !== false && tv.awake === false)
+      || (tv.reachable === false && tv.can_wake)));
     // The LG is silent while it is off, and just as silent when it is
     // unplugged or off the Wi-Fi. Its own word, or our own Off, is "off".
     // A silence with no reason counts only while nothing is open on the P3,
@@ -3123,12 +3186,12 @@
   const noP3 = () => room.key === 'living' && !here().status?.connected;
   function paintOff() {
     const s = here(), living = room.key === 'living', lost = noP3();
-    const waking = !lost && Boolean(s.pending?.on);
+    const waking = !lost && tvGoing(s)?.what === 'on';
     $('#turn-on-text').textContent = lost ? 'Try again' : waking ? 'Waking…' : 'Turn on';
     $('#turn-on').classList.toggle('waking', waking);
     $('#off-note').textContent = lost ? (s.err || s.status?.why || 'The living room P3 is not answering. Start Jarvis on its desktop.')
-      : living ? (s.tv?.wake === 'failed' ? 'The TV did not turn on. Try its own remote once.' : '')
-      : s.tv?.reachable === false ? 'The TV is not answering. It may be unplugged.' : '';
+      : waking ? '' : s.tv?.wake === 'failed' ? 'The TV did not turn on. Try its own remote once.'
+      : !living && s.tv?.reachable === false && !s.tv?.can_wake ? 'The TV is not answering. It may be unplugged.' : '';
     const ids = lost ? [] : (recentIds().length ? recentIds() : FIRST_APPS.slice(0, 4)).slice(0, 6);
     const resume = s.status?.resume || {};
     const key = JSON.stringify([room.key, ids, resume]);
@@ -5090,26 +5153,28 @@
   // Fire TV). The living room's go to its LG (/living-tv), which this
   // machine has to be introduced to once: Connect makes the TV ask to allow Jarvis.
   const tvSheet = $('#tv-sheet');
-  let pairing = false, inputsKey = '', switching = '';
+  let pairing = false, inputsKey = '';
   function paintTvSheet() {
-    const s = here(), tv = s.tv, living = room.key === 'living';
-    const awake = s.pending ? s.pending.on : tvIsOn(tv);
+    const s = here(), tv = s.tv, living = room.key === 'living', going = tvGoing(s);
+    const awake = going && going.what !== 'input' ? going.what === 'on' : tvIsOn(tv);
     const unpaired = living && Boolean(tv) && tv.paired === false;
     $('#tv-sheet-title').textContent = room.name + ' TV';
     $('#tv-power').hidden = unpaired;
     $('#tv-pair').hidden = !unpaired;
     $('#tv-pair-text').textContent = pairing ? 'Waiting…' : 'Connect';
     $('#tv-pair-note').textContent = pairing ? 'Press OK on the TV' : 'Press OK on the TV when it asks';
-    $('#tv-power-text').textContent = s.pending ? (s.pending.on ? 'Waking the TV…' : 'Turning the TV off…')
-      : awake ? 'Turn the TV off' : 'Turn the TV on';
+    $('#tv-power-text').textContent = going?.what === 'on' ? 'Waking the TV…'
+      : going?.what === 'off' ? 'Turning the TV off…' : awake ? 'Turn the TV off' : 'Turn the TV on';
     // On the Mini (or the Jarvis PC) the input row already says so.
     const away = living ? Boolean(awake && tv && tv.pc_input && tv.input !== tv.pc_input)
       : Boolean(awake && tv && tv.showing && !/mac mini/i.test(tv.showing));
     $('#tv-power-note').textContent = !tv ? 'Asking the TV…'
-      : living && !awake && tv.wake === 'failed' ? 'It did not turn on'
-      : tv.reachable === false && tv.on !== false ? 'The TV is not answering'
-      : away ? 'Showing ' + (living && !tv.input ? 'one of its own apps' : tv.showing) : '';
+      : going?.what === 'input' ? 'Switching to ' + inputName(going.to) + '…'
+      : !awake && !going && tv.wake === 'failed' ? 'It did not turn on'
+      : tv.reachable === false && tv.on !== false && !(tv.can_wake && !living) ? 'The TV is not answering'
+      : away ? 'Showing ' + (tv.input ? inputName(tv.input) : living ? 'one of its own apps' : tv.showing) : '';
     $('#tv-power').classList.toggle('on', awake);
+    $('#tv-power').classList.toggle('waking', going?.what === 'on' || going?.what === 'off');
     // The bedroom's three inputs are fixed. The living room's are the ones
     // the LG says it has, under the names the room gives them.
     const list = living && tv && Array.isArray(tv.inputs) ? tv.inputs : [];
@@ -5126,17 +5191,16 @@
         for (const b of [...box.querySelectorAll('button')]) b.remove();
         for (const i of shownInputs) box.append(el('button', {type: 'button', 'data-tv-input': i.id, 'data-name': i.name || i.label || i.id, 'aria-pressed': 'false'}, i.name || i.label || i.id));
       }
-      for (const b of box.querySelectorAll('[data-tv-input]')) {
-        b.setAttribute('aria-pressed', String(awake && b.dataset.tvInput === tv.input));
-        b.classList.toggle('busy', b.dataset.tvInput === switching);
-      }
-      glideSeg(box, true);
-    } else {
-      const showingInput = String(tv?.showing || '');
-      const m = showingInput.match(/hdmi (\d)/i);
-      const input = /mac mini/i.test(showingInput) ? 'mini' : m ? 'hdmi' + m[1] : '';
-      for (const b of $$('[data-input]')) b.setAttribute('aria-pressed', String(awake && b.dataset.input === input));
     }
+    // The input pressed lights at the press and pulses until the TV shows
+    // it; a change that fails puts the light back where the TV is.
+    const lit = going?.what === 'input' ? going.to : tvInput(tv);
+    for (const b of living ? $$('#living-inputs [data-tv-input]') : $$('[data-input]')) {
+      const id = living ? b.dataset.tvInput : b.dataset.input;
+      b.setAttribute('aria-pressed', String(Boolean(awake) && id === lit));
+      b.classList.toggle('busy', going?.what === 'input' && id === going.to);
+    }
+    if (living) glideSeg($('#living-inputs'), true);
     $('#tv-sleep-row').hidden = living ? (!tv || tv.paired !== true) : Boolean(s.status) && !features().has('sleep');
     $('#tv-bright-row').hidden = living && (!tv || tv.paired !== true);
     paintSleep();
@@ -5180,22 +5244,22 @@
     tvBright.want = v;
     sendBright();
   });
-  // On wakes the bedroom panel and turns it to the Mini, which takes about
-  // 20 seconds. The living room's LG takes 5 to 20 from its wake packet.
+  // On wakes the panel and turns it to the Mini (or the Jarvis PC). A TV
+  // asleep off the Wi-Fi gets wake packets first, which can take half a
+  // minute. The button says so until the TV does: the live picture
+  // (watchTv) tells this phone, and the other one, the moment it lands.
   async function tvPower(on) {
     const r = room, s = st[r.key];
     if (s.pending?.on === on) return;
-    s.pending = {on, until: Date.now() + (on ? 30000 : 10000)};
+    s.pending = {on, until: Date.now() + (on ? 50000 : 12000)};
+    s.pendingInput = null;
     paintStatus();
     try {
       const out = await call(TV_PATH[r.key], {action: on ? 'on' : 'off'}, {timeout: 30000});
       if (out.ok === false) throw new Error(failed(out, 'The TV did not take that.'));
-      say(!on ? 'Turning the TV off' : r.key === 'living' ? 'Waking the TV' : 'Waking the TV and turning it to the Mac Mini');
-      if (r.key === 'living' && !on) s.tv = out;
-      const looks = out.landing ? [3000, 8000, 15000, 23000] : [2000, 6000];
-      // The LG may take the whole half minute; one more look after it.
-      if (r.key === 'living' && on) looks.push(31500);
-      for (const ms of looks) setTimeout(() => readTv(r), ms);
+      if (r.key === 'living' && !on) takeTv(r, out);
+      // In case the held request is not running: one read after it lands.
+      setTimeout(() => readTv(r), on ? 5000 : 800);
     } catch (e) { s.pending = null; paintStatus(); say(e.message, true); readTv(r); }
   }
   $('#tv-power').addEventListener('click', () => {
@@ -5215,34 +5279,31 @@
     pairing = false; paintStatus();
     if (tvSheet.open) paintTvSheet();
   });
-  // The living room TV changes input through its own on-screen list, which
-  // takes 15 to 40 seconds. The pressed button dims until the TV answers,
-  // and the lit button stays the input the TV last said it shows.
-  $('#living-inputs').addEventListener('click', async e => {
-    const b = e.target.closest('[data-tv-input]');
-    if (!b || switching) return;
-    switching = b.dataset.tvInput;
-    paintTvSheet();
-    say('Turning the TV to ' + b.dataset.name);
-    try {
-      const out = await call('/living-tv', {action: 'input', value: b.dataset.tvInput}, {timeout: 60000});
-      if (out.ok === false) throw new Error(failed(out, 'The TV did not switch.'));
-      // The answer is the TV read again after the switch.
-      st.living.tv = out;
-      say('TV on ' + b.dataset.name);
-    } catch (err) { say(err.message, true); readTv(ROOMS.living); }
-    switching = '';
+  // An input press lights its button at once. The bedroom TV changes in
+  // about a second (its own switch service); the living room's in 1 to 17,
+  // the time its own remote takes too. The button pulses until the TV shows
+  // the input, and goes back to the TV's own input if the change fails.
+  async function tvInputPress(to) {
+    const r = room, s = st[r.key], living = r.key === 'living';
+    if (s.pendingInput || s.pending) return;
+    if (tvInput(s.tv, r) === to) return;
+    s.pendingInput = {to, until: Date.now() + (living ? 60000 : 20000)};
+    haptic();
     paintStatus();
-    if (tvSheet.open) paintTvSheet();
-  });
-  for (const b of $$('[data-input]')) b.addEventListener('click', async () => {
     try {
-      const out = await call('/tv', {action: 'input', value: b.dataset.input}, {timeout: 30000});
+      const out = await call(TV_PATH[r.key], {action: 'input', value: to}, {timeout: living ? 60000 : 30000});
       if (out.ok === false) throw new Error(failed(out, 'The TV did not switch.'));
-      say('Turning the TV to ' + b.textContent);
-      setTimeout(readTv, 2500);
-    } catch (e) { say(e.message, true); }
+      // The living room answers with the TV read after the change.
+      if (living && 'on' in out) takeTv(r, {...(s.tv || {}), ...out, busy: null});
+      else await readTv(r);
+    } catch (e) { s.pendingInput = null; say(e.message, true); readTv(r); }
+    if (room === r) paintStatus();
+  }
+  $('#living-inputs').addEventListener('click', e => {
+    const b = e.target.closest('[data-tv-input]');
+    if (b) tvInputPress(b.dataset.tvInput);
   });
+  for (const b of $$('[data-input]')) b.addEventListener('click', () => tvInputPress(b.dataset.input));
   // The sleep timer: the app closes and the TV turns off when it runs out.
   // The room keeps only the end time, so the lit button is the shortest one
   // that still covers the minutes left.
@@ -5719,7 +5780,8 @@
   loadWalls();
   wifiOpen();
   setInterval(() => { if (!document.hidden) poll(); }, 3000);
-  setInterval(() => { if (!document.hidden) readTv(); }, 30000);
+  // The held request restarts itself if it died (a dropped connection).
+  setInterval(() => { if (!document.hidden) watchTv(); }, 5000);
   setInterval(() => { if (!document.hidden && panel === 'lights') loadLights(); }, 30000);
   setInterval(() => { if (!document.hidden) paintWall(); }, 15000);
   setInterval(() => { if (!document.hidden) loadWalls(); }, 10 * 60 * 1000);

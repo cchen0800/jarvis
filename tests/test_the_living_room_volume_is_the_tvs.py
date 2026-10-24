@@ -61,6 +61,7 @@ class TvBase(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         for p in (patch.object(livingtv, "_faked", lambda: False),
+                  patch.object(livingtv, "_on_network", lambda timeout=1.0: not self.tv.silent),
                   patch.object(livingtv, "_run", lambda *a, **k: self.tv.run(*a, **k)),
                   patch.object(livingtv, "STORE", Path(self.dir.name) / "firetv.json")):
             p.start()

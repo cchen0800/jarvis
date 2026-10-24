@@ -50,7 +50,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      tvlock, wallpapers, ytsearch,
                      maps, projects, spotify, stage, standby, suggest, tvqueue,
                      voice_intents, voices, weather)
-from homectl import airmusic, keysend
+from homectl import airmusic, keysend, tvwatch
 from homectl import tvos as tvos_mod
 from homectl import activity as activity_mod
 from homectl import strip as strip_mod
@@ -212,6 +212,7 @@ GUEST_PATHS = frozenset({
 TV_PATHS = frozenset({
     "/tv",              # POST: on, off, input, app, volume, mute, home, status
     "/tv/state",        # the long poll the buttons need to stay honest
+    "/tv/watch",        # the TV's own power and input, as they change
 })
 
 
@@ -232,6 +233,7 @@ REMOTE_PATHS = frozenset({
     "/living-room/api/wake", "/living-room/api/lights/set",
     "/living-room/api/looks/apply",
     "/living-tv",             # the living room TV: power, input, sleep
+    "/living-tv/watch",       # and its power and input as they change
     "/presets",               # the living room's looks, in full
     "/presets/capture", "/presets/save", "/presets/delete",
     "/remote/scenes", "/remote/scenes/save",
@@ -1026,15 +1028,22 @@ def _tv_action(b: dict) -> dict:
         return tvlock.refuse(act)
     if act in ("on", "input", "app", "page", "fire_home"):
         _tv_acted()
+    watch = TVWATCH["bedroom"]
     if act == "on":
-        # Waking a dark panel and walking the input picker is ~20 s of
-        # hardware time that no caller can shorten. The voice lane has always
+        # Waking a dark panel and landing HDMI 2 takes seconds of hardware
+        # time that no caller can shorten. The voice lane has always
         # answered first and let it land; the phone panel and the tv tool now
         # do the same, so a button press feels instant instead of hanging.
         # Pass wait=true when the answer actually depends on where it landed.
+        # Every phone sees "Waking" at once (homectl/tvwatch.py).
         if b.get("wait"):
-            return firetv.on()
-        threading.Thread(target=firetv.on, daemon=True).start()
+            with watch.acting("on"):
+                return _bedroom_wake()
+
+        def wake() -> None:
+            with watch.acting("on"):
+                _bedroom_wake()
+        threading.Thread(target=wake, daemon=True).start()
         return {"ok": True, "tv": "on", "landing": True,
                 "note": "waking and switching to the Mini in the background"}
     if act == "off":
@@ -1042,7 +1051,8 @@ def _tv_action(b: dict) -> dict:
         # so the bedroom's sleep timer is cancelled here too.
         if "remote" in _TVOS:
             _TVOS["remote"]._sleep(0)
-        return firetv.power(False)
+        with watch.acting("off"):
+            return firetv.power(False)
     if act == "fire_home":
         return firetv.home()
     if act in ("volume_up", "volume_down", "mute"):
@@ -1050,7 +1060,9 @@ def _tv_action(b: dict) -> dict:
     if act == "input":
         # The app's own input buttons. A finger on one of them is the whole
         # permission: this is the door Chris keeps when the rest are shut.
-        return firetv.switch_input(b.get("value", "mini"), asked=True)
+        value = str(b.get("value", "mini"))
+        with watch.acting("input", value):
+            return firetv.switch_input(value, asked=True)
     if act == "app":
         return firetv.launch(b.get("value", ""))
     if act == "page":
@@ -1766,15 +1778,23 @@ def _living_tv_action(b: dict | None = None) -> dict:
         if not livingtv.paired():
             return _living_tv_state(livingtv.on())
         _living_sleep(0)
+        watch = TVWATCH["living"]
         if b.get("wait"):
-            return _living_tv_state(livingtv.on())
+            with watch.acting("on"):
+                return _living_tv_state(livingtv.on())
         # A TV takes a few seconds from the wake key to its picture.
-        # The press is answered now and the phone reads the TV again.
-        threading.Thread(target=livingtv.on, daemon=True).start()
+        # The press is answered now, and every phone sees it land
+        # (homectl/tvwatch.py).
+
+        def wake() -> None:
+            with watch.acting("on"):
+                livingtv.on()
+        threading.Thread(target=wake, daemon=True).start()
         return {"ok": True, "tv": "on", "landing": True}
     if action == "off":
         _living_sleep(0)
-        got = livingtv.off()
+        with TVWATCH["living"].acting("off"):
+            got = livingtv.off()
         if got.get("ok"):
             # What is playing on the P3 would play on into a dark TV. Not
             # waited for: a P3 that is off takes ten seconds to say so.
@@ -1785,7 +1805,8 @@ def _living_tv_action(b: dict | None = None) -> dict:
         value = str(b.get("value") or "")
         if not re.fullmatch(r"[A-Za-z0-9_]{1,24}", value):
             return {"ok": False, "error": "The TV has no input called that."}
-        return _living_tv_state(livingtv.switch(value))
+        with TVWATCH["living"].acting("input", value):
+            return _living_tv_state(livingtv.switch(value))
     if action == "sleep":
         try:
             minutes = int(b.get("minutes") or 0)
@@ -5635,9 +5656,12 @@ _TV_SEEN_LOCK = threading.Lock()
 
 
 def _tv_observe() -> bool | None:
-    """Read the panel, plus its input while it is on, into the cache."""
-    awake = firetv.awake()
-    hw = firetv.current_input() if awake else None
+    """Read the panel, plus its input while it is on, into the cache. The
+    read is the live picture's (TVWATCH below): while a phone is looking,
+    the TV is already read every 1.5 s, and this reuses that read."""
+    seen = TVWATCH["bedroom"].fresh(0 if devmode.ACTIVE else TV_POLL_SECONDS - 1)
+    awake = seen.get("awake") if seen.get("reachable") else None
+    hw = seen.get("hw") if awake else None
     with _TV_SEEN_LOCK:
         _TV_SEEN.update(awake=awake, input=hw, at=time.time())
     return awake
@@ -5722,6 +5746,47 @@ def _stage_line() -> str:
 # input now moves only when Chris asks for it or presses it in the app.
 TV_POLL_SECONDS = 5
 TV_SETTLE_SECONDS = 6        # let a TV that just woke land on its own app
+
+# The live picture of each TV's power and input, for the phone
+# (homectl/tvwatch.py). The bedroom's slow pace is long because the wake
+# watcher below reads it through _tv_observe every TV_POLL_SECONDS anyway.
+TVWATCH = {
+    "bedroom": tvwatch.Watch("bedroom", lambda: firetv.read(), slow=30.0),
+    "living": tvwatch.Watch("living", lambda: _living_tv_state(), slow=30.0),
+}
+
+
+# How the bedroom's last Turn on ended, for the phone ("It did not turn on").
+# The living room keeps its own (livingtv.wake_state).
+_BEDROOM_WAKE: dict = {"at": 0.0, "ok": None}
+
+
+def _bedroom_wake() -> dict:
+    _BEDROOM_WAKE.update(at=time.time(), ok=None)
+    try:
+        got = firetv.on()
+    except Exception as e:
+        got = {"ok": False, "error": str(e)[:160]}
+    _BEDROOM_WAKE.update(ok=bool(got.get("ok")))
+    return got
+
+
+def _tv_watch(room: str, q: dict) -> dict:
+    """GET /tv/watch and /living-tv/watch: the TV's picture once its
+    version is not `after`, or after `wait` seconds (25 at most)."""
+    watch = TVWATCH[room]
+    watch.start()
+    after = q.get("after")
+    try:
+        wait = float(q.get("wait") or 0)
+    except ValueError:
+        wait = 0.0
+    seen = watch.wait(int(after) if str(after or "").isdigit() else None, wait)
+    if room == "bedroom":
+        seen["lock"] = tvlock.state()
+        if time.time() - _BEDROOM_WAKE["at"] < 300:
+            seen["wake"] = {None: "waking", True: "woke", False: "failed"}[_BEDROOM_WAKE["ok"]]
+    return {"ok": True, "version": seen["version"], "tv": seen}
 TV_ACT_GRACE = 45            # hands off this long after a Jarvis TV action
 _TV_ACT_AT = 0.0
 
@@ -7620,6 +7685,10 @@ ROUTES = {
         "/glow":     lambda q, b: glow.status(),
         "/feeder":   lambda q, b: feeder.status(),
         "/living-tv": lambda q, b: _living_tv_state(),
+        # The TV's power and input the moment they change: the phone holds
+        # one of these open (homectl/tvwatch.py).
+        "/living-tv/watch": lambda q, b: _tv_watch("living", q),
+        "/tv/watch": lambda q, b: _tv_watch("bedroom", q),
         # YouTube's results for the phone, so a tap opens the one video he
         # chose (homectl/ytsearch.py). Also rides the Wi-Fi line (rtc.py).
         "/youtube/search": lambda q, b: _youtube_search(q),
@@ -9072,8 +9141,11 @@ def main() -> int:
               file=sys.stderr)
     speech.clear_stale_speaking_flag()
     # TV keys through one program kept running on each TV. Only this
-    # process turns it on, so a TV never runs two copies.
-    keysend.enable()
+    # process turns it on, so a TV never runs two copies, and only for the
+    # TVs named in TV_FAST_KEYS (homectl/keysend.py).
+    keysend.enable(r.strip() for r in config.ENV.get("TV_FAST_KEYS", "").split(",") if r.strip())
+    for watch in TVWATCH.values():
+        watch.start()
     timers.start_watcher()
     _load_room_snapshot()
     _schedule_room_snapshot_refresh(force=True)

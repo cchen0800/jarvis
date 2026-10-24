@@ -223,6 +223,13 @@ def _keys(*names: str) -> None:
 
 _SESSION_INPUT = ('dumpsys tv_input | sed -n "/sessionStateMap/,\\$p" '
                   '| grep -m1 "inputId:"')
+# The panel, the app in front and the live input in one shell call: 0.21 to
+# 0.25 s on this TV, against 0.1 s for each of the three alone (2026-10-23).
+_READ = ('dumpsys display | grep -m1 mScreenState; '
+         'dumpsys activity activities | grep -m1 ResumedActivity; '
+         + _SESSION_INPUT)
+# The phone's names for the inputs (web/remote.html, data-input).
+INPUT_ID = {"HW5": "mini", "HW4": "hdmi1", "HW6": "hdmi3"}
 
 
 def current_input() -> str | None:
@@ -289,6 +296,117 @@ def status() -> dict:
             "top": top.strip()[:160]}
 
 
+def _picture(screen: str, top: str, session: str) -> dict:
+    """What the three dumpsys lines say, in the shape the phone reads."""
+    line = next((l for l in screen.splitlines() if "mScreenState" in l), "")
+    # Exact token: Fire OS also has OFF, DOZE and ON_SUSPEND.
+    lit = line.split("=", 1)[1].strip() == "ON" if "=" in line else False
+    hw = next((h for h in PORT if h in session), None)
+    passthrough = "PassthroughPlayerActivity" in top or "inputpreference.player" in top
+    app = next((name for name, pkg in APPS.items() if pkg in top), None)
+    if not app and "com.amazon.tv.launcher" in top:
+        app = "fire tv home"
+    # The input counts while no Fire TV app of its own is in front: the
+    # session list can keep an HDMI line under Netflix.
+    shows_input = lit and hw is not None and (passthrough or not app)
+    if passthrough or shows_input:
+        port = PORT.get(hw or "")
+        showing = (f"hdmi {port}" + (" (the Mac Mini)" if hw == MINI_HW else "")
+                   if port else "an hdmi input")
+    else:
+        showing = app or "one of its own apps"
+    return {"reachable": True, "awake": lit, "on": lit,
+            "input": INPUT_ID.get(hw) if shows_input else None,
+            "hw": hw if shows_input else None,
+            "showing": showing if lit else "", "app": None if passthrough else app,
+            "top": top.strip()[:160], "can_wake": True}
+
+
+def read() -> dict:
+    """The panel, its input and the app in front, in one adb call. This is
+    the live picture the phone shows (homectl/tvwatch.py). Never raises."""
+    if devmode.faking("tv"):
+        lit = awake()
+        if lit is None:
+            return {"reachable": False, "awake": None, "on": None, "can_wake": True}
+        top = _adb("shell", "dumpsys activity activities | grep -m1 ResumedActivity")
+        session = _adb("shell", _SESSION_INPUT)
+        return _picture(f"mScreenState={'ON' if lit else 'OFF'}", top, session)
+    try:
+        out = _adb("shell", _READ)
+    except Exception as e:
+        return {"reachable": False, "awake": None, "on": None,
+                "can_wake": bool(_mac()), "error": str(e)[:160]}
+    _FAST.warm()
+    if not _MAC["learned"]:
+        _learn_mac()
+    lines = out.splitlines()
+    screen = "\n".join(l for l in lines if "mScreenState" in l)
+    top = next((l for l in lines if "ResumedActivity" in l), "")
+    session = next((l for l in lines if "inputId:" in l), "")
+    return _picture(screen, top, session)
+
+
+# ------------------------------------------------------- the wake packet
+# In standby this TV leaves the Wi-Fi (2026-10-23: off the network for six
+# days while plugged in and "just off"). No adb key reaches it then. The
+# living room Fire TV wakes its Wi-Fi to a wake packet (livingtv.py, live
+# since 2026-10-15), so this one gets the same.
+MAC = config.ENV.get("FIRETV_MAC", "a8:4a:63:c0:19:16")     # read 2026-10-23
+MAC_FILE = config.APP_DIR / "var" / "tv_mac.json"
+WOL_EVERY = 2.0         # a TV still off the Wi-Fi gets another packet this often
+WAKE_NET_S = 40.0       # how long it gets to come back on the Wi-Fi
+_MAC = {"learned": False}
+
+
+def _mac() -> str:
+    try:
+        return json.loads(MAC_FILE.read_text()).get("mac") or MAC
+    except Exception:
+        return MAC
+
+
+def _learn_mac() -> None:
+    """The TV answered: keep its card number from the Mini's address table,
+    so a new TV at the same address is woken by its own number."""
+    _MAC["learned"] = True
+    host = TV.rsplit(":", 1)[0]
+    try:
+        out = subprocess.run(["/usr/sbin/arp", "-n", host], capture_output=True,
+                             text=True, timeout=3).stdout
+    except Exception:
+        return
+    m = re.search(r" at ([0-9a-fA-F]{1,2}(?::[0-9a-fA-F]{1,2}){5}) ", out)
+    if not m:
+        return
+    mac = ":".join(part.zfill(2) for part in m.group(1).lower().split(":"))
+    if mac != _mac():
+        try:
+            MAC_FILE.parent.mkdir(parents=True, exist_ok=True)
+            MAC_FILE.write_text(json.dumps({"mac": mac, "at": time.time()}))
+        except OSError:
+            pass
+
+
+def wake_packet() -> bool:
+    from . import wol
+    return wol.send(_mac(), TV.rsplit(":", 1)[0])
+
+
+def _back_on_wifi(deadline: float) -> bool:
+    """Send wake packets until the TV's adb port answers, or the deadline."""
+    sent = 0.0
+    while time.time() < deadline:
+        if time.time() - sent >= WOL_EVERY:
+            wake_packet()
+            sent = time.time()
+        if _on_network(timeout=0.5):
+            subprocess.run([ADB, "connect", TV], capture_output=True, timeout=5)
+            return True
+        time.sleep(0.25)
+    return False
+
+
 def awake() -> bool | None:
     """True or False while the TV answers, None when it cannot be reached.
     One cheap adb call, so the wake watcher can poll it often. Reads the
@@ -321,25 +439,39 @@ def power(on: bool) -> dict:
     # is asked what it is doing before it is told to change: a TV that is
     # already in the wanted state costs a tenth of a second instead of a key.
     if not on:
-        if awake() is False:
+        lit = awake()
+        if lit is False:
             return {"ok": True, "tv": "off", "via": "already off"}
+        if lit is None and not devmode.faking("tv") and not _on_network():
+            return {"ok": True, "tv": "off", "via": "off the Wi-Fi"}
         _key("KEYCODE_SLEEP")
-        for _ in range(8):          # confirm the panel actually went dark
+        for _ in range(20):         # confirm the panel actually went dark
             if awake() is False:
                 return {"ok": True, "tv": "off"}
-            time.sleep(0.5)
+            time.sleep(0.25)
         return {"ok": True, "tv": "off", "note": "sleep sent; panel slow to confirm"}
-    if awake():
+    lit = awake()
+    if lit:
         return {"ok": True, "tv": "on", "via": "already on"}
+    via = "key"
+    if lit is None and not devmode.faking("tv") and not _on_network():
+        # Asleep past the reach of adb. The packet brings its Wi-Fi back.
+        if not _back_on_wifi(time.time() + WAKE_NET_S):
+            return {"ok": False, "tv": "unknown",
+                    "error": "The TV did not come back on the Wi-Fi. "
+                             "Turn it on with its own remote once."}
+        via = "wake packet"
+        if awake():
+            return {"ok": True, "tv": "on", "via": via}
     _key("KEYCODE_WAKEUP")
     # Poll tightly: the readback is cheap, so a long sleep here is pure added
     # latency between the panel lighting and Jarvis saying so.
-    for i in range(45):
+    for i in range(60):
         if awake():
-            return {"ok": True, "tv": "on"}
-        if i == 22:
+            return {"ok": True, "tv": "on", "via": via}
+        if i in (20, 40):
             _key("KEYCODE_WAKEUP")     # once more, in case the first was eaten
-        time.sleep(0.3)
+        time.sleep(0.2)
     return {"ok": False, "tv": "unknown",
             "error": "the TV did not wake; it may need the remote once"}
 
@@ -828,20 +960,22 @@ def switch_input(which: str = "mini", asked: bool = False) -> dict:
         return {"ok": True, "input": label, "via": "already there"}
 
     # Only wake a panel that is actually dark. on() calls power(True) first,
-    # so this key was pure cost (~1.3 s) on every turn-on.
+    # so this key was pure cost (~1.3 s) on every turn-on. The switch service
+    # needs no settle, so the request goes the moment the panel is lit; the
+    # old 7 s settle came first and was there only for the picker's keys.
     if not lit:
-        _key("KEYCODE_WAKEUP")
-        _settle()
+        woke = power(True)
+        if not woke.get("ok"):
+            return {"ok": False, "wanted": label, "error": woke.get("error")}
         if current_input() == target:
             return {"ok": True, "input": label, "via": "already there"}
 
     if _direct(target):
         return {"ok": True, "input": label, "via": "direct"}
 
-    # The picker's keys land on whatever has focus, so a TV that was lit gets
-    # its settle here, before the walk. The request above needed none.
-    if lit:
-        _settle()
+    # The picker's keys land on whatever has focus, so the TV gets its
+    # settle here, before the walk. The request above needed none.
+    _settle()
     if current_input() == target:
         return {"ok": True, "input": label, "via": "already there"}
 

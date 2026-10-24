@@ -162,7 +162,8 @@ body[data-open="none"] .scrim { opacity: 0; }
 .seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 3px; border-radius: 24px; background: rgba(0, 0, 0, .24); }
 .seg button { position: relative; height: 40px; padding: 0 12px; border-radius: 20px; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .82); transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .24s ease; white-space: nowrap; }
 .seg button[aria-pressed="true"] { background: var(--white); color: var(--dark); }
-.seg button.busy { opacity: .55; }
+/* An input on its way: lit at the press, pulsing until the TV shows it. */
+.seg button.busy { animation: breathe 1.4s ease-in-out infinite; }
 /* The thumb: one white pill, clipped to the picked button, that slides
    when the pick changes. remote.js places it; the button then goes clear. */
 .thumb { position: absolute; inset: 0; background: var(--white); pointer-events: none; opacity: 0; transition: clip-path .32s var(--ease-move), -webkit-clip-path .32s var(--ease-move), opacity .2s ease; }
@@ -294,7 +295,7 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 .face-off { align-items: stretch; justify-content: center; gap: 14px; }
 .power-big { align-self: center; width: 148px; height: 148px; border-radius: 74px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-size: 17px; font-weight: 700; color: var(--ink); --press: .93; }
 .power-big .ic { width: 34px; height: 34px; color: var(--accent); }
-.power-big.waking .ic { animation: breathe 1.4s ease-in-out infinite; }
+.power-big.waking .ic, .power-row.waking .ic { animation: breathe 1.4s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .35; } }
 
 /* Browse: the pad fills the face; three tools under it. */
@@ -859,7 +860,8 @@ body[data-open="typing"] .bar, body[data-open="typing"] .room-key, body[data-ope
   .swatch::after, .wall-pick::before { transform: none; }
   .touch-mark { scale: 1; }
   .drawn-switches .switch::after { transition: none; }
-  .power-big.waking .ic { animation: none; }
+  .power-big.waking .ic, .power-row.waking .ic, .seg button.busy { animation: none; }
+  .seg button.busy { opacity: .55; }
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .15s; }
 }
 /* A narrow phone: the tabs draw in a little, so the key and the widest

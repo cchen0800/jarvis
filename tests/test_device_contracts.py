@@ -145,10 +145,11 @@ class FireTVLatencyContractTests(unittest.TestCase):
         with patch.object(firetv.devmode, "faking", return_value=False), \
              patch.object(firetv, "awake", return_value=False), \
              patch.object(firetv, "current_input", return_value=firetv.MINI_HW), \
+             patch.object(firetv, "power", return_value={"ok": True}) as power, \
              patch.object(firetv, "_key"), patch.object(firetv, "_keys"), \
-             patch.object(firetv, "_settle") as settle:
+             patch.object(firetv, "_settle"):
             result = firetv.switch_input("mini")
-        settle.assert_called_once()          # took the real path, not the shortcut
+        power.assert_called_once_with(True)  # took the real path, not the shortcut
         self.assertEqual(result["via"], "already there")
 
     def test_the_picker_walk_batches_first_then_falls_back(self) -> None:
@@ -266,11 +267,15 @@ class FireTVLatencyContractTests(unittest.TestCase):
             result = firetv.switch_input("mini", asked=True)
         self.assertEqual(result["via"], "picker")
 
-    def test_a_dark_tv_is_woken_and_settled_before_the_request(self) -> None:
+    def test_a_dark_tv_is_woken_then_asked_at_once(self) -> None:
+        """The switch service needs no settle, so the request goes the moment
+        the panel is lit. The 7 s settle is for the picker's keys only: it
+        came first until 2026-10-23, and cost every cold input change."""
         landed = {"now": "HW4"}
         sent, patches = self._a_tv_with_the_switch_service(landed)
         order = []
         with patch.object(firetv, "awake", return_value=False), \
+             patch.object(firetv, "power", side_effect=lambda on: order.append(("power", on)) or {"ok": True}), \
              patch.object(firetv, "_key", side_effect=lambda k: order.append(k)), \
              patch.object(firetv, "_keys"), \
              patch.object(firetv, "_settle", side_effect=lambda *a: order.append("settle")):
@@ -278,7 +283,19 @@ class FireTVLatencyContractTests(unittest.TestCase):
                 p.start(); self.addCleanup(p.stop)
             result = firetv.switch_input("mini", asked=True)
         self.assertEqual(result["via"], "direct")
-        self.assertEqual(order, ["KEYCODE_WAKEUP", "settle"])
+        self.assertEqual(order, [("power", True)])
+
+    def test_a_dark_tv_that_does_not_wake_is_not_switched(self) -> None:
+        landed = {"now": "HW4"}
+        sent, patches = self._a_tv_with_the_switch_service(landed)
+        with patch.object(firetv, "awake", return_value=False), \
+             patch.object(firetv, "power", return_value={"ok": False, "error": "no"}), \
+             patch.object(firetv, "_keys"), patch.object(firetv, "_settle"):
+            for p in patches:
+                p.start(); self.addCleanup(p.stop)
+            result = firetv.switch_input("mini", asked=True)
+        self.assertFalse(result["ok"])
+        self.assertEqual(sent, [], "a request went to a TV that never woke")
 
     def test_a_real_switch_still_lands_on_the_wanted_socket(self) -> None:
         """asked=True throughout: a lit TV on HDMI 3 is Chris watching, and
@@ -358,9 +375,14 @@ class TVActionLatencyContractTests(unittest.TestCase):
         import server
         with patch.object(server.threading, "Thread") as thread_cls:
             result = server._tv_action({"action": "on"})
-        thread_cls.assert_called_once_with(target=firetv.on, daemon=True)
+        thread_cls.assert_called_once()
+        self.assertTrue(thread_cls.call_args.kwargs["daemon"])
         thread_cls.return_value.start.assert_called_once()
         self.assertTrue(result["landing"])
+        # The thread's work is firetv.on(), with every phone told it is waking.
+        with patch.object(server.firetv, "on") as on:
+            thread_cls.call_args.kwargs["target"]()
+        on.assert_called_once()
 
     def test_a_caller_that_needs_the_answer_can_still_wait(self) -> None:
         import server

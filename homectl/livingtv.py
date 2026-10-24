@@ -95,7 +95,8 @@ BUSY_WAIT = 3
 # The TV's Wi-Fi card number, for the wake packet. Read from the Mini's
 # address table on 2026-10-04 (and again whenever the TV answers: _learn_mac).
 MAC = config.ENV.get("LIVING_FIRETV_MAC", "0c:79:55:20:a4:17")
-WOL_EVERY = 3.0         # a TV that still does not answer gets another packet this often
+WOL_EVERY = 2.0         # a TV that still does not answer gets another packet this often
+WAKE_READS = 10         # reads after a wake key, a quarter second apart
 NOT_LISTED = "The TV did not show that input."
 NOT_OPEN = "The TV did not open its inputs."
 DUMP = "uiautomator dump /sdcard/jarvis-panel.xml >/dev/null 2>&1; cat /sdcard/jarvis-panel.xml"
@@ -161,13 +162,24 @@ def _down(code: int, out: str) -> bool:
                                   "cannot connect", "timed out"))
 
 
+def _on_network(timeout: float = 1.0) -> bool:
+    """True when the TV's adb port answers. A TV off the Wi-Fi is told so in
+    a second, not after a connect that waits five (firetv._on_network)."""
+    host, _, port = ADDR.rpartition(":")
+    try:
+        with socket.create_connection((host, int(port)), timeout=timeout):
+            return True
+    except (OSError, ValueError):
+        return False
+
+
 def _adb(*args: str, retry: bool = True) -> str:
     try:
         code, out = _run("-s", ADDR, *args)
     except subprocess.TimeoutExpired:
         code, out = 1, "timed out"
     if _down(code, out):
-        if retry:
+        if retry and _on_network():
             try:
                 _run("connect", ADDR, timeout=5)
             except Exception:
@@ -184,25 +196,8 @@ def _mac() -> str:
 def wake_packet() -> bool:
     """One Wake-on-LAN packet to the TV: to its own address, and to the
     whole network in case its address moved. False when no card number."""
-    try:
-        raw = bytes.fromhex(re.sub(r"[^0-9a-fA-F]", "", _mac()))
-    except ValueError:
-        return False
-    if len(raw) != 6:
-        return False
-    packet = b"\xff" * 6 + raw * 16
-    host = ADDR.rsplit(":", 1)[0]
-    targets = [host, ".".join(host.split(".")[:3] + ["255"]), "255.255.255.255"]
-    sent = False
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        for target in targets:
-            try:
-                sock.sendto(packet, (target, 9))
-                sent = True
-            except OSError:
-                pass
-    return sent
+    from . import wol
+    return wol.send(_mac(), ADDR.rsplit(":", 1)[0])
 
 
 def _learn_mac() -> None:
@@ -482,11 +477,11 @@ def off() -> dict:
             if _read_tv()["on"]:
                 _key("KEYCODE_SLEEP")
             _write({"off_at": time.time()})
-            for _ in range(10):
+            for _ in range(20):
                 got = _read_tv()
                 if not got["on"]:
                     return {**got, "on": False}
-                time.sleep(0.5)
+                time.sleep(0.25)
             return {**got, "ok": False, "error": "The TV did not turn off."}
         except Unreachable:
             # A TV that stops answering right after the sleep key went dark.
@@ -521,8 +516,13 @@ def on(to: str | None = "pc", wait: float = WAKE_WAIT) -> dict:
                         _learn_mac()
                     if not last["on"]:
                         _key("KEYCODE_WAKEUP")
-                        time.sleep(0.4)
-                        last = _read_tv()
+                        # The panel lights a second or two after the key.
+                        # Read often meanwhile: a read costs 0.3 s.
+                        for _ in range(WAKE_READS):
+                            time.sleep(0.25)
+                            last = _read_tv()
+                            if last["on"]:
+                                break
                     if last["on"]:
                         want = _want(to) if to else None
                         if want:
@@ -539,7 +539,7 @@ def on(to: str | None = "pc", wait: float = WAKE_WAIT) -> dict:
                         packet_at = time.time()
             if time.time() >= deadline:
                 break
-            time.sleep(1.5)
+            time.sleep(0.5 if packet_at else 1.0)
         _wake.update(ok=False)
         return {**last, "ok": False, "error": "The TV did not wake.",
                 "said": "The living room TV did not turn on."}

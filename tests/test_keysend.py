@@ -129,6 +129,13 @@ class KeySendTest(unittest.TestCase):
         self.assertFalse(self.sender.send(["KEYCODE_WAKEUP"]))
         self.popen.assert_not_called()
 
+    def test_a_tv_not_named_keeps_the_old_way(self):
+        keysend.enable(["bedroom"])
+        self.addCleanup(keysend._state.update, rooms=None)
+        self.assertFalse(self.sender.send(["KEYCODE_WAKEUP"]))
+        self.popen.assert_not_called()
+        self.assertTrue(keysend.enabled("bedroom"))
+
     def test_an_unlisted_key_goes_the_old_way(self):
         self.assertFalse(self.sender.send(["KEYCODE_NOT_A_KEY"]))
         self.popen.assert_not_called()
