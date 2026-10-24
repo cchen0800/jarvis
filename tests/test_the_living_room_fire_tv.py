@@ -174,6 +174,25 @@ class WhatTheTvSays(Base):
         self.assertIs(got["reachable"], False)
         self.assertIsNone(got["on"])
 
+    def test_a_tv_that_went_quiet_after_it_went_dark_is_off(self):
+        # 2026-10-23: turned off with its own remote, it left the Wi-Fi ten
+        # seconds later, and the phone showed a paused film on a dark TV.
+        self.tv.on = False
+        livingtv.status()
+        self.tv.silent = True
+        livingtv._seen.clear()
+        got = livingtv.status()
+        self.assertIs(got["on"], False)
+        self.assertEqual(got["said"], "The living room TV is off.")
+
+    def test_a_tv_lit_again_is_not_remembered_dark(self):
+        self.tv.on = False
+        livingtv.status()
+        self.tv.on = True
+        livingtv.status()
+        self.tv.silent = True
+        self.assertIsNone(livingtv.status()["on"])
+
     def test_a_read_during_an_input_change_gets_the_last_answer(self):
         livingtv.status()
         self.tv.hw = "HW4"

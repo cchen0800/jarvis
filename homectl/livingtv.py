@@ -266,9 +266,15 @@ def _read_tv() -> dict:
     inputs = _inputs(roles)
     # A TV told to sleep can read ON for a moment on its way down, so our
     # own Off is forgotten only after that moment has passed.
-    off_at = _read().get("off_at")
+    saved = _read()
+    off_at = saved.get("off_at")
     if lit and off_at and time.time() - off_at > OFF_SETTLE:
         _write({"off_at": None})
+    # Kept for when the TV stops answering: in standby it leaves the Wi-Fi
+    # a few seconds after it goes dark, whoever turned it off. Written only
+    # when it changes.
+    if saved.get("dark") != (not lit):
+        _write({"dark": not lit})
     showing = next((i["name"] for i in inputs if i["id"] == current), "an app on the TV")
     got = {"ok": True, "reachable": True, "paired": True, "on": lit,
            "input": current if lit else None, "showing": showing if lit else "",
@@ -279,11 +285,19 @@ def _read_tv() -> dict:
     return got
 
 
+def _asleep() -> bool:
+    """True when a TV that does not answer is off: we turned it off, or its
+    panel was dark the last time it answered. A TV that went quiet while lit
+    stays unknown, so a Wi-Fi blip never hides a film's buttons."""
+    saved = _read()
+    return bool(saved.get("off_at") or saved.get("dark"))
+
+
 def _failed(e: Exception) -> dict:
-    off_at = _read().get("off_at")
+    asleep = _asleep()
     return {"ok": False, "reachable": False, "paired": paired(), "can_wake": True,
-            "on": False if off_at else None, "error": str(e)[:160],
-            "said": "The living room TV is off." if off_at
+            "on": False if asleep else None, "error": str(e)[:160],
+            "said": "The living room TV is off." if asleep
             else "The living room TV is not answering."}
 
 
@@ -491,7 +505,7 @@ def off() -> dict:
             return {**got, "ok": False, "error": "The TV did not turn off."}
         except Unreachable:
             # A TV that stops answering right after the sleep key went dark.
-            if _read().get("off_at"):
+            if _asleep():
                 return {"ok": True, "reachable": False, "paired": True, "on": False,
                         "can_wake": True, "said": "The living room TV is off."}
             return _failed(Unreachable("no answer"))
@@ -654,7 +668,7 @@ def _volume_now() -> dict:
 
 
 def _no_volume(e: Exception) -> dict:
-    said = "The living room TV is off." if _read().get("off_at") else \
+    said = "The living room TV is off." if _asleep() else \
         "The living room TV is not answering."
     return {"ok": False, "error": said, "why": str(e)[:160]}
 
