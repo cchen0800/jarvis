@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the gradient and shape themes (51 to 63) from one template.
+"""Write the gradient and shape themes (51 to 68) from one template.
 
 Chris, 2026-10-15, after ten scenic picture themes: "delete all these, i want
 more either beautiful gradients or really cool almost Psychedelic animations
@@ -17,7 +17,15 @@ names a row of five colours for the room (`lights` in themes.js, top of the
 room first), which homectl/themelights.py plays on the room's lights while
 the theme is on the screen.
 
-    python3 tools/glow_themes.py            write the thirteen pages
+Chris, 2026-10-23, from a second page of moving previews
+(claude.ai/artifact/WyMnTZKNUREbJVK6aox4u6): "build 1, 4, 5, 7 and 11".
+Three are "super themes", whose lamps flash when something on the screen
+reaches their side: Bounce, Laser spin and Orbit (64 to 66, group "Super").
+Their page counts the living room PC's own clock, as the lamp bulbs do
+(homectl/themebeats.py), so the two keep time with no message between
+them. Two are wallpapers: Glass orbs and Glass bloom (67 and 68).
+
+    python3 tools/glow_themes.py            write the pages
     python3 tools/glow_themes.py --entries  also print their themes.js rows
 
 Change a theme here, run it again, and look at the shots: never edit a
@@ -77,13 +85,37 @@ THEMES = [
     ("63-paper-layers", "Paper layers", "Paper layers", "Shapes", "shape / paper",
      "Layers of cut paper in deep blues and corals sway like slow waves, each casting a soft shadow.",
      ("Young Serif", 400), "light", ["ff9a70", "ff7a6a", "e05a7a", "9a4a9a", "4a3ab0"], 1.0),
+    ("64-bounce", "Bounce", "Bounce", "Super", "super / bounce",
+     "A glossy ball bounces round the screen and takes a new colour at every wall, and the lamp on that side flashes it.",
+     ("Fredoka", 600), "light", ["6a8cff", "a070ff", "ff5a8a", "ff7a40", "ffb340"], 1.0),
+    ("65-laser-spin", "Laser spin", "Laser spin", "Super", "super / lasers",
+     "Two laser beams, pink and cyan, turn slowly from the middle of the screen, and light each lamp bulb they pass.",
+     ("Chakra Petch", 500), "light", ["ff4f8b", "c04aff", "8a4aff", "4a8aff", "3fd8ff"], 1.0),
+    ("66-orbit", "Orbit", "Orbit", "Super", "super / moons",
+     "Three glowing moons circle a dark glass planet, and each lights the lamp bulb at its height as it swings out.",
+     ("Marcellus", 400), "light", ["ffc46a", "ff9a8a", "d07aff", "8a9aff", "4ad8ff"], 1.0),
+    ("67-glass-orbs", "Glass orbs", "Glass orbs", "Shapes", "shape / glass",
+     "Clear glass balls drift over soft colour and turn it upside down as they pass.",
+     ("Sora", 500), "light", ["ff7a6a", "ffa880", "b080ff", "7a5aff", "3a7aff"], 1.0),
+    ("68-glass-bloom", "Glass bloom", "Glass bloom", "Shapes", "shape / glass",
+     "Petals of coloured glass open and turn slowly, making new colours where they overlap.",
+     ("Gloock", 400), "light", ["ffb84a", "ff8a5a", "ff6a9a", "b06aff", "5a8aff"], 1.0),
 ]
+
+# The super themes keep time with their lamps: the picture is drawn at the
+# second of the hour on this PC's clock, as homectl/themebeats.py starts the
+# lamp bulbs' rounds. ?at= still sets a moment, for a picture of one.
+HOUR = {"64-bounce", "65-laser-spin", "66-orbit"}
+CLOCK = "Frame.loop(t => s.draw(t * {speed} + {offset} + at));"
+HOUR_CLOCK = ("// The lamps flash on this PC's clock (homectl/themebeats.py), so the picture counts it too.\n"
+              "const hour = () => (Date.now() % 3600000) / 1000, fixed = new URLSearchParams(location.search).has('at');\n"
+              "Frame.loop(t => s.draw(fixed ? (at + t) % 3600 : hour()));")
 
 # Where the strip behind the TV looks for its colours (design/screensavers/
 # frame.js, Frame.edgeMode), as in the preview he picked from: the edge of
 # the picture for most, the pill itself for Light pill, and the brightest
 # beam on the way in for Laser fan, whose edges are black.
-EDGE = {"55-light-pill": "centre", "59-laser-fan": "glow"}
+EDGE = {"55-light-pill": "centre", "59-laser-fan": "glow", "65-laser-spin": "glow", "68-glass-bloom": "centre"}
 
 INK = {
     "dark": {"ink": "#1b1a24", "muted": "rgb(27 26 36 / .62)", "shadow": "0 1px 18px rgb(255 255 255 / .35)",
@@ -124,7 +156,7 @@ Frame.fps = 30;
 Frame.edgeMode = '{edge}';
 const s = Frame.gl(c, {shader});
 const at = Number(new URLSearchParams(location.search).get('at') || 0);
-Frame.loop(t => s.draw(t * {speed} + {offset} + at));
+{clock}
 
 // The words: one story, the weather with the next four days, the song.
 const box = document.createElement('div');
@@ -175,8 +207,9 @@ def write() -> list[Path]:
     out = []
     for k, (tid, name, sh, group, family, pitch, (font, weight), ink, lights, speed) in enumerate(THEMES):
         assert len(lights) == 5 and all(len(c) == 6 for c in lights), tid
+        clock = HOUR_CLOCK if tid in HOUR else CLOCK.format(speed=speed, offset=37 * (k + 1))
         page = PAGE.format(id=tid, name=name, pitch=pitch, font=font, font_q=font.replace(" ", "+"),
-                           weight=weight, shader=shader(sh), speed=speed, offset=37 * (k + 1),
+                           weight=weight, shader=shader(sh), clock=clock,
                            edge=EDGE.get(tid, "edge"),
                            **INK[ink])
         assert LONG_DASH not in page, tid

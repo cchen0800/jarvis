@@ -642,5 +642,45 @@ window.THEMES = [
   "family": "shape / paper",
   "pitch": "Layers of cut paper in deep blues and corals sway like slow waves, each casting a soft shadow.",
   "lights": ["ff9a70", "ff7a6a", "e05a7a", "9a4a9a", "4a3ab0"]
+ },
+ {
+  "id": "67-glass-orbs",
+  "name": "Glass orbs",
+  "group": "Shapes",
+  "family": "shape / glass",
+  "pitch": "Clear glass balls drift over soft colour and turn it upside down as they pass.",
+  "lights": ["ff7a6a", "ffa880", "b080ff", "7a5aff", "3a7aff"]
+ },
+ {
+  "id": "68-glass-bloom",
+  "name": "Glass bloom",
+  "group": "Shapes",
+  "family": "shape / glass",
+  "pitch": "Petals of coloured glass open and turn slowly, making new colours where they overlap.",
+  "lights": ["ffb84a", "ff8a5a", "ff6a9a", "b06aff", "5a8aff"]
+ },
+ {
+  "id": "64-bounce",
+  "name": "Bounce",
+  "group": "Super",
+  "family": "super / bounce",
+  "pitch": "A glossy ball bounces round the screen and takes a new colour at every wall, and the lamp on that side flashes it.",
+  "lights": ["6a8cff", "a070ff", "ff5a8a", "ff7a40", "ffb340"]
+ },
+ {
+  "id": "65-laser-spin",
+  "name": "Laser spin",
+  "group": "Super",
+  "family": "super / lasers",
+  "pitch": "Two laser beams, pink and cyan, turn slowly from the middle of the screen, and light each lamp bulb they pass.",
+  "lights": ["ff4f8b", "c04aff", "8a4aff", "4a8aff", "3fd8ff"]
+ },
+ {
+  "id": "66-orbit",
+  "name": "Orbit",
+  "group": "Super",
+  "family": "super / moons",
+  "pitch": "Three glowing moons circle a dark glass planet, and each lights the lamp bulb at its height as it swings out.",
+  "lights": ["ffc46a", "ff9a8a", "d07aff", "8a9aff", "4ad8ff"]
  }
 ];

@@ -260,6 +260,15 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   show is a row of close colours in `SHOWS` (`homectl/wallshow.py`), never
   a new kind of motion. The tests fail a show that jumps or goes around the
   rainbow.
+- **Three themes flash a lamp bulb on purpose, because he asked.**
+  2026-10-23: "moves/flashes maybe one light in each lamp next to the tv
+  everytime something moves". Bounce, Laser spin and Orbit (64 to 66):
+  one bulb flashes when the thing on the screen reaches its side, and the
+  rest of the lamp stays dim. The flash is a start of the bulb's own round
+  on a beat of the living room PC's clock, which the page counts too
+  (`homectl/themebeats.py`, `design/LAMPS.md`, "Super themes"). The
+  numbers live in the shader and in themebeats: change both, then run
+  `node tools/super_theme_check.mjs`. A show still never flashes.
 - **Four shows go their own way, because he asked for each one.**
   2026-10-13: "a lava lamp version where colors go up and maybe alternate
   on both lights", and later that day "i want to make stunning shows",

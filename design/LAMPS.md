@@ -988,6 +988,60 @@ Chris, 2026-10-15, about the thirteen gradient and shape screensavers (51 to
   `--webkit` for the bedroom's engine) compares the colours each screensaver
   sends with the pixels it drew.
 
+## Super themes: a bulb flashes when the screen does
+
+Chris, 2026-10-23: "design a few super themes for the living room that
+utilize the lights and moves/flashes maybe one light in each lamp next to the
+tv everytime something moves". He picked from moving previews
+(claude.ai/artifact/WyMnTZKNUREbJVK6aox4u6): "build 1, 4, 5, 7 and 11".
+Three of those have lamps that join in (`homectl/themebeats.py`):
+
+- **Bounce (64):** a ball bounces round the screen and takes a new colour at
+  every wall. When it hits a side, the bulb at that height in the lamp on
+  that side flashes the new colour. Each bulb flashes once in the 24 s round.
+- **Laser spin (65):** two beams turn once in 10 s from the middle of the
+  screen. A bulb flashes pink as the pink beam points past it, and cyan
+  half a turn later. Light runs up one lamp, over the TV and down the other.
+- **Orbit (66):** three moons circle a planet, one at each bulb height. A
+  bulb glows in its moon's colour as the moon swings out to its side. The
+  moons take 9, 12 and 7.2 s.
+
+How it works:
+
+- **A flash is a start.** A bulb plays a round (`lampprog.compile_keys`)
+  whose first step is the flash colour, then a fade back to the lamp's dim
+  colour, then a hold. The PC starts the round again on every beat, and a
+  start jumps to the first step at once. That is the only way a program
+  bulb changes faster than a fade. A second flash in one round (Laser
+  spin's cyan) is a fade up at the quickest speed a program may have
+  (`FLASH`, about 0.7 s for a whole change), timed to peak as the beam
+  passes. So pink snaps on and cyan swells on.
+- **The round is cut, not played out.** Its hold lasts past the beat
+  (`HOLD_AFTER_S`), so the bulb never fades back into the flash by itself.
+  A missed beat shows as a slow fade into the flash, never as a stuck bulb.
+- **The beat is on the PC's own clock.** A bulb's round starts at whole
+  rounds counted from 1970, plus its own offset (`Player._wall_lines`). The
+  theme's page runs in Chrome on the same PC and draws at the second of the
+  hour (`Date.now() % 3600000`). Every round divides an hour. So the screen
+  and the bulbs agree with no message between them, and the Speed bar does
+  not change them.
+- **A bulb that joins** first wears the dim colour, then waits for its first
+  beat (up to one round). A bulb that plays already gets the new program
+  and the same beat, so nothing is seen.
+- **Only the lamp bulbs flash.** The strip still copies the screen (it
+  flashes with the picture by itself), and every other light wears the
+  theme's row of colours, as in any theme.
+- **The bedroom plays the picture only.** It has no lamp bulbs, so its
+  lights wear the row.
+- **Two places hold the numbers:** the shader in `tools/glow_themes.json`
+  and `homectl/themebeats.py`. `node tools/super_theme_check.mjs` freezes
+  each theme at every flash in a hidden Chrome and looks for the ball, the
+  beam or the moon at that bulb's side. Change a number in one place and
+  the check fails until the other agrees.
+- **Not seen on the real lamps yet.** No camera faces the living room. How
+  late the TV shows a picture and how late a start reaches a bulb are each
+  a few hundredths of a second, and were not measured.
+
 ## The phone's Lights tab is one screen
 
 He called the tab "way too crowded" (2026-10-11) and picked layout A from
@@ -1065,6 +1119,7 @@ The simulated room has the six bulbs whether or not the Govee account does.
 - `homectl/wallshow.py`: the shows and the runner.
 - `homectl/lampprog.py`: a show's row of colours as a program for a bulb.
 - `homectl/lampble.py`: the lamp bulbs of one show, held through the P3.
+- `homectl/themebeats.py`: the super themes' flashes, one round per bulb.
 - `livingroom/lampble.mjs`, `livingroom/lampble/`: the P3's side, one
   sender for each bulb.
 - `homectl/fxlights.py`: the effects' light patterns, and a bulb's feeder.
@@ -1081,7 +1136,8 @@ The simulated room has the six bulbs whether or not the Govee account does.
   `tests/test_an_effect_plays_on_the_lamps.py`,
   `tests/test_the_lamps_keep_themes.py`,
   `tests/test_a_lamp_bulb_plays_the_show_by_itself.py`,
-  `livingroom/test/lampble.test.mjs`.
+  `tests/test_the_lamps_flash_with_the_screen.py`,
+  `livingroom/test/lampble.test.mjs`, `tools/super_theme_check.mjs`.
 
 ## Not built
 

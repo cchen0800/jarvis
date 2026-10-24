@@ -1,0 +1,266 @@
+"""The lamps join in: a theme whose lamp bulbs flash when something on the
+screen reaches their side.
+
+Chris, 2026-10-23: "design a few super themes for the living room that
+utilize the lights and moves/flashes maybe one light in each lamp next to the
+tv everytime something moves". He picked three from moving previews
+(claude.ai/artifact/WyMnTZKNUREbJVK6aox4u6): "build 1, 4, 5".
+
+- Bounce (64): a glossy ball bounces round the screen and takes a new colour
+  at every wall. When it hits a side, the bulb at that height in the lamp on
+  that side flashes the new colour.
+- Laser spin (65): two beams, pink and cyan, turn from the middle of the
+  screen. Each bulb flashes as a beam points past it, so light runs up one
+  lamp, over the TV and down the other.
+- Orbit (66): three moons circle a glass planet, one for each bulb height.
+  A bulb glows in its moon's colour as the moon swings out to its side.
+
+These flash on purpose, unlike the shows. His rule for a show (2026-10-11)
+is no flashing and no colour hops: "too corny". Here one bulb at a time
+answers something the screen does, and the rest of the lamp stays dim.
+
+How a bulb keeps time with the screen:
+
+- A bulb plays a round written by lampprog.compile_keys: a flash colour first,
+  a fade back to the lamp's dim colour, and a hold. The living room PC
+  starts the round again at every beat (`beat AT EVERY` in
+  livingroom/lampble/lampble.cs). A start jumps to the first colour at once,
+  so the flash lands on the beat. A second flash in the same round (the
+  other laser beam) is a fade up at the quickest speed a program may have.
+- The beat is on the living room PC's own clock, at whole rounds counted
+  from the start of the hour plus the bulb's own offset (wall()). The theme's
+  page runs in Chrome on that PC and counts the same clock
+  (`Date.now() % 3600000` in design/screensavers/64-bounce.html and the
+  others). So the screen and the bulbs agree with no message between them.
+  Every round divides an hour, so the page's count of the hour starting
+  again changes nothing.
+- The numbers below are the same numbers as in the theme's shader
+  (tools/glow_themes.json). Change one and change the other:
+  tools/super_theme_check.mjs looks at the screen at every flash and fails
+  when the two disagree.
+
+Nothing here touches a light. homectl/wallshow.py hands the rounds to the
+bulbs (Player.play, `wall`).
+"""
+from __future__ import annotations
+
+import json
+import math
+import sys
+from dataclasses import dataclass
+
+from . import lampprog
+
+HOUR_MS = 3_600_000     # the page counts the clock this far, then from 0 again
+ASPECT = 16 / 9         # the screen is this many heights across
+SIDES = ("left", "right")
+HEIGHTS = ("top", "middle", "bottom")
+SCREEN_Y = (1 / 6, 0.5, 5 / 6)  # the height on the screen (0 top, 1 bottom) each bulb answers to
+
+# A flash: a jump to the colour, most of the way down quickly, then the rest
+# slowly, as a struck light fades. Seconds after the beat.
+FLASH_MID_S = 0.85
+FLASH_DOWN_S = 2.3
+FLASH_MID = 0.3         # how far from the dim colour to the flash the quick part ends
+
+BOUNCE = {
+    "loop": 24.0, "radius": 0.085, "across": 8.0, "down": 6.0, "phase": 0.1,
+    "colours": ("ff5a8a", "ffb340", "3ad0ff", "a070ff", "50e0a0", "ff7a40", "6a8cff"),
+    "dim": ("241a52", "1c1444", "160f36"),
+}
+LASER = {
+    "turn": 10.0, "colours": ("ff4f8b", "3fd8ff"),
+    "dim": ("1a0f2a", "14102a", "100c20"),
+}
+ORBIT = {
+    "periods": (9.0, 12.0, 7.2), "phases": (0.0, 2.1, 4.0),
+    "colours": ("d07aff", "ffc46a", "4ad8ff"),
+    "dim": ("1c1430", "201838", "1c1430"),
+    "rise": 0.1254,     # of a moon's round, from the bulb's first glow to its brightest
+    "peak": 0.0638,     # of a moon's round, at its brightest
+}
+
+
+@dataclass(frozen=True)
+class Bulb:
+    """One bulb's part: its round, and where on the hour's clock the round
+    starts (seconds past a whole number of rounds)."""
+    program: lampprog.Program
+    offset_s: float
+    keys: tuple
+
+
+def _rgb(code: str) -> tuple[int, int, int]:
+    return tuple(int(code[i:i + 2], 16) for i in (0, 2, 4))  # type: ignore
+
+
+def _mix(a, b, f: float) -> tuple[int, int, int]:
+    return tuple(round(x + (y - x) * f) for x, y in zip(a, b))  # type: ignore
+
+
+def _tri(u: float) -> float:
+    return 1.0 - abs(1.0 - 2.0 * (u - math.floor(u)))
+
+
+def _flash(dim, colour, at: float = 0.0) -> list[tuple[float, tuple]]:
+    return [(at, colour), (at + FLASH_MID_S, _mix(dim, colour, FLASH_MID)), (at + FLASH_DOWN_S, dim)]
+
+
+# -- Bounce
+def ball(t: float) -> tuple[float, float]:
+    """Where the ball's middle is, t seconds into the round: across in
+    screen heights from the left, down from the top. The shader's bpos()."""
+    r, b = BOUNCE["radius"], BOUNCE
+    return (r + (ASPECT - 2 * r) * _tri(t / b["across"]), r + (1 - 2 * r) * _tri(t / b["down"] + b["phase"]))
+
+
+def bounce_hits() -> list[dict]:
+    """Every time the ball touches a wall in one round: {t, side ('left',
+    'right' or None for the top and bottom), y, colour}. The ball takes the
+    next colour at every touch, as the shader counts them."""
+    b, hits = BOUNCE, []
+    half = b["across"] / 2
+    for k in range(round(b["loop"] / half)):
+        hits.append({"t": k * half, "side": SIDES[k % 2], "y": ball(k * half)[1]})
+    # The top and bottom: the ball's height turns where t/down + phase is a half.
+    m = 1
+    while (t := (m / 2 - b["phase"]) * b["down"]) < b["loop"]:
+        hits.append({"t": t, "side": None, "y": 1.0 if m % 2 else 0.0})
+        m += 1
+    hits.sort(key=lambda h: h["t"])
+    for j, h in enumerate(hits):
+        h["colour"] = b["colours"][(j + 1) % len(b["colours"])]
+    return hits
+
+
+def _height(y: float) -> int:
+    return min(2, int(y * 3))
+
+
+def _bounce() -> dict[tuple[int, int], Bulb]:
+    out = {}
+    for h in bounce_hits():
+        if h["side"] is None:
+            continue
+        side, height = SIDES.index(h["side"]), _height(h["y"])
+        dim = _rgb(BOUNCE["dim"][height])
+        keys = tuple(_flash(dim, _rgb(h["colour"])))
+        out[(side, height)] = Bulb(lampprog.compile_keys(keys, BOUNCE["loop"]), h["t"], keys)
+    return out
+
+
+# -- Laser spin
+def bulb_angle(side: int, height: int) -> float:
+    """The way from the middle of the screen to a bulb's place at the edge,
+    as the shader measures a beam: radians, 0 to the right, down positive."""
+    return math.atan2(SCREEN_Y[height] - 0.5, (ASPECT if side else 0.0) - ASPECT / 2)
+
+
+def laser_passes() -> list[dict]:
+    """When each beam points past each bulb, in one turn: {t, side, height,
+    colour}. Beam one points at angle 2 pi t / turn, beam two the other way."""
+    turn, out = LASER["turn"], []
+    for side in range(2):
+        for height in range(3):
+            first = (bulb_angle(side, height) / (2 * math.pi)) % 1.0 * turn
+            for beam in range(2):
+                out.append({"t": (first + beam * turn / 2) % turn, "side": SIDES[side], "height": HEIGHTS[height],
+                            "colour": LASER["colours"][beam]})
+    return sorted(out, key=lambda p: p["t"])
+
+
+def _laser() -> dict[tuple[int, int], Bulb]:
+    turn, out = LASER["turn"], {}
+    one, two = (_rgb(c) for c in LASER["colours"])
+    for side in range(2):
+        for height in range(3):
+            dim = _rgb(LASER["dim"][height])
+            first = (bulb_angle(side, height) / (2 * math.pi)) % 1.0 * turn
+            # Beam one lands on the beat. Beam two, half a turn later, is a
+            # fade up at the quickest speed, timed to be brightest as it passes.
+            rise = lampprog._ticks(lampprog.FLASH, lampprog._far(lampprog.levels(dim), lampprog.levels(two)))
+            later = turn / 2
+            keys = tuple(_flash(dim, one) + [(later - rise * lampprog.TICK_S, dim)] + _flash(dim, two, later))
+            out[(side, height)] = Bulb(lampprog.compile_keys(keys, turn), first, keys)
+    return out
+
+
+# -- Orbit
+def moon_peaks() -> list[dict]:
+    """When each moon is furthest out to each side, in its own round:
+    {t, side, height, period, colour}. A moon is at angle 2 pi t / period +
+    phase, and furthest right when that angle is a quarter turn."""
+    out = []
+    for height, (period, phase) in enumerate(zip(ORBIT["periods"], ORBIT["phases"])):
+        right = ((math.pi / 2 - phase) / (2 * math.pi)) % 1.0 * period
+        for side, t in ((1, right), (0, (right + period / 2) % period)):
+            out.append({"t": t, "side": SIDES[side], "height": HEIGHTS[height], "period": period,
+                        "colour": ORBIT["colours"][height]})
+    return out
+
+
+def _orbit() -> dict[tuple[int, int], Bulb]:
+    out = {}
+    for p in moon_peaks():
+        side, height, period = SIDES.index(p["side"]), HEIGHTS.index(p["height"]), p["period"]
+        dim, colour = _rgb(ORBIT["dim"][height]), _rgb(p["colour"])
+        rise, peak, mid = ORBIT["rise"] * period, ORBIT["peak"] * period / 2, period / 2
+        # The round starts half a round from the moon's brightest, in the
+        # middle of the dim part, so its start is never seen.
+        keys = ((0.0, dim), (mid - peak - rise, dim), (mid - peak, colour), (mid + peak, colour),
+                (mid + peak + rise, dim))
+        out[(side, height)] = Bulb(lampprog.compile_keys(keys, period), (p["t"] - mid) % period, keys)
+    return out
+
+
+THEMES = {"64-bounce": _bounce, "65-laser-spin": _laser, "66-orbit": _orbit}
+_made: dict[str, dict] = {}
+
+
+def covers(theme_id: str | None) -> bool:
+    return theme_id in THEMES
+
+
+def bulbs(theme_id: str) -> dict[tuple[int, int], Bulb]:
+    """Each bulb's part in a theme, by (side, height): side 0 is the left
+    lamp, height 0 the top bulb."""
+    if theme_id not in _made:
+        _made[theme_id] = THEMES[theme_id]()
+    return _made[theme_id]
+
+
+def place(x: float, y: float, ys=(0.3, 0.8, 1.3)) -> tuple[int, int]:
+    """A lamp bulb's (side, height) from where it sits (data/lamps.json:
+    the TV is 0..1 across and 0..1 down)."""
+    return (0 if x < 0.5 else 1), min(range(len(ys)), key=lambda k: abs(ys[k] - y))
+
+
+def wall(bulb: Bulb, after_ms: float) -> int:
+    """The first beat at or after a moment on the living room PC's clock
+    (milliseconds since 1970): a whole number of rounds plus the bulb's
+    offset."""
+    every, off = bulb.program.loop_ms, round(bulb.offset_s * 1000)
+    return math.ceil((after_ms - off) / every) * every + off
+
+
+def colour(bulb: Bulb, now_ms: float) -> tuple[int, int, int]:
+    """The plain colour a bulb shows at a moment of that clock."""
+    every = bulb.program.loop_ms
+    s = ((now_ms - round(bulb.offset_s * 1000)) % every) / 1000
+    return lampprog.plains(tuple(round(ch) for ch in bulb.program.at(s)))
+
+
+def flashes() -> dict[str, list[dict]]:
+    """Every moment a bulb is brightest, by theme, for the check that looks
+    at the screen at those moments (tools/super_theme_check.mjs)."""
+    out = {"64-bounce": [], "65-laser-spin": laser_passes(), "66-orbit": moon_peaks()}
+    for h in bounce_hits():
+        if h["side"]:
+            out["64-bounce"].append({"t": h["t"], "side": h["side"], "height": HEIGHTS[_height(h["y"])],
+                                     "y": h["y"], "colour": h["colour"]})
+    return out
+
+
+if __name__ == "__main__":
+    json.dump(flashes(), sys.stdout, indent=1)
+    print()

@@ -1,0 +1,111 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Bounce</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Written by tools/glow_themes.py. Change it there, not here. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600&display=swap">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{--clock-font:"Fredoka",ui-sans-serif,system-ui,sans-serif;--clock-size:128px;--clock-weight:600;--clock-spacing:-.02em;
+  --ui-font:"Fredoka",ui-sans-serif,system-ui,sans-serif;--ink:#f6f4fb;--muted:rgb(246 244 251 / .7);--accent:#f6f4fb;--shade:linear-gradient(0deg,rgb(4 4 10 / .45) 0,transparent 34%)}
+.fr-stage{background:#0b0a10}
+.fr-cards{display:none}
+.fr-clock,.fr-date{text-shadow:0 2px 22px rgb(0 0 0 / .45)}
+.fr-date{font-size:24px;letter-spacing:.06em}
+.gw{position:absolute;left:96px;bottom:80px;max-width:1080px;display:flex;flex-direction:column;gap:20px;
+  color:var(--ink);font-family:var(--ui-font);text-shadow:0 2px 22px rgb(0 0 0 / .45)}
+.gw-story{display:flex;flex-direction:column;gap:10px;transition:opacity .9s ease,transform .9s ease}
+.gw-story.out{opacity:0;transform:translateY(16px)}
+.gw-src{font-size:17px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+.gw-title{font-size:42px;line-height:1.16;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.gw-wx,.gw-np{font-size:22px;letter-spacing:.02em;color:var(--muted)}
+.gw-np:empty{display:none}
+</style></head><body>
+<script src="frame.js" data-id="64-bounce" data-name="Bounce" data-for-you="right,mid right,top"></script>
+<script>
+// A glossy ball bounces round the screen and takes a new colour at every wall, and the lamp on that side flashes it.
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+Frame.fps = 30;
+Frame.edgeMode = 'edge';
+const s = Frame.gl(c, `float t; vec2 r; vec2 v;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+1.),f.x),f.y);}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return s;}
+vec3 pal(float x,vec3 a,vec3 b,vec3 c,vec3 d){return a+b*cos(6.28318*(c*x+d));}
+float grain(){return (h(floor(gl_FragCoord.xy*1080./r.y)+fract(t*7.)*91.)-.5)*.07;}
+vec2 P(){return (v-.5)*vec2(r.x/r.y,1.);}
+// Bounce: the same ball and walls as homectl/themebeats.py (BOUNCE). t is
+// seconds into the hour on the living room PC's clock, and the round is 24 s.
+float AS;
+float sq(float x){return x*x;}
+float ss(float a,float b,float x){float k=clamp((x-a)/(b-a),0.,1.);return k*k*(3.-2.*k);}
+float tri(float u){return 1.-abs(1.-2.*fract(u));}
+vec2 bpos(float s){float R=.085;return vec2(R+(AS-2.*R)*tri(s/8.),R+(1.-2.*R)*tri(s/6.+.1));}
+vec3 bcol(float i){i=mod(i,7.);
+if(i<.5)return vec3(1.,.353,.541);
+if(i<1.5)return vec3(1.,.702,.251);
+if(i<2.5)return vec3(.227,.816,1.);
+if(i<3.5)return vec3(.627,.439,1.);
+if(i<4.5)return vec3(.314,.878,.627);
+if(i<5.5)return vec3(1.,.478,.251);
+return vec3(.416,.549,1.);}
+void scene(){AS=r.x/r.y;vec2 p=vec2(v.x*AS,1.-v.y);
+float lt=mod(t,24.),R=.085;
+float hx=floor(lt/4.),hy=floor((lt+.6)/3.);
+float th=hx*4.,tv=hy*3.-.6,last;vec2 hit;
+if(th>=tv){last=th;hit=vec2(mod(hx,2.)*AS,bpos(th).y);}else{last=tv;hit=vec2(bpos(tv).x,mod(hy,2.)>.5?1.:0.);}
+float age=lt-last,cnt=hx+1.+hy;
+vec3 cn=bcol(cnt),c=mix(bcol(cnt-1.),cn,ss(0.,.25,age));
+vec2 o=bpos(lt);float d=length(p-o);
+vec3 col=mix(vec3(.05,.045,.11),vec3(.01,.01,.03),ss(0.,1.3,length(p-vec2(AS*.5,.45))));
+col=mix(col,c*.22,exp(-d*1.15)*.85);
+col+=c*.18*exp(-d*d*5.);
+col+=c*.03*(.5+.5*cos((p.y-o.y)*6.2831853*14.))*exp(-d*2.2);
+for(int k=1;k<18;k++){float fk=float(k);vec2 q=bpos(lt-fk*.026);float w=1.-fk/18.;col+=c*.06*w*w*ss(R*.95,R*.1,length(p-q));}
+float dh=length(p-hit);
+col+=cn*exp(-sq((dh-age*.75)/.02))*exp(-age*1.8)*.5;
+col+=cn*exp(-dh*dh*16.)*exp(-age*2.4);
+if(d<R*1.05){vec2 q=(p-o)/R;vec3 nn=vec3(q,sqrt(max(1.-dot(q,q),0.)));vec3 L=normalize(vec3(-.45,-.6,.75));
+float di=max(dot(nn,L),0.),sp=pow(max(dot(reflect(-L,nn),vec3(0.,0.,1.)),0.),48.),fr=pow(1.-nn.z,2.5);
+vec3 orb=c*(.3+.85*di)+vec3(sp*.95)+c*fr*.8+vec3(fr*.12);float aa=ss(R,R-2.5/r.y,d);
+col=mix(col,orb,aa);col+=c*.55*exp(-max(d-R,0.)*14.)*(1.-aa);}
+else col+=c*.55*exp(-(d-R)*14.);
+vec2 g=v-.5;col*=1.-.42*dot(g,g);col+=grain()*.7;
+gl_FragColor=vec4(clamp(col,0.,1.),1.);}
+
+void main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;scene();}
+`);
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+// The lamps flash on this PC's clock (homectl/themebeats.py), so the picture counts it too.
+const hour = () => (Date.now() % 3600000) / 1000, fixed = new URLSearchParams(location.search).has('at');
+Frame.loop(t => s.draw(fixed ? (at + t) % 3600 : hour()));
+
+// The words: one story, the weather with the next four days, the song.
+const box = document.createElement('div');
+box.className = 'gw';
+box.innerHTML = '<div class="gw-story"><div class="gw-src"></div><div class="gw-title"></div></div><div class="gw-wx"></div><div class="gw-np"></div>';
+document.querySelector('.fr-overlay').append(box);
+const story = box.querySelector('.gw-story'), src = box.querySelector('.gw-src'), title = box.querySelector('.gw-title');
+let swap = null;
+const tell = h => { src.textContent = [h.source, h.ago].filter(Boolean).join(' · '); title.textContent = h.title || ''; };
+Frame.onData((data, changed) => {
+  if (changed.has('headline') && data.headline) {
+    if (!title.textContent) tell(data.headline);
+    else {
+      // The old story sinks away and the new one rises in its place.
+      story.classList.add('out');
+      clearTimeout(swap);
+      swap = setTimeout(() => { tell(data.headline); story.classList.remove('out'); }, 900);
+    }
+  }
+  if (changed.has('weather')) {
+    const w = data.weather || {}, days = Frame.daysLine({n: 4});
+    box.querySelector('.gw-wx').textContent = [w.temp != null ? Math.round(w.temp) + '° ' + (w.sky || '') : '', days].filter(Boolean).join('   ·   ');
+  }
+  if (changed.has('music')) {
+    const m = data.music;
+    box.querySelector('.gw-np').textContent = m && m.track ? '♪ ' + m.track + (m.artist ? ' · ' + m.artist : '') : '';
+  }
+});
+</script></body></html>

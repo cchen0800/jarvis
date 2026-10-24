@@ -1,0 +1,97 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Glass bloom</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Written by tools/glow_themes.py. Change it there, not here. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gloock:wght@400&display=swap">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{--clock-font:"Gloock",ui-sans-serif,system-ui,sans-serif;--clock-size:128px;--clock-weight:400;--clock-spacing:-.02em;
+  --ui-font:"Gloock",ui-sans-serif,system-ui,sans-serif;--ink:#f6f4fb;--muted:rgb(246 244 251 / .7);--accent:#f6f4fb;--shade:linear-gradient(0deg,rgb(4 4 10 / .45) 0,transparent 34%)}
+.fr-stage{background:#0b0a10}
+.fr-cards{display:none}
+.fr-clock,.fr-date{text-shadow:0 2px 22px rgb(0 0 0 / .45)}
+.fr-date{font-size:24px;letter-spacing:.06em}
+.gw{position:absolute;left:96px;bottom:80px;max-width:1080px;display:flex;flex-direction:column;gap:20px;
+  color:var(--ink);font-family:var(--ui-font);text-shadow:0 2px 22px rgb(0 0 0 / .45)}
+.gw-story{display:flex;flex-direction:column;gap:10px;transition:opacity .9s ease,transform .9s ease}
+.gw-story.out{opacity:0;transform:translateY(16px)}
+.gw-src{font-size:17px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+.gw-title{font-size:42px;line-height:1.16;font-weight:400;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.gw-wx,.gw-np{font-size:22px;letter-spacing:.02em;color:var(--muted)}
+.gw-np:empty{display:none}
+</style></head><body>
+<script src="frame.js" data-id="68-glass-bloom" data-name="Glass bloom" data-for-you="right,mid right,top"></script>
+<script>
+// Petals of coloured glass open and turn slowly, making new colours where they overlap.
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+Frame.fps = 30;
+Frame.edgeMode = 'centre';
+const s = Frame.gl(c, `float t; vec2 r; vec2 v;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+1.),f.x),f.y);}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return s;}
+vec3 pal(float x,vec3 a,vec3 b,vec3 c,vec3 d){return a+b*cos(6.28318*(c*x+d));}
+float grain(){return (h(floor(gl_FragCoord.xy*1080./r.y)+fract(t*7.)*91.)-.5)*.07;}
+vec2 P(){return (v-.5)*vec2(r.x/r.y,1.);}
+float AS;
+float sq(float x){return x*x;}
+float ss(float a,float b,float x){float k=clamp((x-a)/(b-a),0.,1.);return k*k*(3.-2.*k);}
+float vesica(vec2 p,float rr,float d){p=abs(p);float b=sqrt(rr*rr-d*d);return ((p.y-b)*d>p.x*b)?length(p-vec2(0.,b)):length(p-vec2(-d,0.))-rr;}
+vec3 tone(float x){x=fract(x)*5.;
+vec3 a=vec3(1.,.42,.6),b=vec3(1.,.55,.35),c=vec3(1.,.75,.3),d=vec3(.7,.42,1.),e=vec3(.35,.55,1.);
+if(x<1.)return mix(a,b,x);if(x<2.)return mix(b,c,x-1.);if(x<3.)return mix(c,d,x-2.);if(x<4.)return mix(d,e,x-3.);return mix(e,a,x-4.);}
+vec3 petals(vec3 col,vec2 p,vec2 C,float n,float L,float W,float rot,float hue,float gain){
+for(int i=0;i<9;i++){float fi=float(i);if(fi>=n)break;
+float ang=fi*6.2831853/n+rot+.12*sin(t*.21+fi*1.3),len=L*(.9+.1*sin(t*.33+fi*1.7));
+vec2 ax=vec2(cos(ang),sin(ang)),d=p-(C+ax*len*.52),l=vec2(dot(d,vec2(-ax.y,ax.x)),dot(d,ax));
+float b=len*.5,rr=(b*b+W*W*.25)/W,dd=rr-W*.5,sd=vesica(l,rr,dd);
+vec3 tint=tone(hue+fi/n*.8+t*.006);
+float inside=ss(.003,-.003,sd),tip=clamp(l.y/b*.5+.5,0.,1.),edge=exp(-sq((sd+.006)/.006));
+float body=inside*(.18+.32*tip+.35*ss(-.05,0.,sd));
+col=1.-(1.-col)*(1.-clamp(tint*(body+edge*.55)*gain,0.,1.));
+col+=tint*exp(-max(sd,0.)*30.)*.02*gain;}
+return col;}
+void scene(){AS=r.x/r.y;vec2 p=vec2(v.x*AS,1.-v.y);vec2 C=vec2(AS*.5,.45);
+vec3 col=mix(vec3(.05,.035,.09),vec3(.01,.01,.025),ss(0.,1.,length(p-C)));
+col+=vec3(.25,.12,.3)*exp(-dot(p-C,p-C)*5.)*.4;
+col=petals(col,p,C,7.,.34,.17,t*.025,0.,1.);
+col=petals(col,p,C,5.,.2,.11,-t*.04+.3,.45,.9);
+col+=vec3(1.,.9,.8)*exp(-dot(p-C,p-C)*900.)*.5;
+vec2 g=v-.5;col*=1.-.42*dot(g,g);col+=grain()*.6;
+gl_FragColor=vec4(clamp(col,0.,1.),1.);}
+
+void main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;scene();}
+`);
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+Frame.loop(t => s.draw(t * 1.0 + 666 + at));
+
+// The words: one story, the weather with the next four days, the song.
+const box = document.createElement('div');
+box.className = 'gw';
+box.innerHTML = '<div class="gw-story"><div class="gw-src"></div><div class="gw-title"></div></div><div class="gw-wx"></div><div class="gw-np"></div>';
+document.querySelector('.fr-overlay').append(box);
+const story = box.querySelector('.gw-story'), src = box.querySelector('.gw-src'), title = box.querySelector('.gw-title');
+let swap = null;
+const tell = h => { src.textContent = [h.source, h.ago].filter(Boolean).join(' · '); title.textContent = h.title || ''; };
+Frame.onData((data, changed) => {
+  if (changed.has('headline') && data.headline) {
+    if (!title.textContent) tell(data.headline);
+    else {
+      // The old story sinks away and the new one rises in its place.
+      story.classList.add('out');
+      clearTimeout(swap);
+      swap = setTimeout(() => { tell(data.headline); story.classList.remove('out'); }, 900);
+    }
+  }
+  if (changed.has('weather')) {
+    const w = data.weather || {}, days = Frame.daysLine({n: 4});
+    box.querySelector('.gw-wx').textContent = [w.temp != null ? Math.round(w.temp) + '° ' + (w.sky || '') : '', days].filter(Boolean).join('   ·   ');
+  }
+  if (changed.has('music')) {
+    const m = data.music;
+    box.querySelector('.gw-np').textContent = m && m.track ? '♪ ' + m.track + (m.artist ? ' · ' + m.artist : '') : '';
+  }
+});
+</script></body></html>

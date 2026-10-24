@@ -73,7 +73,7 @@ import re
 import threading
 import time
 
-from . import cloud, config, devmode, express, lampble, lampprog, lamps, lan, lights, matter, strip
+from . import cloud, config, devmode, express, lampble, lampprog, lamps, lan, lights, matter, strip, themebeats
 from .livingroom_gateway import Gateway
 
 TICK_S = lampprog.TICK_S  # a strip frame at each tick of a lamp bulb's engine: 37 a second
@@ -406,6 +406,9 @@ def theme_show(theme_id: str, label: str, codes) -> str:
     if SHOWS.get(name, {}).get("codes") != row:
         spec = _show(str(label or theme_id)[:40], *row)
         spec["theme"] = theme_id
+        # A theme whose lamp bulbs flash when the screen does: the rest of
+        # the room still wears the row, and the bulbs play their own rounds.
+        spec["beats"] = theme_id if themebeats.covers(theme_id) else None
         SHOWS[name] = spec
     return name
 
@@ -1222,8 +1225,30 @@ class _Run:
         # In a show of bands a bulb plays the program of the band it is on.
         each = {n: (second if f >= 0.5 else first) for n, (first, second, f) in score["bands"].items()
                 if n in self.programmed}
+        # In a theme whose lamps flash with the screen, each bulb plays its
+        # own round on the beat of the living room PC's clock.
+        wall = {}
+        for n, part in self._beats().items():
+            if n in self.programmed:
+                each[n], wall[n] = part.program, part.offset_s
         self.player.play(score["program"], {n: s for n, s in score["base"].items() if n in self.programmed},
-                         score["at"], at=at if again else None, each=each)
+                         score["at"], at=at if again else None, each=each, wall=wall)
+
+    def _beats(self) -> dict:
+        """{bulb name: its part} when the show is a theme whose lamp bulbs
+        flash with the screen (homectl/themebeats.py), else {}. A bulb's
+        part follows from where it sits: which lamp, and how high."""
+        theme = SHOWS[self.name].get("beats")
+        if not theme:
+            return {}
+        parts = themebeats.bulbs(theme)
+        out = {}
+        for m in self.cast:
+            if m.get("matter") and "point" in m:
+                part = parts.get(themebeats.place(*m["point"]))
+                if part is not None:
+                    out[m["name"]] = part
+        return out
 
     def _feed(self, name: str) -> None:
         """The living room PC could not give this bulb its program. It is
@@ -1273,6 +1298,9 @@ class _Run:
         if self.player is None or name not in self.programmed:
             return None
         self.programmed.discard(name)
+        part = self._beats().get(name)
+        if part is not None:
+            return self.player.freeze(name, themebeats.colour(part, time.time() * 1000))
         colour = self._scored(name, time.time())
         return self.player.freeze(name, _bytes(colour) if colour else None)
 
@@ -1925,6 +1953,8 @@ def status(room: str | None = None) -> dict:
             out["note"] = run.cloud_note
         # The lamp bulbs that play the show by themselves, as a program.
         out["program"] = run.player.playing() if run.player is not None else []
+        # A theme whose lamp bulbs flash with the screen (homectl/themebeats.py).
+        out["beats"] = SHOWS[run.name].get("beats")
         # The strips that wear the TV's own picture now (screen_frame), and
         # the lights another sender drives (the living room PC's strip).
         now = time.time()

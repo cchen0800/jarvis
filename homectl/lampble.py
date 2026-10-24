@@ -9,7 +9,9 @@ the P3 passes the lines on (livingroom/lampble.mjs, lampble/lampble.cs).
 A Player holds the bulbs of one show:
 
 - play     every bulb joins the loop at one moment, each at its own place
-           in it, with no jump (see Player._lines).
+           in it, with no jump (see Player._lines). A bulb in `wall` keeps
+           the beat of the living room PC's own clock instead, for a theme
+           whose lamps flash with the screen (Player._wall_lines).
 - freeze   a bulb leaves the show on one plain colour. He set it by hand.
 - stop     every bulb gets a plain colour, which ends its program.
 
@@ -25,6 +27,7 @@ feeds it over Matter the old way.
 from __future__ import annotations
 
 import json
+import math
 import threading
 import time
 
@@ -122,7 +125,7 @@ class Player:
         self.lock = threading.RLock()
         self.wake = threading.Event()
         self.bulbs: dict[str, dict] = {}        # name -> {address, state, tries}
-        self.job: tuple | None = None           # (program, {name: moment of the loop at `ref`}, ref, start, each)
+        self.job: tuple | None = None           # (program, {name: moment of the loop at `ref`}, ref, start, each, wall)
         self.done: tuple | None = None          # the job the bulbs play now
         self.closed = False
         self.since, self.born = 0, None
@@ -138,7 +141,7 @@ class Player:
             self.bulbs[name] = {"address": addr, "state": "new", "tries": 0}
 
     def play(self, program: lampprog.Program, moments: dict[str, float], ref: float, at: float | None = None,
-             each: dict[str, lampprog.Program] | None = None) -> None:
+             each: dict[str, lampprog.Program] | None = None, wall: dict[str, float] | None = None) -> None:
         """Every held bulb plays this program. moments[name] is where in the
         loop that bulb is at the moment `ref` (this machine's clock). `at`
         is the moment the bulbs are to start, for a program that takes
@@ -147,11 +150,18 @@ class Player:
 
         `each` gives a bulb a program of its own in place of `program`, for
         a show whose colours stay at their own height. Every one of them
-        must take the same time as `program`, or the bulbs drift apart."""
+        must take the same time as `program`, or the bulbs drift apart.
+
+        `wall` names the bulbs that keep time with the living room PC's
+        clock, not with each other: a theme whose lamps flash when the
+        screen does (homectl/themebeats.py). wall[name] is the second of
+        the round at which that bulb's round starts, counted on that clock
+        in whole rounds from 1970. Such a bulb plays its own program from
+        `each`, of any length."""
         with self.lock:
             if self.closed:
                 return
-            self.job = (program, dict(moments), ref, at, dict(each or {}))
+            self.job = (program, dict(moments), ref, at, dict(each or {}), dict(wall or {}))
             if not self.thread.is_alive():
                 try:
                     self.thread.start()
@@ -414,8 +424,24 @@ class Player:
                 "load " + " ".join(lampprog.packets(whole)),
                 "beat %d %d %s" % (round((first + left) * 1000), program.loop_ms, ends)]
 
+    @staticmethod
+    def _wall_lines(program: lampprog.Program, offset_s: float, at: float, until: float, fresh: bool) -> list[str]:
+        """What one bulb is told to keep the beat of the PC's clock: its
+        round starts at every whole round plus `offset_s`, from the first
+        such moment at or after `at` (the PC's clock). A bulb that plays
+        nothing yet first wears the dim colour the round ends on, so it does
+        not show the last show's colour while it waits for its first beat. A
+        bulb that plays already gets the program and the beat only: the new
+        program waits in the bulb, and the beat lands where the old one did."""
+        every, off = program.loop_ms, round(offset_s * 1000)
+        first = math.ceil((at * 1000 - off) / every) * every + off
+        whole, _ = program.steps(0.0)
+        lines = ["colour %d %d %d" % lampprog.plains(program.points[-1])] if fresh else []
+        return lines + ["load " + " ".join(lampprog.packets(whole)),
+                        "beat %d %d %d" % (first, every, round(until * 1000))]
+
     def _run(self, job: tuple) -> None:
-        program, moments, ref, wanted, each = job
+        program, moments, ref, wanted, each, wall = job
         # 1. Link the bulbs that no sender holds yet.
         with self.lock:
             new = {b["address"]: ["fast"] for b in self.bulbs.values() if b["state"] == "new"}
@@ -424,7 +450,7 @@ class Player:
                     bulb["state"] = "linking"
         if (new and self._tell(new) is None) or self.skew is None:
             return self._give_up(("linking", "up", "loaded", "playing"))
-        self.done = (program, moments, ref, None, each)
+        self.done = (program, moments, ref, None, each, wall)
         # 2. Each bulb gets the program as soon as its link is up, and joins
         #    the loop at its own place. A link takes 2 to 10 seconds when six
         #    are made at once, and no bulb waits for another. Bulbs that play
@@ -442,8 +468,12 @@ class Player:
                     if bulb["state"] not in ("up", "loaded", "playing") or name not in moments or name in told:
                         continue
                     mine = each.get(name, program)
-                    want = (moments[name] + at - ref) % mine.loop_s
-                    lines = self._lines(mine, want, at + skew, self.until + skew)
+                    if name in wall:
+                        lines = self._wall_lines(mine, wall[name], at + skew, self.until + skew,
+                                                 fresh=bulb["state"] != "playing")
+                    else:
+                        want = (moments[name] + at - ref) % mine.loop_s
+                        lines = self._lines(mine, want, at + skew, self.until + skew)
                     tell[bulb["address"]] = lines
                     # The beat that comes again every round, kept for extend.
                     again = [line.split() for line in lines if line.startswith("beat ") and line.split()[2] != "0"]

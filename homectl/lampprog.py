@@ -17,6 +17,8 @@ touches no light:
 
 - compile_show   a row of colours and a loop time -> a Program
 - compile_bands  a pair of colours for each height -> a Program for each
+- compile_keys   colours at moments of a round that is cut short -> a Program
+                 (a theme whose lamps flash, homectl/themebeats.py)
 - Program.at     the colour a bulb shows at a moment of the loop
 - Program.steps  the loop as the bulb is sent it, from any moment of the loop
 - packets        those steps as Bluetooth packets
@@ -123,9 +125,16 @@ def _far(a: Levels, b: Levels) -> int:
 class Program:
     """A loop of colours in program levels. speeds[i] is the speed byte at
     which the bulb leaves points[i] for the next point (the last one leads
-    back to the first)."""
+    back to the first).
+
+    `cut_ms` makes a round that is cut short: the living room PC starts the
+    program again every cut_ms, before the bulb has played it to its end.
+    The bulb jumps to the first step at each start, so the first step can be
+    a flash (homectl/themebeats.py). The rest of the loop must last longer
+    than the cut, or the bulb would fade back into the first step by itself."""
     points: tuple[Levels, ...]
     speeds: tuple[int, ...]
+    cut_ms: int = 0
 
     def __post_init__(self) -> None:
         if not 2 <= len(self.points) <= MOST_STEPS or len(self.points) != len(self.speeds):
@@ -135,6 +144,8 @@ class Program:
                 raise ValueError("a colour is three numbers from 0 to 255")
             if not 0 <= speed <= FLASH:
                 raise ValueError("speed %02x would flash" % speed)
+        if self.cut_ms and sum(self._ways[:-1]) * 1000 <= self.cut_ms:
+            raise ValueError("a round cut at %d ms must not reach its last way first" % self.cut_ms)
 
     def _next(self, i: int) -> Levels:
         return self.points[(i + 1) % len(self.points)]
@@ -151,8 +162,9 @@ class Program:
     @cached_property
     def loop_ms(self) -> int:
         """One round of the loop, in whole milliseconds. Everything that
-        keeps time with a bulb uses this number, so nothing drifts."""
-        return max(1, round(sum(self._ways) * 1000))
+        keeps time with a bulb uses this number, so nothing drifts. A round
+        that is cut short lasts until the cut."""
+        return self.cut_ms or max(1, round(sum(self._ways) * 1000))
 
     @property
     def loop_s(self) -> float:
@@ -162,7 +174,7 @@ class Program:
         """Where the loop is at s seconds into a round: which way, and how
         many levels along it (not a whole number)."""
         ways = self.ways()
-        s = (s % self.loop_s) * (sum(ways) / self.loop_s)
+        s = (s % self.loop_s) * (1.0 if self.cut_ms else sum(ways) / self.loop_s)
         for i, secs in enumerate(ways):
             if s < secs or i == len(ways) - 1:
                 return i, min(s / per_level(self.speeds[i]), float(_far(self.points[i], self._next(i))))
@@ -175,7 +187,7 @@ class Program:
         ways = self.ways()
         i %= len(ways)
         s = sum(ways[:i]) + moved * per_level(self.speeds[i])
-        return (s * self.loop_s / sum(ways)) % self.loop_s
+        return (s * (1.0 if self.cut_ms else self.loop_s / sum(ways))) % self.loop_s
 
     def _colour(self, i: int, moved: float) -> tuple[float, float, float]:
         a, b = self.points[i], self._next(i)
@@ -255,6 +267,64 @@ def compile_show(stops, loop_s: float, most: int = MOST_STEPS - 1) -> Program:
         points.append(colour)
         speeds.append(_speed_for(loop_s * share / far))
     return Program(tuple(points), tuple(speeds))
+
+
+HOLD_FAR = 2            # a hold drifts by this many levels and back: a way of no levels is never asked for
+HOLD_AFTER_S = 0.5      # the last colour of a cut round is held this long past the cut
+
+
+def _speed_near(far: int, seconds: float) -> int:
+    """The speed byte at which a way of `far` levels takes nearest to
+    `seconds`, from the slowest to the quickest a program may have."""
+    want = seconds / TICK_S
+    return min(range(SLOWEST, FLASH + 1), key=lambda sp: (abs(_ticks(sp, far) - want), -sp))
+
+
+def compile_keys(keys, cut_s: float) -> Program:
+    """A round that is cut short, from colours at moments of it.
+
+    `keys` are (seconds into the round, plain colour), in order, the first
+    at 0. The bulb is started again every cut_s, and a start jumps to the
+    first colour at once: that is how a lamp bulb flashes on the beat. From
+    each key the bulb fades to the next one, and arrives at that key's
+    moment as near as whole ticks allow (each way makes up for the one
+    before, so the error never adds up). A key of nearly the colour before
+    it is a hold. A bulb is never asked to stand still on one colour (a way
+    of no levels), so a hold drifts HOLD_FAR levels and back, too slowly to
+    be seen. The last colour is held past the cut, so the fade back to the
+    first colour is never played: the next start comes first."""
+    if not keys or keys[0][0] != 0:
+        raise ValueError("a round's first key is at its start")
+    if any(b[0] <= a[0] for a, b in zip(keys, keys[1:])) or keys[-1][0] >= cut_s:
+        raise ValueError("a round's keys come one after another, before the cut")
+    longest = _ticks(SLOWEST, HOLD_FAR) * TICK_S     # one drift of a hold lasts at most this long
+    path: list[tuple[float, Levels]] = [(0.0, levels(keys[0][1]))]
+
+    def hold(until: float) -> None:
+        start, here = path[-1]
+        top = max(range(3), key=lambda ch: here[ch])
+        step = -HOLD_FAR if here[top] > 255 - HOLD_FAR else HOLD_FAR
+        aside = tuple(ch + (step if k == top else 0) for k, ch in enumerate(here))
+        parts = max(1, math.ceil((until - start) / longest))
+        for j in range(1, parts + 1):
+            path.append((start + (until - start) * j / parts, aside if j % 2 else here))   # type: ignore
+
+    for at, colour in keys[1:]:
+        there = levels(colour)
+        if _far(path[-1][1], there) >= HOLD_FAR:
+            path.append((float(at), there))
+        else:
+            hold(float(at))
+    hold(cut_s + HOLD_AFTER_S)
+    points = [colour for _, colour in path]
+    speeds, clock = [], 0.0
+    for (_, here), (until, there) in zip(path, path[1:]):
+        speed = _speed_near(_far(here, there), until - clock)
+        speeds.append(speed)
+        clock += _ticks(speed, _far(here, there)) * TICK_S
+    # The way back to the first colour. Played only when a start is missed.
+    speeds.append(_speed_near(max(1, _far(points[-1], points[0])), 1.0))
+    return Program(tuple(points), tuple(speeds), cut_ms=round(cut_s * 1000))
 
 
 def compile_bands(bands, loop_s: float, most: int = MOST_STEPS - 1) -> tuple[Program, ...]:
