@@ -38,6 +38,8 @@ class PretendFireTv:
             self.deep -= 1
         if not getattr(self, "deep", 0):
             self.silent = False
+            # adb keeps the old link marked "offline" until it is dropped.
+            self.stale = getattr(self, "sticky", False)
         return True
 
     def key(self, name):
@@ -77,9 +79,13 @@ class PretendFireTv:
     def run(self, *args, timeout=8):
         if args[0] == "devices":
             return 0, f"List of devices attached\n{livingtv.ADDR}\t{self.state}\n" if self.state else ""
+        if args[0] == "disconnect":
+            self.dropped = getattr(self, "dropped", 0) + 1
+            self.stale = False
+            return 0, f"disconnected {livingtv.ADDR}"
         if args[0] == "connect":
-            return 0, "connected"
-        if self.silent:
+            return 0, f"already connected to {livingtv.ADDR}" if getattr(self, "stale", False) else "connected"
+        if self.silent or getattr(self, "stale", False):
             return 1, "error: device offline"
         cmd = " ".join(args[2:])
         if "start-foreground-service" in cmd:
@@ -272,6 +278,16 @@ class Presses(Base):
         self.assertEqual(self.tv.keys, [])
         self.assertEqual(got["input"], "HDMI_2")
         self.assertEqual(livingtv.wake_state(), "woke")
+
+    def test_a_dead_link_is_dropped_when_the_tv_is_back(self):
+        """2026-10-23 23:19: back on the Wi-Fi 9.5 s after Turn on, lit at
+        22.3 s. adb kept its old link "offline", and a plain connect only
+        says "already connected"."""
+        self.tv.on, self.tv.silent, self.tv.sticky = False, True, True
+        got = livingtv.on(wait=2)
+        self.assertIs(got["ok"], True)
+        self.assertEqual(got["input"], "HDMI_2")
+        self.assertEqual(self.tv.dropped, 1)
 
     def test_a_tv_that_answers_gets_no_wake_packet(self):
         self.tv.on = False

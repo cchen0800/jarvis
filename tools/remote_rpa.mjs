@@ -1100,17 +1100,22 @@ async function livingTv(browser) {
   ok(s.title === 'Living room TV' && s.power === 'Turn the TV off', 'the sheet is the living room TV\'s', `${s.title}, ${s.power}`);
   ok(s.inputs === 'Jarvis* PS5' && s.bedroomInputs, 'its inputs are the TV\'s own, under the room\'s names', s.inputs);
 
+  // The button lights at the tap and says "Switching to PS5…" until the
+  // TV shows it, so each check waits for the landing.
+  const landed = x => !x.note.startsWith('Switching');
   await tap('#living-inputs [data-tv-input="HDMI_2"]');
-  s = await until(x => x.inputs === 'Jarvis PS5*');
+  s = await until(x => x.inputs === 'Jarvis PS5*', 1500);
+  ok(s.inputs === 'Jarvis PS5*', 'PS5 lights at the tap', `${s.inputs}, ${s.note}`);
+  s = await until(x => x.inputs === 'Jarvis PS5*' && landed(x));
   ok(s.inputs === 'Jarvis PS5*' && s.note === 'Showing PS5', 'PS5 turns the TV to the PS5', `${s.inputs}, ${s.note}`);
   ok(s.sub === 'The TV is on PS5', 'and the phone says the TV is not on Jarvis', s.sub);
   await tap('#living-inputs [data-tv-input="HDMI_1"]');
-  s = await until(x => x.inputs === 'Jarvis* PS5');
+  s = await until(x => x.inputs === 'Jarvis* PS5' && landed(x) && !x.sub);
   ok(s.inputs === 'Jarvis* PS5' && !s.sub, 'Jarvis turns it back', `${s.inputs}, ${s.sub}`);
 
   // An app opened from the phone brings the TV to it, as in the bedroom.
   await tap('#living-inputs [data-tv-input="HDMI_2"]');
-  await until(x => x.inputs === 'Jarvis PS5*');
+  await until(x => x.inputs === 'Jarvis PS5*' && landed(x));
   await done();
   await sleep(450);
   s = await until(x => x.sub === 'The TV is on PS5');

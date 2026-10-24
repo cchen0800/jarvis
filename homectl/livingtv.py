@@ -181,6 +181,11 @@ def _adb(*args: str, retry: bool = True) -> str:
     if _down(code, out):
         if retry and _on_network():
             try:
+                # Back from deep sleep, adb still holds the old link as
+                # "offline", and connect only says "already connected": it
+                # cost 13 s of a 22 s wake on 2026-10-23. Drop it first.
+                if "offline" in out.lower():
+                    _run("disconnect", ADDR, timeout=5)
                 _run("connect", ADDR, timeout=5)
             except Exception:
                 pass

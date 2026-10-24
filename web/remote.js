@@ -5170,7 +5170,9 @@
       : Boolean(awake && tv && tv.showing && !/mac mini/i.test(tv.showing));
     $('#tv-power-note').textContent = !tv ? 'Asking the TV…'
       : going?.what === 'input' ? 'Switching to ' + inputName(going.to) + '…'
-      : !awake && !going && tv.wake === 'failed' ? 'It did not turn on'
+      // A TV in deep sleep answers nothing until the wake lands.
+      : going ? ''
+      : !awake && tv.wake === 'failed' ? 'It did not turn on'
       : tv.reachable === false && tv.on !== false && !(tv.can_wake && !living) ? 'The TV is not answering'
       : away ? 'Showing ' + (tv.input ? inputName(tv.input) : living ? 'one of its own apps' : tv.showing) : '';
     $('#tv-power').classList.toggle('on', awake);
