@@ -23,6 +23,9 @@ import re
 import unittest
 from pathlib import Path
 
+from tests import support  # noqa: F401  dev profile before actuator imports
+import server
+
 ROOT = Path(__file__).resolve().parent.parent
 THEMES = ROOT / "design" / "screensavers"
 IDS = ("70-dot-flow", "76-bokeh")
@@ -80,6 +83,20 @@ class TheLetteringTests(unittest.TestCase):
     def test_the_blur_is_plain_code_not_a_canvas_filter(self) -> None:
         self.assertNotIn(".filter =", self.js)
         self.assertIn("function average(", self.js)
+
+
+class BothTVsServeWhatAThemeLoadsTests(unittest.TestCase):
+    """The first push of these two had lettering.js on the Mini but not in
+    the servers' list of theme files, so the bedroom answered 404 for it."""
+
+    def test_every_script_and_sheet_a_theme_loads_is_served_in_both_rooms(self) -> None:
+        text = (ROOT / "livingroom" / "server.mjs").read_text()
+        living = re.search(r"const THEME_FILE=/(.+?)/;", text).group(1).replace("\\/", "/")
+        for page in sorted(THEMES.glob("[0-9][0-9]-*.html")):
+            for name in re.findall(r'(?:src|href)="([a-z0-9-]+\.(?:js|css))"', page.read_text()):
+                with self.subTest(page=page.name, file=name):
+                    self.assertRegex(name, server.THEME_FILE)
+                    self.assertRegex("/themes/" + name, living)
 
 
 class TheFrameHandsOverPicturesTests(unittest.TestCase):
