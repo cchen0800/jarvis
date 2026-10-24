@@ -53,12 +53,13 @@ class OnlyADeadLinkIsRepaired(unittest.TestCase):
         # Measured the same night: exit 255, no words.
         self.assertTrue(firetv._link_down(255, "", ""))
 
-    def run_adb(self, code: int, out: str = "", err: str = ""):
+    def run_adb(self, code: int, out: str = "", err: str = "", on_network: bool = True):
         done = mock.Mock(returncode=code, stdout=out, stderr=err)
         with mock.patch.object(firetv.devmode, "faking", lambda what: False), \
+             mock.patch.object(firetv, "_on_network", lambda timeout=1.0: on_network), \
              mock.patch.object(firetv.subprocess, "run", return_value=done) as run, \
              mock.patch.object(firetv.time, "sleep"):
-            firetv._REPAIRED["at"] = 0.0
+            firetv._REPAIRED.update(at=0.0, killed=0.0)
             try:
                 return firetv._adb("shell", "x"), run
             except RuntimeError as e:
@@ -71,18 +72,53 @@ class OnlyADeadLinkIsRepaired(unittest.TestCase):
         self.assertNotIn("kill-server", str(run.call_args_list))
 
     def test_a_dead_link_is_still_repaired_once(self) -> None:
+        # The TV answers, and adb cannot reach it: the macOS fault.
         got, run = self.run_adb(1, err="adb: device offline")
         self.assertIsInstance(got, RuntimeError)
         calls = [c.args[0] for c in run.call_args_list]
         self.assertEqual(sum("kill-server" in c for c in calls), 1)
-        self.assertEqual(sum("connect" in c for c in calls), 1)
+        self.assertEqual(sum("connect" in c for c in calls), 2)
+
+    def test_a_tv_off_the_network_never_restarts_the_server(self) -> None:
+        # 2026-10-23: the bedroom TV had been off the network for six days,
+        # and every poll restarted the server the living room TV shares.
+        got, run = self.run_adb(1, err="adb: device '192.168.1.125:5555' not found",
+                                on_network=False)
+        self.assertIsInstance(got, RuntimeError)
+        self.assertEqual(run.call_count, 1, "a TV off the network got a repair")
+        self.assertNotIn("kill-server", str(run.call_args_list))
+
+    def test_a_fresh_connect_that_works_leaves_the_server_alone(self) -> None:
+        def answer(cmd, **kw):
+            if "connect" in cmd:
+                return mock.Mock(returncode=0, stdout="connected to 192.168.1.125:5555", stderr="")
+            return mock.Mock(returncode=1, stdout="", stderr="adb: device offline")
+        with mock.patch.object(firetv, "_on_network", lambda timeout=1.0: True), \
+             mock.patch.object(firetv.subprocess, "run", side_effect=answer) as run, \
+             mock.patch.object(firetv.time, "sleep"):
+            firetv._REPAIRED.update(at=0.0, killed=0.0)
+            self.assertTrue(firetv._repair())
+        self.assertNotIn("kill-server", str(run.call_args_list))
+
+    def test_the_server_restarts_at_most_once_a_minute(self) -> None:
+        failed = mock.Mock(returncode=1, stdout="", stderr="failed to connect")
+        with mock.patch.object(firetv, "_on_network", lambda timeout=1.0: True), \
+             mock.patch.object(firetv.subprocess, "run", return_value=failed) as run, \
+             mock.patch.object(firetv.time, "sleep"):
+            firetv._REPAIRED.update(at=0.0, killed=0.0)
+            firetv._repair()
+            firetv._REPAIRED["at"] = 0.0     # past the two-second guard
+            firetv._repair()
+        self.assertEqual(sum("kill-server" in c.args[0] for c in run.call_args_list), 1)
 
     def test_two_threads_do_not_both_restart_it(self) -> None:
         # Two servers started in the same moment fight over the port, and one
         # aborts: the adb crash reports on the Mini.
-        with mock.patch.object(firetv.subprocess, "run") as run, \
+        failed = mock.Mock(returncode=1, stdout="", stderr="failed to connect")
+        with mock.patch.object(firetv, "_on_network", lambda timeout=1.0: True), \
+             mock.patch.object(firetv.subprocess, "run", return_value=failed) as run, \
              mock.patch.object(firetv.time, "sleep"):
-            firetv._REPAIRED["at"] = 0.0
+            firetv._REPAIRED.update(at=0.0, killed=0.0)
             firetv._repair()
             firetv._repair()
         self.assertEqual(sum("kill-server" in c.args[0] for c in run.call_args_list), 1)

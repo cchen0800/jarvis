@@ -11,14 +11,17 @@ walked with the D-pad. current_input() reads which input is actually on
 screen, so every switch is verified instead of assumed.
 
 macOS quirk: a detached adb server loses Local Network permission, so a call
-that could not reach the TV retries once through a fresh kill-server +
-connect. Slow path costs ~2 s. A shell command that only found nothing (grep
-exits 1) reached the TV, and is left alone: see _link_down.
+that could not reach the TV retries once through a fresh connect, and a
+kill-server only when the TV answers and adb still cannot reach it. A TV off
+the network gets no repair at all (_on_network). Slow path costs ~2 s. A
+shell command that only found nothing (grep exits 1) reached the TV, and is
+left alone: see _link_down.
 """
 from __future__ import annotations
 
 import json
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -87,17 +90,51 @@ def _link_down(code: int, out: str, err: str) -> bool:
 # the port and one of them aborts, which is the pile of adb crash reports on
 # the Mini.
 _REPAIR = threading.Lock()
-_REPAIRED = {"at": 0.0}
+_REPAIRED = {"at": 0.0, "killed": 0.0}
+# The adb server is shared with the living room TV (livingtv.py). A restart
+# cuts its link too, so a restart waits at least this long after the last one.
+KILL_EVERY = 60.0
 
 
-def _repair() -> None:
+def _on_network(timeout: float = 1.0) -> bool:
+    """True when the TV's adb port answers this process.
+
+    A TV that is off the network has nothing to repair. The repair used to
+    restart the adb server anyway, on every poll: 8,096 restarts on
+    2026-10-23, one every 9 seconds for six days, with the bedroom TV off
+    the network. Each one cut the living room TV's link, and the phone said
+    "The living room TV is not answering" while that TV was on."""
+    host, _, port = TV.rpartition(":")
+    try:
+        with socket.create_connection((host, int(port)), timeout=timeout):
+            return True
+    except (OSError, ValueError):
+        return False
+
+
+def _repair() -> bool:
+    """Bring the link to this TV back. False when the TV is not on the
+    network, so the caller does not try again.
+
+    A fresh connect to this TV alone comes first: it leaves the living room
+    TV's link alone. The server restart is for the macOS fault in the module
+    note, where the TV answers this process and adb still cannot reach it."""
     with _REPAIR:
         if time.time() - _REPAIRED["at"] < 2.0:
-            return                      # another thread has just done it
-        subprocess.run([ADB, "kill-server"], capture_output=True, timeout=10)
-        subprocess.run([ADB, "connect", TV], capture_output=True, timeout=10)
+            return True                 # another thread has just done it
+        if not _on_network():
+            return False
+        subprocess.run([ADB, "disconnect", TV], capture_output=True, timeout=10)
+        p = subprocess.run([ADB, "connect", TV], capture_output=True,
+                           text=True, timeout=10)
+        said = f"{p.stdout or ''} {p.stderr or ''}".lower()
+        if "connected to" not in said and time.time() - _REPAIRED["killed"] >= KILL_EVERY:
+            subprocess.run([ADB, "kill-server"], capture_output=True, timeout=10)
+            subprocess.run([ADB, "connect", TV], capture_output=True, timeout=10)
+            _REPAIRED["killed"] = time.time()
         time.sleep(0.8)
         _REPAIRED["at"] = time.time()
+        return True
 
 
 def _adb(*args: str, retry: bool = True) -> str:
@@ -106,8 +143,7 @@ def _adb(*args: str, retry: bool = True) -> str:
     p = subprocess.run([ADB, "-s", TV, *args],
                        capture_output=True, text=True, timeout=20)
     if _link_down(p.returncode, p.stdout or "", p.stderr or ""):
-        if retry:
-            _repair()
+        if retry and _repair():
             return _adb(*args, retry=False)
         blob = (p.stdout or "") + (p.stderr or "")
         raise RuntimeError(f"TV unreachable over adb: {blob.strip()[:200]}")
