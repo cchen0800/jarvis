@@ -9190,6 +9190,8 @@ def main() -> int:
     # A light show the last server was playing when it stopped: put the
     # living room back the way it was before the show.
     wallshow.recover_in_background()
+    # Video sync left on in the living room: its PC hears it again.
+    videosync.start()
     # The record of presses: a line for this start, then a look at the
     # bedroom's own stage state every few seconds. No TV is asked anything.
     _ACTIVITY.note("start")

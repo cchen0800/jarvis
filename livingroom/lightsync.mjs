@@ -93,13 +93,16 @@ export class Sync {
     Object.assign(this, { ip, send, idleMs, clock });
     this.running = false; this.last = 0; this.sentAt = 0; this.frames = 0; this.timer = null;
   }
-  frame(hex) {
+  frame(hex, { wake = true } = {}) {
     const colours = parseColours(hex);
     const now = this.clock();
     if (!this.running) {
       // On first: a strip that is off cannot stream. Turning it on is fine,
-      // a person opened the page.
-      this.send(command('turn', 1)); this.send(razer(startPacket(true)));
+      // a person opened the page. A video playing is nobody asking for the
+      // light, so video sync sends `wake: false` (videosync.mjs): the Mini
+      // says send only while the strip is on.
+      if (wake) this.send(command('turn', 1));
+      this.send(razer(startPacket(true)));
       this.running = true; this.frames = 0; this.since = now;
       this.timer = setInterval(() => { if (this.clock() - this.last > this.idleMs) this.stop(); }, 250);
       this.timer.unref?.();
@@ -167,7 +170,7 @@ export function createLightSync({ ip, port = PORT, send, layoutFile = find('data
         const body = JSON.parse(raw || '{}');
         const hex = body?.strips?.[roomLayout(layoutFile, ip).strips[0]?.name];
         if (hex === undefined) return reply(400, { ok: false, error: 'Send {strips: {name: colours}} for the living room strip.' });
-        return reply(200, sync.frame(hex));
+        return reply(200, sync.frame(hex, { wake: body.wake !== false }));
       }
       return reply(404, { ok: false, error: 'No such route.' });
     } catch (error) { reply(400, { ok: false, error: error.message }); }

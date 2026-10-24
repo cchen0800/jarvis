@@ -23,20 +23,25 @@ How it runs:
 - The video stops or closes, and the frames stop. The strip has its own
   look back within two seconds (strip.IDLE_S).
 
+The living room is the same picture read a different way. Its PC plays the
+apps in Chrome, and it reads the video and streams the strip itself
+(livingroom/videosync.mjs, livingroom/lightsync.mjs). The colours never
+come here. This side holds the switch and tells the PC, every PC_EVERY_S
+through the gateway, whether to read the video and whether it may send
+(_pc_plan). The PC answers what it found, so the phone hears it too. A
+light show the Mini plays keeps the strip there: the PC stops first, and
+its stop goes out before the show's stream begins (wallshow.before_strip).
+
 What it never does:
 
 - Turn the strip on for a video. A strip that is off stays off: a video
   playing is nobody asking for the light. The switch turns the strip on,
   because that is him.
 - Play to a screen nobody sees. The bedroom TV must be on and on the
-  Mini's input.
+  Mini's input. The living room TV must answer, be on, and show the PC.
 - Read Netflix, HBO Max, Disney+ or Apple TV. They lock their picture
   (DRM), and a page reads it as black. The phone says so, and the strip
   keeps its look.
-
-The living room is not built yet: its PC runs the apps in Chrome, so the
-same script needs a sender there (livingroom/browser.mjs) and the strip is
-streamed from that PC (livingroom/lightsync.mjs).
 """
 from __future__ import annotations
 
@@ -44,17 +49,24 @@ import hashlib
 import json
 import threading
 import time
+import urllib.parse
 
-from . import config, devmode, firetv, lights, strip, wallshow
+from . import config, devmode, firetv, lights, livingtv, strip, wallshow
+from .livingroom_gateway import Gateway
 
 FILE = config.APP_DIR / "var" / ("videosync.dev.json" if devmode.ACTIVE else "videosync.json")
 SCRIPT = config.APP_DIR / "tvos" / "videosync.js"
-ROOMS = (config.DEFAULT_ROOM,)  # the rooms whose TV can read its video now
+ROOMS = (config.DEFAULT_ROOM, config.LIVING_ROOM)   # the rooms whose TV can read its video
+LIVING = config.LIVING_ROOM     # its PC reads the video and streams the strip itself
 EVERY_S = 0.05          # the TV app reads the video this often
 SEEN_EVERY_S = 30.0     # "can anyone see the TV" is asked at most this often: it asks the TV over adb
 DARK_WAIT_S = 10.0      # a strip found off is not read again for this long
 SAID_FRESH_S = 15.0     # what the TV app last said about the video is news for this long
 NAMES_KEEP_S = 10.0     # which strips the room has is read again after this long
+PC_EVERY_S = 2.0        # the living room PC hears the plan this often (it drops a plan after 20 s)
+PC_WATCH_S = 0.5        # a show or his hand on the strip is seen this fast
+PC_AWAY_S = 30.0        # a PC that did not answer is asked again after this long
+STRIP_EVERY_S = 10.0    # whether the living room strip is on is read this often, while an app is open
 
 _lock = threading.Lock()
 _seen: dict[str, tuple[float, str | None]] = {}
@@ -64,12 +76,22 @@ _fed: dict[str, float] = {}         # room -> when a frame last went straight to
 _names: dict[str, tuple[float, list[str]]] = {}
 _script: dict = {"mtime": None, "text": "", "version": ""}
 
+# The living room PC: what it was last told, and what it last answered.
+_pc_lock = threading.RLock()
+_pc: dict = {"thread": None, "kick": threading.Event(), "plan": None, "why": None,
+             "pushed_at": 0.0, "code": None, "answer": None, "answered_at": 0.0,
+             "since": 0.0, "taken": False, "dark": (0.0, False)}
+
 # Words for the phone, under the switch. Only for something he can act on
 # or would wonder about; a strip that copies the video needs no words.
 NOTES = {
     "protected": "This app locks its picture, so the strip can't copy it.",
     "locked": "This site doesn't let its video be read.",
     "dark": "The strip is off.",
+    "show": "A light show has the strip.",
+    "old": "The living room PC needs its new files.",
+    "helper": "The living room PC has no light sync helper.",
+    "away": "The living room PC is not answering.",
 }
 
 
@@ -119,6 +141,14 @@ def set_on(room: str | None, on: bool) -> dict:
     elif time.time() - _fed.get(where, 0.0) <= strip.IDLE_S + 1:
         if set(strip.SYNC.status()["strips"]) & set(names):
             strip.SYNC.stop()
+    if where == LIVING:
+        # The PC hears it now: on, so the phone has its answer at once; off,
+        # so the strip has its own look back before this returns.
+        with _pc_lock:
+            _pc.update(taken=False, dark=(0.0, False))
+        _pc_tick()
+        if on:
+            _pc_start()
     return status(where)
 
 
@@ -178,16 +208,27 @@ def _why_unseen(room: str) -> str | None:
             return "The TV is off."
         if firetv.current_input() != firetv.MINI_HW:
             return "The TV shows something else."
+    if room == LIVING:
+        # The same for the living room TV: it must answer, be lit, and show
+        # the PC (its own apps, Netflix on the Fire TV, are not the PC).
+        tv = livingtv.status()
+        if not tv.get("reachable") or tv.get("on") is not True:
+            return "The TV is off."
+        if tv.get("pc_input") and tv.get("input") != tv.get("pc_input"):
+            return "The TV shows something else."
     return None
 
 
 def page(room: str | None = None) -> dict:
     """What the TV app needs: whether to read the video now, the script
-    that reads it, and where the strip's pieces sit."""
+    that reads it, and where the strip's pieces sit. The bedroom's TV app
+    asks; the living room PC is told (_pc_plan)."""
     try:
         where = _room(room)
     except ValueError as e:
         return {"ok": True, "on": False, "why": str(e)}
+    if where == LIVING:
+        return {"ok": True, "on": False, "why": "the living room PC reads its own video"}
     if not is_on(where):
         return {"ok": True, "on": False, "why": "off"}
     why = unseen(where)
@@ -207,6 +248,10 @@ def frame(room: str | None, body: dict) -> dict:
     """What the TV app read off the video: {state, strips: {name: colours}}.
     `take` False: these colours did not reach the strip, and `why` says why."""
     where = _room(room)
+    if where == LIVING:
+        # Its PC streams the strip itself. Taken here too, a second sender
+        # would drive the one strip.
+        return {"ok": True, "take": False, "why": "the living room PC streams its own strip"}
     body = body or {}
     now = time.time()
     state = body.get("state")
@@ -254,6 +299,8 @@ def status(room: str | None = None) -> dict:
     out = {"ok": True, "room": where, "built": True, "on": on, "note": None}
     if not on:
         return out
+    if where == LIVING:
+        return _pc_status(out)
     now = time.time()
     said = _said.get(where)
     state = said["state"] if said and now - said["at"] <= SAID_FRESH_S else None
@@ -262,4 +309,182 @@ def status(room: str | None = None) -> dict:
         out["note"] = NOTES["dark"]
     elif state in NOTES:
         out["note"] = NOTES[state]
+    return out
+
+
+# ------------------------------------------------------- the living room PC
+
+def _gateway() -> Gateway | None:
+    """The way to the living room PC. A dev run reaches only a pretend PC on
+    this machine (tools, tests): the real one shares the Wi-Fi and the strip."""
+    gw = Gateway.from_file()
+    if gw is None or not devmode.faking("lights"):
+        return gw
+    targets = getattr(gw, "targets", None)
+    if targets is None:
+        return gw                       # a pretend PC in this process (tools/remote_preview.py)
+    local = all(urllib.parse.urlsplit(t).hostname in ("127.0.0.1", "localhost") for t in targets)
+    return gw if local else None
+
+
+def _fresh_answer() -> dict:
+    """What the PC said, if it said it lately."""
+    if time.time() - _pc["answered_at"] > SAID_FRESH_S:
+        return {}
+    return _pc["answer"] or {}
+
+
+def _pc_plan() -> tuple[bool, bool, str | None]:
+    """What the living room PC may do now: (read the video, send it to the
+    strip, why not send). It reads once a second while it may not send, so
+    a film that begins is seen; the strip waits for the checks below."""
+    if not is_on(LIVING):
+        return False, False, "off"
+    if wallshow.playing(LIVING):
+        return True, False, "show"      # the show keeps the strip; one sender
+    said = _fresh_answer()
+    if not said.get("app"):
+        _pc.update(taken=False, since=0.0)     # the film he took the strip back from is gone
+        return True, False, None        # Home or nothing open: nothing to copy
+    names = _strips(LIVING)
+    if not names:
+        return True, False, "no strip here can take frames"
+    if _pc_taken(names, said):
+        return True, False, "his"
+    if _pc_dark(names):
+        return True, False, "dark"
+    why = unseen(LIVING)
+    if why:
+        return True, False, why
+    return True, True, None
+
+
+def _pc_taken(names: list[str], said: dict) -> bool:
+    """He set the strip by hand after it began to copy the video: it is his
+    until the film is gone, as the bedroom's strip.SYNC does."""
+    if _pc["taken"] and said.get("state") not in ("playing", None):
+        _pc.update(taken=False, since=0.0)     # his hand counts for that film only
+    if not _pc["taken"] and _pc["since"] and any(lights.claimed_at(n) > _pc["since"] for n in names):
+        _pc["taken"] = True
+    return _pc["taken"]
+
+
+def _pc_dark(names: list[str]) -> bool:
+    """Every strip there is off. A video never turns one on. Read over the
+    LAN at most every STRIP_EVERY_S."""
+    at, dark = _pc["dark"]
+    if time.time() - at < STRIP_EVERY_S:
+        return dark
+    try:
+        dark = all(lights.get_state(n).get("on") is False for n in names)
+    except Exception:
+        dark = False
+    _pc["dark"] = (time.time(), dark)
+    return dark
+
+
+def _pc_push(read: bool, send: bool) -> None:
+    """Tell the PC. It answers after a send that turned false has stopped
+    the stream, so what follows (a show) never meets its stop packet."""
+    gw = _gateway()
+    _pc["pushed_at"] = time.time()
+    if gw is None:
+        _pc["code"] = None
+        return
+    code, data = gw.videosync(json.dumps({"read": read, "send": send}).encode())
+    _pc["code"] = code
+    if code == 200:
+        try:
+            got = json.loads(data)
+        except ValueError:
+            got = None
+        if isinstance(got, dict):
+            _pc.update(answer=got, answered_at=time.time())
+
+
+def _pc_tick() -> tuple[bool, bool]:
+    """One look: the plan, sent when it changes and every PC_EVERY_S (every
+    PC_AWAY_S to a PC that did not answer). An answer that changes the plan
+    (a film just opened) is acted on at once, not two seconds later."""
+    with _pc_lock:
+        for _ in range(2):
+            read, send, why = _pc_plan()
+            _pc["why"] = why
+            now = time.time()
+            every = PC_AWAY_S if _pc["code"] == 503 else PC_EVERY_S
+            if (read, send) == _pc["plan"] and now - _pc["pushed_at"] < every:
+                break
+            # His hand counts from the moment the strip began to copy, not
+            # before: a show's own claim on the strip is not his.
+            if not send:
+                _pc["since"] = 0.0
+            elif not (_pc["plan"] and _pc["plan"][1]):
+                _pc["since"] = now
+            _pc_push(read, send)
+            _pc["plan"] = (read, send)
+        return read, send
+
+
+def _pc_loop() -> None:
+    while True:
+        read, _ = _pc_tick()
+        if not read:
+            with _lock:
+                if not _kept().get(LIVING):     # off and told: this loop ends
+                    _pc["thread"] = None
+                    return
+        _pc["kick"].wait(PC_WATCH_S)
+        _pc["kick"].clear()
+
+
+def _pc_start() -> None:
+    with _lock:
+        th = _pc["thread"]
+        if th is None or not th.is_alive():
+            th = threading.Thread(target=_pc_loop, daemon=True, name="videosync-living")
+            _pc["thread"] = th
+            th.start()
+    _pc["kick"].set()
+
+
+def start() -> None:
+    """At the server's start: the living room PC hears again a switch left on."""
+    if is_on(LIVING):
+        _pc_start()
+
+
+def _show_takes(room: str, name: str) -> None:
+    """A light show is about to stream a strip (wallshow.before_strip). In
+    the living room the PC may be streaming it: it stops first, and its stop
+    packet goes out before the show's stream begins."""
+    if config.resolve_room(room) != LIVING:
+        return
+    with _pc_lock:
+        if not (_pc["plan"] and _pc["plan"][1]):
+            return                      # the PC was not told it may send
+        _pc_push(True, False)
+        _pc["plan"] = (True, False)
+        _pc["why"] = "show"
+
+
+wallshow.before_strip(_show_takes)
+
+
+def _pc_status(out: dict) -> dict:
+    """The phone's line for the living room, from what the PC last said."""
+    said = _fresh_answer()
+    out["state"] = said.get("state") if said else None
+    code, why = _pc["code"], _pc["why"]
+    note = None
+    if code == 404:
+        note = NOTES["old"]             # a PC without livingroom/videosync.mjs
+    elif code == 409:
+        note = NOTES["helper"]
+    elif code == 503:
+        note = NOTES["away"]
+    elif why in ("show", "dark"):
+        note = NOTES[why]
+    elif out["state"] in NOTES:
+        note = NOTES[out["state"]]
+    out["note"] = note
     return out

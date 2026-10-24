@@ -11,6 +11,7 @@ import { Lights, lightCommand, validateLight, validateGradient, validateTheme } 
 import { Ambient } from './ambient.mjs';
 import { LightSyncLauncher, MODES as LIGHTSYNC_MODES, ThemeStrip } from './lightsync.mjs';
 import { findLampBle, validateLampBle } from './lampble.mjs';
+import { VideoSync, validateVideoSync } from './videosync.mjs';
 
 const ROOT=dirname(fileURLToPath(import.meta.url));
 // The screensaver and its clock fonts are shared with the bedroom and live
@@ -384,8 +385,11 @@ export class Pairing {
   }
 }
 
-export function createApp({browser,lights=new Lights(),ambient=new Ambient({bridge:lights}),pairing=new Pairing(),port=18140,hosts,gateway,recent=new Recent(),lightsync=null,lampble=null,themeStrip=new ThemeStrip({lights,launcher:lightsync})}={}) {
+export function createApp({browser,lights=new Lights(),ambient=new Ambient({bridge:lights}),pairing=new Pairing(),port=18140,hosts,gateway,recent=new Recent(),lightsync=null,lampble=null,themeStrip=new ThemeStrip({lights,launcher:lightsync}),videoSync}={}) {
   if(!browser) throw new Error('Browser adapter required.');
+  // Video sync: the strip copies the video that plays (videosync.mjs). It
+  // needs the light sync helper to stream, and a browser that can read a tab.
+  if(videoSync===undefined) videoSync=lightsync && browser.videoRead?new VideoSync({browser,launcher:lightsync}):null;
   // The names this PC answers to. Its own addresses are read again when an
   // unknown one comes (at most once a second): they change when its cable
   // comes and goes (Wi-Fi 192.168.1.51, the cable .148), and on 2026-10-15
@@ -679,7 +683,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         const state=await enqueue(()=>browser.status());
         // What this room can do, so the shared remote shows only real controls.
-        const features=['pairing','lights','looks','lamps','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(browser.volumeHasLevel?['volume_level']:[]),...(lightsync?['lightsync']:[]),...(lampble?['lampble']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[]),...(browser.selected && browser.media?['feed']:[]),...(browser.media?['feed_buttons','feed_speed']:[]),...(existsSync(join(ROOT,'public','games','game.html'))?['games']:[]),...(browser.island && existsSync(join(ROOT,'public','games','island.html'))?['island']:[])];
+        const features=['pairing','lights','looks','lamps','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(browser.volumeHasLevel?['volume_level']:[]),...(lightsync?['lightsync']:[]),...(videoSync?['videosync']:[]),...(lampble?['lampble']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[]),...(browser.selected && browser.media?['feed']:[]),...(browser.media?['feed_buttons','feed_speed']:[]),...(existsSync(join(ROOT,'public','games','game.html'))?['games']:[]),...(browser.island && existsSync(join(ROOT,'public','games','island.html'))?['island']:[])];
         const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
         const game=state.connected && state.url?gameAt(state.url,server.address().port):null;
         const atHome=state.connected && browser.home && state.url===browser.home;
@@ -711,14 +715,26 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(path==='/api/unpair') {pairing.sessions.delete(cookie);pairing.save();return respond(200,{ok:true},{'Set-Cookie':'jarvis_remote=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'});}
         if(path==='/api/wake')return respond(200,{ok:true,woke:await enqueue(()=>browser.wake?.() || false)});
         // The Mini took the strip back from the screensaver (wallshow.py, _pc_lets_go).
+        // A video the strip was copying lets go too, and its stream stops now.
         if(path==='/api/standby/strip-off') {
           if(!trustedGateway) return respond(403,{ok:false,error:'Only the Mini says that.'});
+          await videoSync?.drop();
           return respond(200,themeStrip.drop());
+        }
+        // Video sync: the Mini says whether to read the playing video, and
+        // whether its colours may go to the strip (homectl/videosync.py).
+        // The answer is what the video is now: playing, none, protected.
+        if(path==='/api/videosync') {
+          if(!trustedGateway) return respond(403,{ok:false,error:'Only the Mini says that.'});
+          if(!videoSync) return respond(409,{ok:false,error:'This P3 has no light sync helper, so the strip cannot copy a video.'});
+          return respond(200,await videoSync.tell(validateVideoSync(body)));
         }
         // The TV page's screensaver: the lamps wear a theme, and the strip its
         // picture (ThemeStrip in lightsync.mjs). This PC's own page only.
         if(path==='/api/standby/state' || path==='/api/standby/strip') {
           if(!loopback(req.socket.remoteAddress)) return respond(403,{ok:false,error:'Only the TV page says what its screensaver shows.'});
+          // A video the strip is copying keeps it: one sender at a time.
+          if(path==='/api/standby/strip' && videoSync?.streaming()) return respond(200,{ok:true,take:true});
           return respond(200,path==='/api/standby/state'?await themeStrip.report(body):themeStrip.frame(body));
         }
         if(path==='/api/lights/set') {
@@ -779,7 +795,8 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     }
   });
   server.requestTimeout=10000;server.headersTimeout=10000;
-  return {server,pairing,run,enqueue};
+  server.on('close',()=>videoSync?.close());
+  return {server,pairing,run,enqueue,videoSync};
 }
 
 // Keeps trying until the TV's browser is attached. After a power cut Chrome

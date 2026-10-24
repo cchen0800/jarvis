@@ -44,6 +44,9 @@ LAMPBLE_PATH = "/api/lampble"
 # streams it. When the Mini's show takes the strip back (he started a show of
 # his own, or the theme's show ended), it tells the P3 to stop at once.
 STRIP_OFF_PATH = "/api/standby/strip-off"
+# Video sync (homectl/videosync.py): whether the P3 reads the playing video
+# and may stream it to the strip. The P3 answers what the video is.
+VIDEOSYNC_PATH = "/api/videosync"
 
 
 def remote_path(path: str, method: str) -> str | None:
@@ -137,7 +140,7 @@ class Gateway:
         is short: a show must never stand still for a P3 that is away."""
         if len(body) > MAX_BODY:
             return 413, b'{"error":"Request too large."}'
-        if path not in (LAMPBLE_PATH, STRIP_OFF_PATH):
+        if path not in (LAMPBLE_PATH, STRIP_OFF_PATH, VIDEOSYNC_PATH):
             return 404, b'{"error":"No such living-room control."}'
         try:
             response = self._open(path, "POST", body, timeout)
@@ -183,6 +186,11 @@ class Gateway:
             _answered[self.first] = target
             return response
         raise last or OSError("no address for the P3")
+
+    def videosync(self, body: bytes) -> tuple[int, bytes]:
+        """Video sync's plan for the P3 ({"read", "send"}), and its answer.
+        404 is an older P3 with no video sync; 503 a P3 that is off."""
+        return self.lampble(body, timeout=2.0, path=VIDEOSYNC_PATH)
 
     def strip_off(self) -> int:
         """The P3 stops streaming the strip from its screensaver. The answer's

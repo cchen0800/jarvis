@@ -994,7 +994,8 @@ Chris, 2026-10-24: "Is it possible to have a similar effect as like the
 Govee strips that mimic the color on the screen?", then "yes build the first
 one" (read the video inside the TV app, no new hardware). The strips already
 copied what Jarvis draws itself (the section above, and light sync). This
-copies a video on any site. The bedroom only, for now.
+copies a video on any site, in both rooms. The living room's way is at the
+end of this section.
 
 - **One switch for each room:** "Video sync" on the phone's Lights tab, under
   the shows. It is off until he turns it on (`var/videosync.json`). On turns
@@ -1042,10 +1043,66 @@ copies a video on any site. The bedroom only, for now.
   pictures), `tests/test_the_strip_follows_the_video.py` (the room), and
   `tools/remote_real.py` (the real TV app reads a test film and the pretend
   strip gets twelve different colours).
-- **Not built:** the living room. Its PC plays apps in Chrome, so the same
-  script needs a sender there (`livingroom/browser.mjs`, through Chrome's
-  DevTools link) and the strip is streamed from the PC (`lightsync.mjs`).
-  Also not the Ultra scroll feeds, which have web views of their own.
+- **Not built:** the Ultra scroll feeds, which have web views (and in the
+  living room, windows) of their own.
+
+### The living room
+
+Built 2026-10-24. The living room PC plays the apps in Chrome, so it reads
+the video and streams the strip itself. The colours never go to the Mini.
+
+- **The same script, the same switch.** "Video sync" on the phone's Lights
+  tab, with the living room picked, is the living room's switch
+  (`var/videosync.json` on the Mini). The PC runs `tvos/videosync.js` in
+  the tab in front about 20 times a second, in a script world of its own
+  (`Page.createIsolatedWorld`, `browser.mjs` `videoRead`). The site cannot
+  see it. Each frame worth sending goes to the light sync helper
+  (`lightsync.mjs`, 127.0.0.1:18142) with `wake: false`, and the helper
+  streams the strip. Nothing runs on the home page or over Ultra scroll.
+- **The Mini tells the PC, every 2 seconds, through the gateway**
+  (`POST /api/videosync`, the Mini's key only): read or not, send or not.
+  That is one request on the home Wi-Fi. The other way, the PC asking the
+  Mini through the lights bridge as the screensaver's strip does, costs an
+  SSH login each time and would only notice the switch once a minute. The
+  PC answers what the script found (`playing`, `none`, `protected`), and
+  whether an app is open. The phone's line comes from that answer.
+- **The PC sends only when the Mini says so.** The Mini says send while
+  an app is open, the strip is on (read every 10 seconds), Chris has not
+  set the strip by hand since it began, no light show plays there, and the
+  TV answers, is lit and shows the PC (`livingtv.status()`, at most every
+  30 seconds, and only while an app is open). Otherwise the PC reads once
+  a second, only to say what plays.
+- **A plan the Mini stops saying is over in 20 seconds,** so a Mini that
+  restarts never leaves the strip streaming. At its start the Mini tells
+  the PC again if the switch is on (`videosync.start()`).
+- **A light show keeps the strip, and the PC stops first.** In the
+  bedroom the show wears the video. Here the frames are on the PC and the
+  show runs on the Mini, so the show keeps its own colours and the phone
+  says "A light show has the strip." Before a show starts the strip's
+  stream, it calls `wallshow.before_strip`. Video sync then tells the PC to
+  stop and waits for the answer. The PC sends its stop packet before it
+  answers, after any frame still on its way. Two seconds later, that stop
+  would end the show's stream too.
+- **One sender on the PC.** The screensaver's strip (`ThemeStrip`) runs on
+  the home page and video sync never does. While a video was sent in the
+  last 2.5 seconds, the screensaver's frames are not passed on. The Mini's
+  `strip-off` stops the video's stream too.
+- **Read it:** `GET /videosync?room=living%20room` (the switch, what the PC
+  found, the phone's line). The answer of `POST /api/videosync` on the PC
+  has `state`, `app`, `ms` (a read's cost) and `sent` (frames).
+- **Checks:** `tests/test_the_strip_follows_the_video.py` (the Mini's
+  side), `livingroom/test/videosync-pc.test.mjs` (the PC's side, and a real
+  Chrome that reads a test film, then a Clear Key film as `protected`), and
+  `tools/videosync_living.py` (the whole chain on the laptop: the phone's
+  calls, the Mini, the gateway, a real PC server and Chrome, and a pretend
+  strip).
+- **The PC's files do not arrive with a push.** It needs `server.mjs`,
+  `browser.mjs`, `lightsync.mjs` and the new `videosync.mjs` in
+  `C:\Users\Public\JarvisLivingRoom`, `tvos/videosync.js` in its
+  `public\`, and `lightsync.mjs` in `C:\Users\Public\JarvisLightSync\livingroom`,
+  then a restart of the server. Until then the phone shows no switch for
+  the living room.
+
 
 ## Super themes: a bulb flashes when the screen does
 

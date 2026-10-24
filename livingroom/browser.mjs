@@ -1,4 +1,5 @@
 import { spawn, execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -321,6 +322,49 @@ export class Browser {
     await sleep(350);
     const now=await run('status',{});
     return {...got,...(now.ok?now:{}),say:got.say};
+  }
+  // Video sync (videosync.mjs): tvos/videosync.js in the playing tab, about
+  // 20 times a second, in a script world of its own that the site can
+  // neither see nor call into (as the bedroom's VideoSync.swift does). The
+  // tab in front is looked up again once a second, not on every read.
+  // Nothing runs on the home page, whose screensaver clips are videos too
+  // and not what is on, or over ultra scroll's feeds. A page that loads
+  // anew has lost its world, and the next read makes another.
+  async videoRead(script,layout) {
+    const v=this.videoTab ||= {at:0};
+    if(Date.now()-v.at>1000) {
+      v.at=Date.now();
+      const page=this.ultraFeeds?null:(await this.active()).page;
+      if(page?.id!==v.page?.id) Object.assign(v,{page,context:null});
+    }
+    if(!v.page || v.page.id===this.homeId) return {ok:true,state:'none',app:false};
+    // A new copy of the script (a file copied to the P3) is put in again.
+    if(script!==v.script) Object.assign(v,{script,copy:createHash('sha1').update(script).digest('hex').slice(0,12)});
+    const copy=v.copy;
+    const call=`typeof window.__jarvisVideoSyncRun==='function' && window.__jarvisVideoSyncCopy===${JSON.stringify(copy)}`
+      +` ? window.__jarvisVideoSyncRun(${JSON.stringify(layout)}) : 'define'`;
+    for(let n=0;n<2;n++) {
+      try {
+        const session=await this.session(v.page);
+        if(!v.context) {
+          const tree=await session.send('Page.getFrameTree');
+          v.context=(await session.send('Page.createIsolatedWorld',{frameId:tree.frameTree.frame.id,worldName:'jarvis-videosync'})).executionContextId;
+        }
+        let read=await session.send('Runtime.evaluate',{expression:call,contextId:v.context,returnByValue:true});
+        if(read.result?.value==='define') {
+          // Not window.__jarvisVideoSync: the script keeps its own memory there.
+          const define=`window.__jarvisVideoSyncRun=(\n${script}\n);window.__jarvisVideoSyncCopy=${JSON.stringify(copy)};`;
+          read=await session.send('Runtime.evaluate',{expression:define+call,contextId:v.context,returnByValue:true});
+        }
+        if(read.exceptionDetails) return {ok:false,state:'error',why:read.exceptionDetails.text || 'the script failed',app:true};
+        const got=read.result?.value;
+        return got && typeof got==='object' ? {...got,app:true} : {ok:false,state:'error',why:'the page did not answer',app:true};
+      } catch(error) {
+        // The page loaded anew (its world is gone) or the tab closed.
+        v.context=null;
+        if(n) {v.at=0;throw error;}
+      }
+    }
   }
   // The intercom and the effects (tvos/fx.js). The home page always makes
   // the sound: it is ours, it never closes, and no streaming site's rules

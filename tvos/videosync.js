@@ -25,9 +25,10 @@
 // - A colour follows the picture within about a tenth of a second, so one
 //   noisy frame does not flash the wall.
 //
-// It keeps what it needs between calls on window. The bedroom's TV app runs
-// it in a script world of its own, which the site cannot see. It never waits
-// and never throws.
+// It keeps what it needs between calls on window. The bedroom's TV app and
+// the living room PC (livingroom/browser.mjs videoRead) run it in a script
+// world of their own, which the site cannot see. It never waits and never
+// throws.
 //
 //   (<this file>)({strips: [{name, points: [[x, y], ...]}], lead_s: -0.4})
 //   -> {ok: true, state: 'playing', paused, strips: {name: 'rrggbb...'}, send, ms}

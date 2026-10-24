@@ -881,6 +881,32 @@ async function phoneRoom(browser, room, path, dark = false) {
     await tap('#colour [data-close]');
     await sleep(500);
     ok(!(await page.evaluate(() => document.querySelector('#colour').open)), 'Done closes the colour sheet');
+    // Video sync (homectl/videosync.py): the living room PC says it can, so
+    // the switch shows. A tap turns it on for this room, and with Netflix
+    // open the line under it says the strip cannot copy that app.
+    ok(await page.evaluate(() => !document.querySelector('.video-sync').hidden), 'the living room shows the Video sync switch');
+    await page.locator('#video-sync').scrollIntoViewIfNeeded();
+    await tap('#video-sync');
+    await sleep(1500);
+    const sync = () => page.evaluate(() => fetch('/videosync?room=living%20room').then(r => r.json()));
+    ok((await sync()).on === true, 'a tap turns it on for the living room');
+    await page.evaluate(() => fetch('/living-room/api/actions', {method: 'POST', credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json', 'X-Jarvis-Remote': '1'}, body: JSON.stringify({actions: [{type: 'launch', service: 'netflix'}]})}));
+    let said = {};
+    for (let t0 = Date.now(); Date.now() - t0 < 6000 && said.state !== 'protected'; await sleep(300)) said = await sync();
+    await tap('[data-tab="tv"]');
+    await sleep(400);
+    await tap('[data-tab="lights"]');
+    await sleep(1200);
+    const line = await page.evaluate(() => { const n = document.querySelector('#video-sync-note'); return n.hidden ? '' : n.textContent; });
+    ok(line === "This app locks its picture, so the strip can't copy it.", 'Netflix: the line says the strip cannot copy it', line || JSON.stringify(said));
+    await shot('7-video-sync');
+    await page.locator('#video-sync').scrollIntoViewIfNeeded();
+    await tap('#video-sync');
+    await sleep(1500);
+    ok((await sync()).on === false, 'a second tap turns it off');
+    await page.evaluate(() => fetch('/living-room/api/actions', {method: 'POST', credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json', 'X-Jarvis-Remote': '1'}, body: JSON.stringify({actions: [{type: 'home'}]})}));
   }
   await tap('[data-tab="tv"]');
 

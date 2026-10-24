@@ -273,6 +273,23 @@ node lightsync.mjs --open --mode pulse
 **Home** on the remote closes the tab, and the strip goes back to its old
 look 2 seconds later.
 
+## Video sync
+
+The strip behind this TV copies the video that plays (`videosync.mjs`, and
+`design/LAMPS.md`, "The strip copies a video"). The switch is "Video sync"
+on the phone's Lights tab, and it lives on the Mini. The Mini tells this PC
+every 2 seconds whether to read the video and whether to send it
+(`POST /api/videosync`, the Mini's key only). While it may, the server runs
+`tvos/videosync.js` in the tab in front, in a script world of its own, about
+20 times a second, and posts the strip's colours to the light sync helper
+above. The status lists `videosync` only on a PC that has the helper.
+
+**The P3 copy needs** `server.mjs`, `browser.mjs`, `lightsync.mjs` and
+`videosync.mjs` (restart), `tvos/videosync.js` in `public/` (read again when
+it changes), and the new `lightsync.mjs` in
+`C:\Users\Public\JarvisLightSync\livingroom\` too: the helper runs that
+copy, and the new one streams a video without turning the strip on.
+
 ## Networking
 
 Port 18140 serves the local launcher and remote. A Windows firewall rule may

@@ -162,7 +162,7 @@ class PretendP3:
 
     FEATURES = ["pairing", "lights", "looks", "fullscreen", "right_click", "standby", "search",
                 "volume", "volume_level", "lightsync", "ultra", "media", "themes", "links", "picture", "island",
-                "feed_buttons", "feed_speed", "games"]
+                "feed_buttons", "feed_speed", "videosync", "games"]
 
     def __init__(self) -> None:
         self.title, self.app = "Home", None
@@ -223,6 +223,17 @@ class PretendP3:
     def fx_stop(self):
         self.last_fx, self.stops = None, getattr(self, "stops", 0) + 1
         return 200, b'{"ok":true}'
+
+    # Video sync (livingroom/videosync.mjs): what the PC answers the Mini's
+    # plan. A locked app reads as protected, any other app with a video plays.
+    LOCKED = ("netflix", "hbo", "disney", "appletv")
+
+    def videosync(self, body: bytes):
+        self.videosync_plan = json.loads(body or b"{}")
+        app = self.app if self.title != "Home" else None
+        state = "none" if app is None else "protected" if app in self.LOCKED else "playing"
+        return 200, json.dumps({"ok": True, "state": state, "app": app is not None,
+                                "send": bool(self.videosync_plan.get("send"))}).encode()
 
     def run(self, actions: list) -> dict:
         message = "Control sent"

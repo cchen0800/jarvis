@@ -1029,6 +1029,11 @@ class _Run:
             light = m["light"]
             try:
                 if "points" in m:
+                    for take in list(_strip_takers):
+                        try:
+                            take(self.room, m["name"])
+                        except Exception:
+                            pass
                     lights.apply(light, on=True, brightness=strip.BRIGHTNESS)
                     if not self.fake:
                         time.sleep(0.1)     # see strip.Sync._begin_locked
@@ -1825,6 +1830,20 @@ def _pc_lets_go(room: str) -> None:
             gateway.strip_off()
     except Exception:
         pass
+
+
+# Who else may stream a strip, told before a show begins its own stream
+# there: the living room PC copies the video to its strip (videosync.py).
+_strip_takers: list = []
+
+
+def before_strip(take) -> None:
+    """Call `take(room, name)` before a show starts to stream the strip
+    `name`. It must stop any other sender to that strip and return only
+    once that sender's stop has gone out: a stop packet that lands after
+    the show's start ends the show's stream too."""
+    if take not in _strip_takers:
+        _strip_takers.append(take)
 
 
 def _release(name: str) -> bool:

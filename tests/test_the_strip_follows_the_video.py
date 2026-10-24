@@ -10,9 +10,16 @@ and a video never does; it plays only to a TV someone can see; a light show
 keeps the strip's stream and wears the video in it, with one sender at a
 time; the frames reach the strip and silence gives it back; and the phone
 hears why a film cannot be copied.
+
+The living room's PC reads its own video and streams the strip itself
+(livingroom/videosync.mjs). For it these hold what the Mini tells the PC:
+read, and send only while someone sees the TV, the strip is on, no show
+has it and he has not taken it back; a show's start stops the PC first;
+and the phone hears what the PC found.
 """
 from __future__ import annotations
 
+import json
 import tempfile
 import time
 import unittest
@@ -109,11 +116,11 @@ class ItIsHisSwitchTests(_Video):
         self.assertFalse(strip.SYNC.status()["running"])
         wait_for(lambda: look(TV) == self.before)
 
-    def test_the_living_room_is_not_built_yet(self) -> None:
-        self.assertFalse(videosync.page("living room")["on"])
-        with self.assertRaises(ValueError):
-            videosync.set_on("living room", True)
-        self.assertEqual(videosync.status("living room")["built"], False)
+    def test_the_living_room_pc_reads_its_own_video(self) -> None:
+        self.assertFalse(videosync.page("living room")["on"], "the bedroom TV app's page is not the PC's")
+        self.assertFalse(videosync.frame("living room", {"state": "playing", "strips": {LIVING_STRIP: "ff0000" * 15}})["take"],
+                         "the PC streams its own strip: a second sender here would fight it")
+        self.assertEqual(videosync.status("living room")["built"], True)
 
 
 class TheFramesReachTheStripTests(_Video):
@@ -276,6 +283,298 @@ class TheSyncCanLeaveAStripDarkTests(_Video):
         ended.assert_not_called()
         self.assertFalse(strip.SYNC.status()["running"])
         self.assertEqual(look(TV), mine)
+
+
+# ------------------------------------------------------------ the living room
+
+LIVING = config.LIVING_ROOM
+SEEN = {"ok": True, "reachable": True, "on": True, "input": "HDMI_2", "pc_input": "HDMI_2"}
+
+
+class _PC:
+    """The living room PC as the gateway reaches it: what it was told, in
+    order, and what it answers."""
+
+    def __init__(self, log: list) -> None:
+        self.plans: list[dict] = []
+        self.log = log
+        self.code = 200
+        self.answer = {"ok": True, "state": "none", "app": False}
+
+    def videosync(self, body: bytes):
+        plan = json.loads(body)
+        self.plans.append(plan)
+        self.log.append(("pc", plan["send"]))
+        return self.code, json.dumps(self.answer).encode()
+
+    def film(self, state: str = "playing") -> None:
+        self.answer = {"ok": True, "state": state, "app": True}
+
+
+class _Living(unittest.TestCase):
+
+    def setUp(self) -> None:
+        devmode.reset()
+        lights.clear_claims()
+        lights.set_light(LIVING_STRIP, on=True, brightness=60, color="warm")
+        lights.clear_claims()
+        self.log: list = []
+        self.pc = _PC(self.log)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for p in (mock.patch.object(videosync, "FILE", Path(folder.name) / "videosync.json"),
+                  mock.patch.object(videosync, "_gateway", return_value=self.pc),
+                  mock.patch.object(videosync.livingtv, "status", return_value=dict(SEEN)),
+                  mock.patch.object(videosync, "_pc_start"),      # the loop is tested on its own below
+                  mock.patch.object(wallshow, "SAVED_FILE", Path(folder.name) / "wallshow.json"),
+                  mock.patch.object(wallshow, "SPEED_FILE", Path(folder.name) / "wallshow_speed.json"),
+                  mock.patch.object(strip.lan, "_send")):
+            p.start()
+            self.addCleanup(p.stop)
+        self.reset()
+
+    def tearDown(self) -> None:
+        wallshow.stop(LIVING)
+        wallshow.wait(LIVING)
+        self.reset()
+
+    @staticmethod
+    def reset() -> None:
+        videosync._pc.update(plan=None, why=None, pushed_at=0.0, code=None, answer=None,
+                             answered_at=0.0, since=0.0, taken=False, dark=(0.0, False))
+        for kept in (videosync._seen, videosync._names):
+            kept.clear()
+
+    def tick(self) -> tuple:
+        """One look, with the plan due again: what the PC is told now."""
+        videosync._pc["pushed_at"] = 0.0
+        return videosync._pc_tick()
+
+
+class TheLivingRoomSwitchTests(_Living):
+
+    def test_off_until_he_turns_it_on(self) -> None:
+        got = videosync.status(LIVING)
+        self.assertEqual((got["built"], got["on"]), (True, False))
+        self.assertEqual(self.pc.plans, [], "nothing is said to the PC before the switch")
+
+    def test_on_tells_the_pc_at_once_to_read_but_not_yet_send(self) -> None:
+        got = videosync.set_on(LIVING, True)
+        self.assertTrue(got["on"])
+        self.assertEqual(self.pc.plans, [{"read": True, "send": False}],
+                         "with nothing open on the TV there is nothing to copy")
+        videosync._pc_start.assert_called_once()
+
+    def test_a_film_on_the_tv_is_streamed(self) -> None:
+        videosync.set_on(LIVING, True)
+        self.pc.film()
+        self.tick()                     # the PC says a film is open
+        self.assertEqual(self.pc.plans[-1], {"read": True, "send": True})
+        self.assertEqual(videosync.status(LIVING)["state"], "playing")
+        self.assertIsNone(videosync.status(LIVING)["note"], "a strip that copies needs no words")
+
+    def test_off_hands_the_strip_back_before_it_returns(self) -> None:
+        videosync.set_on(LIVING, True)
+        self.pc.film()
+        self.tick()
+        videosync.set_on(LIVING, False)
+        self.assertEqual(self.pc.plans[-1], {"read": False, "send": False})
+
+    def test_the_switch_wakes_a_strip_that_is_off(self) -> None:
+        lights.set_light(LIVING_STRIP, on=False)
+        videosync.set_on(LIVING, True)
+        self.assertTrue(look(LIVING_STRIP)[0])
+
+    def test_the_tv_app_is_never_asked(self) -> None:
+        videosync.set_on(LIVING, True)
+        self.assertFalse(videosync.page(LIVING)["on"])
+
+
+class TheLivingRoomOnlyWhileSomeoneSeesItTests(_Living):
+
+    def setUp(self) -> None:
+        super().setUp()
+        videosync.set_on(LIVING, True)
+        self.pc.film()
+
+    def test_a_tv_that_is_off(self) -> None:
+        videosync.livingtv.status.return_value = {"ok": False, "reachable": False, "on": None}
+        self.tick()
+        self.assertEqual(self.pc.plans[-1], {"read": True, "send": False})
+        self.assertEqual(videosync._pc["why"], "The TV is off.")
+
+    def test_a_tv_on_another_input(self) -> None:
+        videosync.livingtv.status.return_value = dict(SEEN, input=None)    # Netflix on the Fire TV itself
+        self.tick()
+        self.assertFalse(self.pc.plans[-1]["send"])
+        self.assertEqual(videosync._pc["why"], "The TV shows something else.")
+
+    def test_the_tv_is_asked_only_while_an_app_is_open_and_once_in_thirty_seconds(self) -> None:
+        self.pc.answer = {"ok": True, "state": "none", "app": False}
+        self.tick()
+        self.tick()
+        videosync.livingtv.status.assert_not_called()
+        self.pc.film()
+        for _ in range(5):
+            self.tick()
+        self.assertEqual(videosync.livingtv.status.call_count, 1)
+
+    def test_a_strip_that_is_off_stays_off(self) -> None:
+        lights.set_light(LIVING_STRIP, on=False)
+        videosync._pc["dark"] = (0.0, False)
+        self.tick()
+        self.assertFalse(self.pc.plans[-1]["send"], "a video never turns the strip on")
+        self.assertEqual(videosync.status(LIVING)["note"], "The strip is off.")
+        self.assertEqual(look(LIVING_STRIP), (False,))
+
+    def test_he_took_the_strip_back(self) -> None:
+        self.tick()
+        self.assertTrue(self.pc.plans[-1]["send"])
+        time.sleep(0.01)
+        lights.set_light(LIVING_STRIP, color="blue")    # by hand, mid-film
+        self.tick()
+        self.assertFalse(self.pc.plans[-1]["send"], "it is his now")
+        self.tick()
+        self.assertFalse(self.pc.plans[-1]["send"], "and stays his while the film plays")
+        self.pc.answer = {"ok": True, "state": "none", "app": True}
+        self.tick()
+        self.pc.film()
+        self.tick()
+        self.assertTrue(self.pc.plans[-1]["send"], "the next film copies again")
+
+
+class TheLivingRoomShowKeepsTheStripTests(_Living):
+
+    def setUp(self) -> None:
+        super().setUp()
+        videosync.set_on(LIVING, True)
+        self.pc.film()
+
+    def test_a_show_keeps_the_strip(self) -> None:
+        wallshow.start("ocean", room=LIVING)
+        self.tick()
+        self.assertEqual(self.pc.plans[-1], {"read": True, "send": False})
+        self.assertEqual(videosync.status(LIVING)["note"], "A light show has the strip.")
+
+    def test_a_show_he_starts_mid_film_stops_the_pc_first(self) -> None:
+        self.tick()
+        self.assertTrue(self.pc.plans[-1]["send"])
+        apply = lights.apply
+
+        def applied(light, **kw):
+            if light.get("name") == LIVING_STRIP:
+                self.log.append(("show takes", light["name"]))
+            return apply(light, **kw)
+
+        with mock.patch.object(wallshow.lights, "apply", side_effect=applied):
+            wallshow.start("ocean", room=LIVING)
+            wait_for(lambda: ("show takes", LIVING_STRIP) in self.log)
+        stops = [i for i, e in enumerate(self.log) if e == ("pc", False)]
+        self.assertTrue(stops, "the PC heard it must stop")
+        self.assertLess(stops[0], self.log.index(("show takes", LIVING_STRIP)),
+                        "its stop goes out before the show's stream starts")
+
+    def test_the_strip_copies_again_when_the_show_ends(self) -> None:
+        self.tick()
+        wallshow.start("ocean", room=LIVING)    # the show claims the strip
+        wait_for(lambda: wallshow.playing(LIVING) == "ocean")
+        self.tick()
+        self.assertFalse(self.pc.plans[-1]["send"])
+        wallshow.stop(LIVING)
+        wallshow.wait(LIVING)
+        self.tick()
+        self.assertTrue(self.pc.plans[-1]["send"], "the show's own claim is not his hand")
+
+    def test_a_show_where_the_pc_does_not_send_asks_it_nothing(self) -> None:
+        before = len(self.pc.plans)
+        wallshow.start("ocean", room=LIVING)
+        wait_for(lambda: wallshow.playing(LIVING) == "ocean")
+        time.sleep(0.2)
+        self.assertEqual(len(self.pc.plans), before)
+
+
+class TheLivingRoomPhoneHearsWhyTests(_Living):
+
+    def setUp(self) -> None:
+        super().setUp()
+        videosync.set_on(LIVING, True)
+
+    def test_a_protected_film_is_said(self) -> None:
+        self.pc.film("protected")
+        self.tick()
+        got = videosync.status(LIVING)
+        self.assertEqual(got["state"], "protected")
+        self.assertEqual(got["note"], "This app locks its picture, so the strip can't copy it.")
+
+    def test_a_pc_without_the_new_files(self) -> None:
+        self.pc.code = 404
+        self.tick()
+        self.assertEqual(videosync.status(LIVING)["note"], "The living room PC needs its new files.")
+
+    def test_a_pc_that_is_off_is_asked_less_often(self) -> None:
+        self.pc.code = 503
+        self.tick()
+        self.assertEqual(videosync.status(LIVING)["note"], "The living room PC is not answering.")
+        n = len(self.pc.plans)
+        videosync._pc["pushed_at"] = time.time() - videosync.PC_EVERY_S - 1
+        videosync._pc_tick()
+        self.assertEqual(len(self.pc.plans), n, "not every two seconds")
+
+    def test_old_news_is_dropped(self) -> None:
+        self.pc.film("protected")
+        self.tick()
+        videosync._pc["answered_at"] -= videosync.SAID_FRESH_S + 1
+        self.assertIsNone(videosync.status(LIVING)["note"])
+
+    def test_the_living_room_remote_shows_the_switch_when_the_pc_can(self) -> None:
+        text = (ROOT / "livingroom" / "server.mjs").read_text()
+        self.assertIn("...(videoSync?['videosync']:[])", text)
+
+
+class TheLivingRoomLoopTests(_Living):
+
+    def test_the_pc_hears_it_again_and_again_and_then_off(self) -> None:
+        with mock.patch.object(videosync, "PC_EVERY_S", 0.05), mock.patch.object(videosync, "PC_WATCH_S", 0.02), \
+                mock.patch.object(videosync, "_pc_start", _real_start):
+            videosync.set_on(LIVING, True)
+            wait_for(lambda: len(self.pc.plans) >= 4)
+            self.assertEqual(self.pc.plans[-1], {"read": True, "send": False},
+                             "said again, so a PC that restarted hears it")
+            videosync.set_on(LIVING, False)
+            wait_for(lambda: videosync._pc["thread"] is None)
+        self.assertEqual(self.pc.plans[-1], {"read": False, "send": False})
+
+    def test_a_switch_left_on_is_heard_again_at_the_start(self) -> None:
+        self.assertIn("videosync.start()", (ROOT / "server.py").read_text())
+        videosync.FILE.write_text(json.dumps({LIVING: True}))
+        videosync.start()
+        videosync._pc_start.assert_called_once()
+
+
+_real_start = videosync._pc_start
+
+
+class ADevRunNeverReachesTheRealPCTests(unittest.TestCase):
+
+    def test_only_a_pretend_pc_on_this_machine(self) -> None:
+        from homectl import livingroom_gateway as gw
+        key = "a" * 64
+        with mock.patch.object(devmode, "faking", return_value=True):
+            with mock.patch.object(gw.Gateway, "from_file", return_value=gw.Gateway("http://192.168.1.148:18140", key)):
+                self.assertIsNone(videosync._gateway())
+            with mock.patch.object(gw.Gateway, "from_file", return_value=gw.Gateway("http://127.0.0.1:18140", key)):
+                self.assertIsNotNone(videosync._gateway())
+
+    def test_the_gateway_has_one_door_for_it(self) -> None:
+        from homectl import livingroom_gateway as gw
+        seen = []
+
+        def opener(request, timeout):
+            seen.append((request.full_url, request.get_method(), request.data))
+            raise gw.urllib.error.URLError("no P3 here")
+        g = gw.Gateway("http://127.0.0.1:18140", "b" * 64, opener=opener)
+        self.assertEqual(g.videosync(b'{"read": true, "send": false}')[0], 503)
+        self.assertEqual(seen, [("http://127.0.0.1:18140/api/videosync", "POST", b'{"read": true, "send": false}')])
 
 
 if __name__ == "__main__":
