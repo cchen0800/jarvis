@@ -690,5 +690,21 @@ window.THEMES = [
   "family": "super / clouds",
   "pitch": "Pastel clouds drift from one lamp, over the TV, to the other, and each lamp bulb wears the cloud passing it.",
   "lights": ["5a88ea", "94e0f6", "ffc840", "ff9a8a", "c4b8ff"]
+ },
+ {
+  "id": "70-dot-flow",
+  "name": "Dot flow",
+  "group": "Pinterest",
+  "family": "pixel / dither",
+  "pitch": "Bands of cyan, blue, red and yellow flow through a field of grey square dots, and the clock is made of the same dots in red.",
+  "lights": ["4fd0ea", "2a55db", "9a50c0", "de4c40", "f4d32a"]
+ },
+ {
+  "id": "76-bokeh",
+  "name": "Bokeh",
+  "group": "Pinterest",
+  "family": "shape / bokeh",
+  "pitch": "Soft dots of blue, violet and lemon drift out of focus over paper white, and blur the clock like a lens as they pass over it.",
+  "lights": ["8fc4ea", "7c8cff", "a07cff", "e0a0d0", "ffe14d"]
  }
 ];

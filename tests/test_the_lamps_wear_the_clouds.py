@@ -140,11 +140,12 @@ class ThePageDrawsTheSameRowsTests(unittest.TestCase):
         frame = (ROOT / "design" / "screensavers" / "frame.js").read_text()
         self.assertIn("box(u, v < 0 && top ? top : v)", frame)
 
-    def test_the_theme_is_last_in_the_list(self) -> None:
+    def test_the_theme_is_in_the_list(self) -> None:
+        # It was the newest theme when it came; newer ones go after it.
         text = (ROOT / "design" / "screensavers" / "themes.js").read_text()
-        rows = json.loads(text[text.index("["):text.rindex("]") + 1])
-        self.assertEqual(rows[-1]["id"], "69-clouds")
-        self.assertTrue(re.fullmatch(r"[0-9a-f]{6}", rows[-1]["lights"][0]))
+        rows = {r["id"]: r for r in json.loads(text[text.index("["):text.rindex("]") + 1])}
+        self.assertIn("69-clouds", rows)
+        self.assertTrue(re.fullmatch(r"[0-9a-f]{6}", rows["69-clouds"]["lights"][0]))
 
 
 class TheShowHandsTheBulbsTheirRoundsTests(unittest.TestCase):

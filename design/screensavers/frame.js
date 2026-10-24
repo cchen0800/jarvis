@@ -31,6 +31,11 @@
                        a smaller picture within a second or two, and keeps
                        that size for the theme.
                        {sharp: false} keeps the canvas at the theme's size.
+                       s.texture(name, canvas) hands the shader a picture
+                       as `uniform sampler2D name`, its top row at the top
+                       of the screen; call it again when the picture
+                       changes. s.set(name, x) sets a `uniform float`.
+                       lettering.js paints the clock into one this way.
     Frame.pixels(w, h, el)   how many screen pixels one unit of a picture
                        w by h units is, drawn over el (the whole stage when
                        left out): 2 for a 1920 wide picture on a 4K TV, 4
@@ -458,13 +463,42 @@
       }
       return out;
     }
+    // A theme's own pictures sit on texture units 1 and up. Unit 0 is the
+    // strip's (target and edge above bind there), so the two never meet.
+    const pics = [], named = {};
+    const bindPics = () => {
+      for (const p of pics) { g.activeTexture(g.TEXTURE0 + p.unit); g.bindTexture(g.TEXTURE_2D, p.tex); }
+      g.activeTexture(g.TEXTURE0);
+    };
     return {
       gl: g, prog,
+      texture(name, source) {
+        let p = pics.find(q => q.name === name);
+        if (!p) {
+          p = {name, unit: pics.length + 1, tex: g.createTexture()};
+          pics.push(p);
+          g.activeTexture(g.TEXTURE0 + p.unit);
+          g.bindTexture(g.TEXTURE_2D, p.tex);
+          for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v);
+          g.uniform1i(g.getUniformLocation(prog, name), p.unit);
+        }
+        g.activeTexture(g.TEXTURE0 + p.unit);
+        g.bindTexture(g.TEXTURE_2D, p.tex);
+        g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, true);
+        g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, source);
+        g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, false);
+        g.activeTexture(g.TEXTURE0);
+      },
+      set(name, x) {
+        if (!(name in named)) named[name] = g.getUniformLocation(prog, name);
+        g.uniform1f(named[name], x);
+      },
       draw(t) {
         if (fit) fit();
         g.viewport(0, 0, canvas.width, canvas.height);
         g.uniform1f(uT, t);
         g.uniform2f(uR, canvas.width, canvas.height);
+        if (pics.length) bindPics();
         g.drawArrays(g.TRIANGLES, 0, 3);
         if (edgeWant && framed) {
           try { const got = edge(edgeWant); if (got) post({edge: got}); }

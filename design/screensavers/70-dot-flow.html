@@ -1,0 +1,47 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Dot flow</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Chris picked it from the Gradient Lab (design/gradient-lab.html), 2026-10-24: "2 and 5". -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Mono:wght@700&display=swap">
+<link rel="stylesheet" href="frame.css">
+<style>.fr-stage{background:#f3f2ef}</style>
+</head><body>
+<script src="frame.js" data-id="70-dot-flow" data-name="Dot flow" data-for-you="right,top"></script>
+<script src="lettering.js"></script>
+<script>
+// A field of square dots, grey and white, with bands of cyan, blue, green,
+// red and yellow flowing through it, from his dithered pin. The clock is
+// made of the same dots in red, and the dots go quiet round every word.
+Lettering({
+  clock: {family: 'Archivo Black', weight: 400, size: 128, track: -.01, blur: 10},
+  text: {family: 'Space Mono', weight: 700},
+  ink: [28, 28, 33],
+  pal: ['c9c7c0', '4fd0ea', '2a55db', 'de4c40', 'f4d32a'],
+  offset: 12,
+  scene: `
+vec3 band(float f){vec3 c=vec3(.79,.78,.75);
+c=mix(c,vec3(.30,.82,.93),step(.47,f));
+c=mix(c,vec3(.16,.33,.86),step(.51,f));
+c=mix(c,vec3(.30,.84,.38),step(.585,f));
+c=mix(c,vec3(.87,.30,.25),step(.605,f));
+c=mix(c,vec3(.97,.84,.16),step(.70,f));
+c=mix(c,vec3(.87,.30,.25),step(.735,f));
+return c;}
+vec3 scene(){
+float cell=max(2.,r.y/110.);
+vec2 g=floor(gl_FragCoord.xy/cell);
+vec2 cc=(g+.5)*cell/r;
+vec4 tc=T(cc);
+vec2 q=(cc-.5)*vec2(r.x/r.y,1.);
+vec2 w=vec2(fbm(q*1.5+vec2(0.,t*.035)),fbm(q*1.5+vec2(5.2,1.3)-vec2(t*.03,0.)));
+float f=fbm(q*1.05+w*1.9+vec2(t*.015,0.));
+f=mix(f,.3,calm(tc));
+f=mix(f,.83,smoothstep(.35,.65,tc.r));
+f+=(bayer4(g)-.5)*.045;
+vec3 c=band(f);
+c=mix(c,vec3(.93,.925,.91),(1.-step(.47,f))*mod(g.x+g.y,2.));
+vec2 l=fract(gl_FragCoord.xy/cell)-.5;
+vec3 col=mix(mix(vec3(.955,.95,.94),c,.35),c,step(max(abs(l.x),abs(l.y)),.41));
+return mix(col,vec3(.11,.11,.13),T(v).b);}`,
+});
+</script></body></html>

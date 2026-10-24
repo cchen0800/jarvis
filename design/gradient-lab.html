@@ -1,0 +1,541 @@
+<title>Gradient Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Barlow+Condensed:wght@500&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;1,9..144,300&family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600&family=Outfit:wght@300;400&family=Space+Mono:wght@700&family=Syne:wght@500;800&display=swap">
+<style>
+/* Layout: a dark viewing room. Each tile is a whole TV screen as the room sees it (clock, story, weather, For you); the page chrome stays quiet. */
+:root{
+  --bg:#0c0b0f; --fg:#ecebf1; --muted:#8f8c9b; --line:#2a2833; --accent:#ffb36b;
+  --ui:"Manrope",ui-sans-serif,system-ui,sans-serif;
+  --mono:"DM Mono",ui-monospace,Menlo,monospace;
+  --display:"Fraunces",Georgia,serif;
+  color-scheme:dark;
+}
+body{background:var(--bg);color:var(--fg);font-family:var(--ui);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px 64px}
+main{max-width:1500px;margin:0 auto;display:flex;flex-direction:column;gap:28px}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px}
+h1{font-family:var(--display);font-weight:300;font-size:clamp(34px,5vw,58px);letter-spacing:-.02em;margin:0;text-wrap:balance}
+.lede{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.lede p{margin:0;color:var(--muted);font-family:var(--mono);font-size:13px;max-width:60ch}
+.wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:30px 22px}
+.tile{margin:0;display:flex;flex-direction:column;gap:10px;min-width:0}
+.tile.big{grid-column:1/-1}
+.screen{position:relative;aspect-ratio:16/9;max-width:100%;border-radius:10px;overflow:hidden;background:#000;cursor:zoom-in;outline:none}
+.screen:focus-visible{box-shadow:0 0 0 2px var(--accent)}
+.tile.big .screen{cursor:zoom-out}
+.tv{position:relative;width:100%;height:100%;overflow:hidden}
+.tv canvas{display:block;width:100%;height:100%}
+.screen:fullscreen{border-radius:0;display:flex;align-items:center;justify-content:center;cursor:default}
+.screen:fullscreen .tv{width:min(100vw,177.78vh);height:auto;aspect-ratio:16/9}
+.screen pre{position:absolute;inset:0;margin:0;padding:12px;color:#ff8a8a;font:12px/1.4 var(--mono);white-space:pre-wrap;overflow:auto}
+figcaption{display:flex;align-items:baseline;gap:6px 12px;flex-wrap:wrap}
+.num{font-family:var(--mono);color:var(--accent);font-size:14px;font-variant-numeric:tabular-nums}
+.name{font-weight:600;font-size:16px}
+.from,.res{font-family:var(--mono);color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.res.k4{color:var(--accent)}
+.tools{margin-left:auto;display:flex;align-items:baseline;gap:12px}
+button{font:500 12px var(--mono);color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:999px;padding:5px 12px;cursor:pointer}
+button:hover{border-color:var(--muted)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+footer{color:var(--muted);font-family:var(--mono);font-size:12px}
+
+/* The TV's own "For you" panel (tvos/standby.css), drawn at TV pixels and scaled to the tile. */
+.fy{position:absolute;left:0;top:0;width:1920px;height:1080px;transform:scale(var(--k,.3));transform-origin:0 0;pointer-events:none}
+.no-fy .fy{display:none}
+.fy-panel{position:absolute;right:96px;top:72px;width:460px;box-sizing:border-box;border-radius:28px;padding:24px 30px 22px;
+  background:rgb(12 13 19 / .7);border:1px solid rgb(255 252 225 / .12);box-shadow:0 24px 60px rgb(0 0 0 / .35);
+  color:rgb(255 252 225 / .94);font-family:var(--ui)}
+.fy-label{font-size:15px;letter-spacing:.14em;text-transform:uppercase;color:rgb(255 252 225 / .6)}
+.fy-rows{margin-top:14px;display:flex;flex-direction:column}
+.fy-row{display:flex;gap:16px;padding:10px 0;border-top:1px solid rgb(255 252 225 / .08)}
+.fy-row:first-child{border-top:0;padding-top:0}
+.fy-row i{flex:0 0 10px;height:10px;margin-top:10px;border-radius:50%}
+.fy-row b{display:block;font-size:25px;line-height:1.18;letter-spacing:-.015em;font-weight:500}
+.fy-row span{display:block;margin-top:5px;font-size:19px;line-height:1.26;color:rgb(255 252 225 / .6)}
+</style>
+
+<main>
+  <header>
+    <h1>Gradient Lab</h1>
+    <div class="lede">
+      <p>Eight looks from your pins, laid out the way the TV shows them. Full screen draws at 3840 × 2160.</p>
+      <button type="button" id="fy-toggle">Hide For you</button>
+    </div>
+  </header>
+  <section class="wall" aria-label="Looks"></section>
+  <footer>The news, the weather and For you are sample data. Tap a picture to make it bigger.</footer>
+</main>
+
+<script>
+// One engine. Every look is a recipe: a moving field, a palette of five
+// colours mixed the way the eye sees them (OKLab), a finish, and the words.
+// The words are painted the way the TV lays them out (1920x1080 units: the
+// clock top left at its usual size, the story, weather and song bottom left,
+// the For you panel top right) at the picture's own pixels, up to 4K:
+//   u_text  r  the clock, sharp     g  the clock, blurred (glow, heat, glass)
+//           b  the other words, sharp
+//   u_calm     every word, blurred, at a quarter size (a calm zone)
+// T(uv) returns all four as one vec4: r, g, b, and the calm zone in a.
+const LIB = `precision highp float;
+uniform float u_time;uniform vec2 u_res;uniform sampler2D u_text;uniform sampler2D u_calm;uniform vec3 u_pal[5];
+float t;vec2 r;vec2 v;vec2 p;
+float h(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
+float n(vec2 q){vec2 i=floor(q),f=fract(q);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+1.),f.x),f.y);}
+float fbm(vec2 q){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n(q);q=q*2.03+vec2(1.7,9.2);a*=.5;}return s;}
+vec3 srgb(vec3 c){c=clamp(c,0.,1.);return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));}
+vec3 lab(vec3 c){float l=c.x+.3963377774*c.y+.2158037573*c.z,m=c.x-.1055613458*c.y-.0638541728*c.z,s=c.x-.0894841775*c.y-1.291485548*c.z;l=l*l*l;m=m*m*m;s=s*s*s;
+ return srgb(vec3(4.0767416621*l-3.3077115913*m+.2309699292*s,-1.2684380046*l+2.6097574011*m-.3413193965*s,-.0041960863*l-.7034186147*m+1.707614701*s));}
+vec3 pal(float x){x=clamp(x,0.,1.)*4.;vec3 c=u_pal[0];for(int i=0;i<4;i++)c=mix(c,u_pal[i+1],clamp(x-float(i),0.,1.));return lab(c);}
+vec4 T(vec2 uv){return vec4(texture2D(u_text,uv).rgb,texture2D(u_calm,uv).r);}
+float calm(vec4 x){return smoothstep(.03,.22,x.a);}
+float grain(float k){return (h(floor(gl_FragCoord.xy)+fract(t*7.)*91.)-.5)*k;}
+float bayer2(vec2 a){a=floor(a);return fract(dot(a,vec2(.5,a.y*.75)));}
+float bayer4(vec2 a){return bayer2(.5*a)*.25+bayer2(a);}
+float box(vec2 q,vec2 b,float k){q=abs(q)-b+k;return length(max(q,0.))+min(max(q.x,q.y),0.)-k;}
+`;
+const MAIN = `
+void main(){t=u_time;r=u_res;v=gl_FragCoord.xy/r;p=(v-.5)*vec2(r.x/r.y,1.);gl_FragColor=vec4(scene(),1.);}`;
+
+// clock: x, y are TV pixels (y is the top of the digits); size is the TV's
+// own clock size or smaller, never more (Chris, 2026-10-24). blur is in TV pixels.
+const LOOKS = [
+{
+  name: 'Soft object', from: 'the aurō pin', t0: 30,
+  pal: ['0c0907', '2e1608', 'a8561a', 'dcae72', 'f1dcbc'],
+  clock: {family: 'Outfit', weight: 300, size: 96, x: 960, y: 420, align: 'center', track: .02, blur: 8},
+  words: {family: 'Outfit', weight: 400},
+  scene: `vec3 scene(){
+vec4 tx=T(v);
+vec3 bg=mix(vec3(.17,.13,.115),vec3(.36,.29,.26),smoothstep(-.7,.6,p.y*.6-p.x*.4+.1));
+bg*=1.-.45*dot(p,p);
+float br=1.+.015*sin(t*.35);
+vec2 q=p/br-vec2(0.,.042);
+vec2 bs=vec2(.21,.25);
+float d=box(q,bs,.13);
+vec2 u=q/bs;
+float w=fbm(u*1.1+vec2(t*.04,-t*.03));
+vec2 dk=vec2(-.2+.3*sin(t*.06),.55+.15*cos(t*.045));
+float dark=exp(-1.8*dot(u-dk,u-dk));
+vec3 c=pal(.52-.48*u.y+.3*(w-.5)-.45*dark);
+c+=vec3(.55,.24,.04)*smoothstep(.35,1.,-u.x)*smoothstep(-.3,.7,u.y)*.55;
+c=mix(c,vec3(.50,.58,.62),smoothstep(.15,1.,u.x)*smoothstep(-.1,.9,u.y)*.6);
+c=mix(c,c*1.12+.05,smoothstep(-.07,0.,d)*.6);
+c=mix(c,vec3(.90,.88,.84),clamp(tx.r*.8+tx.g*.15,0.,1.));
+bg+=vec3(.95,.62,.34)*.16*exp(-max(d,0.)*7.);
+vec3 col=mix(bg,c,smoothstep(.03,-.03,d));
+col=mix(col,vec3(.92,.86,.80),tx.b);
+return col+grain(.06);}`
+},
+{
+  name: 'Dot flow', from: 'the dither pin', t0: 12,
+  pal: ['c9c7c0', '4fd0ea', '2a55db', 'de4c40', 'f4d32a'],
+  clock: {family: 'Archivo Black', weight: 400, size: 128, x: 96, y: 72, track: -.01, blur: 10},
+  words: {family: 'Space Mono', weight: 700},
+  scene: `vec3 band(float f){vec3 c=vec3(.79,.78,.75);
+c=mix(c,vec3(.30,.82,.93),step(.47,f));
+c=mix(c,vec3(.16,.33,.86),step(.51,f));
+c=mix(c,vec3(.30,.84,.38),step(.585,f));
+c=mix(c,vec3(.87,.30,.25),step(.605,f));
+c=mix(c,vec3(.97,.84,.16),step(.70,f));
+c=mix(c,vec3(.87,.30,.25),step(.735,f));
+return c;}
+vec3 scene(){
+float cell=max(4.,floor(r.y/110.));
+vec2 g=floor(gl_FragCoord.xy/cell);
+vec2 cc=(g+.5)*cell/r;
+vec4 tc=T(cc);
+vec2 q=(cc-.5)*vec2(r.x/r.y,1.);
+vec2 w=vec2(fbm(q*1.5+vec2(0.,t*.035)),fbm(q*1.5+vec2(5.2,1.3)-vec2(t*.03,0.)));
+float f=fbm(q*1.05+w*1.9+vec2(t*.015,0.));
+f=mix(f,.3,calm(tc));
+f=mix(f,.83,smoothstep(.35,.65,tc.r));
+f+=(bayer4(g)-.5)*.045;
+vec3 c=band(f);
+c=mix(c,vec3(.93,.925,.91),(1.-step(.47,f))*mod(g.x+g.y,2.));
+vec2 l=fract(gl_FragCoord.xy/cell)-.5;
+vec3 col=mix(mix(vec3(.955,.95,.94),c,.35),c,step(max(abs(l.x),abs(l.y)),.41));
+return mix(col,vec3(.11,.11,.13),T(v).b);}`
+},
+{
+  name: 'Liquid glass', from: 'the rainbow swirl pin', t0: 50,
+  pal: ['0b0a14', 'ff3d1f', 'ffd21c', '22e07a', '1d9bff'],
+  clock: {family: 'Bricolage Grotesque', weight: 800, size: 128, x: 96, y: 72, track: -.03, blur: 12},
+  words: {family: 'Bricolage Grotesque', weight: 500},
+  scene: `vec3 scene(){
+vec4 tx=T(v);
+float gx=T(v+vec2(.003,0.)).g-T(v-vec2(.003,0.)).g;
+float gy=T(v+vec2(0.,.0053)).g-T(v-vec2(0.,.0053)).g;
+vec2 nr=vec2(gx,gy);
+vec2 q=p*(1.-.18*tx.g)-nr*.9;
+vec2 a=vec2(fbm(q*1.3+t*.03),fbm(q*1.3+vec2(3.1,7.7)-t*.025));
+vec2 b=vec2(fbm(q*1.1+a*2.3+vec2(1.7,9.2)+t*.02),fbm(q*1.1+a*2.3+vec2(8.3,2.8)));
+float f=fbm(q*.9+b*2.6);
+float x=fract(f*1.7+b.x*.5+t*.012);x=abs(x*2.-1.);
+vec3 c=pal(x);
+c*=.25+.75*smoothstep(.22,.62,b.y);
+float ex=T(v+vec2(.0012,0.)).r-T(v-vec2(.0012,0.)).r;
+float ey=T(v+vec2(0.,.0021)).r-T(v-vec2(0.,.0021)).r;
+c=mix(c,c*.5,clamp(tx.g-tx.r,0.,1.)*.7);
+c=mix(c,c*1.3+.12,tx.r*.55);
+c+=vec3(1.)*clamp(length(vec2(ex,ey))*1.6,0.,1.)*.65;
+c=mix(c,c*.4,calm(tx)*.75);
+c=mix(c,vec3(1.),tx.b);
+return c+grain(.035);}`
+},
+{
+  name: 'Ribbons', from: 'the red ribbon pin', t0: 20,
+  pal: ['2a0006', '9a0a16', 'f0281e', 'ff6a4a', 'ffd2c6'],
+  clock: {family: 'Instrument Serif', style: 'italic', weight: 400, size: 128, x: 96, y: 72, track: -.01, blur: 14},
+  words: {family: 'Instrument Serif', weight: 400},
+  scene: `vec3 scene(){
+vec4 tx=T(v);
+float s=dot(p,vec2(.62,.78))+.16*sin(p.y*2.4-p.x*1.3+t*.13)+.22*fbm(p*.9+t*.02);
+float st=fract(s*7.-t*.04);
+float fold=pow(st,2.4)*smoothstep(1.,.93,st);
+vec3 c=pal(.12+.8*fold+.08*(fbm(p*2.2+t*.03)-.5));
+c=mix(c,vec3(.99,.95,.94),smoothstep(.15,1.1,p.x*.8-p.y*1.1+.2)*.75);
+c*=1.-.4*calm(tx);
+c+=vec3(1.,.38,.26)*tx.g*.35;
+c=mix(c,vec3(1.,.94,.91),tx.r);
+c=mix(c,vec3(1.,.97,.96),tx.b);
+return c+grain(.03);}`
+},
+{
+  name: 'Bokeh', from: 'the floating dots pin', t0: 70,
+  pal: ['7c8cff', 'a07cff', 'ffe14d', '8fc4ea', 'f2e46a'],
+  clock: {family: 'Fraunces', weight: 300, size: 128, x: 96, y: 72, track: -.02, blur: 10},
+  words: {family: 'Fraunces', weight: 400},
+  scene: `vec3 scene(){
+vec4 tx=T(v);
+vec3 acc=vec3(0.);float al=0.;
+for(int i=0;i<18;i++){float fi=float(i);
+vec2 o=vec2(h(vec2(fi,1.))*1.9-.95,h(vec2(fi,2.))*1.1-.55);
+o+=vec2(.09*sin(t*.07+fi*1.7),.06*cos(t*.05+fi*2.3));
+float rad=.025+.085*h(vec2(fi,3.));
+float bl=.015+.07*h(vec2(fi,4.));
+float a=smoothstep(rad+bl,rad-bl*.4,length(p-o))*(.5+.45*h(vec2(fi,6.)));
+acc=acc*(1.-a)+pal(h(vec2(fi,7.)))*a;al=al*(1.-a)+a;}
+float ink=mix(tx.r,tx.g*.75,smoothstep(.05,.45,al));
+vec3 base=mix(vec3(.955,.95,.94),vec3(.14,.14,.21),ink*.9);
+float k=.88*(1.-.6*calm(tx));
+vec3 col=base*(1.-al*k)+acc*k;
+col=mix(col,vec3(.14,.14,.21),tx.b);
+return col+grain(.025);}`
+},
+{
+  name: 'Dot matrix', from: 'the ARoS poster pin', t0: 5,
+  pal: ['1f9e4a', 'f2c230', 'e8402a', '2a6ad8', 'd84aa0'],
+  clock: {family: 'Archivo Black', weight: 400, size: 120, x: 96, y: 72, track: 0, blur: 14},
+  words: {family: 'DM Mono', weight: 500},
+  scene: `vec3 scene(){
+float rows=22.;float a=r.x/r.y;
+vec2 gp=v*vec2(a,1.)*rows;
+vec2 id=floor(gp);vec2 l=fract(gp)-.5;
+vec4 tc=T((id+.5)/rows/vec2(a,1.));
+float cz=calm(tc);
+float f=fbm(id*.11+vec2(t*.05,-t*.035));
+float hu=fract(f*1.6+h(id)*.2);
+vec3 c1=pal(hu);vec3 c2=pal(fract(hu+.4));
+float d=length(l);
+float rad=mix(.42,.1,cz)+.025*sin(t*.7+h(id)*6.28);
+float core=smoothstep(rad,rad*.35,d);
+float halo=smoothstep(rad+.12,rad,d)*.3;
+vec3 dc=mix(c1,c2*.6,smoothstep(rad*.15,rad,d));
+vec3 bgc=vec3(.915,.91,.895);
+vec3 col=mix(bgc,mix(bgc,dc,mix(1.,.45,cz)),max(core,halo));
+vec4 tx=T(v);
+col=mix(col,vec3(.12,.12,.13),max(tx.r,tx.b));
+return col+grain(.025);}`
+},
+{
+  name: 'Prism haze', from: 'the pastel light pin', t0: 40,
+  pal: ['ffb2a0', 'ffe58f', 'f7a6d4', 'b9a8ff', '86c9f2'],
+  clock: {family: 'Syne', weight: 800, size: 120, x: 96, y: 72, track: -.02, blur: 16},
+  words: {family: 'Syne', weight: 500},
+  scene: `vec3 scene(){
+vec4 tx=T(v);
+float x=v.x+.05*sin(v.y*3.+t*.1)+.1*(fbm(vec2(v.x*2.5,t*.03))-.5);
+float st=n(vec2(v.x*16.+t*.04,v.y*.7))*.6+n(vec2(v.x*45.,v.y*.4+t*.02))*.4;
+vec3 c=pal(abs(fract(x*.85+t*.01)*2.-1.)+.1*(st-.5));
+c=mix(c,vec3(.52,.72,.96),smoothstep(.5,.0,v.y)*.45);
+c=mix(c,vec3(1.,.98,.96),.14*st+.1*smoothstep(.4,1.,v.y));
+float rip=smoothstep(.3,.12,v.y)*(.5+.5*sin(v.y*160.+6.*n(vec2(v.x*5.,v.y*24.+t*.25))));
+c=mix(c,c*1.08+.05,rip*.35);
+c=mix(c,c*1.04+.05,calm(tx)*.5);
+c=mix(c,c*.78,clamp(tx.g*1.3-tx.r,0.,1.)*.7);
+c=mix(c,vec3(1.,.995,.985),clamp(tx.r*.9+tx.g*.12,0.,1.));
+c=mix(c,vec3(.22,.17,.30),tx.b);
+return c+grain(.04);}`
+},
+{
+  name: 'Heat', from: 'the thermal face and hand pins', t0: 15,
+  pal: ['0a1030', '2b2fa0', 'd8285a', 'ff8a2a', 'fff2b8'],
+  clock: {family: 'Anton', weight: 400, size: 128, x: 96, y: 72, track: .01, blur: 18},
+  words: {family: 'Barlow Condensed', weight: 500},
+  scene: `vec3 scene(){
+vec4 tx=T(v);
+float ht=.28*fbm(p*1.8+vec2(t*.05,-t*.04));
+for(int i=0;i<3;i++){float fi=float(i);
+vec2 o=vec2(.65*sin(t*.06+fi*2.1),.32*cos(t*.05+fi*1.3));
+ht+=.32*exp(-5.*dot(p-o,p-o));}
+ht+=.5*tx.g+.45*tx.r-.35*calm(tx);
+float x=clamp(ht,0.,1.);
+vec3 c=mix(pal(x),pal(floor(x*12.)/12.),.22);
+c=mix(c,vec3(.95,.97,1.),tx.b);
+return c+grain(.04);}`
+},
+];
+
+// The words texture matches the picture's own pixels, in these steps, up to 4K.
+const TIERS = [1280, 1920, 2560, 3840];
+const SAMPLE = {
+  temp: 68, sky: 'Clear', highs: [72, 70, 66, 69],
+  song: 'Midnight City · M83',
+  story: {source: 'The New York Times · 2 hr ago', title: 'Area Man Unsure Whether He Is Watching TV or the TV Is Watching Him'},
+};
+
+function oklab(hex) {
+  const [R, G, B] = [0, 2, 4].map(i => parseInt(hex.substr(i, 2), 16) / 255)
+    .map(u => u <= .04045 ? u / 12.92 : ((u + .055) / 1.055) ** 2.4);
+  const l = Math.cbrt(.4122214708 * R + .5363325363 * G + .0514459929 * B);
+  const m = Math.cbrt(.2119034982 * R + .6806995451 * G + .1073969566 * B);
+  const s = Math.cbrt(.0883024619 * R + .2817188376 * G + .6299787005 * B);
+  return [.2104542553 * l + .793617785 * m - .0040720468 * s,
+          1.9779984951 * l - 2.428592205 * m + .4505937099 * s,
+          .0259040371 * l + .7827717662 * m - .808675766 * s];
+}
+
+function words() {
+  const d = new Date();
+  const day = k => new Date(d.getTime() + k * 864e5).toLocaleDateString('en-US', {weekday: 'short'});
+  return {
+    time: `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}`,
+    date: d.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'}),
+    wx: `${SAMPLE.temp}° ${SAMPLE.sky}   ·   ` + SAMPLE.highs.map((hi, i) => `${day(i + 1)} ${hi}°`).join(' · '),
+    song: '♪ ' + SAMPLE.song,
+    story: SAMPLE.story,
+  };
+}
+
+const FILTER = (() => {
+  try { const x = document.createElement('canvas').getContext('2d'); x.filter = 'blur(2px)'; return x.filter === 'blur(2px)'; }
+  catch (e) { return false; }
+})();
+const canvas2d = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const white = () => '#fff';
+
+// S is canvas pixels per TV pixel, so the same layout draws at any size.
+function setFont(x, o, px, track, S) {
+  x.font = `${o.style || 'normal'} ${o.weight} ${(px * S).toFixed(2)}px "${o.family}", sans-serif`;
+  if ('letterSpacing' in x) x.letterSpacing = ((track || 0) * px * S).toFixed(2) + 'px';
+}
+function wrap(x, text, max, most) {
+  const out = [];
+  let cur = '';
+  for (const word of text.split(' ')) {
+    const next = cur ? cur + ' ' + word : word;
+    if (!cur || x.measureText(next).width <= max) cur = next;
+    else { out.push(cur); cur = word; }
+  }
+  if (cur) out.push(cur);
+  if (out.length > most) { out.length = most; out[most - 1] += '…'; }
+  return out;
+}
+// The clock; returns where its digits end, in TV pixels.
+function clockAt(x, L, w, S, ink) {
+  const c = L.clock;
+  setFont(x, c, c.size, c.track, S);
+  const m = x.measureText(w.time);
+  const up = (m.actualBoundingBoxAscent || c.size * S * .72) / S;
+  x.textAlign = c.align || 'left'; x.textBaseline = 'alphabetic';
+  x.fillStyle = ink(1);
+  x.fillText(w.time, c.x * S, (c.y + up) * S);
+  return c.y + up;
+}
+// The date under the clock, then the story, the weather and the song, bottom left, as the TV has them.
+function wordsAt(x, L, w, S, ink, below) {
+  const c = L.clock, o = L.words;
+  x.textAlign = c.align || 'left'; x.textBaseline = 'top';
+  setFont(x, o, 26, .02, S); x.fillStyle = ink(.75);
+  x.fillText(w.date, c.x * S, (below + 22) * S);
+  x.textAlign = 'left';
+  setFont(x, o, 42, -.01, S);
+  const lines = wrap(x, w.story.title, 1080 * S, 2);
+  const src = 17 * 1.3, row = 22 * 1.4;
+  let y = 1000 - (src + 10 + lines.length * 42 * 1.16 + 20 + row + 14 + row);
+  setFont(x, o, 17, .18, S); x.fillStyle = ink(.62);
+  x.fillText(w.story.source.toUpperCase(), 96 * S, y * S); y += src + 10;
+  setFont(x, o, 42, -.01, S); x.fillStyle = ink(1);
+  for (const t of lines) { x.fillText(t, 96 * S, y * S); y += 42 * 1.16; }
+  y += 20;
+  setFont(x, o, 22, .02, S); x.fillStyle = ink(.75);
+  x.fillText(w.wx, 96 * S, y * S); y += row + 14;
+  x.fillText(w.song, 96 * S, y * S);
+}
+// Add a blurred copy of what draw() paints onto dst. px is the blur in dst pixels.
+function soft(dst, draw, S, px) {
+  const x = dst.getContext('2d');
+  if (FILTER) {
+    x.save(); x.globalCompositeOperation = 'lighter'; x.filter = `blur(${px.toFixed(2)}px)`;
+    draw(x, S); x.restore(); return;
+  }
+  const k = Math.max(2, Math.round(px / 2)), s = canvas2d(Math.ceil(dst.width / k), Math.ceil(dst.height / k)), sx = s.getContext('2d');
+  sx.fillStyle = '#000'; sx.fillRect(0, 0, s.width, s.height); sx.globalCompositeOperation = 'lighter';
+  draw(sx, S / k);
+  x.save(); x.globalCompositeOperation = 'lighter'; x.imageSmoothingQuality = 'high';
+  x.drawImage(s, 0, 0, dst.width, dst.height); x.restore();
+}
+
+// Paint the words at the texture's size: each layer in its own colour, added
+// together, so one canvas holds three layers and goes to the GPU as it is.
+function paint(L) {
+  const TW = L.texW, TH = Math.round(TW * 9 / 16), S = TW / 1920, w = words();
+  if (!L.cT || L.cT.width !== TW) { L.cT = canvas2d(TW, TH); L.cC = canvas2d(TW / 4, Math.round(TH / 4)); }
+  const x = L.cT.getContext('2d');
+  x.globalCompositeOperation = 'source-over';
+  x.fillStyle = '#000'; x.fillRect(0, 0, TW, TH);
+  x.globalCompositeOperation = 'lighter';
+  const below = clockAt(x, L, w, S, a => `rgba(255,0,0,${a})`);
+  wordsAt(x, L, w, S, a => `rgba(0,0,255,${a})`, below);
+  soft(L.cT, (y, s) => clockAt(y, L, w, s, a => `rgba(0,255,0,${a})`), S, L.clock.blur * S);
+  const z = L.cC.getContext('2d');
+  z.globalCompositeOperation = 'source-over';
+  z.fillStyle = '#000'; z.fillRect(0, 0, L.cC.width, L.cC.height);
+  soft(L.cC, (y, s) => { clockAt(y, L, w, s, white); wordsAt(y, L, w, s, white, below); }, S / 4, 24 * S / 4);
+  if (L.gl) upload(L);
+}
+
+function upload(L) {
+  const g = L.gl;
+  g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, true);
+  g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, L.calmTex);
+  g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, L.cC);
+  g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, L.tex);
+  g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, L.cT);
+}
+
+function setup(L) {
+  const g = L.canvas.getContext('webgl', {antialias: false, alpha: false});
+  if (!g) throw new Error('WebGL is not available');
+  const compile = (type, src) => {
+    const s = g.createShader(type);
+    g.shaderSource(s, src); g.compileShader(s);
+    if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(s));
+    return s;
+  };
+  const prog = g.createProgram();
+  g.attachShader(prog, compile(g.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));
+  g.attachShader(prog, compile(g.FRAGMENT_SHADER, LIB + L.scene + MAIN));
+  g.linkProgram(prog);
+  if (!g.getProgramParameter(prog, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(prog));
+  g.useProgram(prog);
+  g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
+  g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
+  const loc = g.getAttribLocation(prog, 'p');
+  g.enableVertexAttribArray(loc);
+  g.vertexAttribPointer(loc, 2, g.FLOAT, false, 0, 0);
+  const texture = () => {
+    const tex = g.createTexture();
+    g.bindTexture(g.TEXTURE_2D, tex);
+    for (const [k, val] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, val);
+    return tex;
+  };
+  L.calmTex = texture();
+  L.tex = texture();
+  g.uniform1i(g.getUniformLocation(prog, 'u_text'), 0);
+  g.uniform1i(g.getUniformLocation(prog, 'u_calm'), 1);
+  g.uniform3fv(g.getUniformLocation(prog, 'u_pal'), new Float32Array(L.pal.flatMap(oklab)));
+  L.uT = g.getUniformLocation(prog, 'u_time');
+  L.uR = g.getUniformLocation(prog, 'u_res');
+  L.gl = g;
+  if (L.cT) upload(L);
+}
+
+const FOR_YOU = `<div class="fy" aria-hidden="true"><div class="fy-panel"><div class="fy-label">For you</div><div class="fy-rows">
+  <div class="fy-row"><i style="background:#f07a52;box-shadow:0 0 10px rgb(240 122 82 / .7)"></i><div><b>Trash goes out tonight</b><span>Pickup is early Monday</span></div></div>
+  <div class="fy-row"><i style="background:#c3a6ff"></i><div><b>New episode of Severance</b><span>Out since this morning</span></div></div>
+</div></div></div>`;
+
+const wall = document.querySelector('.wall');
+const seen = new IntersectionObserver(es => es.forEach(e => { e.target._look.vis = e.isIntersecting; }), {rootMargin: '120px'});
+LOOKS.forEach((L, i) => {
+  const fig = document.createElement('figure');
+  fig.className = 'tile';
+  fig.innerHTML = `<div class="screen" tabindex="0" role="button" aria-label="Make bigger: ${L.name}"><div class="tv"><canvas></canvas>${FOR_YOU}</div></div>
+    <figcaption><span class="num">${i + 1}</span><span class="name">${L.name}</span><span class="from">from ${L.from}</span>
+    <span class="tools"><span class="res"></span><button type="button">Full screen</button></span></figcaption>`;
+  wall.append(fig);
+  L.screen = fig.querySelector('.screen');
+  L.tv = fig.querySelector('.tv');
+  L.canvas = fig.querySelector('canvas');
+  L.res = fig.querySelector('.res');
+  L.screen._look = L;
+  const grow = () => {
+    fig.classList.toggle('big');
+    L.screen.setAttribute('aria-label', (fig.classList.contains('big') ? 'Make smaller: ' : 'Make bigger: ') + L.name);
+    L.screen.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  };
+  L.screen.addEventListener('click', () => { if (!document.fullscreenElement && !document.webkitFullscreenElement) grow(); });
+  L.screen.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); grow(); } });
+  fig.querySelector('button').addEventListener('click', () => {
+    const s = L.screen;
+    try {
+      const go = s.requestFullscreen ? s.requestFullscreen() : s.webkitRequestFullscreen && s.webkitRequestFullscreen();
+      if (go && go.catch) go.catch(() => {});
+    } catch (e) {}
+  });
+  seen.observe(L.screen);
+  L.texW = TIERS[0];
+  paint(L);
+  try { setup(L); } catch (e) {
+    const pre = document.createElement('pre');
+    pre.textContent = L.name + ': ' + (e && e.message || e);
+    L.screen.append(pre);
+  }
+});
+
+const toggle = document.getElementById('fy-toggle');
+toggle.addEventListener('click', () => {
+  const off = document.body.classList.toggle('no-fy');
+  toggle.textContent = off ? 'Show For you' : 'Hide For you';
+});
+
+// Repaint the words once the faces arrive, and at every new minute.
+const faces = LOOKS.flatMap(L => [`${L.clock.style || 'normal'} ${L.clock.weight} 40px "${L.clock.family}"`, `normal ${L.words.weight} 40px "${L.words.family}"`]);
+Promise.all(faces.map(f => document.fonts.load(f, '0123456789:° AaBbSatOctMidnight').catch(() => {}))).then(() => LOOKS.forEach(paint));
+let minute = new Date().getMinutes();
+setInterval(() => { const m = new Date().getMinutes(); if (m !== minute) { minute = m; LOOKS.forEach(paint); } }, 1000);
+
+// Draw at the screen's own pixels (every one of them), and at 3840x2160 in full screen.
+const pace = matchMedia('(prefers-reduced-motion: reduce)').matches ? .12 : 1;
+const start = performance.now();
+let last = 0;
+function tick(now) {
+  requestAnimationFrame(tick);
+  if (now - last < 32) return;
+  last = now;
+  const full = document.fullscreenElement || document.webkitFullscreenElement;
+  const dpr = window.devicePixelRatio || 1;
+  for (const L of LOOKS) {
+    if (!L.gl || !(L.vis || full === L.screen)) continue;
+    const c = L.canvas, cw = L.tv.clientWidth;
+    const w = full === L.screen ? 3840 : Math.max(16, Math.min(3840, Math.round(cw * dpr))), h = Math.round(w * 9 / 16);
+    if (c.width !== w || c.height !== h) {
+      c.width = w; c.height = h;
+      L.res.textContent = `${w} × ${h}`;
+      L.res.classList.toggle('k4', w >= 3840);
+      const tier = TIERS.find(t => t >= w) || TIERS[TIERS.length - 1];
+      if (tier !== L.texW) { L.texW = tier; paint(L); }
+    }
+    if (L.k !== cw) { L.k = cw; L.tv.style.setProperty('--k', (cw / 1920).toFixed(5)); }
+    const g = L.gl;
+    g.viewport(0, 0, w, h);
+    g.uniform1f(L.uT, L.t0 + (now - start) / 1000 * pace);
+    g.uniform2f(L.uR, w, h);
+    g.drawArrays(g.TRIANGLES, 0, 3);
+  }
+}
+requestAnimationFrame(tick);
+</script>

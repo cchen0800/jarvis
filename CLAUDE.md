@@ -407,6 +407,10 @@ panel") has the whole story.
 - **"For you" is the bedroom's only.** The living room is shared. Its bridge
   never asks for it.
 - **The panel has no blur.**
+- **The clock is never the hero.** Chris, 2026-10-24: "never make the time
+  that big, rmr this is gonna be on a tv and there are other things we are
+  displaying". Keep it at the frame's size (128 px of 1080) or smaller,
+  even when the picture draws it (`lettering.js`, themes 70 and 76).
 
 ## Deploying
 

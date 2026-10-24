@@ -1,0 +1,39 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Bokeh</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Chris picked it from the Gradient Lab (design/gradient-lab.html), 2026-10-24: "2 and 5". -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400&display=swap">
+<link rel="stylesheet" href="frame.css">
+<style>.fr-stage{background:#f3f2ef}</style>
+</head><body>
+<script src="frame.js" data-id="76-bokeh" data-name="Bokeh" data-for-you="right,top"></script>
+<script src="lettering.js"></script>
+<script>
+// Soft dots of periwinkle, violet, sky and lemon drift out of focus over
+// paper white, from his floating dots pin. The clock sits behind them, and
+// a dot that drifts over it blurs it like a lens.
+Lettering({
+  clock: {family: 'Fraunces', weight: 300, size: 128, track: -.02, blur: 10},
+  text: {family: 'Fraunces', weight: 400},
+  ink: [36, 36, 54],
+  pal: ['7c8cff', 'a07cff', 'ffe14d', '8fc4ea', 'f2e46a'],
+  offset: 70,
+  scene: `
+vec3 scene(){
+vec4 tx=T(v);
+vec3 acc=vec3(0.);float al=0.;
+for(int i=0;i<18;i++){float fi=float(i);
+vec2 o=vec2(h(vec2(fi,1.))*1.9-.95,h(vec2(fi,2.))*1.1-.55);
+o+=vec2(.09*sin(t*.07+fi*1.7),.06*cos(t*.05+fi*2.3));
+float rad=.025+.085*h(vec2(fi,3.));
+float bl=.015+.07*h(vec2(fi,4.));
+float a=smoothstep(rad+bl,rad-bl*.4,length(p-o))*(.5+.45*h(vec2(fi,6.)));
+acc=acc*(1.-a)+pal(floor(h(vec2(fi,7.))*5.)/4.)*a;al=al*(1.-a)+a;}
+float ink=mix(tx.r,tx.g*.75,smoothstep(.05,.45,al));
+vec3 base=mix(vec3(.955,.95,.94),vec3(.14,.14,.21),ink*.9);
+float k=.88*(1.-.6*calm(tx));
+vec3 col=base*(1.-al*k)+acc*k;
+col=mix(col,vec3(.14,.14,.21),tx.b);
+return col+grain(.025);}`,
+});
+</script></body></html>

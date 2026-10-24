@@ -261,6 +261,36 @@ previews, each shown with its TV strip and lamps beside it. Group
   Kaleidoscope, Wormhole, Oil slick), neon line rave shapes other than
   Laser fan, clay blobs, coils, and contours that were "too circular".
 
+## The clock inside the picture (70 and 76, 2026-10-24)
+
+Chris sent Pinterest pins of gradient art and asked for "really cool text in
+the background that's gonna serve as the time and the weather". The Gradient
+Lab (`../gradient-lab.html`, published at
+claude.ai/artifact/Ktwi5uhk8H6874enpyGnot) showed eight looks, and he picked
+two: "2 and 5". **70 Dot flow** builds the clock from the same square dots
+as the picture, in red. **76 Bokeh** puts the clock behind soft dots that
+blur it like a lens as they drift over it.
+
+- **The clock stays the frame's size and place:** 128 px, top left. Chris,
+  on the lab's first version: "never make the time that big, rmr this is
+  gonna be on a tv and there are other things we are displaying which
+  include the news".
+- **`lettering.js` does the work.** It paints the clock and the date into a
+  picture that the shader reads (`T(uv)`: the clock sharp, the clock
+  blurred, the date, and a quiet patch around every word). The story, the
+  weather and the song stay words on the page at the foot, so the TV can
+  read them and the frame fades them for the home screen. The clock fades
+  out of the shader at the same time.
+- **The words are as sharp as the picture.** They are painted at the
+  picture's own pixels, up to 3840 wide ("make the graphics as 4K as
+  possible").
+- **The blur is plain code.** WebKit (the bedroom TV) ignored a canvas blur,
+  and stretched a small copy back with no smoothing. So the blurred clock came
+  out sharp and to one side: a ghost of the minutes in Bokeh. Check a change
+  in WebKit too (`tools/theme_strip_check.mjs --webkit` draws there).
+- **A new look is a recipe:** five colours (mixed in OKLab), a `scene()`,
+  and a face for the clock. The lab has six more he has not picked.
+
 ## Themes from a picture (73 onward)
 
 From 2026-10-05 a theme can be made from one picture Chris likes (he finds
