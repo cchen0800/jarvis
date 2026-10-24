@@ -111,11 +111,25 @@ class Sender:
 
     def send(self, names) -> bool:
         """True when every key went to the program on the TV. False means
-        nothing was sent this way: send the keys the old way."""
+        nothing was sent this way: send the keys the old way. Never raises:
+        a fault here must cost speed, never a key."""
+        try:
+            return self._send(names)
+        except Exception as e:
+            self.error = f"send: {e}"[:160]
+            return False
+
+    def _send(self, names) -> bool:
         if not enabled(self.label):
             return False
         codes = [keycode(n) for n in names]
         if not codes or any(c is None for c in codes):
+            return False
+        # A key never waits for the program to start (1 to 8 s). It goes the
+        # old way now, and the program starts behind it for the next key: on
+        # 2026-10-23 a bedroom Off waited 11 s for a start after the TV slept.
+        if not self._alive():
+            self.warm()
             return False
         with self._lock:
             if not self._ready():
@@ -133,7 +147,9 @@ class Sender:
         wait for it. Free when it already runs or a start failed lately."""
         if not enabled(self.label) or self._recently_failed():
             return
-        if self._sock is not None and self._proc is not None and self._proc.poll() is None:
+        # The link itself, not the process: an adb shell can outlive the
+        # socket it carried, and then nothing would ever start it again.
+        if self._alive():
             return
         if not self._warming.acquire(blocking=False):
             return
@@ -169,7 +185,9 @@ class Sender:
             readable, _, _ = select.select([s], [], [], 0)
             if readable and not s.recv(64, socket.MSG_PEEK):
                 return False
-        except OSError:
+        except (OSError, ValueError):
+            # ValueError: another thread closed the socket a moment ago, and
+            # its number is -1 now. Read as gone, never thrown at a key.
             return False
         return True
 

@@ -486,10 +486,24 @@ def on() -> dict:
         devmode.tv(power=True, input=MINI_HW, app=None, page=HOME_URL)
         return {"ok": True, "tv": "on", "home": "opened",
                 "input": "hdmi 2 (the Mac Mini)", "via": "sim"}
-    woke = power(True)
-    if not woke.get("ok"):
-        return woke
-    sw = switch_input("mini", asked=True)
+    sw = None
+    lit = awake()
+    if lit is None and not _on_network():
+        # Asleep past the reach of adb. The packet brings its Wi-Fi back.
+        if not _back_on_wifi(time.time() + WAKE_NET_S):
+            return {"ok": False, "tv": "unknown",
+                    "error": "The TV did not come back on the Wi-Fi. "
+                             "Turn it on with its own remote once."}
+        lit = awake()
+    if not lit and _direct(MINI_HW, lit=True):
+        # One request: the panel wakes onto HDMI 2. The old way (a wake key,
+        # its wait, then the change) took 6 to 23 s.
+        sw = {"ok": True, "input": "hdmi 2 (the Mac Mini)", "via": "one request"}
+    else:
+        woke = power(True)
+        if not woke.get("ok"):
+            return woke
+        sw = switch_input("mini", asked=True)
     # The input can be on HDMI 2 yet show black, because the browser that
     # draws his home page is not running. Make sure it is. Never relaunch a
     # kiosk that is already on the stage or the OS: that would blank a screen
@@ -874,10 +888,15 @@ def _settle(seconds: float = 2.5) -> None:
     time.sleep(7.0 if cold else seconds)
 
 
-def _direct(hw: str) -> bool:
+def _direct(hw: str, lit: bool = False) -> bool:
     """Ask the TV's own switch service for one input, and read until the TV
     shows it. False when the TV refused the request or never moved, and the
-    picker walk is then the way."""
+    picker walk is then the way.
+
+    The request also wakes a dark panel straight onto that input: lit in
+    1.5 s and on HDMI 2 in 2.2 s on the real TV (2026-10-23), with no key.
+    `lit` says the panel must be lit too, for a TV that was dark: its input
+    list can still name the input it had before it slept."""
     try:
         out = _adb("shell", "am", "start-foreground-service", "-n", SWITCHER,
                    "--ei", "inputType", str(INPUT_TYPE[hw]))
@@ -888,7 +907,7 @@ def _direct(hw: str) -> bool:
     if "Starting service" not in out or "Error" in out:
         return False
     for _ in range(DIRECT_READS):
-        if current_input() == hw:
+        if current_input() == hw and (not lit or awake()):
             # Again, so an answer read while the TV was between the two
             # inputs is not kept for the seconds after it lands.
             _route_changed()
@@ -964,6 +983,9 @@ def switch_input(which: str = "mini", asked: bool = False) -> dict:
     # needs no settle, so the request goes the moment the panel is lit; the
     # old 7 s settle came first and was there only for the picker's keys.
     if not lit:
+        # The request wakes a dark panel onto the input by itself.
+        if lit is False and _direct(target, lit=True):
+            return {"ok": True, "input": label, "via": "one request"}
         woke = power(True)
         if not woke.get("ok"):
             return {"ok": False, "wanted": label, "error": woke.get("error")}

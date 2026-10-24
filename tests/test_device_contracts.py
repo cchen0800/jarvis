@@ -274,20 +274,28 @@ class FireTVLatencyContractTests(unittest.TestCase):
         landed = {"now": "HW4"}
         sent, patches = self._a_tv_with_the_switch_service(landed)
         order = []
-        with patch.object(firetv, "awake", return_value=False), \
+        lit = {"now": False}
+
+        def adb_wakes(*args, **kw):
+            if "start-foreground-service" in args:
+                lit["now"] = True           # the request wakes the panel too
+            return adb_real(*args, **kw)
+        with patch.object(firetv, "awake", side_effect=lambda: lit["now"]), \
              patch.object(firetv, "power", side_effect=lambda on: order.append(("power", on)) or {"ok": True}), \
              patch.object(firetv, "_key", side_effect=lambda k: order.append(k)), \
              patch.object(firetv, "_keys"), \
              patch.object(firetv, "_settle", side_effect=lambda *a: order.append("settle")):
             for p in patches:
                 p.start(); self.addCleanup(p.stop)
+            adb_real = firetv._adb.side_effect
+            firetv._adb.side_effect = adb_wakes
             result = firetv.switch_input("mini", asked=True)
-        self.assertEqual(result["via"], "direct")
-        self.assertEqual(order, [("power", True)])
+        self.assertEqual(result["via"], "one request")
+        self.assertEqual(order, [], "no key, no wake, no settle: the request did it all")
 
     def test_a_dark_tv_that_does_not_wake_is_not_switched(self) -> None:
         landed = {"now": "HW4"}
-        sent, patches = self._a_tv_with_the_switch_service(landed)
+        sent, patches = self._a_tv_with_the_switch_service(landed, moves=False)
         with patch.object(firetv, "awake", return_value=False), \
              patch.object(firetv, "power", return_value={"ok": False, "error": "no"}), \
              patch.object(firetv, "_keys"), patch.object(firetv, "_settle"):
@@ -295,7 +303,7 @@ class FireTVLatencyContractTests(unittest.TestCase):
                 p.start(); self.addCleanup(p.stop)
             result = firetv.switch_input("mini", asked=True)
         self.assertFalse(result["ok"])
-        self.assertEqual(sent, [], "a request went to a TV that never woke")
+        self.assertEqual(len(sent), 1, "one request, then the wake that failed; no picker")
 
     def test_a_real_switch_still_lands_on_the_wanted_socket(self) -> None:
         """asked=True throughout: a lit TV on HDMI 3 is Chris watching, and

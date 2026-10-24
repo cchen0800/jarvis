@@ -89,6 +89,8 @@ class PretendFireTv:
                 return 0, "Error: Requires permission not exported from uid 1000"
             if self.direct == "works":
                 self.pending = [{2: "HW2", 3: "HW3", 4: "HW4"}[want], self.slow]
+                # The real TV's request wakes a dark panel too (2026-10-23).
+                self.on = True
             return 0, "Starting service: Intent { cmp=%s (has extras) }" % livingtv.SWITCHER
         if "keyevent" in cmd:
             for name in args[args.index("keyevent") + 1:]:
@@ -206,13 +208,22 @@ class Presses(Base):
         self.tv.silent = True
         self.assertIs(livingtv.status()["on"], False)
 
-    def test_on_wakes_it_and_turns_it_to_jarvis(self):
+    def test_on_wakes_it_onto_jarvis_with_one_request_and_no_key(self):
+        """The switch service's request wakes the panel onto the input: lit
+        in 0.6 s, on Jarvis in 1.0 s (2026-10-23). The wake key costs this TV
+        2 to 5 s before it even lands."""
         self.tv.on, self.tv.hw = False, "HW4"
         got = livingtv.on()
-        self.assertEqual(self.tv.keys, ["KEYCODE_WAKEUP"])
+        self.assertEqual(self.tv.keys, [])
         self.assertEqual(self.tv.asks, [3])
         self.assertEqual(got["input"], "HDMI_2")
         self.assertEqual(livingtv.wake_state(), "woke")
+
+    def test_a_deaf_switch_service_still_wakes_with_the_key(self):
+        self.tv.on, self.tv.hw, self.tv.direct = False, "HW3", "deaf"
+        got = livingtv.on()
+        self.assertEqual(self.tv.keys[0], "KEYCODE_WAKEUP")
+        self.assertTrue(got["on"])
 
     def test_on_already_on_jarvis_sends_nothing(self):
         livingtv.on()
@@ -232,7 +243,7 @@ class Presses(Base):
         self.tv.on, self.tv.hw, self.tv.silent = False, "HW4", True
         got = livingtv.on()
         self.assertEqual(self.packets, [1])
-        self.assertEqual(self.tv.keys, ["KEYCODE_WAKEUP"])
+        self.assertEqual(self.tv.keys, [])
         self.assertEqual(got["input"], "HDMI_2")
         self.assertEqual(livingtv.wake_state(), "woke")
 

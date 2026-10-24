@@ -202,6 +202,37 @@ class TheBedroomWakesFromOffTheWifi(unittest.TestCase):
         self.assertIsNone(wol.packet("not a number"))
 
 
+class TheBedroomTurnsOnWithOneRequest(unittest.TestCase):
+    """The switch service's request wakes a dark panel straight onto HDMI 2:
+    lit in 1.5 s, on the Mini in 2.2 s on the real TV (2026-10-23). The old
+    turn-on (a wake key, its wait, then the change) took 6 to 23 s."""
+
+    def setUp(self) -> None:
+        for p in (mock.patch.object(firetv.devmode, "faking", return_value=False),
+                  mock.patch.object(firetv, "awake", return_value=False),
+                  mock.patch.object(firetv, "_kiosk_home_running", return_value=True)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_a_dark_tv_wakes_onto_the_mini_with_one_request(self) -> None:
+        with mock.patch.object(firetv, "_direct", return_value=True) as direct, \
+             mock.patch.object(firetv, "power") as power, \
+             mock.patch.object(firetv, "_key") as key:
+            got = firetv.on()
+        self.assertEqual(got["via"], "one request")
+        direct.assert_called_once_with(firetv.MINI_HW, lit=True)
+        power.assert_not_called()
+        key.assert_not_called()
+
+    def test_a_request_that_did_not_wake_it_falls_back_to_the_key(self) -> None:
+        with mock.patch.object(firetv, "_direct", return_value=False), \
+             mock.patch.object(firetv, "power", return_value={"ok": True}) as power, \
+             mock.patch.object(firetv, "switch_input", return_value={"ok": True, "via": "direct"}):
+            got = firetv.on()
+        power.assert_called_once_with(True)
+        self.assertTrue(got["ok"])
+
+
 class TheWatchRoutes(unittest.TestCase):
     def setUp(self) -> None:
         devmode.reset()

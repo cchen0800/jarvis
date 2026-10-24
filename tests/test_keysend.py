@@ -140,7 +140,32 @@ class KeySendTest(unittest.TestCase):
         self.assertFalse(self.sender.send(["KEYCODE_NOT_A_KEY"]))
         self.popen.assert_not_called()
 
+    def started(self):
+        """Start the program the way the first key does, behind it, and
+        wait until it runs."""
+        self.sender.warm()
+        deadline = time.time() + 3
+        while not self.sender._alive() and time.time() < deadline:
+            time.sleep(0.01)
+
+    def test_a_key_never_waits_for_the_program_to_start(self):
+        # 2026-10-23: a bedroom Off waited 11 s for a start after the TV slept.
+        t0 = time.time()
+        self.assertFalse(self.sender.send(["KEYCODE_SLEEP"]), "that key goes the old way")
+        self.assertLess(time.time() - t0, 0.1)
+        self.started()
+        self.assertTrue(self.sender.send(["KEYCODE_WAKEUP"]))
+
+    def test_a_socket_closed_by_another_thread_is_gone_not_an_error(self):
+        # The full suite caught it on 2026-10-23: select() on a closed socket
+        # raises ValueError, and firetv._key would have lost the key.
+        self.started()
+        self.sender._sock.close()
+        self.assertFalse(self.sender._alive())
+        self.assertFalse(self.sender.send(["KEYCODE_HOME"]))
+
     def test_keys_arrive_down_then_up_on_one_link(self):
+        self.started()
         self.assertTrue(self.sender.send(["KEYCODE_WAKEUP"]))
         self.assertTrue(self.sender.send(["KEYCODE_DPAD_UP", "KEYCODE_DPAD_CENTER"]))
         self.assertEqual(self.tv.keys(3), [(0, 224), (1, 224), (0, 19), (1, 19), (0, 23), (1, 23)])
@@ -149,15 +174,19 @@ class KeySendTest(unittest.TestCase):
 
     def test_waits_through_connections_adb_closes(self):
         self.tv.refuse = 2
+        self.started()
         self.assertTrue(self.sender.send(["KEYCODE_HOME"]))
         self.assertEqual(self.tv.keys(1), [(0, 3), (1, 3)])
         self.assertEqual(self.tv.accepted, 3)
 
     def test_a_program_that_hung_up_is_started_again(self):
+        self.started()
         self.assertTrue(self.sender.send(["KEYCODE_HOME"]))
         self.tv.keys(1)
         self.tv.hang_up()
         time.sleep(0.05)
+        self.assertFalse(self.sender.send(["KEYCODE_BACK"]), "the old way, while it starts again")
+        self.started()
         self.assertTrue(self.sender.send(["KEYCODE_BACK"]))
         self.assertEqual(self.sender.starts, 2)
 
@@ -165,7 +194,11 @@ class KeySendTest(unittest.TestCase):
         self.tv.answer = False
         with mock.patch.object(keysend, "ANSWER_S", 0.2):
             self.assertFalse(self.sender.send(["KEYCODE_HOME"]))
+            deadline = time.time() + 3
+            while not self.sender._recently_failed() and time.time() < deadline:
+                time.sleep(0.01)
             self.assertFalse(self.sender.send(["KEYCODE_HOME"]))
+            time.sleep(0.1)
         self.assertEqual(self.popen.call_count, 1)
         self.assertIn("did not answer", self.sender.error)
         # The forward it made is taken down again.

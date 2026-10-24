@@ -514,6 +514,12 @@ def on(to: str | None = "pc", wait: float = WAKE_WAIT) -> dict:
                     last = _read_tv()
                     if packet_at:
                         _learn_mac()
+                    want = _want(to) if to else None
+                    if not last["on"] and want:
+                        # One request wakes the panel straight onto the
+                        # input: lit in 0.6 s, on Jarvis in 1.0 s on the real
+                        # TV (2026-10-23), with no key.
+                        last = _direct(want) or last
                     if not last["on"]:
                         _key("KEYCODE_WAKEUP")
                         # The panel lights a second or two after the key.
@@ -524,7 +530,6 @@ def on(to: str | None = "pc", wait: float = WAKE_WAIT) -> dict:
                             if last["on"]:
                                 break
                     if last["on"]:
-                        want = _want(to) if to else None
                         if want:
                             last = _switch(want)
                         _write({"off_at": None})
