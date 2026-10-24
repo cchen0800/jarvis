@@ -324,6 +324,10 @@ async function homeStaysPut(page, touch, state) {
   // first moves up or down (never sideways) to put the box in its middle:
   // with a Recent row, the buttons under the apps start below the dock.
   const across = async sel => {
+    // A face that came up by itself takes no touch for its first 350 ms
+    // (the Turn on before this lands Home on its own), so the finger waits
+    // for it to settle, as a person looking at it would.
+    await page.waitForFunction(() => !document.querySelector('#faces > .face.settling'), null, {timeout: 3000});
     await page.evaluate(q => {
       const f = document.querySelector('.face-home'), a = f.getBoundingClientRect(), b = document.querySelector(q).getBoundingClientRect();
       f.scrollTop += (b.top + b.height / 2) - (a.top + a.height / 2);
@@ -331,8 +335,12 @@ async function homeStaysPut(page, touch, state) {
     await sleep(150);
     const b = await page.locator(sel).boundingBox();
     const x = b.x + b.width - 24, y = b.y + b.height / 2;
-    const under = await page.evaluate(([q, px, py]) => Boolean(document.elementFromPoint(px, py)?.closest(q)), [sel, x, y]);
-    if (!under) ok(false, `the robot's finger reaches ${sel}`, `something else is at ${Math.round(x)}, ${Math.round(y)}`);
+    const [under, what] = await page.evaluate(([q, px, py]) => {
+      const n = document.elementFromPoint(px, py);
+      const name = n => n ? n.tagName.toLowerCase() + (n.id ? '#' + n.id : '') + (n.classList.length ? '.' + [...n.classList].join('.') : '') : 'nothing';
+      return [Boolean(n?.closest(q)), [n, n?.parentElement, n?.parentElement?.parentElement].map(name).join(' < ')];
+    }, [sel, x, y]);
+    if (!under) ok(false, `the robot's finger reaches ${sel}`, `${what} is at ${Math.round(x)}, ${Math.round(y)}`);
     await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]});
     for (let i = 1; i <= 12; i++) { await touch.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: x - i * 12.5, y}]}); await sleep(16); }
     const during = await home();
