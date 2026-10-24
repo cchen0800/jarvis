@@ -233,6 +233,42 @@ class TheBedroomTurnsOnWithOneRequest(unittest.TestCase):
         self.assertTrue(got["ok"])
 
 
+class AnOffTheTvIgnoredGoesAgainTheSureWay(unittest.TestCase):
+    """2026-10-23: a bedroom Off answered "off" and the panel stayed lit.
+    The fast program took the key and the TV never pressed it."""
+
+    def test_the_bedroom_sends_sleep_again_the_old_way(self) -> None:
+        lit = {"now": True}
+        sent = []
+
+        def adb(*args, **kw):
+            if "keyevent" in args:
+                sent.append(args[-1])
+                lit["now"] = False          # the sure way works
+            return ""
+        with mock.patch.object(firetv.devmode, "faking", return_value=False), \
+             mock.patch.object(firetv._FAST, "send", return_value=True), \
+             mock.patch.object(firetv, "_adb", side_effect=adb), \
+             mock.patch.object(firetv, "awake", side_effect=lambda: lit["now"]), \
+             mock.patch.object(firetv, "_route_changed"), \
+             mock.patch.object(firetv.time, "sleep"):
+            got = firetv.power(False)
+        self.assertTrue(got["ok"])
+        self.assertEqual(got["key"], "fast+old")
+        self.assertEqual(sent, ["KEYCODE_SLEEP"])
+
+    def test_a_panel_that_never_goes_dark_is_not_called_off(self) -> None:
+        with mock.patch.object(firetv.devmode, "faking", return_value=False), \
+             mock.patch.object(firetv._FAST, "send", return_value=True), \
+             mock.patch.object(firetv, "_adb", return_value=""), \
+             mock.patch.object(firetv, "awake", return_value=True), \
+             mock.patch.object(firetv, "_route_changed"), \
+             mock.patch.object(firetv.time, "sleep"):
+            got = firetv.power(False)
+        self.assertFalse(got["ok"])
+        self.assertIn("did not turn off", got["error"])
+
+
 class TheWatchRoutes(unittest.TestCase):
     def setUp(self) -> None:
         devmode.reset()

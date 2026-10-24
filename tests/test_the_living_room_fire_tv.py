@@ -203,6 +203,13 @@ class Presses(Base):
         livingtv.off()
         self.assertEqual(self.tv.keys, [])
 
+    def test_an_off_the_fast_program_lost_goes_again_the_sure_way(self):
+        # The fast program takes the key and the TV does not press it.
+        with patch.object(livingtv._FAST, "send", return_value=True):
+            got = livingtv.off()
+        self.assertFalse(got["on"])
+        self.assertEqual(self.tv.keys, ["KEYCODE_SLEEP"], "the sure way, once")
+
     def test_a_tv_silent_after_our_off_reads_off(self):
         livingtv.off()
         self.tv.silent = True

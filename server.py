@@ -1051,8 +1051,11 @@ def _tv_action(b: dict) -> dict:
         # so the bedroom's sleep timer is cancelled here too.
         if "remote" in _TVOS:
             _TVOS["remote"]._sleep(0)
+        t0 = time.time()
         with watch.acting("off"):
-            return firetv.power(False)
+            got = firetv.power(False)
+        _tv_note("bedroom", "off", got, t0)
+        return got
     if act == "fire_home":
         return firetv.home()
     if act in ("volume_up", "volume_down", "mute"):
@@ -1787,14 +1790,18 @@ def _living_tv_action(b: dict | None = None) -> dict:
         # (homectl/tvwatch.py).
 
         def wake() -> None:
+            t0 = time.time()
             with watch.acting("on"):
-                livingtv.on()
+                got = livingtv.on()
+            _tv_note("living", "on", got, t0)
         threading.Thread(target=wake, daemon=True).start()
         return {"ok": True, "tv": "on", "landing": True}
     if action == "off":
         _living_sleep(0)
+        t0 = time.time()
         with TVWATCH["living"].acting("off"):
             got = livingtv.off()
+        _tv_note("living", "off", got, t0)
         if got.get("ok"):
             # What is playing on the P3 would play on into a dark TV. Not
             # waited for: a P3 that is off takes ten seconds to say so.
@@ -5762,13 +5769,25 @@ _BEDROOM_WAKE: dict = {"at": 0.0, "ok": None}
 
 
 def _bedroom_wake() -> dict:
-    _BEDROOM_WAKE.update(at=time.time(), ok=None)
+    t0 = time.time()
+    _BEDROOM_WAKE.update(at=t0, ok=None)
     try:
         got = firetv.on()
     except Exception as e:
         got = {"ok": False, "error": str(e)[:160]}
     _BEDROOM_WAKE.update(ok=bool(got.get("ok")))
+    _tv_note("bedroom", "on", got, t0)
     return got
+
+
+def _tv_note(room: str, what: str, got: dict, t0: float) -> None:
+    """One line in the log for each Turn on and Off, so "it did not turn
+    on" can be read back: how long, and which way it went."""
+    if config.ENV.get("JARVIS_PROFILE") == "dev":
+        return
+    bits = [f"{k}={got[k]}" for k in ("ok", "via", "key", "error") if got.get(k) not in (None, "")]
+    print(f'{time.strftime("%d/%b/%Y %H:%M:%S")} tv {room} {what}: '
+          f'{time.time() - t0:.1f} s {" ".join(bits)}', file=sys.stderr, flush=True)
 
 
 def _tv_watch(room: str, q: dict) -> dict:
@@ -5782,6 +5801,8 @@ def _tv_watch(room: str, q: dict) -> dict:
     except ValueError:
         wait = 0.0
     seen = watch.wait(int(after) if str(after or "").isdigit() else None, wait)
+    # Whether the fast key program runs on this TV, and how often it started.
+    seen["fast_keys"] = (firetv._FAST if room == "bedroom" else livingtv._FAST).state()
     if room == "bedroom":
         seen["lock"] = tvlock.state()
         if time.time() - _BEDROOM_WAKE["at"] < 300:

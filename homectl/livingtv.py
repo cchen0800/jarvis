@@ -216,15 +216,17 @@ def _learn_mac() -> None:
         _write({"mac": mac})
 
 
-def _key(name: str) -> None:
-    _keys(name)
+def _key(name: str, sure: bool = False) -> None:
+    _keys(name, sure=sure)
 
 
-def _keys(*names: str) -> None:
+def _keys(*names: str, sure: bool = False) -> None:
     """Through the program kept running on the TV when it is up
     (homectl/keysend.py), in milliseconds. Each `input keyevent` costs this
-    TV 2 to 5 s, and it stays the way when that program is not there."""
-    if not _FAST.send(names):
+    TV 2 to 5 s, and it stays the way when that program is not there, or
+    when `sure` asks for it: a key the program took can still go unpressed
+    on the TV (a bedroom Off on 2026-10-23)."""
+    if sure or not _FAST.send(names):
         _adb("shell", "input", "keyevent", *names)
 
 
@@ -477,10 +479,14 @@ def off() -> dict:
             if _read_tv()["on"]:
                 _key("KEYCODE_SLEEP")
             _write({"off_at": time.time()})
-            for _ in range(20):
+            for i in range(24):
                 got = _read_tv()
                 if not got["on"]:
                     return {**got, "on": False}
+                if i in (6, 16):
+                    # Still lit after a second and a half: the key again,
+                    # the sure way. Sleep is not a toggle, so two are safe.
+                    _key("KEYCODE_SLEEP", sure=True)
                 time.sleep(0.25)
             return {**got, "ok": False, "error": "The TV did not turn off."}
         except Unreachable:

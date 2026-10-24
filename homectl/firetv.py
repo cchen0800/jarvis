@@ -150,14 +150,19 @@ def _repair() -> bool:
         return True
 
 
-def _adb(*args: str, retry: bool = True) -> str:
+# A read of the panel gives up after this long. One read hung for 20 s
+# during an Off on 2026-10-23, and the press waited with it.
+READ_S = 4.0
+
+
+def _adb(*args: str, retry: bool = True, timeout: float = 20) -> str:
     if devmode.faking("tv"):
         return devmode.adb(args)
     p = subprocess.run([ADB, "-s", TV, *args],
-                       capture_output=True, text=True, timeout=20)
+                       capture_output=True, text=True, timeout=timeout)
     if _link_down(p.returncode, p.stdout or "", p.stderr or ""):
         if retry and _repair():
-            return _adb(*args, retry=False)
+            return _adb(*args, retry=False, timeout=timeout)
         blob = (p.stdout or "") + (p.stderr or "")
         raise RuntimeError(f"TV unreachable over adb: {blob.strip()[:200]}")
     return p.stdout or ""
@@ -175,7 +180,7 @@ def _route_changed() -> None:
         pass
 
 
-def _key(name: str) -> None:
+def _key(name: str, sure: bool = False) -> str:
     # Plain `input keyevent` only. The faster `cmd input` path is DEAD on this
     # firmware: it answers "No shell command implementation." on stderr with
     # exit code 0 and injects nothing, so it silently ate every key (wake,
@@ -187,15 +192,23 @@ def _key(name: str) -> None:
     # adb hiccup, and a single dropped key must not crash a whole wake or
     # picker walk. Every caller either verifies by readback and retries, or
     # (wake/sleep) polls the panel state, so a lost key is recoverable.
+    #
+    # `sure` skips the fast program: a key it took can still go unpressed on
+    # the TV (an Off on 2026-10-23), so a power key the panel did not obey
+    # goes again this way. Answers which way the key went.
+    way = "old"
     try:
-        if devmode.faking("tv") or not _FAST.send([name]):
+        if not sure and not devmode.faking("tv") and _FAST.send([name]):
+            way = "fast"
+        else:
             _adb("shell", "input", "keyevent", name)
     except Exception:
-        pass
+        way = "lost"
     finally:
         # After the key, not before: a readback taken mid-walk must not get
         # cached as the answer for the seconds after the walk lands.
         _route_changed()
+    return way
 
 
 def _keys(*names: str) -> None:
@@ -333,7 +346,7 @@ def read() -> dict:
         session = _adb("shell", _SESSION_INPUT)
         return _picture(f"mScreenState={'ON' if lit else 'OFF'}", top, session)
     try:
-        out = _adb("shell", _READ)
+        out = _adb("shell", _READ, timeout=READ_S)
     except Exception as e:
         return {"reachable": False, "awake": None, "on": None,
                 "can_wake": bool(_mac()), "error": str(e)[:160]}
@@ -413,7 +426,7 @@ def awake() -> bool | None:
     panel (mScreenState), not mWakefulness: wakefulness stays "Awake" for a
     while after the screen goes dark, which made a sleeping TV look on."""
     try:
-        line = _adb("shell", "dumpsys display | grep -m1 mScreenState")
+        line = _adb("shell", "dumpsys display | grep -m1 mScreenState", timeout=READ_S)
         if not devmode.faking("tv"):
             _FAST.warm()
         if "mScreenState" in line:
@@ -444,12 +457,18 @@ def power(on: bool) -> dict:
             return {"ok": True, "tv": "off", "via": "already off"}
         if lit is None and not devmode.faking("tv") and not _on_network():
             return {"ok": True, "tv": "off", "via": "off the Wi-Fi"}
-        _key("KEYCODE_SLEEP")
-        for _ in range(20):         # confirm the panel actually went dark
+        t0 = time.time()
+        ways = [_key("KEYCODE_SLEEP")]
+        for i in range(24):         # confirm the panel actually went dark
             if awake() is False:
-                return {"ok": True, "tv": "off"}
+                return {"ok": True, "tv": "off", "key": "+".join(ways),
+                        "s": round(time.time() - t0, 2)}
+            if i in (6, 16):
+                # Still lit after 1.5 s: the key again, the sure way.
+                ways.append(_key("KEYCODE_SLEEP", sure=True))
             time.sleep(0.25)
-        return {"ok": True, "tv": "off", "note": "sleep sent; panel slow to confirm"}
+        return {"ok": False, "tv": "on", "key": "+".join(ways),
+                "error": "The TV did not turn off."}
     lit = awake()
     if lit:
         return {"ok": True, "tv": "on", "via": "already on"}
@@ -469,8 +488,8 @@ def power(on: bool) -> dict:
     for i in range(60):
         if awake():
             return {"ok": True, "tv": "on", "via": via}
-        if i in (20, 40):
-            _key("KEYCODE_WAKEUP")     # once more, in case the first was eaten
+        if i in (10, 30):
+            _key("KEYCODE_WAKEUP", sure=True)   # once more, the sure way
         time.sleep(0.2)
     return {"ok": False, "tv": "unknown",
             "error": "the TV did not wake; it may need the remote once"}
