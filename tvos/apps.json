@@ -5,7 +5,8 @@
     {"id": "more", "name": "More movies and shows"},
     {"id": "free", "name": "Free"},
     {"id": "live", "name": "Live TV and sports"},
-    {"id": "music", "name": "Music"}
+    {"id": "music", "name": "Music"},
+    {"id": "food", "name": "Food"}
   ],
   "apps": [
     {"id": "netflix", "name": "Netflix", "url": "https://www.netflix.com/", "group": "main", "color": "#141414", "ink": "#e50914", "search": "https://www.netflix.com/search?q={q}"},
@@ -39,6 +40,7 @@
     {"id": "spotify", "name": "Spotify", "url": "https://open.spotify.com/", "group": "music", "color": "#121212", "ink": "#1ed760", "search": "https://open.spotify.com/search/{q}"},
     {"id": "applemusic", "name": "Apple Music", "url": "https://music.apple.com/", "group": "music", "color": "#fa2d48", "ink": "#ffffff", "aliases": ["apple music"], "search": "https://music.apple.com/us/search?term={q}"},
     {"id": "twitch", "name": "Twitch", "url": "https://www.twitch.tv/", "group": "live", "color": "#9146ff", "ink": "#ffffff", "search": "https://www.twitch.tv/search?term={q}"},
-    {"id": "pbs", "name": "PBS", "url": "https://www.pbs.org/video/", "group": "free", "color": "#2638c4", "ink": "#ffffff", "search": "https://www.pbs.org/search/?q={q}"}
+    {"id": "pbs", "name": "PBS", "url": "https://www.pbs.org/video/", "group": "free", "color": "#2638c4", "ink": "#ffffff", "search": "https://www.pbs.org/search/?q={q}"},
+    {"id": "ubereats", "name": "Uber Eats", "url": "https://www.ubereats.com/", "group": "food", "color": "#000000", "ink": "#06c167", "aliases": ["uber eats", "uber", "food delivery"], "search": "https://www.ubereats.com/search?q={q}"}
   ]
 }

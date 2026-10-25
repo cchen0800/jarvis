@@ -138,7 +138,8 @@ class TheBedroomHearsThePage(unittest.TestCase):
             return remote.run_all([{"type": "media", "verb": verb}])
 
     def test_a_menu_reaches_the_phone_as_no_video(self) -> None:
-        self.assertEqual(self.ask(MENU), {"ok": True, "media": None})
+        # Whether comments are open rides beside it (2026-10-25).
+        self.assertEqual(self.ask(MENU), {"ok": True, "media": None, "comments": False})
 
     def test_a_film_reaches_the_phone_whole(self) -> None:
         row = self.ask(FILM)["media"]

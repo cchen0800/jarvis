@@ -290,7 +290,9 @@ class ThePage(unittest.TestCase):
 
     def test_a_tap_opens_the_video_by_its_link(self):
         self.assertIn("send({type: 'open', url})", self.js)
-        self.assertRegex(self.js, r"'https://www\.youtube\.com/' \+ \(v\.short \? 'shorts/' : 'watch\?v='\)")
+        self.assertRegex(self.js, r"'https://www\.youtube\.com/' \+ \(v\.short \? 'shorts/' \+ encodeURIComponent\(v\.id\)")
+        # A mix or a playlist from the TV's own list plays as that list.
+        self.assertIn("(v.list ? '&list=' + encodeURIComponent(v.list) : '')", self.js)
 
     def test_no_name_is_declared_twice(self):
         # remote.js is one scope: a second declaration of a name breaks the page.

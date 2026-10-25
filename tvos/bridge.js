@@ -52,7 +52,9 @@
     if(!MEDIA) return out;
     out.script=mediaCall(a.verb,{seconds:a.seconds,to:a.to,again:!!a.again});
     // A look after the change, so the answer is what the video does now.
-    if(a.verb!=='status') out.readBack=mediaCall('status',{});
+    // Not after a read (the list of videos) or a scroll of the comments,
+    // which change nothing a look would see.
+    if(!['status','list','comments_up','comments_down'].includes(a.verb)) out.readBack=mediaCall('status',{});
     return out;
   };
   // A scroll from the remote asks for a glide (real wheel events in the app,

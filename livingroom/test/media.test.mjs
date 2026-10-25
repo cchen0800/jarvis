@@ -146,7 +146,7 @@ function site({host, path = '/', videos = [], nodes = {}}) {
   // nodes: selector -> {at: [x, y, w, h], classes: [], label, inside: {selector: {...}}}
   const build = (q, o) => {
     const kids = Object.entries(o.inside || {}).map(([k, v]) => build(k, v));
-    const node = {q, ...box(...(o.at || [0, 0, 0, 0])), innerText: o.label || '', style: {},
+    const node = {q, ...box(...(o.at || [0, 0, 0, 0])), innerText: o.label || '', textContent: o.text ?? o.label ?? '', style: {},
       getAttribute: name => o.attrs?.[name] ?? null, closest: () => null,
       classList: {contains: c => (o.classes || []).includes(c)}, click: () => { clicked.push(q); o.onClick?.(state, node, o); },
       querySelectorAll: sel => kids.filter(k => sel.split(', ').includes(k.q)), kids};
@@ -199,7 +199,7 @@ test('A feed has its own Like, Comments and Save, pressed on the clip on screen'
       '[data-e2e="like-icon"]': {at: [1020, 560, 48, 48]},
       '[data-e2e="comment-icon"]': {at: [1020, 630, 48, 48], onClick: st => { st.comments = true; }},
       '[data-e2e="favorite-icon"]': {at: [1020, 700, 48, 48]}}}}});
-  assert.deepEqual(tiktok.call('comments'), {ok: true, verb: 'comments', say: 'Comments open'});
+  assert.deepEqual(tiktok.call('comments'), {ok: true, verb: 'comments', say: 'Comments open', comments: true});
   assert.deepEqual(tiktok.call('like'), {ok: true, verb: 'like', say: 'Liked'});
   assert.deepEqual(tiktok.call('save'), {ok: true, verb: 'save', say: 'Saved'});
   assert.deepEqual(tiktok.clicked, ['[data-e2e="comment-icon"]', '[data-e2e="like-icon"]', '[data-e2e="favorite-icon"]']);
@@ -218,10 +218,13 @@ test('A feed has its own Like, Comments and Save, pressed on the clip on screen'
   assert.equal(reels.call('comments').say, 'Comments open');
   assert.equal(reels.call('save').ok, true);
   assert.deepEqual(reels.clicked, ['svg[aria-label="Unlike"]', 'svg[aria-label="Comment"]', 'svg[aria-label="Save"]']);
-  // A page with no such button says so, and a film has no comments at all.
+  // A page with no such button says so, and a film elsewhere has no
+  // comments at all. YouTube's open in its own panel (2026-10-25).
   assert.deepEqual(site({host: 'www.instagram.com', videos: [{}]}).call('comments'), {ok: false, why: 'No comments button on screen'});
   assert.deepEqual(site({host: 'www.youtube.com', path: '/watch', videos: [{}]}).call('comments'),
-    {ok: false, why: 'Only TikTok and Reels have comments here'});
+    {ok: false, why: 'This video has no comments'});
+  assert.deepEqual(site({host: 'www.example.com', videos: [{}]}).call('comments'),
+    {ok: false, why: 'Only YouTube, TikTok and Reels have comments here'});
   assert.equal(validateAction({type: 'media', verb: 'comments'}).verb, 'comments');
   assert.equal(validateAction({type: 'media', verb: 'save'}).verb, 'save');
 });
@@ -285,12 +288,14 @@ test('A feed plays at 2x, and each new clip gets the speed as it starts', () => 
   p.page.addEventListener = (type, f, capture) => heard.push([type, f, capture]);
   p.call('status'); p.tick();
   assert.deepEqual(p.videos.map(v => v.playbackRate), [1, 1], 'nothing changes the speed before 2x is asked for');
+  const before = heard.length;   // the leveler's own, on TikTok
   assert.deepEqual(p.call('speed'), {ok: true, verb: 'speed', say: '2x speed'});
   assert.deepEqual(p.videos.map(v => v.playbackRate), [2, 2], 'the clip on screen and the one loaded under it');
-  assert.equal(heard.length, 1); assert.deepEqual([heard[0][0], heard[0][2]], ['playing', true]);
+  const added = heard.slice(before);
+  assert.equal(added.length, 1); assert.deepEqual([added[0][0], added[0][2]], ['playing', true]);
   // TikTok puts the next clip back to 1x as it starts: the page hears it play.
   p.videos[1].playbackRate = 1;
-  heard[0][1]();
+  added[0][1]();
   assert.equal(p.videos[1].playbackRate, 2);
   // And the once-a-second watch catches one that was missed.
   p.videos[0].playbackRate = 1; p.tick();
@@ -298,15 +303,46 @@ test('A feed plays at 2x, and each new clip gets the speed as it starts', () => 
   // Pressed again: normal speed, and it stays there.
   assert.equal(p.call('speed').say, 'Normal speed');
   assert.deepEqual(p.videos.map(v => v.playbackRate), [1, 1]);
-  p.tick(); heard[0][1]();
+  p.tick(); added[0][1]();
   assert.deepEqual(p.videos.map(v => v.playbackRate), [1, 1]);
   assert.equal(p.call('speed').say, '2x speed');
-  assert.equal(heard.length, 1, 'one listener, however many presses');
+  assert.equal(heard.length - before, 1, 'one listener, however many presses');
   // Reels takes it too, and a film does not.
   assert.equal(site({host: 'www.instagram.com', videos: [clip()]}).call('speed').say, '2x speed');
   assert.deepEqual(site({host: 'www.youtube.com', path: '/watch', videos: [{}]}).call('speed'),
     {ok: false, why: 'Only TikTok and Reels have speed here'});
   assert.equal(validateAction({type: 'media', verb: 'speed'}).verb, 'speed');
+});
+
+test('Every TikTok plays at one loudness, each clip set by its own number', () => {
+  // Chris, 2026-10-25: "the audio can be higher in one TikTok and lower in
+  // another, so find a way to normalize it". TikTok sends each clip's
+  // loudness with it (-20.2, -12.4 and -8.2 for the first three that day),
+  // and names the box around each player after its clip.
+  const LOUD = '7690286989635046669', QUIET = '7682555053063884046', NONE = '7600000000000000001';
+  const data = {__DEFAULT_SCOPE__: {'webapp.updated-items': [
+    {id: LOUD, video: {volumeInfo: {Loudness: -8.2, Peak: 0.94}}},
+    {id: QUIET, video: {volumeInfo: {Loudness: -24, Peak: 0.5}}}]}};
+  const clip = (id, y) => ({at: [534, y, 468, 832], volume: 0.7,
+    closest: q => q === '[id^="xgwrapper-"]' ? {id: 'xgwrapper-0-' + id} : null});
+  const p = site({host: 'www.tiktok.com', path: '/foryou', videos: [clip(LOUD, 16), clip(QUIET, 880), clip(NONE, 1744)],
+    nodes: {'#__UNIVERSAL_DATA_FOR_REHYDRATION__': {text: JSON.stringify(data)}}});
+  p.call('status'); p.tick();
+  const level = db => Math.round(10 ** ((-18 - db) / 20) * 1000) / 1000;
+  assert.equal(Math.round(p.videos[0].volume * 1000) / 1000, level(-8.2), 'a loud clip is turned down');
+  assert.equal(p.videos[1].volume, 1, 'a quiet one plays at full volume, no louder');
+  assert.equal(p.videos[2].volume, 0.7, 'a clip with no number keeps the site\'s own');
+  // The site puts its own volume back as a clip starts: the next look wins.
+  p.videos[0].volume = 0.7; p.tick();
+  assert.equal(Math.round(p.videos[0].volume * 1000) / 1000, level(-8.2));
+  // The unmute watch leaves a clip it knows alone, and still helps one it does not.
+  p.videos[0].muted = true; p.videos[0].volume = 0; p.call('status');
+  assert.equal(p.videos[0].muted, false);
+  p.tick(); assert.equal(Math.round(p.videos[0].volume * 1000) / 1000, level(-8.2));
+  // One watch on the page, however many looks, and none on Reels or a film.
+  const clocks = p.clocks.length; p.call('status'); p.call('status');
+  assert.equal(p.clocks.length, clocks);
+  assert.equal(site({host: 'www.youtube.com', path: '/watch', videos: [{}]}).clocks.length, 0);
 });
 
 test('Full screen on a YouTube menu is refused, and a page left pinned is let go', () => {

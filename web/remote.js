@@ -85,8 +85,9 @@
   const GROUPS = Array.isArray(BOOT.groups) ? BOOT.groups : [];
   const BY_ID = Object.fromEntries(APPS.map(a => [a.id, a]));
   // The tiles under Apps before "All": the big services, the two social
-  // feeds and Spotify.
-  const FIRST_APPS = APPS.filter(a => a.group === 'main' || a.group === 'social' || a.id === 'spotify').map(a => a.id);
+  // feeds, Spotify and Uber Eats (Chris, 2026-10-25: "can you put Uber Eats
+  // as an app?").
+  const FIRST_APPS = APPS.filter(a => a.group === 'main' || a.group === 'social' || a.id === 'spotify' || a.id === 'ubereats').map(a => a.id);
   // The apps a search goes to first, after the ones he used last.
   const SEARCH_FIRST = ['youtube', 'netflix', 'hulu', 'hbo', 'disney', 'prime', 'apple', 'tiktok', 'spotify'];
   let sceneList = Array.isArray(BOOT.scenes) ? BOOT.scenes : [];
@@ -848,12 +849,13 @@
     if (!x.connected || tvOff()) return 'off';
     if (x.ultra) return 'ultra';
     if (x.ambient && x.ambient.sleeping) return 'screensaver';
-    if (s.opening) return 'browse';
+    // YouTube is the YouTube app on the phone ("YouTube on the phone").
+    if (s.opening) return tubeApp() ? 'tube' : 'browse';
     if (x.game === 'island') return 'island';
     if (x.game) return 'game';
     if (atHome(x)) return 'home';
     if (s.media) return s.media.kind === 'music' ? 'music' : 'video';
-    return 'browse';
+    return tubeApp() ? 'tube' : 'browse';
   }
   const tvAt = () => {
     const f = faceNow();
@@ -905,7 +907,7 @@
   function padForApp() {
     const s = here(), x = s.status || {};
     if (face === 'home') { if (padFor) { padFor = ''; store.set('padFor', ''); } return; }
-    if (face !== 'browse' && face !== 'video' && face !== 'music') return;
+    if (face !== 'browse' && face !== 'video' && face !== 'music' && face !== 'tube') return;
     const app = (s.opening && s.opening.app) || x.app || hostOf(x.url || '');
     if (!app || room.key + ' ' + app === padFor) return;
     padFor = room.key + ' ' + app; store.set('padFor', padFor);
@@ -930,6 +932,8 @@
       // up over the old face.
       if (face && shown) shown = '';
       if (next !== 'browse') speedOff();
+      // Comments belong to the page they were opened on.
+      if (!['video', 'browse', 'tube'].includes(next)) here().comments = null;
       face = next;
     }
     padForApp();
@@ -955,6 +959,8 @@
     else if (want === 'video' || want === 'music') paintMedia();
     else if (want === 'ultra') paintUltra();
     else if (want === 'screensaver') paintSaver();
+    mountTube(want);
+    paintComments();
     islandOnFace(want === 'island');
   }
 
@@ -1142,6 +1148,14 @@
   function send(action, announce = false) {
     const s = here();
     if (!s.status) { say(s.err || 'Still connecting to the TV.', true); return false; }
+    // Comments open on the TV: the pad's scroll and Up and Down move the
+    // comments, not what sits under the TV's pointer (on TikTok, Up and
+    // Down are the next clip).
+    if (commentsOn() && (action.type === 'scroll' || (action.type === 'key' && (action.key === 'up' || action.key === 'down')))) {
+      if (action.type === 'key') commentsStep(action.key === 'up' ? -1 : 1);
+      else commentsWheel(action.dy);
+      return true;
+    }
     if (action.type in MOTION) {
       const d = drift[action.type];
       if (d) { d.dx = clamp(d.dx + action.dx); d.dy = clamp(d.dy + action.dy); }
@@ -2130,6 +2144,7 @@
   // TV answers in the page's words: Liked, Comments open, Saved.
   for (const b of $$('[data-feed-do]')) b.addEventListener('click', async () => {
     const verb = b.dataset.feedDo;
+    if (verb === 'comments') { commentsToggle(); return; }
     try {
       const out = await tvAction({type: 'media', verb});
       if (verb === 'speed') b.setAttribute('aria-pressed', String(/^2x/.test(out.message || '')));
@@ -2180,6 +2195,7 @@
     try {
       const out = await call(r.api + '/actions', {actions: [{type: 'media', verb: 'status'}]}, {timeout: 9000});
       if (ask !== mediaAsk || r !== room || scrubbing) return;
+      heardComments(out.comments, r);
       const had = Boolean(s.media);
       if (out.media) { s.mediaMiss = 0; setMedia(out.media, r); }
       // After Back, the first read with no video is believed: he asked to leave.
@@ -2599,9 +2615,16 @@
     searchBox.value = ''; searchFor = ''; searchBox.blur(); searchBox.placeholder = 'Search or paste a link';
     paintSearch();
   }
-  searchBox.addEventListener('input', paintSearch);
+  searchBox.addEventListener('input', () => { homeTakesYt(); paintSearch(); });
   searchBox.addEventListener('keydown', e => { if (e.key === 'Escape') clearSearch(); });
-  searchBox.addEventListener('focus', () => { ytPrime(); paintSearch(); });
+  searchBox.addEventListener('focus', () => { homeTakesYt(); ytPrime(); paintSearch(); });
+  // Home's box holds YouTube's list from its first focus or letter; the
+  // YouTube face's box lets go of it (tubeTakesYt, below, is the other way).
+  function homeTakesYt() {
+    if (ytInput === searchBox) return;
+    ytInput = searchBox; tubeKind = ''; tubeFound.replaceChildren();
+    if (tubeInput.value) clearTube();
+  }
   // A tap on a recent search takes the focus from the box before its click
   // lands, so an empty sheet waits a moment before it closes.
   searchBox.addEventListener('blur', () => setTimeout(() => {
@@ -2658,6 +2681,11 @@
     recent: (store.get('ytRecent', []) || []).filter(t => typeof t === 'string').slice(0, 8),
   };
   const ytWords = t => String(t || '').split(/\s+/).filter(Boolean).join(' ').slice(0, 200);
+  // The box whose words the list follows: Home's search, or the YouTube
+  // face's own (below). Only one holds the list at a time.
+  let ytInput = searchBox;
+  const ytShown = () => ytInput === searchBox ? !searchIn.hidden : !tubeFound.hidden;
+  const ytRepaint = () => (ytInput === searchBox ? paintSearch() : paintTubeSearch());
   const ytKey = q => ytWords(q).toLowerCase() + (yt.shorts ? '|s' : '');
   // YouTube's list shows unless he asked another app by its own button, or
   // this TV cannot open a link.
@@ -2671,7 +2699,7 @@
         yt.shorts = !yt.shorts; store.set('ytShorts', yt.shorts);
         shortsKey.setAttribute('aria-pressed', String(yt.shorts));
         yt.shownFor = ''; yt.shownSeq = 0;
-        ytTyped(searchBox.value.trim(), true);
+        ytTyped(ytInput.value.trim(), true);
       }}, 'Shorts');
     return el('div', {class: 'yt', id: 'yt'},
       el('div', {class: 'chips yt-sugg', id: 'yt-sugg', role: 'group', 'aria-label': 'Suggestions'}),
@@ -2683,7 +2711,7 @@
     return el('div', {class: 'yt'},
       el('div', {class: 'row-head'}, el('h3', {}, 'Recent searches'),
         el('button', {type: 'button', class: 'pill', onclick: () => {
-          yt.recent = []; store.set('ytRecent', []); searchBox.focus(); paintSearch();
+          yt.recent = []; store.set('ytRecent', []); ytInput.focus(); ytRepaint();
         }}, 'Clear')),
       el('div', {class: 'chips wrap yt-recent'}, ...yt.recent.map(t =>
         el('button', {type: 'button', onclick: () => ytPick(t)}, icon('search', 's16'), t))));
@@ -2692,9 +2720,9 @@
   // its list, which is usually here already.
   function ytPick(text) {
     haptic();
-    searchBox.value = text;
-    searchBox.blur();
-    paintSearch();
+    ytInput.value = text;
+    ytInput.blur();
+    ytRepaint();
     ytLoad(text);
   }
   function ytPrime() {
@@ -2729,7 +2757,7 @@
       // before goes, and the reason shows. Before (to 2026-10-21) only a
       // first search said it failed, and a later one left the old list up.
       const box = $('#yt-list');
-      if (!box || ytWords(searchBox.value).toLowerCase() !== q.toLowerCase()
+      if (!box || ytWords(ytInput.value).toLowerCase() !== q.toLowerCase()
         || yt.shownFor.toLowerCase() === q.toLowerCase() || n < yt.shownSeq) return;
       yt.shownFor = ''; yt.shownSeq = n;
       box.replaceChildren(); delete box.dataset.q;
@@ -2813,7 +2841,7 @@
   }
   function ytSugg(q, list) {
     const box = $('#yt-sugg');
-    if (!box || ytWords(searchBox.value).toLowerCase() !== ytWords(q).toLowerCase()) return;
+    if (!box || ytWords(ytInput.value).toLowerCase() !== ytWords(q).toLowerCase()) return;
     yt.sugg = list; yt.suggFor = q;
     const words = list.filter(s => s.toLowerCase() !== q.toLowerCase()).slice(0, 6);
     const same = box.childElementCount === words.length && [...box.children].every((b, i) => b.textContent === words[i]);
@@ -2823,7 +2851,7 @@
     // first, so a run of letters does not ask for every one of them.
     clearTimeout(yt.aheadTimer);
     yt.aheadTimer = setTimeout(() => {
-      if (yt.suggFor !== q || searchIn.hidden) return;
+      if (yt.suggFor !== q || !ytShown()) return;
       for (const s of words.slice(0, 3)) ytFetch(s).catch(() => {});
     }, 120);
   }
@@ -2833,7 +2861,7 @@
   function ytPaint(q, list, n) {
     const box = $('#yt-list');
     if (!box || !ytHere()) return;
-    const typed = ytWords(searchBox.value).toLowerCase(), mine = typed === q.toLowerCase();
+    const typed = ytWords(ytInput.value).toLowerCase(), mine = typed === q.toLowerCase();
     if (!mine && (n < yt.shownSeq || yt.shownFor.toLowerCase() === typed)) return;
     if (yt.shownFor === q && box.childElementCount) return;
     yt.shownSeq = n; yt.shownFor = q;
@@ -2848,15 +2876,18 @@
     note.textContent = text;
     note.hidden = !text;
   }
-  function ytRow(v, q, i) {
-    const img = el('img', {alt: '', decoding: 'async', loading: i < 6 ? 'eager' : 'lazy', src: ytThumb(v)});
+  // `list`: a row of the TV's own list, not of a search. `big`: a card with
+  // the picture across the whole width, as YouTube's own Home has it.
+  function ytRow(v, q, i, {list = false, big = false} = {}) {
+    const src = big ? 'https://i.ytimg.com/vi/' + v.id + '/hqdefault.jpg' : ytThumb(v);
+    const img = el('img', {alt: '', decoding: 'async', loading: i < 6 ? 'eager' : 'lazy', src});
     img.addEventListener('load', () => img.classList.add('in'), {once: true});
     if (img.complete) img.classList.add('in');
-    const tag = v.live ? 'Live' : v.short ? 'Short' : v.length;
+    const tag = v.live ? 'Live' : v.short ? 'Short' : v.list ? (v.mix ? 'Mix' : 'Playlist') : v.length;
     const meta = [v.channel, v.views, v.age].filter(Boolean).join(' · ');
     return el('button', {type: 'button', class: 'yt-row' + (v.short ? ' short' : ''), role: 'listitem',
       'aria-label': 'Play ' + v.title + (v.channel ? ' by ' + v.channel : '') + ' on the TV',
-      onclick: () => ytPlay(v, q)},
+      onclick: () => ytPlay(v, q, list)},
       el('span', {class: 'yt-thumb'}, img, tag ? el('span', {class: 'yt-tag' + (v.live ? ' live' : '')}, tag) : null),
       el('span', {class: 'yt-text'}, el('span', {class: 'yt-title'}, v.title), meta ? el('span', {class: 'yt-meta'}, meta) : null));
   }
@@ -2865,20 +2896,23 @@
   // its title and the face turns to Browse while the TV loads it. It goes
   // full screen by itself once it plays, because he pressed full screen
   // after nearly every video he picked (the press log, 2026-10-06 to 20).
-  function ytPlay(v, q) {
+  function ytPlay(v, q, fromList = false) {
     const s = here();
-    const url = 'https://www.youtube.com/' + (v.short ? 'shorts/' : 'watch?v=') + encodeURIComponent(v.id);
+    const url = 'https://www.youtube.com/' + (v.short ? 'shorts/' + encodeURIComponent(v.id)
+      : 'watch?v=' + encodeURIComponent(v.id) + (v.list ? '&list=' + encodeURIComponent(v.list) : ''));
     if (!send({type: 'open', url})) return;
     haptic();
     // Recent keeps the words he typed, which may be ahead of the list's own.
-    q = ytWords(searchBox.value) || q;
-    yt.recent = [q, ...yt.recent.filter(t => t.toLowerCase() !== q.toLowerCase())].slice(0, 8);
-    store.set('ytRecent', yt.recent);
+    q = fromList ? '' : ytWords(ytInput.value) || q;
+    if (q) {
+      yt.recent = [q, ...yt.recent.filter(t => t.toLowerCase() !== q.toLowerCase())].slice(0, 8);
+      store.set('ytRecent', yt.recent);
+    }
     s.opening = {app: 'youtube', video: v.id, title: v.title, link: true, was: s.status?.url || '', until: Date.now() + 15000};
     s.wantFull = v.short || v.live ? null : {video: v.id, until: Date.now() + 30000};
     s.media = null; s.mediaMiss = 0; shown = '';
     speedOff();
-    clearSearch();
+    if (ytInput === tubeInput) clearTube(); else clearSearch();
     paintStatus();
     pollSoon(350, 1000, 2000, 3500);
     setTimeout(() => readMediaSoon(0), 1500);
@@ -2893,6 +2927,260 @@
     s.wantFull = null;
     send({type: 'media', verb: 'fullscreen'});
   }
+
+  // --------------------------------------------------- YouTube on the phone
+  // With YouTube open on the TV, the phone is the YouTube app (Chris,
+  // 2026-10-25: "It should pretty much just be the YouTube app when I open
+  // the YouTube app on the phone"). Search sits at the top. Under it are the
+  // videos the TV's own YouTube shows: its picks on Home ("put the
+  // recommended videos on the screen when I open the YouTube"), Up next
+  // beside a video, or the results it shows. They are read off the TV's
+  // page (tvos/media.js, list), so a TV signed in to YouTube gives its own
+  // picks. A tap plays one on the TV. While a video plays, the same block
+  // sits under its buttons ("while watching, there should be a better way
+  // to search up the next video"). The pad is the dock's Pointer key.
+  const tubeBox = $('#tube'), tubeInput = $('#tube-search'), tubeFound = $('#tube-found'), tubeFeed = $('#tube-feed');
+  const faceTube = $('.face-tube'), faceVideo = $('.face-video');
+  // A TV that can open a link and read its page.
+  const tubeOk = () => features().has('links') && features().has('media') && Boolean(BY_ID.youtube);
+  function tubeApp() {
+    const s = here(), x = s.status || {};
+    return ((s.opening && s.opening.app) || x.app) === 'youtube' && tubeOk();
+  }
+  // One key for each page on the TV: the video it plays, or its address.
+  function tubeKey(url) {
+    let u;
+    try { u = new URL(url); } catch { return ''; }
+    const v = u.searchParams.get('v'), short = /^\/shorts\/([\w-]{11})/.exec(u.pathname);
+    if (u.pathname === '/watch' && v) return 'watch:' + v;
+    if (short) return 'shorts:' + short[1];
+    return u.pathname === '/' ? 'home' : 'page:' + u.pathname + u.search;
+  }
+  const tubePlaying = key => (/^(?:watch|shorts):([\w-]{11})$/.exec(key || '') || [])[1] || '';
+  // The block sits on its own face, or under the video's buttons.
+  function mountTube(want) {
+    const onVideo = want === 'video' && tubeApp() && here().media?.kind !== 'music';
+    const home = onVideo ? faceVideo : faceTube;
+    if (tubeBox.parentElement !== home) home.append(tubeBox);
+    faceVideo.classList.toggle('with-tube', onVideo);
+    if (onVideo || want === 'tube') paintTube();
+  }
+  function paintTube() {
+    const r = room, s = here(), key = tubeKey(s.status?.url || '');
+    const t = s.tube || (s.tube = {key: null, list: null, videos: [], head: '', note: '', tries: 0, timer: 0, n: 0});
+    if (t.key !== key) {
+      Object.assign(t, {key, list: null, videos: [], head: '', note: '', tries: 0});
+      tubeAsk(r, 250);
+    }
+    rememberTube(r, key);
+    drawTube();
+  }
+  // The video watched last in each room, so an empty Home can offer more
+  // like it.
+  function rememberTube(r, key) {
+    const id = tubePlaying(key), m = st[r.key].media;
+    if (!id || !m || !m.title) return;
+    const title = m.title.split(' · ')[0].slice(0, 120), last = store.get('ytLast', {}) || {};
+    if (last[r.key]?.id === id && last[r.key]?.title === title) return;
+    last[r.key] = {id, title};
+    store.set('ytLast', last);
+  }
+  function tubeAsk(r, ms) {
+    const t = st[r.key].tube;
+    clearTimeout(t.timer);
+    t.timer = setTimeout(async () => {
+      if (r !== room || !tubeApp() || document.hidden) return;
+      const key = t.key, n = ++t.n;
+      let list = null;
+      try {
+        const out = await call(r.api + '/actions', {actions: [{type: 'media', verb: 'list'}]}, {timeout: 9000});
+        list = (out && out.list) || null;
+      } catch { /* the Mini's own list, below */ }
+      if (n !== t.n || key !== t.key) return;
+      const videos = Array.isArray(list?.videos) ? list.videos : [];
+      // A page still loading has no list yet: two more looks. YouTube's
+      // Home with nobody signed in stays empty, so it gets none.
+      if (!videos.length && t.tries < 2 && key && !(list && list.page === 'home' && !list.signed)) {
+        t.tries++; tubeAsk(r, 1000 * t.tries); return;
+      }
+      t.list = list || {}; t.videos = videos;
+      if (!videos.length) await tubeElse(r, t, key, list);
+      if (r === room && key === t.key) drawTube();
+    }, ms);
+  }
+  // Nothing to read on the TV's page: a Short, a TV with an older page, or
+  // YouTube's empty Home with nobody signed in ("Try searching to get
+  // started"). Then the Mini asks YouTube what plays after the video on the
+  // TV, or after the one watched last in this room.
+  async function tubeElse(r, t, key, list) {
+    const now = tubePlaying(key) || list?.playing || '';
+    const last = (store.get('ytLast', {}) || {})[r.key];
+    const id = now || last?.id;
+    if (!id) { t.note = 'Search for something to watch.'; return; }
+    try {
+      const out = await tubeNext(id);
+      t.videos = out.results || [];
+      t.head = now ? 'Up next' : 'More like ' + last.title;
+      if (!t.videos.length) t.note = out.error || 'Search for something to watch.';
+    } catch (e) { t.note = e.message; }
+  }
+  async function tubeNext(id) {
+    if (wifi.open) {
+      try {
+        const out = await wifiAsk({next: id});
+        if (out.ok !== false || 'video' in out) return out;
+      } catch { /* the door below */ }
+    }
+    return call('/youtube/next?v=' + encodeURIComponent(id), undefined, {timeout: 8000});
+  }
+  function drawTube() {
+    const t = here().tube;
+    if (!t) return;
+    const page = t.list?.page || (t.key === 'home' ? 'home' : tubePlaying(t.key) ? 'watch' : '');
+    setText($('#tube-head'), t.head || (page === 'watch' || page === 'shorts' ? 'Up next'
+      : page === 'home' ? 'Recommended' : page === 'results' ? 'On the TV' : 'YouTube'));
+    const box = $('#tube-list'), vids = t.videos || [], big = page === 'home';
+    const key = t.key + '|' + vids.map(v => v.id + (v.list || '')).join(',');
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.classList.toggle('big', big);
+      refill(box, vids.slice(0, 40).map((v, i) => ytRow(v, '', i, {list: true, big})));
+    }
+    const note = $('#tube-note'), word = vids.length ? '' : t.note || (t.list === null ? 'Loading…' : '');
+    if (note.textContent !== word) note.textContent = word;
+    note.hidden = !word;
+    // No heading over an empty list.
+    $('#tube-head').parentElement.hidden = !vids.length;
+  }
+
+  // Search on the YouTube face: the same list as Home's search, in place of
+  // the TV's list while there are words in the box.
+  let tubeKind = '';
+  function paintTubeSearch() {
+    const q = tubeInput.value.trim(), focus = document.activeElement === tubeInput;
+    const open = Boolean(q) || (focus && yt.recent.length > 0);
+    $('#tube-cancel').hidden = !(q || focus);
+    if (tubeFound.hidden === open) {
+      tubeFound.hidden = !open; tubeFeed.hidden = open;
+      queueMicrotask(() => playSplit(open ? tubeFound : tubeFeed,
+        [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 200}));
+    }
+    if (!open) { tubeKind = ''; return; }
+    if (!q) {
+      if (tubeKind !== 'recent') { tubeKind = 'recent'; tubeFound.replaceChildren(ytRecentBox()); }
+      return;
+    }
+    if (tubeKind !== 'search') { tubeKind = 'search'; tubeFound.replaceChildren(ytBox()); }
+    ytTyped(q);
+  }
+  function clearTube() {
+    tubeInput.value = ''; tubeInput.blur();
+    paintTubeSearch();
+  }
+  // One box holds YouTube's list at a time, from its first focus or letter:
+  // Home's lets go of it.
+  function tubeTakesYt() {
+    if (ytInput === tubeInput) return;
+    ytInput = tubeInput; searchKind = ''; searchIn.replaceChildren();
+    if (searchBox.value) clearSearch();
+  }
+  tubeInput.addEventListener('focus', () => {
+    tubeTakesYt(); ytPrime(); paintTubeSearch();
+    // Under a video's buttons the box goes to the top of the face, so its
+    // list shows above the keyboard.
+    if (tubeBox.parentElement === faceVideo) {
+      faceVideo.scrollTo({top: Math.max(0, tubeBox.offsetTop - 4), behavior: calm.matches ? 'auto' : 'smooth'});
+    }
+  });
+  tubeInput.addEventListener('input', () => { tubeTakesYt(); paintTubeSearch(); });
+  tubeInput.addEventListener('keydown', e => { if (e.key === 'Escape') clearTube(); });
+  // A tap on a recent search takes the focus from the box before its click
+  // lands, so an empty sheet waits a moment before it closes.
+  tubeInput.addEventListener('blur', () => setTimeout(() => {
+    if (tubeInput.value.trim() || tubeFound.contains(document.activeElement) || document.activeElement === tubeInput) return;
+    paintTubeSearch();
+  }, 250));
+  $('#tube-cancel').addEventListener('click', clearTube);
+  $('#tube-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const q = tubeInput.value.trim();
+    if (!q) return;
+    tubeInput.blur();
+    ytLoad(q);
+  });
+
+  // ---------------------------------------------------------------- comments
+  // Comments open on the TV: YouTube's panel beside the video, TikTok's or
+  // Reels' own (Chris, 2026-10-25: "I want to be able to scroll comments in
+  // YouTube, TikTok, whatever the heck"). The pad's scroll lands where the
+  // TV's pointer sits, which is over the video, and on TikTok Up and Down
+  // are the next clip. So while comments are open, a bar above the dock
+  // scrolls them, and the pad's scroll and Up and Down do too (send).
+  // The phone believes its own press for three seconds: TikTok draws its
+  // comments a moment after the press, and a read in that moment says shut.
+  const COMMENT_APPS = new Set(['youtube', 'tiktok', 'instagram']);
+  function commentsOn() {
+    const s = here();
+    return Boolean(s.comments?.open) && COMMENT_APPS.has(s.status?.app) && ['video', 'browse', 'tube'].includes(face);
+  }
+  function setComments(open, r = room, hold = 0) {
+    st[r.key].comments = {open: Boolean(open), until: hold ? Date.now() + hold : 0};
+    if (r === room) paintComments();
+  }
+  function heardComments(open, r) {
+    const c = st[r.key].comments;
+    if (typeof open !== 'boolean' || (c && Date.now() < c.until)) return;
+    if (Boolean(c?.open) !== open) setComments(open, r);
+  }
+  function paintComments() {
+    const on = commentsOn();
+    appear($('#comments-bar'), on);
+    const b = $('#np-comments');
+    appear(b, face === 'video' && here().media?.app === 'youtube');
+    b.setAttribute('aria-pressed', String(on));
+    $('[data-feed-do="comments"]')?.setAttribute('aria-pressed', String(on));
+  }
+  async function commentsToggle() {
+    const r = room;
+    try {
+      const out = await tvAction({type: 'media', verb: 'comments'});
+      const msg = out.message || '';
+      // The press's own words first: the look after it may come before
+      // TikTok has drawn them.
+      const open = /\bopen\b/i.test(msg) ? true : /\bclosed\b/i.test(msg) ? false : Boolean(out.comments);
+      setComments(open, r, 3000);
+      if (msg && !PLAIN.has(msg)) say(msg);
+    } catch (e) { say(e.message, true); }
+  }
+  for (const b of $$('[data-comments]')) b.addEventListener('click', commentsToggle);
+  // One step is most of the comments box. Steps go one at a time, and the
+  // ones asked for meanwhile wait, up to four.
+  let commentsOwed = 0, commentsFlying = false, commentsWheeled = 0;
+  function commentsStep(n) {
+    commentsOwed = Math.max(-4, Math.min(4, commentsOwed + n));
+    if (commentsFlying || !commentsOwed) return;
+    const r = room, way = commentsOwed > 0 ? 'down' : 'up';
+    commentsOwed -= Math.sign(commentsOwed);
+    commentsFlying = true;
+    call(r.api + '/actions', {actions: [{type: 'media', verb: 'comments_' + way}]}, {timeout: 9000})
+      .then(out => { if (out.ok === false) throw new Error(failed(out, 'The comments did not move.')); })
+      .catch(e => {
+        commentsOwed = 0;
+        say(e.message, true);
+        if (/no comments are open/i.test(e.message)) setComments(false, r);
+      })
+      .finally(() => { commentsFlying = false; if (commentsOwed) commentsStep(0); });
+  }
+  // The pad's scroll: a step for each half screen of it (600 is a screen).
+  function commentsWheel(dy) {
+    commentsWheeled += Number(dy) || 0;
+    while (Math.abs(commentsWheeled) >= 300) {
+      const way = Math.sign(commentsWheeled);
+      commentsStep(way);
+      commentsWheeled -= 300 * way;
+    }
+  }
+  for (const b of $$('[data-comments-go]')) onPress(b, () => commentsStep(b.dataset.commentsGo === 'up' ? -1 : 1), false);
 
   // The rest of Home: ultra scroll, the screensaver and light sync.
   for (const b of $$('[data-go]')) b.addEventListener('click', () => {

@@ -76,7 +76,7 @@ class TheRoomTakesThePressTests(unittest.TestCase):
         self.assertIn("feed_speed", features)
         mjs = (ROOT / "livingroom" / "server.mjs").read_text()
         self.assertIn("...(browser.media?['feed_buttons','feed_speed']:[])", mjs)
-        self.assertRegex(mjs, r"MEDIA_VERBS=\[[^\]]*'comments','save','speed'\]")
+        self.assertRegex(mjs, r"MEDIA_VERBS=\[[^\]]*'comments','save','speed'[,\]]")
 
     def test_the_press_has_a_name_in_the_record(self) -> None:
         self.assertEqual(activity.press_names([{"type": "media", "verb": "comments"},

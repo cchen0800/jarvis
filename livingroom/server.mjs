@@ -177,12 +177,28 @@ export function appFor(url) {
   return catalog.find(s=>{try {const h=new URL(s.url).hostname.replace(/^www\./,'');return host===h || host.endsWith('.'+h);} catch {return false;}})?.id || null;
 }
 const SESSION_AGE=30*24*3600*1000;
-export const MEDIA_VERBS=['status','toggle','pause','seek','back','forward','next','previous','skip','captions','fullscreen','exit_fullscreen','like','shuffle','comments','save','speed'];
+export const MEDIA_VERBS=['status','toggle','pause','seek','back','forward','next','previous','skip','captions','fullscreen','exit_fullscreen','like','shuffle','comments','save','speed',
+  // The videos a YouTube page shows, for the phone's own list, and a scroll
+  // of the open comments (2026-10-25; homectl/tvos.py has the same).
+  'list','comments_up','comments_down'];
 // The video or the song, the way the phone reads it in both rooms
 // (homectl/tvos.py _media_row is the same shape).
 const mediaRow=got=>got?{app:got.app || null,kind:got.kind==='music'?'music':'video',title:got.title || '',artist:got.artist || '',
   at:got.at || 0,length:got.length || 0,paused:Boolean(got.paused),skip:got.skip || null,next:Boolean(got.next),
   previous:Boolean(got.previous),captions:got.captions ?? null,fullscreen:Boolean(got.fullscreen),liked:got.liked ?? null,shuffle:got.shuffle ?? null}:null;
+// The videos a YouTube page shows (tvos/media.js, list), each checked, since
+// a page wrote them (homectl/tvos.py _list_row and server.py _video_row).
+const short=(v,n)=>String(v ?? '').slice(0,n);
+const videoRow=v=>{
+  if(!v || typeof v!=='object' || !/^[\w-]{11}$/.test(String(v.id || ''))) return null;
+  const list=String(v.list || ''),length=String(v.length || '');
+  return {id:v.id,title:short(v.title,200),channel:short(v.channel,80),views:short(v.views,40),age:short(v.age,40),
+    length:/^\d{1,3}(:\d\d){1,2}$/.test(length)?length:'',live:Boolean(v.live),short:Boolean(v.short),
+    list:/^[\w-]{2,64}$/.test(list)?list:'',mix:Boolean(v.mix)};
+};
+const listRow=got=>got && got.ok!==false ? {page:/^[a-z]{1,12}$/.test(got.page || '')?got.page:'',signed:Boolean(got.signed),
+  playing:/^[\w-]{11}$/.test(got.playing || '')?got.playing:'',
+  videos:(Array.isArray(got.videos)?got.videos.slice(0,40):[]).map(videoRow).filter(Boolean)} : null;
 const loopback = address => ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(address);
 export function addresses() {
   return Object.values(networkInterfaces()).flat().filter(item=>item.family==='IPv4' && !item.internal).map(item=>item.address);
@@ -442,7 +458,17 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       return {message:'Volume '+got.level,volume:got};
     }
     // Reading the video never wakes the screen.
-    if(action.type==='media' && action.verb==='status') return {media:mediaRow(await browser.media?.('status'))};
+    if(action.type==='media' && action.verb==='status') {
+      // Whether comments are open rides beside the card: a feed has no
+      // card, and its comments still open and close.
+      const got=await browser.media?.('status',{all:true});
+      return {media:mediaRow(got && got.found!==false ? got : null),comments:Boolean(got && got.comments)};
+    }
+    if(action.type==='media' && action.verb==='list') {
+      let got=null;
+      try {got=await browser.media?.('list');} catch(error) {if(error.status!==409) throw error;}
+      return {list:listRow(got)};
+    }
     // Pause, and never play: the Mini sends it when the TV itself goes off,
     // so the film does not play on into a dark TV. It never wakes the
     // screen, and a page with nothing playing is already what was asked for.
@@ -459,7 +485,8 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       if(!browser.media) throw new Error('This P3 has no video controls yet.');
       const got=await browser.media(action.verb,{seconds:10,...(action.verb==='seek'?{to:action.to}:{})});
       if(!got) throw new Error('Open an app first.');
-      return {message:got.say || 'Sent',media:mediaRow(got)};
+      if(action.verb==='comments_up' || action.verb==='comments_down') return {comments:true};
+      return {message:got.say || 'Sent',media:mediaRow(got),...(typeof got.comments==='boolean'?{comments:got.comments}:{})};
     }
     // The pad's Full screen button: the video's own full screen, on or off.
     if(action.type==='key' && action.key==='fullscreen' && browser.fullscreenKey) {

@@ -238,6 +238,29 @@
           <button type="button" class="glass act" data-media="next" id="np-next"><svg class="ic s22" aria-hidden="true"><use href="#i-next"/></svg>Next</button>
           <button type="button" class="glass act" data-media="fullscreen" id="np-full"><svg class="ic s22" aria-hidden="true"><use href="#i-expand"/></svg>Full screen</button>
           <button type="button" class="glass act" data-media="exit_fullscreen" id="np-window"><svg class="ic s22" aria-hidden="true"><use href="#i-shrink"/></svg>Exit full screen</button>
+          <!-- YouTube's comments, in its own panel beside the video. -->
+          <button type="button" class="glass act" data-comments id="np-comments" aria-pressed="false" hidden><svg class="ic s22" aria-hidden="true"><use href="#i-bubble"/></svg>Comments</button>
+        </div>
+      </div>
+
+      <!-- YouTube: the phone is the YouTube app. Search, and the videos the
+           TV's own YouTube shows (its picks on Home, Up next beside a video).
+           A tap plays it on the TV. The same block sits under the video's
+           buttons while one plays. The pad is the dock's Pointer key. -->
+      <div class="face face-tube" data-face="tube" hidden>
+        <div class="tube" id="tube">
+          <form class="search glass" id="tube-form" role="search">
+            <svg class="ic s18" aria-hidden="true"><use href="#i-search"/></svg>
+            <label class="sr-only" for="tube-search">Search YouTube</label>
+            <input id="tube-search" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search YouTube">
+            <button type="button" class="paste" id="tube-cancel" aria-label="Cancel search" hidden><svg class="ic s18" aria-hidden="true"><use href="#i-x"/></svg></button>
+          </form>
+          <div class="tube-found" id="tube-found" hidden></div>
+          <div class="tube-feed" id="tube-feed">
+            <div class="row-head"><h3 id="tube-head">YouTube</h3></div>
+            <div class="yt-list glass" id="tube-list" role="list" aria-labelledby="tube-head"></div>
+            <p class="note" id="tube-note" hidden></p>
+          </div>
         </div>
       </div>
 
@@ -342,6 +365,15 @@
           <div id="saver-scenes" class="chips wrap" role="group" aria-label="Screensaver scene"></div>
         </div>
       </div>
+    </div>
+
+    <!-- Comments open on the TV (YouTube, TikTok, Reels): these scroll them,
+         whatever the TV's pointer sits on, and close them. -->
+    <div class="glass comments-bar" id="comments-bar" role="group" aria-label="Comments" hidden>
+      <span class="comments-word"><svg class="ic s20" aria-hidden="true"><use href="#i-bubble"/></svg>Comments</span>
+      <button type="button" class="round" data-comments-go="up" aria-label="Scroll the comments up"><svg class="ic s22" aria-hidden="true"><use href="#i-up"/></svg></button>
+      <button type="button" class="round" data-comments-go="down" aria-label="Scroll the comments down"><svg class="ic s22" aria-hidden="true"><use href="#i-down"/></svg></button>
+      <button type="button" class="pill" data-comments>Close</button>
     </div>
 
     <!-- The dock: the same keys on every face, where the thumb rests. -->

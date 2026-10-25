@@ -19,18 +19,26 @@ any", Chris, 2026-10-21). YouTube itself takes 0.4 to 0.8 s to answer, so:
 It asks YouTube's own web API (youtubei/v1/search), the call youtube.com
 makes from a browser. No key, no account, no sign-in: the results are the
 ones a signed-out browser sees.
+
+`related` asks the same API what plays after a video ("up next",
+youtubei/v1/next). The phone reads up next off the TV's own page first,
+which is signed in; this is for a page that has none to read, such as a
+Short. Signed out, YouTube's home is empty ("Try searching to get started",
+2026-10-25), so there is no home feed to ask for here.
 """
 from __future__ import annotations
 
 import gzip
 import http.client
 import json
+import re
 import threading
 import time
 from collections import OrderedDict
 
 HOST = "www.youtube.com"
 PATH = "/youtubei/v1/search?prettyPrint=false"
+NEXT_PATH = "/youtubei/v1/next?prettyPrint=false"
 # The web client youtube.com itself sends. YouTube accepts versions months
 # old; if it ever stops, the answer has no results and the phone says so.
 CLIENT = {"clientName": "WEB", "clientVersion": "2.20251015.01.00", "hl": "en", "gl": "US"}
@@ -85,6 +93,23 @@ def search(words, shorts: bool = False) -> dict:
     return out
 
 
+def related(video) -> dict:
+    """The videos YouTube plays after this one, best first, in the same
+    shape as `search`. Shorts are left out."""
+    t0 = time.monotonic()
+    vid = str(video or "")
+    if not re.fullmatch(r"[\w-]{11}", vid):
+        return {"ok": False, "error": "That is not a YouTube video."}
+    items, cached, error = _get("next:" + vid)
+    out = {"ok": items is not None, "video": vid, "cached": cached,
+           "ms": round((time.monotonic() - t0) * 1000)}
+    if items is None:
+        out["error"] = error or "YouTube did not answer."
+        return out
+    out["results"] = [v for v in items if not v["short"]]
+    return out
+
+
 def warm(queries) -> int:
     """Fetches answers before they are asked for, in the background.
 
@@ -128,8 +153,13 @@ def _warm_one(q: str) -> None:
         _warm_slots.release()
 
 
+def _key(q: str) -> str:
+    # Words are the same words in any case. A video's id is not.
+    return q if q.startswith("next:") else q.lower()
+
+
 def _have(q: str) -> bool:
-    key = q.lower()
+    key = _key(q)
     with _lock:
         hit = _cache.get(key)
         return bool(hit and time.monotonic() - hit[0] < KEEP_S) or key in _flying
@@ -137,7 +167,7 @@ def _have(q: str) -> bool:
 
 def _get(q: str) -> tuple[list | None, bool, str]:
     """(items, came from the cache, error)."""
-    key = q.lower()
+    key = _key(q)
     with _lock:
         hit = _cache.get(key)
         if hit and time.monotonic() - hit[0] < KEEP_S:
@@ -151,7 +181,8 @@ def _get(q: str) -> tuple[list | None, bool, str]:
         trip.done.wait(TIMEOUT_S * 2 + 1)
         return trip.items, False, trip.error
     try:
-        trip.items = parse(_ask(q))
+        trip.items = (parse_next(_ask_next(q[5:])) if q.startswith("next:")
+                      else parse(_ask(q)))
         with _lock:
             _cache[key] = (time.monotonic(), trip.items)
             _cache.move_to_end(key)
@@ -191,14 +222,22 @@ def _give_back(conn: http.client.HTTPSConnection) -> None:
 
 
 def _ask(q: str) -> dict:
-    body = json.dumps({"context": {"client": CLIENT}, "query": q})
+    return _post(PATH, {"query": q})
+
+
+def _ask_next(vid: str) -> dict:
+    return _post(NEXT_PATH, {"videoId": vid})
+
+
+def _post(path: str, ask: dict) -> dict:
+    body = json.dumps({"context": {"client": CLIENT}, **ask})
     headers = {"Content-Type": "application/json", "Accept-Encoding": "gzip",
                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                              "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"}
     for attempt in range(2):
         conn, used = _take()
         try:
-            conn.request("POST", PATH, body, headers)
+            conn.request("POST", path, body, headers)
             r = conn.getresponse()
             data = r.read()
         except (OSError, http.client.HTTPException):
@@ -293,3 +332,45 @@ def _short(item: dict) -> dict | None:
         return None
     return {"id": vid, "title": title, "channel": "", "length": "", "views": views,
             "age": "", "live": False, "short": True}
+
+
+def parse_next(answer: dict) -> list:
+    """The videos in YouTube's "up next", in its order. Since 2025 each is a
+    "lockup"; the older compact card is read too."""
+    try:
+        rows = (answer["contents"]["twoColumnWatchNextResults"]["secondaryResults"]
+                ["secondaryResults"]["results"])
+    except (KeyError, TypeError):
+        raise ValueError("no up next in the answer")
+    out, seen = [], set()
+    for row in rows:
+        v = _lockup(row.get("lockupViewModel")) if "lockupViewModel" in row \
+            else _video(row["compactVideoRenderer"]) if "compactVideoRenderer" in row else None
+        if v and v["id"] not in seen:
+            seen.add(v["id"])
+            out.append(v)
+    return out
+
+
+def _lockup(r) -> dict | None:
+    if not isinstance(r, dict) or r.get("contentType") != "LOCKUP_CONTENT_TYPE_VIDEO":
+        return None
+    vid = r.get("contentId")
+    if not isinstance(vid, str) or not re.fullmatch(r"[\w-]{11}", vid):
+        return None
+    md = ((r.get("metadata") or {}).get("lockupMetadataViewModel") or {})
+    rows = (((md.get("metadata") or {}).get("contentMetadataViewModel") or {}).get("metadataRows") or [])
+    parts = [[str(((p.get("text") or {}).get("content")) or "") for p in (row.get("metadataParts") or [])]
+             for row in rows if isinstance(row, dict)]
+    badge = ""
+    for o in ((r.get("contentImage") or {}).get("thumbnailViewModel") or {}).get("overlays") or []:
+        for b in (o.get("thumbnailBottomOverlayViewModel") or {}).get("badges") or []:
+            badge = badge or str((b.get("thumbnailBadgeViewModel") or {}).get("text") or "")
+    views = (parts[1][0] if len(parts) > 1 and parts[1] else "")
+    if re.fullmatch(r"[\d.,]+[KMB]?", views):
+        views += " views"
+    return {"id": vid, "title": str((md.get("title") or {}).get("content") or ""),
+            "channel": parts[0][0] if parts and parts[0] else "",
+            "length": badge if re.fullmatch(r"\d+(:\d\d){1,2}", badge) else "",
+            "views": views, "age": parts[1][1] if len(parts) > 1 and len(parts[1]) > 1 else "",
+            "live": badge.upper() == "LIVE", "short": False}

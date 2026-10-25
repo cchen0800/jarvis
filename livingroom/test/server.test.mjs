@@ -10,7 +10,8 @@ import { Browser } from '../browser.mjs';
 import { catalog, command } from '../catalog.mjs';
 
 test('service launches and YouTube searches resolve without guessing URLs',()=> {
-  assert.equal(catalog.length,32);assert.equal(new Set(catalog.map(s=>s.id)).size,32);
+  assert.equal(catalog.length,33);assert.equal(new Set(catalog.map(s=>s.id)).size,33);
+  assert.deepEqual(command('Open Uber Eats'),{type:'launch',service:'ubereats'});
   assert.deepEqual(command('Open HBO Max'),{type:'launch',service:'hbo'});
   assert.deepEqual(command('Open Disney Plus'),{type:'launch',service:'disney'});
   assert.deepEqual(command('Open YouTube TV'),{type:'launch',service:'youtubetv'});

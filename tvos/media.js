@@ -22,6 +22,17 @@
 //                     menus or on Shorts is refused in words, because it used to pin the whole
 //                     page, which then could not scroll (the real YouTube, 2026-10-04).
 //   like, shuffle     the music player's own heart and shuffle (Spotify, Apple Music)
+//   list              the videos a YouTube page shows, for the phone's own list: the home
+//                     feed, the "up next" list beside a video, or a page of results. They
+//                     are the TV's own, so a signed-in TV gives its own picks.
+//   comments          open the comments, or close them when they are open: YouTube (its
+//                     side panel, beside the video), TikTok and Reels (their own button)
+//   comments_up, comments_down
+//                     scroll the open comments by most of their height. The phone's wheel
+//                     and two-finger scroll land where the TV's pointer is, and that is
+//                     usually over the video, not the comments (Chris, 2026-10-25: "I want
+//                     to be able to scroll comments in YouTube, TikTok, whatever").
+//   `status` says whether comments are open (`comments`).
 //
 // TikTok and Instagram are feeds of short videos. `status` never finds a film
 // there, so the phone keeps its arrows, which are the feed's own next and
@@ -336,11 +347,11 @@
     // Comments: the way out first, so a second press closes them.
     b = app === 'tiktok' ? all('aside button[aria-label="exit"]').filter(shown)[0]
       : nearest('[role="dialog"] svg[aria-label="Close"], svg[aria-label="Close"]');
-    if (b) { pressOwn(b); return {ok: true, verb: what, say: 'Comments closed'}; }
+    if (b) { pressOwn(b); return {ok: true, verb: what, say: 'Comments closed', comments: false}; }
     b = app === 'tiktok' ? tiktokButton('comment-icon') : igIcon('Comment');
     if (!b) return {ok: false, why: 'No comments button on screen'};
     pressOwn(b);
-    return {ok: true, verb: what, say: 'Comments open'};
+    return {ok: true, verb: what, say: 'Comments open', comments: true};
   }
   // Reels starts every clip with its sound off, and keeps it off until its
   // own speaker button is pressed (Chris, 2026-10-11: "the audio being muted
@@ -360,7 +371,7 @@
     w.tries++;
     var own = app === 'instagram' && w.tries === 1 ? igIcon('Audio is muted') : null;
     if (own) pressOwn(own);
-    else { v.muted = false; v.volume = Math.max(v.volume || 0, 0.3); }
+    else { v.muted = false; if (!levelKnows(v)) v.volume = Math.max(v.volume || 0, 0.3); }
   }
   // A feed at 2x (Chris, 2026-10-12: "a button for speed control for 2x
   // speed on tik tok"). The speed is the video's own. TikTok puts each new
@@ -386,8 +397,286 @@
     else speedKeep();
     return {ok: true, verb: 'speed', say: w.rate === 1 ? 'Normal speed' : '2x speed'};
   }
+  // --------------------------------------------------------------- loudness
+  // One TikTok is loud and the next is quiet (Chris, 2026-10-25: "the audio
+  // can be higher in one TikTok and lower in another, so find a way to
+  // normalize it"). TikTok measures each clip's loudness itself and sends
+  // the number with the clip (volumeInfo.Loudness: -20.2, -12.4 and -8.2 for
+  // the first three on 2026-10-25, a spread of 12 dB). Each clip plays at
+  // the volume that brings it to LEVEL_DB: a loud clip is turned down, a
+  // quiet one plays at full volume. A page cannot play a clip above full
+  // volume, so a clip quieter than LEVEL_DB stays a little quieter.
+  //
+  // The numbers come from TikTok's own data: the data in the page, every
+  // answer from its API once this runs, and, for a clip still unknown, that
+  // clip's own page, read once. The next clip is already in the page while
+  // one plays, so its number is usually here before it starts.
+  //
+  // Web Audio was tried first and does not work here: TikTok already sends
+  // its first clip through a Web Audio chain of its own ("Media element is
+  // already associated with an audio source node", WebKit), and the clips
+  // after it play straight from the video.
+  var LEVEL_DB = -18;
+  var LEVEL_LOWEST = 0.05;
+  function harvest(o, depth) {
+    if (!o || typeof o !== 'object' || depth > 14) return;
+    var w = window.__jarvisLevel;
+    if (o.video && o.video.volumeInfo && typeof o.id === 'string') {
+      var l = Number(o.video.volumeInfo.Loudness);
+      if (isFinite(l) && l < 0) w.loud[o.id] = l;
+    }
+    for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) harvest(o[k], depth + 1);
+  }
+  function harvestPage(html) {
+    var m = /<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/.exec(html || '');
+    try { if (m) harvest(JSON.parse(m[1]), 0); } catch (e) { /* not the page we know */ }
+  }
+  // The clip a video holds: TikTok names the box around each player after it
+  // (xgwrapper-0-7690286989635046669), and a clip's own page has it in the address.
+  function clipOf(v) {
+    var box = v.closest && v.closest('[id^="xgwrapper-"]');
+    var id = box ? box.id.split('-').pop() : (/\/video\/(\d+)/.exec(location.pathname) || [])[1];
+    return /^\d{6,}$/.test(id || '') ? id : null;
+  }
+  // The leveler sets this clip's volume itself; the unmute leaves it be.
+  function levelKnows(v) {
+    var w = window.__jarvisLevel, id = w && clipOf(v);
+    return !!(id && w.loud[id] !== undefined);
+  }
+  function levelAsk(id) {
+    var w = window.__jarvisLevel, now = Date.now();
+    if (!w.seen[id]) w.seen[id] = now;
+    // The API's answer may still be on its way: a moment first.
+    if (w.asked[id] || w.flying || now - w.seen[id] < 1200 || !w.fetch) return;
+    w.asked[id] = true;
+    w.flying = true;
+    w.fetch.call(window, '/@/video/' + id, {credentials: 'include'})
+      .then(function (r) { return r.ok ? r.text() : ''; })
+      .then(harvestPage, function () { /* left at the site's own volume */ })
+      .then(function () { w.flying = false; }, function () { w.flying = false; });
+  }
+  function levelTick() {
+    var w = window.__jarvisLevel;
+    if (!w || !w.on) return;
+    all('video, audio').forEach(function (v) {
+      var id = clipOf(v);
+      if (!id) return;
+      var l = w.loud[id];
+      if (l === undefined) { levelAsk(id); return; }
+      var want = Math.max(LEVEL_LOWEST, Math.min(1, Math.pow(10, (LEVEL_DB - l) / 20)));
+      if (Math.abs(v.volume - want) > 0.005) v.volume = want;
+    });
+  }
+  function levelOn() {
+    if (window.__jarvisLevel) return;
+    var w = window.__jarvisLevel = {on: true, loud: {}, seen: {}, asked: {}, flying: false, fetch: window.fetch};
+    var data = $('#__UNIVERSAL_DATA_FOR_REHYDRATION__');
+    try { if (data) harvest(JSON.parse(data.textContent), 0); } catch (e) { /* not the data we know */ }
+    // Every answer from TikTok's API from now on, read beside the site. Its
+    // feed asks for more clips as it goes.
+    var api = function (url) { return /\/api\//.test(String(url || '')); };
+    if (typeof w.fetch === 'function') {
+      window.fetch = function (input) {
+        var got = w.fetch.apply(window, arguments);
+        if (api(typeof input === 'string' ? input : input && input.url)) {
+          got.then(function (r) { return r.clone().json(); }).then(function (j) { harvest(j, 0); }, function () {});
+        }
+        return got;
+      };
+    }
+    var X = window.XMLHttpRequest && window.XMLHttpRequest.prototype;
+    if (X) {
+      var open = X.open, send = X.send;
+      X.open = function (method, url) { this.__jarvisApi = api(url); return open.apply(this, arguments); };
+      X.send = function () {
+        if (this.__jarvisApi) this.addEventListener('load', function () {
+          try {
+            if (this.responseType === 'json') harvest(this.response, 0);
+            else if (!this.responseType || this.responseType === 'text') harvest(JSON.parse(this.responseText), 0);
+          } catch (e) { /* not JSON */ }
+        });
+        return send.apply(this, arguments);
+      };
+    }
+    w.timer = setInterval(levelTick, 300);
+    // A new clip gets its volume the moment it starts, and again if the site
+    // sets its own over it. At most four times a second, so a site that puts
+    // its own volume back each time cannot start a tug of war.
+    if (!document.addEventListener) return;
+    document.addEventListener('playing', levelTick, true);
+    document.addEventListener('volumechange', function () {
+      if (Date.now() - (w.fixed || 0) < 250) return;
+      w.fixed = Date.now();
+      setTimeout(levelTick, 0);
+    }, true);
+  }
+
+  // --------------------------------------------------------------- comments
+  // The box the comments scroll in: the first comment's nearest parent that
+  // scrolls. Class names on these sites change with every release, and a
+  // comment's own mark has held longer.
+  function scroller(el) {
+    for (var p = el && el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      var y = getComputedStyle(p).overflowY;
+      if ((y === 'auto' || y === 'scroll') && p.scrollHeight > p.clientHeight + 4) return p;
+    }
+    return null;
+  }
+  var YT_COMMENTS = 'ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-comments-section"]';
+  // YouTube's comments panel when it is open. On a video it sits beside the
+  // player (seen at the TV's 1536 by 864 on 2026-10-25), on Shorts over the
+  // clip's side.
+  function ytCommentsPanel() {
+    return all(YT_COMMENTS).filter(function (p) {
+      return p.getAttribute('visibility') === 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED' && shown(p);
+    })[0] || null;
+  }
+  function commentsOpen() {
+    if (app === 'youtube') return !!ytCommentsPanel();
+    if (app === 'tiktok') return !!(all('aside button[aria-label="exit"]').filter(shown)[0] || all('[data-e2e="comment-level-1"]').filter(shown)[0]);
+    if (app === 'instagram') return !!all('[role="dialog"] svg[aria-label="Close"]').filter(shown)[0];
+    return false;
+  }
+  function commentsBox() {
+    var first;
+    if (app === 'youtube') {
+      var panel = ytCommentsPanel();
+      if (!panel) return null;
+      first = panel.querySelector('ytd-comment-thread-renderer, ytd-comment-view-model');
+      return (first && scroller(first)) || panel.querySelector('#contents.ytd-item-section-renderer');
+    }
+    if (app === 'tiktok') first = all('[data-e2e="comment-level-1"]').filter(shown)[0];
+    else if (app === 'instagram') {
+      var d = all('[role="dialog"]').filter(shown)[0];
+      first = d && [].slice.call(d.querySelectorAll('ul li, [role="button"] + div span')).filter(shown)[0];
+    }
+    return first ? scroller(first) : null;
+  }
+  function commentsScroll(way) {
+    var box = commentsBox();
+    if (!box) return {ok: false, why: commentsOpen() ? 'The comments are still loading' : 'No comments are open'};
+    var step = Math.round(box.clientHeight * 0.7) * (way === 'up' ? -1 : 1);
+    try { box.scrollBy({top: step, behavior: 'smooth'}); } catch (e) { box.scrollTop += step; }
+    return {ok: true, verb: 'comments_' + way, say: '', comments: true};
+  }
+  // YouTube's comments open in its own side panel, beside the video, the way
+  // its own Comments button opens them. A video in full screen leaves full
+  // screen first, since the panel is under the player there, and goes back
+  // to it when the comments close.
+  function ytPanel(open) {
+    var root = $('ytd-app');
+    if (!root) return false;
+    root.dispatchEvent(new CustomEvent('yt-action', {bubbles: true, composed: true, detail: {
+      actionName: 'yt-change-engagement-panel-visibility-action',
+      args: [{changeEngagementPanelVisibilityAction: {targetId: 'engagement-panel-comments-section',
+        visibility: open ? 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED' : 'ENGAGEMENT_PANEL_VISIBILITY_HIDDEN'}}],
+      optionalAction: false, returnValue: []}}));
+    return true;
+  }
+  function ytComments() {
+    if (shorts()) {
+      var own = nearest('ytd-reel-video-renderer[is-active] #comments-button button, #comments-button button');
+      if (!own) return {ok: false, why: 'No comments button on this Short'};
+      var was = commentsOpen();
+      pressOwn(own);
+      return {ok: true, verb: 'comments', say: was ? 'Comments closed' : 'Comments open', comments: !was};
+    }
+    var panel = ytCommentsPanel();
+    if (panel) {
+      var close = panel.querySelector('#visibility-button button, #header button[aria-label="Close"]');
+      if (!(close && press(close))) ytPanel(false);
+      if (window.__jarvisCommentsFull) {
+        window.__jarvisCommentsFull = false;
+        var fb = ytFullButton();
+        if (fb && !fullscreenNow()) press(fb);
+      }
+      return {ok: true, verb: 'comments', say: 'Comments closed', comments: false};
+    }
+    if (!/^\/watch/.test(place())) return {ok: false, why: 'Open a video first'};
+    if (!$(YT_COMMENTS)) return {ok: false, why: 'This video has no comments'};
+    window.__jarvisCommentsFull = fullscreenNow();
+    if (window.__jarvisCommentsFull) {
+      var mp = ytPlayer(), b = ytFullButton();
+      if (mp && mp.classList.contains('ytp-fullscreen') && b) press(b); else unpin();
+    }
+    ytPanel(true);
+    // Out of full screen, YouTube lays the page out again and can drop a
+    // panel asked for in the same moment (WebKit, 2026-10-25): asked again.
+    setTimeout(function () { if (!ytCommentsPanel()) ytPanel(true); }, 500);
+    setTimeout(function () { if (!ytCommentsPanel()) ytPanel(true); }, 1200);
+    return {ok: true, verb: 'comments', say: 'Comments open', comments: true};
+  }
+  if (verb === 'comments_up' || verb === 'comments_down') return commentsScroll(verb === 'comments_up' ? 'up' : 'down');
+  if (verb === 'comments' && app === 'youtube') return ytComments();
+
+  // ------------------------------------------------------------ YouTube's list
+  // The videos the YouTube page on the TV shows, for the phone to show as a
+  // list (Chris, 2026-10-25: "put the recommended videos on the screen when
+  // I open the YouTube"). The TV's own page, so a TV signed in to YouTube
+  // gives its own picks. Signed out, YouTube's home is empty ("Try searching
+  // to get started"), and the phone shows something else there.
+  // YouTube keeps the pages it left in the document, hidden, so only the
+  // page on screen counts. A card is YouTube's "lockup" (2025 on), or one of
+  // the older kinds of card.
+  var CARDS = 'yt-lockup-view-model, ytd-rich-grid-media, ytd-compact-video-renderer, ytd-video-renderer, ytd-grid-video-renderer';
+  function ytCard(card) {
+    if (card.closest('ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ytd-promoted-video-renderer, #movie_player')) return null;
+    var a = card.querySelector('a[href*="/watch?v="], a[href^="/shorts/"]');
+    var href = a ? a.getAttribute('href') : '';
+    var id = (/[?&]v=([\w-]{11})/.exec(href) || /\/shorts\/([\w-]{11})/.exec(href) || [])[1];
+    if (!id) return null;
+    // Most of "up next" is mixes, playlists YouTube makes from one song
+    // (12 of 20 beside a music video, 2026-10-25). A tap plays the list
+    // from its first video, as YouTube's own does.
+    var list = (/[?&]list=([\w-]{2,64})/.exec(href) || [])[1] || '';
+    var h = card.querySelector('h3[title], #video-title, h3');
+    var title = (h && (h.getAttribute('title') || text(h))) || label(a);
+    var rows = [].slice.call(card.querySelectorAll('.ytContentMetadataViewModelMetadataRow, #metadata-line, ytd-channel-name'));
+    var parts = rows.map(function (r) {
+      var bits = [].slice.call(r.querySelectorAll('.ytContentMetadataViewModelMetadataText, span.inline-metadata-item'));
+      return bits.length ? bits.map(text).filter(Boolean) : [text(r)];
+    });
+    var channel = '', views = '', age = '';
+    if (card.tagName === 'YT-LOCKUP-VIEW-MODEL') {
+      channel = (parts[0] || [])[0] || '';
+      views = (parts[1] || [])[0] || '';
+      age = (parts[1] || [])[1] || '';
+    } else {
+      channel = text(card.querySelector('ytd-channel-name #text, #channel-name #text'));
+      var meta = [].slice.call(card.querySelectorAll('#metadata-line span')).map(text).filter(Boolean);
+      views = meta[0] || ''; age = meta[1] || '';
+    }
+    // "1.1M" alone is a count of views; YouTube's own words say so beside it.
+    if (/^[\d.,]+[KMB]?$/.test(views)) views += ' views';
+    var badge = text(card.querySelector('badge-shape .ytBadgeShapeText, .yt-badge-shape__text, ytd-thumbnail-overlay-time-status-renderer #text, .badge-shape-wiz__text'));
+    var live = /^live$/i.test(badge) || !!card.querySelector('[aria-label="LIVE"], .badge-style-type-live-now-alternate');
+    return {id: id, title: title.slice(0, 200), channel: channel.slice(0, 80), views: views.slice(0, 40), age: age.slice(0, 40),
+      length: /^\d+(:\d\d){1,2}$/.test(badge) ? badge : '', live: live, short: /^\/shorts\//.test(href),
+      list: list, mix: /^RD/.test(list)};
+  }
+  function ytList() {
+    var where = place();
+    var page = /^\/watch/.test(where) ? 'watch' : /^\/shorts/.test(where) ? 'shorts'
+      : /^\/results/.test(where) ? 'results' : where === '/' || where === '' ? 'home' : 'other';
+    var open = all('ytd-page-manager > *').filter(function (p) { return !p.hasAttribute('hidden'); })[0] || document;
+    var root = page === 'watch' ? (open.querySelector('#related') || open) : open;
+    var out = [], seen = {};
+    [].slice.call(root.querySelectorAll(CARDS)).some(function (card) {
+      if (card.parentElement && card.parentElement.closest(CARDS)) return false;
+      var v = ytCard(card);
+      if (v && !seen[v.id]) { seen[v.id] = 1; out.push(v); }
+      return out.length >= 40;
+    });
+    // The account button is there only when someone is signed in.
+    var signed = !!$('#avatar-btn, ytd-topbar-menu-button-renderer img#img');
+    var playing = /[?&]v=([\w-]{11})/.exec(location.search) || /^\/shorts\/([\w-]{11})/.exec(where);
+    return {ok: true, verb: 'list', page: page, signed: signed, playing: playing ? playing[1] : '', videos: out};
+  }
+  if (verb === 'list') return app === 'youtube' ? ytList() : {ok: false, why: 'Only YouTube has a list of videos here'};
+
   if (feed) {
     if (!window.__jarvisSound) window.__jarvisSound = {quiet: false, clip: null, tries: 0, timer: setInterval(soundOn, 1000)};
+    if (app === 'tiktok') levelOn();
     if (verb !== 'mute') soundOn();
     if (verb === 'like' || verb === 'comments' || verb === 'save') return feedPress(verb);
     if (verb === 'speed') return speedPress();
@@ -464,7 +753,8 @@
       skip: skip ? (text(skip) || 'Skip') : null,
       next: !!(app === 'netflix' || shorts() || nextButton()),
       captions: captionsState(v),
-      fullscreen: fullscreenNow()
+      fullscreen: fullscreenNow(),
+      comments: commentsOpen()
     };
   }
 
@@ -511,7 +801,11 @@
   }
   else if (verb === 'restart') { seekTo(0); if (p) p.play(); else if (y) y.playVideo(); else v.play(); }
   else if (verb === 'mute') { v.muted = true; if (window.__jarvisSound) window.__jarvisSound.quiet = true; }
-  else if (verb === 'unmute') { v.muted = false; v.volume = Math.max(v.volume, 0.3); if (window.__jarvisSound) window.__jarvisSound.quiet = false; }
+  else if (verb === 'unmute') {
+    v.muted = false;
+    if (!levelKnows(v)) v.volume = Math.max(v.volume, 0.3);
+    if (window.__jarvisSound) window.__jarvisSound.quiet = false;
+  }
   else if (verb === 'skip') {
     var s = skipButton();
     if (!s) return {ok: false, why: 'Nothing to skip right now'};
@@ -587,7 +881,8 @@
     }
   }
   else if (verb === 'like' || verb === 'shuffle') return {ok: false, why: 'Only the music apps have ' + verb};
-  else if (verb === 'comments' || verb === 'save' || verb === 'speed') return {ok: false, why: 'Only TikTok and Reels have ' + verb + ' here'};
+  else if (verb === 'comments') return {ok: false, why: 'Only YouTube, TikTok and Reels have comments here'};
+  else if (verb === 'save' || verb === 'speed') return {ok: false, why: 'Only TikTok and Reels have ' + verb + ' here'};
   else return {ok: false, why: 'I do not know how to ' + verb};
   return {ok: true, verb: verb, say: say};
 })

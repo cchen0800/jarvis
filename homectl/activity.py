@@ -190,7 +190,9 @@ def _name(a) -> str | None:
         return "island"
     if kind == "media":
         verb = a.get("verb")
-        if verb == "status":
+        # A read and a scroll of the comments are not presses, like the
+        # pointer's moves and the page's own scroll.
+        if verb in tvos.MEDIA_READS + tvos.MEDIA_SCROLLS:
             return None
         if verb not in tvos.MEDIA_VERBS:
             return "other"

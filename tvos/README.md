@@ -242,6 +242,34 @@ Since 2026-10-21, words typed in the phone's search box search YouTube on the ph
 - **The other apps still search on the TV**, from the grid under the list, or from an app's own Search key on Browse.
 - **Jumping inside YouTube's page instead of loading a new one was tried and dropped:** 1.3 to 1.5 s against 1.3 to 1.7 s for a full load, measured in `tools/panel_probe` on 2026-10-21.
 
+## YouTube is the YouTube app on the phone
+
+Since 2026-10-25 (Chris: "It should pretty much just be the YouTube app when I open the YouTube app on the phone"). With YouTube open on the TV, the phone shows a search box and, under it, the videos the TV's own YouTube page shows. A tap plays one on the TV.
+
+- **Where the list comes from.** `tvos/media.js` reads the TV's page (verb `list`): the picks on Home, "Up next" beside a video, or a page of results. So a TV signed in to YouTube gives its own picks. Home's picks are big cards, as YouTube's own Home has them; Up next and search are small rows.
+- **While a video plays**, the same search box and Up next sit under the video's buttons (the Video face scrolls), so the next video is found without leaving the video.
+- **A TV signed out of YouTube has an empty Home** ("Try searching to get started", seen 2026-10-25). Then the phone asks the Mini what plays after the last video watched in that room (`GET /youtube/next`, `ytsearch.related`) and titles it "More like …". The same Mini list stands in for a page with nothing to read, such as a Short.
+- **Mixes and playlists** are most of Up next beside a music video (16 of 20). They are marked Mix or Playlist and play as the list.
+- **The pad** is the dock's Pointer key, as on any app.
+
+## Comments
+
+Since 2026-10-25 (Chris: "I want to be able to scroll comments in YouTube, TikTok, whatever the heck").
+
+- **Open and close.** TikTok and Reels: the Comments key under the pad presses the site's own button. YouTube: a Comments key among the video's buttons opens YouTube's own comments panel beside the video. From full screen it leaves full screen first, and goes back to it when the comments close.
+- **Scroll.** While comments are open, a bar above the dock has Up, Down and Close, and the pad's scroll and the Up and Down arrows scroll the comments too (`send` in `web/remote.js`). Each step is most of the comment box (`comments_up`, `comments_down` in `tvos/media.js`). Before, a scroll landed where the TV's pointer sat, over the video, and on TikTok Up and Down are the next clip.
+- **Checked** in the bedroom's engine (WebKit) on the real YouTube with `tools/panel_probe`: the panel opened beside the video at the TV's size, scrolled 0, 1065 and back to 532 px, and closed. TikTok's comments need a signed-in TikTok to show, so they were checked only as far as its log-in sheet.
+
+## Every TikTok at one loudness
+
+Since 2026-10-25 (Chris: "the audio can be higher in one TikTok and lower in another, so find a way to normalize it").
+
+- **TikTok measures each clip itself** and sends the number with it (`volumeInfo.Loudness`; the first three clips that day were -20.2, -12.4 and -8.2, a spread of 12 dB). `tvos/media.js` sets each clip's own volume so it lands at -18: a loud clip is turned down, and a quiet one plays at full volume. A page cannot play louder than full, so a clip quieter than -18 stays a little quieter.
+- **The numbers** come from TikTok's data in the page, from every answer of its API once the script runs, and for a clip still unknown, from that clip's own page, read once (about 0.7 s and 390 KB). The next clip is already in the page while one plays, so its number is usually there before it starts.
+- **It starts the first time the phone reads the page** (about 2.5 s after TikTok opens) and stays on that page. The site's own volume slider no longer counts on TikTok.
+- **Web Audio was tried first and dropped.** TikTok already sends its first clip through a Web Audio chain of its own, so a second one cannot attach ("Media element is already associated with an audio source node", WebKit), and the clips after it play straight from the video.
+- **Not on Reels or Ultra scroll.** Reels sends no such number, and Ultra scroll's feeds run their own script (`tvos/feed.js`).
+
 ## Not built yet
 
 - **Search pages not yet checked on a TV:** HBO Max, Disney+, Prime Video, Apple TV, Crunchyroll, Tubi, ESPN, PBS and Apple Music have `search` templates written from memory on 2026-10-01. A wrong one lands on the app's front door, nothing worse. Netflix, YouTube, Hulu, Spotify and Twitch are known good.

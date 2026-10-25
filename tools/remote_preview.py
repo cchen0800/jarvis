@@ -10,13 +10,15 @@ A video app opens on its menus, with nothing playing, the way a real one
 does. A click on the pad or the picture, or OK, starts a video, and Back
 leaves it. A music app has its song from the start.
 
-    .venv/bin/python tools/remote_preview.py [port] [--pool PATH] [--as EMAIL]
+    .venv/bin/python tools/remote_preview.py [port] [--pool PATH] [--as EMAIL] [--signed-out]
 
 Then open http://127.0.0.1:18147/remote (or /living-room/) in a window the
 size of a phone. --pool points at a wallpapers.json to show real pictures;
 without one the page shows its plain dark background. --as shows the page a
 signed-in person gets through the public door, such as a guest's
 (--as aaronmhung@gmail.com), and applies that person's limits to every call.
+--signed-out shows a TV whose YouTube nobody signed in to: its Home is empty,
+and the phone offers more like the last video watched in that room.
 """
 from __future__ import annotations
 
@@ -29,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tests import support  # noqa: E402,F401  dev profile before anything else
 import server  # noqa: E402
-from homectl import feeder, firetv, lgtv, livingroom_gateway as gw, remote_scenes, tvos, wallpapers  # noqa: E402
+from homectl import feeder, firetv, lgtv, livingroom_gateway as gw, remote_scenes, tvos, wallpapers, ytsearch  # noqa: E402
 
 args = [a for a in sys.argv[1:]]
 POOL = None
@@ -42,6 +44,9 @@ if "--as" in args:
     i = args.index("--as")
     AS = args[i + 1].strip().lower()
     del args[i:i + 2]
+SIGNED_OUT = "--signed-out" in args
+if SIGNED_OUT:
+    args.remove("--signed-out")
 PORT = int(args[0]) if args else 18147
 
 
@@ -53,7 +58,11 @@ FEED_APPS, FEED_VERBS = ("tiktok", "instagram"), ("like", "comments", "save", "s
 
 def feed_says(room, verb: str) -> str:
     """Speed is a switch the page keeps: 2x, then normal again. A page that
-    opens starts at normal speed (the rooms set `fast` back)."""
+    opens starts at normal speed (the rooms set `fast` back). Comments open
+    and close the same way."""
+    if verb == "comments":
+        room.comments = not getattr(room, "comments", False)
+        return "Comments open" if room.comments else "Comments closed"
     if verb != "speed":
         return PRETEND_SAYS[verb]
     room.fast = not getattr(room, "fast", False)
@@ -137,6 +146,35 @@ class PretendVideo:
 
 
 MUSIC = ("spotify", "applemusic")
+BUNNY = "aqz-KE-bpKQ"   # Big Buck Bunny on YouTube, the pretend video
+
+
+def pretend_list(playing: bool) -> dict:
+    """What tvos/media.js's `list` reads off YouTube: Up next beside a
+    video, or the picks on Home. Real videos from YouTube, so the phone's
+    pictures load; one fixed video with no internet."""
+    if SIGNED_OUT and not playing:
+        return {"ok": True, "verb": "list", "page": "home", "signed": False, "playing": "", "videos": []}
+    try:
+        got = ytsearch.related(BUNNY) if playing else ytsearch.search("blender open movie")
+        vids = got.get("results") or []
+    except Exception:
+        vids = []
+    vids = vids or [{"id": BUNNY, "title": "Big Buck Bunny 60fps 4K", "channel": "Blender",
+                     "views": "15M views", "age": "11 years ago", "length": "10:35", "live": False, "short": False}]
+    return {"ok": True, "verb": "list", "page": "watch" if playing else "home", "signed": True,
+            "playing": BUNNY if playing else "", "videos": [dict(v, list="", mix=False) for v in vids[:20]]}
+
+
+def pretend_comments(room, verb: str) -> dict:
+    """YouTube's comments panel, or a feed's: open, closed, and a scroll."""
+    if verb == "comments":
+        room.comments = not getattr(room, "comments", False)
+        return {"ok": True, "verb": verb, "say": "Comments open" if room.comments else "Comments closed",
+                "comments": room.comments}
+    if not getattr(room, "comments", False):
+        return {"ok": False, "why": "No comments are open"}
+    return {"ok": True, "verb": verb, "say": "", "comments": True}
 
 
 def pretend_video(app: str | None) -> PretendVideo:
@@ -246,10 +284,23 @@ class PretendP3:
                 self.ambient["view"] = t["scene"]
                 return {"ok": True, "message": f"{t['name']} · {t['n']} of {t['of']}", "theme": t}
             if kind == "media":
+                verb = a.get("verb")
+                if verb == "list":
+                    return {"ok": True, "list": pretend_list(bool(self.video)) if self.app == "youtube" else None}
+                if verb in ("comments_up", "comments_down") or (verb == "comments" and self.app == "youtube"):
+                    got = pretend_comments(self, verb)
+                    if not got["ok"]:
+                        return {"ok": False, "error": got["why"] + "."}
+                    return {"ok": True, "comments": True} if verb != "comments" else \
+                        {"ok": True, "message": got["say"], "comments": got["comments"],
+                         "media": self.video.read() if self.video else None}
                 if a.get("verb") in FEED_VERBS and self.app in FEED_APPS:
-                    return {"ok": True, "message": feed_says(self, a["verb"]), "media": None}
+                    said = feed_says(self, a["verb"])
+                    return {"ok": True, "message": said, "media": None,
+                            **({"comments": self.comments} if verb == "comments" else {})}
                 if a.get("verb") == "status" or not self.video:
-                    return {"ok": True, "media": self.video.read() if self.video else None}
+                    return {"ok": True, "media": self.video.read() if self.video else None,
+                            "comments": bool(getattr(self, "comments", False))}
                 got = self.video.press(a["verb"], 10, a.get("to"))
                 if not got["ok"]:
                     return {"ok": False, "error": got["why"].capitalize() + "."}
@@ -278,7 +329,7 @@ class PretendP3:
                 self.ambient["sleeping"] = False
                 return {"ok": True, "woke": True, "message": "Living room is awake."}
             if kind in ("home", "ultra", "launch", "open", "standby", "lightsync"):
-                self.game, self.fast = None, False
+                self.game, self.fast, self.comments = None, False, False
             if kind == "game":
                 self.game, self.app, self.ultra = a.get("id") or "menu", None, None
                 self.title = message = (a.get("id") or "games").capitalize()
@@ -367,13 +418,13 @@ class PretendHands:
             self.state = {"open": True, "src": url, "title": ""}
             self.set_saver(False)
             self.playing = pretend_video(tvos.app_for(url)) if "/watch" in url else None
-            self.fast = False
+            self.fast = self.comments = False
             return {"ok": True}
 
         def home():
             self.state = {"open": False}
             self.playing = None
-            self.fast = False
+            self.fast = self.comments = False
             return {"ok": True}
 
         def app():
@@ -409,8 +460,21 @@ class PretendHands:
         def media(verb, seconds=30, to=None):
             if app() in MUSIC:
                 return music.press(verb, seconds, to)
+            if verb == "list":
+                return pretend_list(bool(self.playing)) if app() == "youtube" else \
+                    {"ok": False, "why": "Only YouTube has a list of videos here"}
+            if verb in ("comments_up", "comments_down") or (verb == "comments" and app() == "youtube"):
+                return pretend_comments(self, verb)
+            if verb == "status":
+                got = media_now(verb, seconds, to)
+                return {**got, "comments": bool(getattr(self, "comments", False))}
+            return media_now(verb, seconds, to)
+
+        def media_now(verb, seconds=30, to=None):
             if verb in FEED_VERBS and app() in FEED_APPS:
-                return {"ok": True, "found": False, "say": feed_says(self, verb)}
+                said = feed_says(self, verb)
+                return {"ok": True, "found": False, "say": said,
+                        **({"comments": self.comments} if verb == "comments" else {})}
             if not self.playing:
                 return {"ok": True, "found": False} if verb == "status" else \
                     {"ok": False, "why": "Nothing is playing on this page"}

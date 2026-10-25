@@ -221,6 +221,31 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 .home-body { display: flex; flex-direction: column; gap: 12px; }
 .face-home .chips { margin: 0 -16px; }
 
+/* YouTube on the phone: search, then the TV's own list (remote.js, "YouTube
+   on the phone"). It scrolls like Home, and so does the Video face while it
+   carries the same block under its buttons. */
+.face-tube, .face-video.with-tube { inset: 0 -16px; padding: 0 16px 6px; overflow-x: hidden; overflow-y: auto; touch-action: pan-y pinch-zoom; -webkit-overflow-scrolling: touch; scrollbar-width: none; overscroll-behavior: contain; }
+.face-tube::-webkit-scrollbar, .face-video.with-tube::-webkit-scrollbar { display: none; }
+.face-tube > *, .face-video.with-tube > * { flex-shrink: 0; }
+.tube { display: flex; flex-direction: column; gap: 10px; }
+.tube > *, .tube-feed > *, .tube-found > * { flex-shrink: 0; }
+.tube-feed, .tube-found { display: flex; flex-direction: column; gap: 8px; }
+.face-video.with-tube .tube { margin-top: 4px; }
+/* The TV's picks on Home: the picture across the whole width, as YouTube's
+   own Home shows them. Up next and search keep the small rows. */
+.yt-list.big { gap: 8px; padding: 8px; }
+.yt-list.big .yt-row { flex-direction: column; gap: 8px; padding: 4px 4px 8px; }
+.yt-list.big .yt-thumb { width: 100%; border-radius: 14px; }
+.yt-list.big .yt-tag { right: 8px; bottom: 8px; font-size: 12px; }
+.yt-list.big .yt-text { padding: 0 4px; }
+.yt-list.big .yt-title { font-size: 15px; -webkit-line-clamp: 2; }
+
+/* Comments open on the TV: up, down and close, above the dock. */
+.comments-bar { flex: none; display: flex; align-items: center; gap: 6px; height: 56px; padding: 0 6px 0 16px; border-radius: 28px; }
+.comments-word { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--ink); }
+.comments-bar .round { background: var(--fill); color: var(--ink); }
+.comments-bar .pill { height: 44px; border-radius: 22px; padding: 0 16px; }
+
 /* Search: one field for the app's own search page and for a pasted link. */
 .search { flex: none; display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 4px 0 16px; border-radius: 24px; color: var(--ink-2); }
 .search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 16px; -webkit-appearance: none; appearance: none; }

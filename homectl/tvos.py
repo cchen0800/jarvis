@@ -58,8 +58,14 @@ WHEEL_SCREEN = 600     # the phone's scroll units in one screenful
 MEDIA_VERBS = ("status", "toggle", "pause", "seek", "back", "forward", "next", "previous", "skip",
                "captions", "fullscreen", "exit_fullscreen", "like", "shuffle",
                # TikTok's and Reels' own buttons, on the clip on screen, and
-               # the feed at 2x.
-               "comments", "save", "speed")
+               # the feed at 2x. Comments open on YouTube too.
+               "comments", "save", "speed",
+               # The videos a YouTube page shows, for the phone's own list,
+               # and a scroll of the open comments (2026-10-25).
+               "list", "comments_up", "comments_down")
+# Reads and scrolls: not presses, and nothing a look after them would see.
+MEDIA_READS = ("status", "list")
+MEDIA_SCROLLS = ("comments_up", "comments_down")
 LONGEST_S = 86400      # a jump past a day is a mistake, not a film
 # The Fire TV's sockets the remote may ask for. HDMI 2 is the Mini ("mini").
 TV_INPUTS = ("mini", "hdmi1", "hdmi3")
@@ -339,6 +345,13 @@ def _media_row(got: dict) -> dict | None:
             "liked": got.get("liked"), "shuffle": got.get("shuffle")}
 
 
+def _list_row(got: dict) -> dict:
+    """The videos a YouTube page shows (tvos/media.js, list), the way the
+    phone reads them in both rooms (livingroom/server.mjs listRow)."""
+    return {"page": got.get("page") or "", "signed": bool(got.get("signed")),
+            "playing": got.get("playing") or "", "videos": list(got.get("videos") or [])}
+
+
 def _journal(actions: list) -> None:
     """One log line for the presses in a batch. Presses that come over the
     Wi-Fi line make no HTTP request, so without this nothing records that
@@ -352,7 +365,8 @@ def _journal(actions: list) -> None:
         kind = a.get("type")
         # The slider sends a level many times a second while a thumb is on
         # it. The TV's own log line says where it ended (firetv._note).
-        if kind in ("move", "scroll", "volume") or (kind == "media" and a.get("verb") == "status"):
+        if kind in ("move", "scroll", "volume") or (
+                kind == "media" and a.get("verb") in MEDIA_READS + MEDIA_SCROLLS):
             continue
         names.append(str(a.get("key") or a.get("verb") or a.get("service") or kind))
     if names:
@@ -1322,11 +1336,19 @@ class Remote:
             if got.get("ok") is False:
                 # No panel, an old app, or a page with nothing on it: no card.
                 return {"ok": True, "media": None}
-            return {"ok": True, "media": _media_row(got)}
+            # Whether comments are open rides beside the card: a feed has
+            # no card, and its comments still open and close.
+            return {"ok": True, "media": _media_row(got), "comments": bool(got.get("comments"))}
+        if verb == "list":
+            return {"ok": True, "list": _list_row(got) if got.get("ok") is not False else None}
         if got.get("ok") is False:
             return {"ok": False, "error": _sentence(got.get("why") or "The video did not answer.")}
-        return {"ok": True, "message": _sentence(got.get("say") or "Sent"),
-                "media": _media_row(got)}
+        if verb in MEDIA_SCROLLS:
+            return {"ok": True, "comments": True}
+        out = {"ok": True, "message": _sentence(got.get("say") or "Sent"), "media": _media_row(got)}
+        if isinstance(got.get("comments"), bool):
+            out["comments"] = got["comments"]
+        return out
 
     def _on_launcher(self, action: dict) -> dict:
         """A press with no app open. The launcher page does it itself."""

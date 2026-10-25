@@ -249,6 +249,7 @@ REMOTE_PATHS = frozenset({
     "/photo",                 # a wallpaper's colours; the photo hosts only
     "/rtc/offer", "/rtc/status",      # the Wi-Fi line, living room presses only
     "/youtube/search",        # YouTube's results, read only; nothing in either room
+    "/youtube/next",          # what YouTube plays after a video, read only too
 })
 
 # Friends who may play Smiski Island and reach nothing else (Chris,
@@ -4477,6 +4478,21 @@ def _act_why(got: dict, ref: str, label: str) -> str:
                            got.get("why", ""), got.get("why", "it failed"))
 
 
+def _video_row(v) -> dict | None:
+    """One video of a YouTube page's list, in a fixed shape, or None. The
+    id is YouTube's eleven letters and the list a playlist's own, so a tap
+    on the phone can only ever open a YouTube video."""
+    if not isinstance(v, dict) or not re.fullmatch(r"[\w-]{11}", str(v.get("id") or "")):
+        return None
+    lst = str(v.get("list") or "")
+    return {"id": v["id"], "title": str(v.get("title") or "")[:200],
+            "channel": str(v.get("channel") or "")[:80], "views": str(v.get("views") or "")[:40],
+            "age": str(v.get("age") or "")[:40],
+            "length": str(v.get("length") or "") if re.fullmatch(r"\d{1,3}(:\d\d){1,2}", str(v.get("length") or "")) else "",
+            "live": bool(v.get("live")), "short": bool(v.get("short")),
+            "list": lst if re.fullmatch(r"[\w-]{2,64}", lst) else "", "mix": bool(v.get("mix"))}
+
+
 def _act_result(body: dict) -> dict:
     """The appliance saying what a click, a keystroke or a video actually did.
 
@@ -4491,7 +4507,7 @@ def _act_result(body: dict) -> dict:
            "why": str(body.get("why") or "")[:120],
            "now": str(body.get("now") or "")[:70]}
     for key in ("paused", "muted", "moved", "running", "stopped", "secret",
-                "silent", "next", "previous", "fullscreen", "retry"):
+                "silent", "next", "previous", "fullscreen", "retry", "comments", "signed"):
         if key in body:
             got[key] = bool(body.get(key))
     for key in ("url", "clicked", "chose", "label", "tag", "href"):
@@ -4540,6 +4556,13 @@ def _act_result(body: dict) -> dict:
         pass
     if isinstance(body.get("options"), list):
         got["options"] = [str(o)[:60] for o in body["options"][:20]]
+    # The videos a YouTube page shows (tvos/media.js, list): the phone draws
+    # them as its own list. Each one checked, since a page wrote them.
+    if isinstance(body.get("videos"), list):
+        got["videos"] = [row for row in (_video_row(v) for v in body["videos"][:40]) if row]
+    for key, pattern in (("page", r"[a-z]{1,12}"), ("playing", r"[\w-]{11}")):
+        if re.fullmatch(pattern, str(body.get(key) or "")):
+            got[key] = str(body[key])
     if isinstance(body.get("dom"), list):
         got["dom"] = [{"tag": str(e.get("tag") or "")[:16],
                        "id": str(e.get("id") or "")[:120],
@@ -4588,7 +4611,11 @@ MEDIA_VERBS = ("play", "pause", "toggle", "forward", "back", "restart",
                "status", "seek", "next", "previous", "skip", "captions", "fullscreen",
                "exit_fullscreen", "like", "shuffle",
                # TikTok's and Reels' own comments and save buttons, and 2x.
-               "comments", "save", "speed")
+               # Comments open on YouTube too.
+               "comments", "save", "speed",
+               # The videos a YouTube page shows, for the phone's own list,
+               # and a scroll of the open comments (2026-10-25).
+               "list", "comments_up", "comments_down")
 NAV_WAYS = ("back", "forward", "reload")
 
 
@@ -4737,8 +4764,9 @@ def _panel_media(body: dict) -> dict:
     than something to use.
     """
     verb = str(body.get("verb") or "toggle").strip().lower()
-    # Reading the video is not taking the page from the pilot.
-    if verb != "status":
+    # Reading the video, or the list beside it, is not taking the page from
+    # the pilot.
+    if verb not in ("status", "list"):
         _person_took_page(body)
     if (stage.state() or {}).get("kind") != "panel":
         return {"ok": False, "why": "no browser panel is open"}
@@ -4760,7 +4788,7 @@ def _panel_media(body: dict) -> dict:
         # The player's controls were asleep and the page has just woken them.
         time.sleep(0.4)
         got = _act(dict(act, again=True))
-    if verb == "status":
+    if verb in ("status", "list"):
         return got
     if got.get("ok") and got.get("key") in ("up", "down"):
         # The page asked for a real key: YouTube Shorts step with the arrow
@@ -4783,7 +4811,7 @@ def _panel_media(body: dict) -> dict:
     total = _clock(got.get("length"))
     state = "paused" if got.get("paused") else "playing"
     out = {k: got[k] for k in ("app", "kind", "title", "artist", "skip", "next", "previous",
-                               "captions", "fullscreen", "liked", "shuffle", "found")
+                               "captions", "fullscreen", "liked", "shuffle", "found", "comments")
            if k in got}
     return {**out, "ok": True, "verb": verb, "paused": bool(got.get("paused")),
             "muted": bool(got.get("muted")),
@@ -7642,6 +7670,14 @@ def _youtube_search(q: dict) -> dict:
     return ytsearch.search(q["q"], shorts=q.get("shorts") in ("1", "true"))
 
 
+def _youtube_next(q: dict) -> dict:
+    """GET /youtube/next?v=id: what YouTube plays after that video, for the
+    phone's "up next" when the TV's page has no list to read (a Short)."""
+    if not q.get("v"):
+        raise ValueError("Name a video.")
+    return ytsearch.related(q["v"])
+
+
 ROUTES = {
     "GET": {
         "/health":   lambda q, b: {"ok": True, "service": "homectl",
@@ -7719,6 +7755,7 @@ ROUTES = {
         # YouTube's results for the phone, so a tap opens the one video he
         # chose (homectl/ytsearch.py). Also rides the Wi-Fi line (rtc.py).
         "/youtube/search": lambda q, b: _youtube_search(q),
+        "/youtube/next": lambda q, b: _youtube_next(q),
         # A path of its own, and a GET: a room that predates the history
         # answers 404 here. Sent as a POST action it would have fed him.
         "/feeder/history": lambda q, b: feeder.history(

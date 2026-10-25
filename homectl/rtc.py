@@ -242,8 +242,16 @@ async def _hear(line: _Line, channel, message, run: Run) -> None:
 
 
 async def _youtube(channel, press: str, ask: dict) -> None:
-    """A YouTube search on the line: the same answer as GET /youtube/search."""
+    """A YouTube search on the line: the same answer as GET /youtube/search,
+    or with `next`, as GET /youtube/next."""
     from homectl import ytsearch
+    if isinstance(ask.get("next"), str):
+        try:
+            out = await asyncio.get_running_loop().run_in_executor(
+                _search_pool, lambda: ytsearch.related(ask["next"]))
+        except Exception as e:
+            out = {"ok": False, "error": str(e)}
+        return _say(channel, {"id": press, "status": 200, "out": out})
     warm = ask.get("warm")
     if isinstance(warm, list):
         ytsearch.warm([w for w in warm if isinstance(w, str)])
