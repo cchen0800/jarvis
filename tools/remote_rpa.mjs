@@ -532,13 +532,14 @@ async function phoneRoom(browser, room, path, dark = false) {
   }
 
   // 1. A video app opens on the pointer, and stays there while nothing plays.
-  await tap('#apps [data-app="youtube"]');
+  // Prime Video, because YouTube opens on its own face (step 12c).
+  await tap('#apps [data-app="prime"]');
   t = await waitFace('browse', 2000);
   let s = await state();
-  ok(t >= 0 && s.pad === 'pointer', 'YouTube opens on the pointer', `face ${s.up}, pad ${s.pad}, ${t} ms`);
+  ok(t >= 0 && s.pad === 'pointer', 'Prime Video opens on the pointer', `face ${s.up}, pad ${s.pad}, ${t} ms`);
   const drift = await holds('browse', 9000);
-  ok(!drift, 'no playback buttons for 9 s while YouTube shows its menus', drift);
-  await shot('2-youtube-menus');
+  ok(!drift, 'no playback buttons for 9 s while Prime Video shows its menus', drift);
+  await shot('2-video-app-menus');
 
   // 2. A video starts: the playback buttons come up by themselves.
   await tapPad();
@@ -702,6 +703,64 @@ async function phoneRoom(browser, room, path, dark = false) {
     ok(await page.evaluate(() => JSON.parse(localStorage.getItem('remote.ytRecent') || '[]')[0] === 'crooked grind'),
       'the search joins Recent searches');
   }
+
+  // 12c. YouTube is the YouTube app on the phone (Chris, 2026-10-25): a
+  // search box and the TV page's own videos, Up next under a video, and
+  // comments that scroll from the phone.
+  const tubeRows = () => page.evaluate(() => document.querySelectorAll('#tube-list .yt-row').length);
+  const listUp = ms => page.waitForFunction(() => document.querySelectorAll('#tube-list .yt-row').length > 0, null, {timeout: ms}).then(() => true, () => false);
+  await tap('#dock [data-home]');
+  await waitFace('home', 4000);
+  await tap('#apps [data-app="youtube"]');
+  t = await waitFace('tube', 2000);
+  ok(t >= 0, 'YouTube opens on the YouTube face, not the pad', `face ${(await state()).up}, ${t} ms`);
+  ok(await listUp(8000), "the TV page's videos show on the phone", `${await tubeRows()} videos`);
+  ok(!(await holds('tube', 3000)), 'and the face stays while YouTube shows its menus');
+  await shot('7c-youtube-face');
+  await tap('#pad-key');
+  s = await state();
+  ok(s.up === 'browse' && s.pad === 'pointer', "the dock's Pointer shows the pad over YouTube", `face ${s.up}, pad ${s.pad}`);
+  await tap('#pad-key');
+  ok((await state()).up === 'tube', 'a second tap puts the pad away');
+  await look();
+  await tap('#tube-list .yt-row');
+  t = await waitFace('video', 9000);
+  ok(t >= 0, 'a tap on a video plays it: the playback buttons come up', `${t} ms`);
+  ok(await page.evaluate(() => !!document.querySelector('.face-video #tube')), 'Up next sits under the playback buttons');
+  ok(await listUp(8000), 'with videos in it', `${await tubeRows()} videos`);
+  await look();
+  await tap('#np-comments');
+  const barUp = await page.waitForFunction(() => !document.querySelector('#comments-bar').hidden, null, {timeout: 4000}).then(() => true, () => false);
+  ok(barUp, 'Comments opens the comments, and the bar to scroll them comes up');
+  await shot('7d-youtube-comments');
+  if (barUp) {
+    let from = posts.length;
+    await tap('[data-comments-go="down"]');
+    await sleep(400);
+    ok(/"verb":"comments_down"/.test(posts.slice(from).join(' ')), 'Down in the bar scrolls the comments', posts.slice(from).join(' ').slice(0, 120));
+    from = posts.length;
+    await tap('#pad-key');
+    await tap('#pad [data-pad="arrows"]');
+    await tap('[data-arrow="up"]');
+    await sleep(400);
+    let sent = posts.slice(from).join(' ');
+    ok(/"verb":"comments_up"/.test(sent) && !/"key":"up"/.test(sent), 'Up on the arrows scrolls the comments, not the page', sent.slice(0, 120));
+    await tap('#pad [data-pad="pointer"]');
+    await tap('#pad-key');
+    await tap('#comments-bar [data-comments]');
+    const shut = await page.waitForFunction(() => document.querySelector('#comments-bar').hidden, null, {timeout: 4000}).then(() => true, () => false);
+    ok(shut, 'Close puts the comments and the bar away');
+    from = posts.length;
+    await tap('#pad-key');
+    await tap('#pad [data-pad="arrows"]');
+    await tap('[data-arrow="up"]');
+    await sleep(400);
+    sent = posts.slice(from).join(' ');
+    ok(/"key":"up"/.test(sent) && !/comments_up/.test(sent), 'with the comments closed, Up is an arrow again', sent.slice(0, 120));
+    await tap('#pad [data-pad="pointer"]');
+    await tap('#pad-key');
+  }
+  ok((await state()).up === 'video', 'the video is still on the playback buttons', (await state()).up);
 
   // 13. The other room keeps its own face, and this one comes back as it was.
   const other = room === 'living' ? 'bedroom' : 'living';
@@ -965,15 +1024,19 @@ async function phoneReal(browser, url) {
   ok(t >= 0, 'opens on Home while the TV is home', (await state()).up);
   await homeStaysPut(page, await ctx.newCDPSession(page), state);
 
-  // The app opens on the pointer, and its menu (with a trailer playing in a
-  // corner) never brings the playback buttons.
+  // "YouTube" here is the test menu. It opens on the YouTube face, and its
+  // menu (with a trailer playing in a corner) never brings the playback
+  // buttons. The dock's Pointer shows the pad.
   await tap('#apps [data-app="youtube"]');
-  t = await until(s => s.up === 'browse', 3000);
+  t = await until(s => s.up === 'tube', 3000);
   let s = await state();
-  ok(t >= 0 && s.pad === 'pointer', 'the app opens on the pointer', `face ${s.up}, pad ${s.pad}, ${t} ms`);
-  const drift = await holds('browse', 8000);
+  ok(t >= 0, 'YouTube opens on the YouTube face', `face ${s.up}, ${t} ms`);
+  const drift = await holds('tube', 8000);
   ok(!drift, 'no playback buttons for 8 s on the real menu', drift);
   await shot('1-menu');
+  await tap('#pad-key');
+  s = await state();
+  ok(s.up === 'browse' && s.pad === 'pointer', "the dock's Pointer shows the pad", `face ${s.up}, pad ${s.pad}`);
 
   // A tap on the pad clicks the TV: the film starts, and the phone follows.
   await tapPad();
@@ -1046,14 +1109,14 @@ async function phoneReal(browser, url) {
     await tapBlank(page);
   }
 
-  // Back leaves the film, and the pointer is all there is on the menu.
+  // Back leaves the film, and the YouTube face comes back over the menu.
   await tap('#pad-key');
   await until(s => s.up === 'video', 1500);
   await look();
   await tap('#dock [data-key="back"]');
-  t = await until(s => s.up === 'browse', 6000);
-  ok(t >= 0 && t < 4500, 'Back from the film brings the pointer back', `${t} ms`);
-  const calm = await holds('browse', 5000);
+  t = await until(s => s.up === 'tube', 6000);
+  ok(t >= 0 && t < 4500, 'Back from the film brings the YouTube face back', `${t} ms`);
+  const calm = await holds('tube', 5000);
   ok(!calm, 'and it stays on the menu', calm);
   await shot('4-back-on-the-menu');
 
@@ -1154,7 +1217,7 @@ async function livingTv(browser) {
   await sleep(450);
   s = await until(x => x.sub === 'The TV is on PS5');
   await tap('#apps [data-app="youtube"]');
-  s = await until(x => x.face === 'browse' && !x.sub.includes('PS5'), 8000);
+  s = await until(x => ['browse', 'tube'].includes(x.face) && !x.sub.includes('PS5'), 8000);
   const shows = await page.evaluate(async () => (await (await fetch('/living-tv')).json()).showing);
   ok(shows === 'Jarvis' && !s.sub.includes('PS5'), 'an app opened while the TV shows the PS5 turns the TV to Jarvis', `the TV shows ${shows}; the phone says "${s.sub}"`);
   await tap('#dock [data-home]');
