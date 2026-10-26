@@ -1,0 +1,130 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Puff flower</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Written by tools/glow_themes.py. Change it there, not here. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500&display=swap">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{--clock-font:"Fredoka",ui-sans-serif,system-ui,sans-serif;--clock-size:128px;--clock-weight:500;--clock-spacing:-.02em;
+  --ui-font:"Fredoka",ui-sans-serif,system-ui,sans-serif;--ink:#1b1a24;--muted:rgb(27 26 36 / .62);--accent:#1b1a24;--shade:linear-gradient(0deg,rgb(255 255 255 / .22) 0,transparent 32%)}
+.fr-stage{background:#0b0a10}
+.fr-cards{display:none}
+.fr-clock,.fr-date{text-shadow:0 1px 18px rgb(255 255 255 / .35)}
+.fr-date{font-size:24px;letter-spacing:.06em}
+.gw{position:absolute;left:96px;bottom:80px;max-width:1080px;display:flex;flex-direction:column;gap:20px;
+  color:var(--ink);font-family:var(--ui-font);text-shadow:0 1px 18px rgb(255 255 255 / .35)}
+.gw-story{display:flex;flex-direction:column;gap:10px;transition:opacity .9s ease,transform .9s ease}
+.gw-story.out{opacity:0;transform:translateY(16px)}
+.gw-src{font-size:17px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+.gw-title{font-size:42px;line-height:1.16;font-weight:500;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.gw-wx,.gw-np{font-size:22px;letter-spacing:.02em;color:var(--muted)}
+.gw-np:empty{display:none}
+</style></head><body>
+<script src="frame.js" data-id="99-puff-flower" data-name="Puff flower" data-for-you="right,bottom"></script>
+<script>
+// A soft 3D flower of round, puffy petals nods on its stem, and bands of red, pink, cream, green and blue rise up the stem and spread out to the petal tips.
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+Frame.fps = 30;
+Frame.edgeMode = 'edge';
+const s = Frame.gl(c, `float t; vec2 r; vec2 v;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+1.),f.x),f.y);}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return s;}
+vec3 pal(float x,vec3 a,vec3 b,vec3 c,vec3 d){return a+b*cos(6.28318*(c*x+d));}
+float grain(){return (h(floor(gl_FragCoord.xy*1080./r.y)+fract(t*7.)*91.)-.5)*.07;}
+vec2 P(){return (v-.5)*vec2(r.x/r.y,1.);}
+vec3 HEAD;float SPIN;mat3 HR;
+float ss(float a,float b,float x){float k=clamp((x-a)/(b-a),0.,1.);return k*k*(3.-2.*k);}
+mat3 rx(float a){float c=cos(a),s=sin(a);return mat3(1.,0.,0.,0.,c,s,0.,-s,c);}
+mat3 ry(float a){float c=cos(a),s=sin(a);return mat3(c,0.,-s,0.,1.,0.,s,0.,c);}
+float ell(vec3 p,vec3 r){float k0=length(p/r),k1=length(p/(r*r));return k0*(k0-1.)/k1;}
+float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
+vec3 lab(vec3 c){c=pow(c,vec3(2.2));vec3 l=vec3(.4122*c.r+.5363*c.g+.0514*c.b,.2119*c.r+.6807*c.g+.1074*c.b,.0883*c.r+.2817*c.g+.6300*c.b);l=pow(l,vec3(1./3.));
+return vec3(.2105*l.x+.7936*l.y-.0041*l.z,1.978*l.x-2.4286*l.y+.4506*l.z,.0259*l.x+.7828*l.y-.8087*l.z);}
+vec3 rgb(vec3 c){vec3 l=vec3(c.x+.3963*c.y+.2158*c.z,c.x-.1056*c.y-.0639*c.z,c.x-.0895*c.y-1.2915*c.z);l=l*l*l;
+vec3 o=vec3(4.0767*l.x-3.3077*l.y+.2310*l.z,-1.2684*l.x+2.6098*l.y-.3413*l.z,-.0042*l.x-.7034*l.y+1.7076*l.z);return pow(clamp(o,0.,1.),vec3(1./2.2));}
+vec3 stop(int i){if(i==0)return vec3(.93,.24,.36);if(i==1)return vec3(1.,.62,.70);if(i==2)return vec3(.97,.93,.82);
+if(i==3)return vec3(.50,.75,.38);if(i==4)return vec3(.25,.40,.96);return vec3(.12,.13,.46);}
+vec3 band(float x){x=fract(x)*6.;float f=fract(x);f=f*f*(3.-2.*f);int i=int(floor(x));
+vec3 a=stop(0),b=stop(1);
+if(i==1){a=stop(1);b=stop(2);}else if(i==2){a=stop(2);b=stop(3);}else if(i==3){a=stop(3);b=stop(4);}else if(i==4){a=stop(4);b=stop(5);}else if(i==5){a=stop(5);b=stop(0);}
+return rgb(mix(lab(a),lab(b),f));}
+float sway(){return .2+.07*sin(t*.13);}
+vec2 stemAt(float d){return vec2(HEAD.x+sway()*sin(d*1.25)-.06*d,.1*(sin(d*1.1+t*.09)-sin(t*.09)));}
+float ring(vec3 q,float N,float R,float lift,float up,vec3 rad,float off){
+float rho=length(q.xz),a=atan(q.z,q.x)+SPIN+off,sec=6.2831853/N,id=floor(a/sec+.5),d=1e3;
+for(int k=-1;k<=1;k++){float an=(id+float(k))*sec;vec3 p=vec3(rho*cos(a-an)-R,q.y-lift,rho*sin(a-an));
+float c=cos(up),s=sin(up);p.xy=vec2(c*p.x+s*p.y,-s*p.x+c*p.y);
+float e=ell(p,rad*(1.+.04*sin(t*.31+mod(id+float(k),N)*1.7)));d=min(d,e);}
+return d;}
+vec3 MAT;
+float map(vec3 p){
+vec3 q=HR*(p-HEAD)/.9;
+float o=ring(q,13.,.43,-.02,.32,vec3(.21,.12,.15),0.)*.9;
+float i=ring(q,9.,.22,.09,.55,vec3(.14,.09,.11),.35)*.9;
+float c=(length(q-vec3(0.,.04,0.))-.13)*.9;
+float dd=max(HEAD.y-p.y,0.);vec2 sc=stemAt(dd);
+float st=(length(vec3(p.x-sc.x,max(p.y-HEAD.y,0.),p.z-sc.y))-(.085+.012*dd))*.75;
+float head=min(o,i);head=min(head,c);
+float rho=length(q.xz);
+if(st<head){MAT=vec3(-dd*.8,1.,0.);return st;}
+MAT=vec3(rho*1.9,0.,c<min(o,i)?1.:0.);
+return head;}
+vec3 nrm(vec3 p){vec2 e=vec2(.0015,-.0015);return normalize(e.xyy*map(p+e.xyy)+e.yyx*map(p+e.yyx)+e.yxy*map(p+e.yxy)+e.xxx*map(p+e.xxx));}
+void scene(){
+float AS=r.x/r.y;vec2 u=(v-.5)*vec2(AS,1.);
+HEAD=vec3(.58,.2+.025*sin(t*.23),0.);SPIN=t*.045;
+HR=rx(-.93+.1*sin(t*.11))*ry(.22*sin(t*.07));
+vec3 bg=mix(vec3(.80,.83,.91),vec3(.90,.91,.95),ss(-.5,.5,u.y));
+bg-=.05*ss(.2,1.3,length(u-vec2(.25,0.)));
+vec3 ro=vec3(0.,0.,4.),rd=normalize(vec3(u*2.42,-4.));
+vec3 col=bg;float d=0.,h=0.;vec3 m=vec3(0.);bool got=false;
+for(int i=0;i<90;i++){vec3 p=ro+rd*d;h=map(p);if(h<.001){got=true;m=MAT;break;}d+=h;if(d>7.)break;}
+if(got){vec3 p=ro+rd*d,n=nrm(p);
+vec3 base=band(m.x-t*.035);
+if(m.z>.5)base=mix(vec3(.08,.12,.55),vec3(.35,.55,1.),.5+.5*sin(t*.2));
+vec3 L=normalize(vec3(-.45,.75,.65));
+float df=clamp(dot(n,L)*.55+.45,0.,1.);
+float ao=clamp(.35+map(p+n*.08)/.08*.65,0.,1.);
+vec3 shade=mix(vec3(.10,.10,.38)*.55+base*.12,base*1.06,ss(.05,.95,df))*mix(.55,1.,ao);
+float sp=pow(max(dot(reflect(-L,n),-rd),0.),18.);
+float fr=pow(1.-max(dot(n,-rd),0.),3.);
+col=shade+vec3(1.)*sp*.22+bg*fr*.18;}
+col+=grain()*.25;
+gl_FragColor=vec4(clamp(col,0.,1.),1.);}
+
+void main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;scene();}
+`);
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+Frame.loop(t => s.draw(t * 1.0 + 777 + at));
+
+// The words: one story, the weather with the next four days, the song.
+const box = document.createElement('div');
+box.className = 'gw';
+box.innerHTML = '<div class="gw-story"><div class="gw-src"></div><div class="gw-title"></div></div><div class="gw-wx"></div><div class="gw-np"></div>';
+document.querySelector('.fr-overlay').append(box);
+const story = box.querySelector('.gw-story'), src = box.querySelector('.gw-src'), title = box.querySelector('.gw-title');
+let swap = null;
+const tell = h => { src.textContent = [h.source, h.ago].filter(Boolean).join(' · '); title.textContent = h.title || ''; };
+Frame.onData((data, changed) => {
+  if (changed.has('headline') && data.headline) {
+    if (!title.textContent) tell(data.headline);
+    else {
+      // The old story sinks away and the new one rises in its place.
+      story.classList.add('out');
+      clearTimeout(swap);
+      swap = setTimeout(() => { tell(data.headline); story.classList.remove('out'); }, 900);
+    }
+  }
+  if (changed.has('weather')) {
+    const w = data.weather || {}, days = Frame.daysLine({n: 4});
+    box.querySelector('.gw-wx').textContent = [w.temp != null ? Math.round(w.temp) + '° ' + (w.sky || '') : '', days].filter(Boolean).join('   ·   ');
+  }
+  if (changed.has('music')) {
+    const m = data.music;
+    box.querySelector('.gw-np').textContent = m && m.track ? '♪ ' + m.track + (m.artist ? ' · ' + m.artist : '') : '';
+  }
+});
+</script></body></html>

@@ -701,6 +701,14 @@ window.THEMES = [
   "lights": ["8fc4ea", "7c8cff", "a07cff", "e0a0d0", "ffe14d"]
  },
  {
+  "id": "99-puff-flower",
+  "name": "Puff flower",
+  "group": "Shapes",
+  "family": "shape / soft 3D",
+  "pitch": "A soft 3D flower of round, puffy petals nods on its stem, and bands of red, pink, cream, green and blue rise up the stem and spread out to the petal tips.",
+  "lights": ["ee3d5c", "ff9eb3", "f7eed1", "80c060", "4066f5"]
+ },
+ {
   "id": "99-smear",
   "name": "Smear",
   "group": "Pictures",

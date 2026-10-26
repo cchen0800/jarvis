@@ -125,6 +125,9 @@ THEMES = [
     ("07-skyspace", "Skyspace", "Skyspace", "Super", "super / sky",
      "The TV is an opening to the sky, one calm colour, and the lamps light the room a colour that sets it off, like a James Turrell sky room.",
      ("Instrument Serif", 400), "light", ["ff9a48", "ff6b8c", "ffb87a", "ff7057", "db52c7"], 1.0),
+    ("99-puff-flower", "Puff flower", "Puff flower", "Shapes", "shape / soft 3D",
+     "A soft 3D flower of round, puffy petals nods on its stem, and bands of red, pink, cream, green and blue rise up the stem and spread out to the petal tips.",
+     ("Fredoka", 500), "dark", ["ee3d5c", "ff9eb3", "f7eed1", "80c060", "4066f5"], 1.0),
 ]
 
 # The super themes keep time with their lamps: the picture is drawn at the
@@ -141,6 +144,10 @@ HOUR_CLOCK = ("// The lamps flash on this PC's clock (homectl/themebeats.py), so
 # the picture for most, the pill itself for Light pill, and the brightest
 # beam on the way in for Laser fan, whose edges are black.
 EDGE = {"55-light-pill": "centre", "59-laser-fan": "glow", "65-laser-spin": "glow", "68-glass-bloom": "centre"}
+# Where "For you" may stand, for a theme whose subject is not in the middle:
+# Puff flower's head stands right of centre at the top, so the panel waits
+# at the bottom right, beside the stem.
+FOR_YOU = {"99-puff-flower": "right,bottom"}
 # How far down the picture the strip's top run looks (Frame.edgeTop), for a
 # theme whose top edge is plain sky: Clouds, so its clouds cross the strip.
 TOP = {"69-clouds": 0.32}
@@ -179,7 +186,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>{name}</title>
 .gw-wx,.gw-np{{font-size:22px;letter-spacing:.02em;color:var(--muted)}}
 .gw-np:empty{{display:none}}
 </style></head><body>
-<script src="frame.js" data-id="{id}" data-name="{name}" data-for-you="right,mid right,top"></script>
+<script src="frame.js" data-id="{id}" data-name="{name}" data-for-you="{for_you}"></script>
 <script>
 // {pitch}
 const c = document.createElement('canvas');
@@ -272,7 +279,7 @@ def write() -> list[Path]:
         clock = HOUR_CLOCK if tid in HOUR else CLOCK.format(speed=speed, offset=37 * (k + 1))
         page = PAGE.format(id=tid, name=name, pitch=pitch, font=font, font_q=font.replace(" ", "+"),
                            weight=weight, shader=shader(sh), clock=clock,
-                           edge=EDGE.get(tid, "edge"),
+                           edge=EDGE.get(tid, "edge"), for_you=FOR_YOU.get(tid, "right,mid right,top"),
                            top=f"Frame.edgeTop = {TOP[tid]};\n" if tid in TOP else "",
                            **INK[ink])
         assert LONG_DASH not in page, tid
