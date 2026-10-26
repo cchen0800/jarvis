@@ -45,6 +45,18 @@
     ink      the dark ink, a colour taken from the picture (read writes it)
     drift    how a still picture moves: 'breathe' (in and out), 'pan'
              (side to side) or 'push' (slowly closer and back)
+    motion  the id of a <script type="x-shader/x-fragment"> in the page:
+             a shader that moves the picture's own pixels, so nothing of
+             the picture is redrawn (Chris, 2026-10-26: "it needs to have
+             the same exact amount of detail and intricacy as the photo").
+             It writes `void scene()` and reads t (seconds into the hour on
+             this machine's clock, as the lamp bulbs count it), r (its
+             canvas's size), v (0 to 1 from the bottom left) and u_pic (the
+             picture). Its data-loop says how many seconds it takes to come
+             round (a whole part of an hour); tools/picture_lamps.mjs asks
+             the same shader what each lamp bulb sees. The still picture
+             shows until its first frame, and stays without WebGL. ?at=SEC
+             starts it at that second of the hour.
 
   A layout is seven choices. As an object:
     {look, motion, time, date, weather, news, song}
@@ -220,6 +232,7 @@
     const focus = cfg.focus || [.5, .5];
     world.style.transformOrigin = focus[0] * 100 + '% ' + focus[1] * 100 + '%';
     Frame.scene.append(world, el('div', 'pic-homeshade'));
+    const moveIt = cfg.motion ? motion(cfg.motion, cfg.image, world, fx) : null;
     // How a still picture moves, there and back in 100 seconds (k goes 0 to 1 to 0).
     const drift = {
       pan: k => 'scale(1.035) translateX(' + ((k - .5) * 2.6).toFixed(4) + '%)',
@@ -543,7 +556,40 @@
     Frame.loop((t, dt) => {
       if (t > fitAt) { fitAt = t + 2; fit(); }       // a frame that had no size when it loaded gets its glass here
       if (!moving) world.style.transform = drift(.5 - .5 * Math.cos(t * 6.283 / 100));
+      if (moveIt) moveIt(t);
       draw(t, dt);
     });
   };
+
+  // The picture's own pixels, moved by the theme's shader (`motion` above).
+  // Returns what draws one frame, or null when the shader cannot run.
+  function motion(id, image, world, before) {
+    const tag = document.getElementById(id);
+    const cv = el('canvas', 'pic-motion');
+    cv.width = W; cv.height = H;
+    world.insertBefore(cv, before);
+    let s;
+    try {
+      s = Frame.gl(cv, 'float t;vec2 r;vec2 v;uniform sampler2D u_pic;\n' + tag.textContent +
+        '\nvoid main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;scene();}\n');
+    } catch (e) {
+      cv.remove();
+      console.warn('The picture stays still:', e && e.message);
+      return null;
+    }
+    // WebKit (the bedroom TV) can call a big picture loaded before it can be
+    // drawn, and a shader given it then draws black. decode() waits.
+    const img = new Image();
+    let ready = false;
+    img.src = image;
+    (img.decode ? img.decode() : new Promise((ok, no) => { img.onload = ok; img.onerror = no; }))
+      .then(() => { s.texture('u_pic', img); ready = true; }, () => cv.remove());
+    const at = Number(new URLSearchParams(location.search).get('at'));
+    const hour = () => (Date.now() % 3600000) / 1000;
+    return t => {
+      if (!ready) return;
+      s.draw(at > 0 ? (at + t) % 3600 : hour());
+      if (!cv.classList.contains('on')) cv.classList.add('on');
+    };
+  }
 })();

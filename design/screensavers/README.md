@@ -291,6 +291,45 @@ blur it like a lens as they drift over it.
 - **A new look is a recipe:** five colours (mixed in OKLab), a `scene()`,
   and a face for the clock. The lab has six more he has not picked.
 
+## His pictures, moving on their own pixels (99, 2026-10-26)
+
+Chris sent two pictures: a couple on a green hill under a sky whose tree is
+pixel-sorted into streaks, and a night sky seen through a ceiling of glass
+panes full of pink clouds. "design a few themes tonight that follow these
+photos, sync them to the lights". A first try drew them again as shaders,
+and he stopped it: "it needs to have the same exact amount of detail and
+intricacy as the photo i gave you". So **99 Smear** and **99 Sky panes** are
+his pictures, painted wide to 4K by the image model with everything kept
+(the couple too: the usual widen prompt says "No people", so these had their
+own), and the motion moves the picture's own pixels.
+
+- **`Picture({motion: 'motion'})`** names a `<script type="x-shader/x-fragment"
+  id="motion">` in the page. Its `scene()` reads the picture as `u_pic` and
+  writes where each screen pixel takes its colour from. `picture.js` draws it
+  over the still picture on the hour's clock (`Date.now() % 3600000`), the
+  clock the lamp bulbs keep, so the still shows until the first frame and
+  stays without WebGL. `?at=SEC` starts it at a second of the hour.
+- **Smear:** each row of the sky is pulled to the right and let go, in a
+  two-minute wave down the sky, so the streaks stretch toward the right
+  lamp and fall back. The hill, the couple and the town are never pulled.
+- **Sky panes:** "make the sky panes move". You drift slowly under the
+  ceiling: the ceiling and the ground are each moved as a flat plane in
+  true perspective, so near panes sweep overhead and far ones hardly move.
+  The view is 7% closer than the picture, so its sides never run out. A
+  rose, then a gold, light crosses the panes once a minute.
+- **The lamps wear the moving picture.** `data-bulbs` says where each of the
+  six bulbs looks. `node tools/picture_lamps.mjs` runs the same shader in a
+  hidden Chrome and records the colour there every half second of a round
+  (`data/picture_lamps.json`); `homectl/themebeats.py` turns each track into
+  a round a bulb can hold. Run the tool again after changing the shader,
+  the bulbs or the picture: a test compares a fingerprint of all three.
+- **Both themes are 99.** It was the last free two-digit number, and every
+  room's code reads a theme id as two digits. The ids differ, so nothing
+  breaks, but the next theme needs three-digit ids first: `server.py`,
+  `homectl/wallpapers.py`, `homectl/themelights.py`, `tvos/standby.js`,
+  `tvos/os.js`, `tools/board.py`, and on the living room PC `server.mjs`,
+  `ambient.mjs`, `public/app.js` and the lights bridge.
+
 ## Themes from a picture (73 onward)
 
 From 2026-10-05 a theme can be made from one picture Chris likes (he finds

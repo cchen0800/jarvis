@@ -21,6 +21,9 @@
 .pic-img,.pic-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .pic-video{opacity:0;transition:opacity 1.5s linear}
 .pic-video.on{opacity:1}
+/* A shader that moves the picture's own pixels (Picture's `motion`). */
+.pic-motion{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .6s linear}
+.pic-motion.on{opacity:1}
 /* Nothing is laid over the picture by the hour or the weather. It shows as
    it was painted, day and night (picture.js says why). */
 

@@ -707,5 +707,21 @@ window.THEMES = [
   "family": "super / sky",
   "pitch": "The TV is an opening to the sky, one calm colour, and the lamps light the room a colour that sets it off, like a James Turrell sky room.",
   "lights": ["ff9a48", "ff6b8c", "ffb87a", "ff7057", "db52c7"]
+ },
+ {
+  "id": "99-smear",
+  "name": "Smear",
+  "group": "Pictures",
+  "family": "picture / glitch",
+  "pitch": "A couple on a green hill under a sky whose tree is pulled into streaks. The streaks stretch toward the right lamp and let go, row by row.",
+  "lights": ["3a6ee0", "5a8ae0", "9ab8d8", "8ab040", "5a9020"]
+ },
+ {
+  "id": "99-sky-panes",
+  "name": "Sky panes",
+  "group": "Pictures",
+  "family": "picture / surreal",
+  "pitch": "A night sky seen through a ceiling of glass panes full of pink clouds. You drift slowly under it, and a rose then gold light crosses from one lamp to the other.",
+  "lights": ["1e2a80", "3a3aa0", "8a4ab0", "e070a8", "ff9ab8"]
  }
 ];

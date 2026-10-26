@@ -17,6 +17,9 @@ tv everytime something moves". He picked three from moving previews
 - Clouds (69), from his own picture, 2026-10-24: three rows of pastel clouds
   drift right, and each bulb wears the cloud passing its lamp. It glides
   from cloud to cloud and never flashes (data/clouds.json).
+- Smear and Sky panes (99), his own pictures moving on their own pixels,
+  2026-10-26: each bulb wears the moving picture beside it, a track made
+  from the theme's shader (data/picture_lamps.json). No flash.
 
 These flash on purpose, unlike the shows. His rule for a show (2026-10-11)
 is no flashing and no colour hops: "too corny". Here one bulb at a time
@@ -374,8 +377,99 @@ def sky_passes() -> list[dict]:
              "period": sky_loop(), "colour": p["sky"]} for k, p in enumerate(SKYSPACE["pairs"])]
 
 
+# -- Moving pictures
+# Chris, 2026-10-25, with his own pictures: "design a few themes tonight that
+# follow these photos, sync them to the lights". A picture theme whose shader
+# moves the picture's own pixels (Picture's `motion`, 99-smear.html and
+# 99-sky-panes.html) gives each bulb the moving picture beside it.
+# tools/picture_lamps.mjs asks the same shader what it draws there every
+# half second of a round and writes that track to data/picture_lamps.json.
+# Here each track becomes a round the bulb can hold: the fewest colours a
+# straight fade between them follows closely, as long as the bulb can play
+# them (at most MOST_STEPS steps, no fade slower than the slowest). The page
+# draws on the same hour's clock, so the bulbs keep time with it.
+PICTURES = json.loads((Path(__file__).resolve().parent.parent / "data" / "picture_lamps.json").read_text())["themes"]
+STILL_LOOP = 10.0   # the round of a bulb whose picture hardly changes: short, so its hold is a few steps
+STILL_FAR = 6       # a track that never strays this many levels from its mean is one colour
+CLOSE = 14.0        # colours stop being added once a fade misses the track by no more than this (plain RGB)
+TRIES = 24          # the worst-missed moments tried as the next colour, each round of adding
+
+
+def _track(text: str) -> list[tuple[int, int, int]]:
+    return [_rgb(text[i:i + 6]) for i in range(0, len(text), 6)]
+
+
+def _mean(track) -> tuple[int, int, int]:
+    return tuple(round(sum(c[k] for c in track) / len(track)) for k in range(3))   # type: ignore
+
+
+def _missed(track, chosen: list[int], j: int) -> float:
+    """How far a straight fade between the chosen moments either side of j
+    misses the track at j (the round goes round, so the last leads to the
+    first)."""
+    n = len(track)
+    after = next((i for i in chosen if i > j), chosen[0] + n)
+    before = next((i for i in reversed(chosen) if i < j), chosen[-1] - n)
+    a, b, f = track[before % n], track[after % n], (j - before) / (after - before)
+    return math.dist(track[j], [x + (y - x) * f for x, y in zip(a, b)])
+
+
+def _round(track, chosen: list[int], step: float, loop: float):
+    """The round made of the chosen moments, or None when a bulb cannot play
+    it: (the second it starts, its keys from 0, its program)."""
+    start = chosen[0] * step
+    keys = [(round(i * step - start, 3), track[i]) for i in chosen if i * step - start < loop - 1.0]
+    # Back to the first colour as the round ends, so the next start is not seen.
+    keys.append((loop - 0.4, keys[0][1]))
+    try:
+        return start, tuple(keys), lampprog.compile_keys(keys, loop)
+    except ValueError:
+        return None
+
+
+def picture_round(text: str, step: float, loop: float) -> tuple[float, float, tuple, lampprog.Program]:
+    """A bulb's round from its track: (the second of the hour's round it
+    starts at, the round's length, its keys from 0, its program)."""
+    track = _track(text)
+    mean = _mean(track)
+    if max(lampprog._far(lampprog.levels(mean), lampprog.levels(c)) for c in track) < STILL_FAR:
+        keys = ((0.0, mean), (STILL_LOOP - 0.4, mean))
+        return 0.0, STILL_LOOP, keys, lampprog.compile_keys(keys, STILL_LOOP)
+    n = len(track)
+    bright = max(range(n), key=lambda i: max(track[i]))
+    far = max(range(n), key=lambda i: math.dist(track[i], track[bright]))
+    chosen, best = sorted({bright, far}), None
+    best = _round(track, chosen, step, loop)
+    while len(chosen) < lampprog.MOST_STEPS:
+        misses = sorted(((_missed(track, chosen, j), j) for j in range(n) if j not in chosen), reverse=True)
+        if best and misses[0][0] <= CLOSE:
+            break
+        for _, j in misses[:TRIES]:
+            got = _round(track, sorted(chosen + [j]), step, loop)
+            if got:
+                chosen, best = sorted(chosen + [j]), got
+                break
+        else:
+            if best:
+                break
+            chosen = sorted(chosen + [misses[0][1]])     # no one moment makes it playable: take the worst and go on
+    if not best:
+        keys = ((0.0, mean), (STILL_LOOP - 0.4, mean))
+        return 0.0, STILL_LOOP, keys, lampprog.compile_keys(keys, STILL_LOOP)
+    start, keys, program = best
+    return start, loop, keys, program
+
+
+def _picture(theme_id: str) -> dict[tuple[int, int], Bulb]:
+    spec, out = PICTURES[theme_id], {}
+    for b in spec["bulbs"]:
+        start, _, keys, program = picture_round(b["track"], spec["step"], spec["loop"])
+        out[(b["side"], b["height"])] = Bulb(program, start, keys)
+    return out
+
+
 THEMES = {"64-bounce": _bounce, "65-laser-spin": _laser, "66-orbit": _orbit, "69-clouds": _clouds,
-          "07-skyspace": _skyspace}
+          "07-skyspace": _skyspace, **{tid: (lambda tid=tid: _picture(tid)) for tid in PICTURES}}
 _made: dict[str, dict] = {}
 
 

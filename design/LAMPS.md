@@ -1233,6 +1233,29 @@ an opening to the sky, and the sky seems to change more than it does.
   tools/super_theme_check.mjs` looks at the middle of the screen as each
   pair begins (proven to fail when the TV's pace is off).
 
+### Smear and Sky panes: the lamps wear his moving pictures
+
+Chris, 2026-10-25, with two of his own pictures: "design a few themes
+tonight that follow these photos, sync them to the lights". The two themes
+(99 Smear, 99 Sky panes) move the picture's own pixels with a shader on the
+hour's clock (`design/screensavers/README.md`, "His pictures, moving").
+
+- **Each bulb wears the picture beside it.** The page names where each of
+  the six bulbs looks (`data-bulbs`). `node tools/picture_lamps.mjs` asks the
+  same shader, in a hidden Chrome, what it draws there every half second of
+  the two-minute round, and makes the colour richer, as a bulb shows colour
+  and never grey. That track is `data/picture_lamps.json`.
+- **A track becomes a round a bulb can hold** (`themebeats.picture_round`):
+  the brightest moment and the one furthest from it, then the moment a
+  straight fade misses most, again and again, as long as the bulb can play
+  it (12 steps, no fade slower than its slowest). A bulb whose picture
+  hardly changes holds its one colour in a 10 s round.
+- **Sky panes:** the rose and gold light reaches the left lamp about 25 s
+  before the right one. **Smear:** the left lamp wears where the streaks
+  start, the right lamp catches their tips as they are pulled toward it,
+  and the bottom bulbs wear the grass.
+- **No flash.** Every bulb glides.
+
 ## The phone's Lights tab is one screen
 
 He called the tab "way too crowded" (2026-10-11) and picked layout A from

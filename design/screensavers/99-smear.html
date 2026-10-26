@@ -1,0 +1,59 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Smear</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="picture.css">
+<!--
+  Smear. Chris's own picture, 2026-10-25: a couple sit on a green hill above
+  a valley town, and a tree in the sky above them has been pixel-sorted into
+  long streaks of green, grey and white. Painted wide to 4K by the image
+  model with every streak, the couple and the town kept
+  (pictures/smear-source.webp is his picture as it came).
+
+  What moves is the picture's own pixels, never a drawing of them ("it needs
+  to have the same exact amount of detail and intricacy as the photo i gave
+  you"). Each row of the sky is pulled to the right and let go, in a slow
+  wave that runs down the sky and comes round every two minutes, so the
+  streaks reach across toward the right lamp and fall back. The hill, the
+  couple and the town are never pulled.
+
+  The lamps: the left lamp wears where the streaks start, the right lamp
+  catches their tips as they are pulled toward it, the bottom bulbs wear
+  the grass (tools/picture_lamps.mjs, homectl/themebeats.py).
+-->
+</head><body>
+<script src="frame.js" data-id="99-smear" data-name="Smear" data-for-you="right,mid left,mid"></script>
+<script src="picture.js"></script>
+<!-- Where each lamp bulb looks, as parts of the screen across and up from
+     the bottom left: the left lamp's three bulbs, then the right lamp's. -->
+<script type="x-shader/x-fragment" id="motion" data-loop="120"
+  data-bulbs="[[0.15,0.80],[0.15,0.60],[0.073,0.18],[0.865,0.80],[0.865,0.62],[0.927,0.07]]">
+float h1(float x){return fract(sin(x*127.1+.31)*43758.5453);}
+float ss(float a,float b,float x){float k=clamp((x-a)/(b-a),0.,1.);return k*k*(3.-2.*k);}
+void scene(){
+  vec2 q=v;float y=v.y;
+  // Rows thick and thin, as a pixel sort leaves them.
+  float big=floor(y*90.);
+  float row=h1(big*.77+3.)<.45?big+1000.:floor(y*360.);
+  // The sky above the plain is pulled; the plain's own smeared band a
+  // little; the hill, the couple and the town not at all.
+  float zone=ss(.37,.41,y),sky=ss(.47,.5,y);
+  if(zone>0.){
+    float A=mix(.25,1.,sky)*(.4+.6*h1(row*1.7));
+    float pull=.5-.5*cos(6.2831853*(t/120.-y*.9-.08*h1(row*2.9)));
+    q.x/=1.+.85*A*pull*zone;
+    q.x=max(q.x-.003*sin(6.2831853*(t/60.+h1(row*4.1)))*sky,0.);
+  }
+  gl_FragColor=vec4(texture2D(u_pic,q).rgb,1.);
+}
+</script>
+<script>
+Picture({
+  image: 'pictures/smear.jpg',
+  map: '403a3b3c3c3d3e3e3f3f3f413032332b2f3d465c686c6d6d6c6c6c6c6c6c6c6d534e4b4b4d4c4c4d4e4e4e4f4b473d3534475e686969686968696868686969697e797979787878787878787a767c554245637372727272727171727272727272898689898b8b8a8b8b8b8b8a7e91916867747977777777787777777777787878848b89888786868585858482767996ad837d8c7d7d7d7d7e7d7d7d7d7d7e7e7e868686858485848484838483839286adc19486838383838483848384848484858f8f8f8e8d8d8d8d8d8c8c8c8c8b7578b2b59995939393949393939393939394a8a7a7a6a5a5a4a4a4a3a3a3a399755998a8a39da0a7a9aaaaaaabababacabacbdbcbcbcbcbcbcbbbcbbbbbbbabab9ad9bb8b3c7c1c0bfc0bfbfbfbfbfbfbfbf9c9d9e9c9d9d9b9a9a999a9a99999b9b9a9c999a9692919190908f90908f8f8f7879787777767575747575757575776e614c3c2b181011121010111111111112655f595a575655586271714a3c3532231c18181f32373b3b3a3f3e3f40413f3b5e635b585c604b464c46414634313e28332b25201f27322e312d30252222222460606161625f5f6060606161605c4c40494c4838292a252525252525252526276262625d5e555555525356585c5c323ea66251514d43393537363231332f2a25535051544c504f49444344493d3a37386e5a57595f605d525340332a342c303f48484b49504a454a4746474745444543454c4f5154565a5c585655534f4f493f4740454347454248483e44494340444540404146444342494c4d4949514f5259642b2625262729292d2f314c2532372c251f1c38280b07080908080908080908808e898682898c8b8c8b8d8a837e5e461a39390f0c0d0d0c0c0c0d0c0c0c0d0c61443d3d3d3d3b3b3d3c3d433f618b807a6b22090a0a0a0a0a0a090b0a0a0b0a5c61615f65656464646566666c9fbbb2461317090908080809090808090808071c393a3b3b3b3b3a3c3b3b38213359636620690e0f0e0f100f0f0f0e0f10100f0d121213121414151515161818493979b772290c0c0c0c0c0c0c0d0d0d0d0b0d14161412151415161515131415369b8dd7853d211716171617151516161716171b1a1a171717171816171616175bd293705b7ba77a5958555351514f4e4f4d4b0e0f0e10101111121212121213121a697931623e1c1c1c1b1a191a1a1a1818194f53575d5b5d61636464636061615a585361737d99afb5b5b9bebfb9b5bcbdbc2025201f1e1c1b1b1b1a1b1f1f20463d68b9cfa761100d12101010171616191b393e4a46516270669bc4c16d657c8f69594334444f54403b37424043413f392e4b5c4c44484c6255645f8961593b50597a605242464a45505e4e4c504d49484e151510101211111415191b16111f54676b4738425134363036363737383636361f212b2121352d2b404958565159aee9ff83344d6654462f373a354944523a4428272328252c1d344942484063606c79ec33282c19191e463a4c748a65807e842d2325363234412c2d262525281a2433312321312e30211d252b30343141495428332b322c3e342f313e2c262a29342a1d1c2b1e283029262a374037393d2d1e',
+  ink: '#173a40',
+  soft: 'pictures/smear-soft.jpg',
+  focus: [.5, .8],
+  layout: 'auto',
+  motion: 'motion',
+});
+</script></body></html>

@@ -1,0 +1,80 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Sky panes</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="picture.css">
+<!--
+  Sky panes. Chris's own picture, 2026-10-25: a night-blue sky seen through
+  a ceiling of glass panes, each holding a piece of a sky of white and pink
+  clouds, over a plain of green and pale sand. Painted wide to 4K by the
+  image model with every pane and cloud kept (pictures/sky-panes-source.webp
+  is his picture as it came).
+
+  What moves is the picture's own pixels ("it needs to have the same exact
+  amount of detail and intricacy as the photo i gave you"), then "make the
+  sky panes move": you drift slowly under the glass ceiling. The ceiling and
+  the ground are each moved as a flat plane in true perspective, so the
+  near panes sweep overhead, the far ones by the horizon hardly move, and
+  the ground slides beneath. The view is a little closer than the picture
+  (ZOOM), so its sides never run out. Once a minute a soft light crosses the
+  panes from the left lamp to the right one, rose and then gold; the clouds
+  it passes blush, and light and shade drift over them. It comes round
+  every two minutes.
+
+  The lamps wear the panes beside them, and the light reaches the left lamp
+  first and lands on the right one (tools/picture_lamps.mjs,
+  homectl/themebeats.py).
+-->
+</head><body>
+<script src="frame.js" data-id="99-sky-panes" data-name="Sky panes" data-for-you="right,top left,top"></script>
+<script src="picture.js"></script>
+<!-- Where each lamp bulb looks, as parts of the screen across and up from
+     the bottom left: the left lamp's three bulbs, then the right lamp's. -->
+<script type="x-shader/x-fragment" id="motion" data-loop="120"
+  data-bulbs="[[0.073,0.85],[0.073,0.55],[0.073,0.30],[0.927,0.85],[0.927,0.55],[0.927,0.30]]">
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float ss(float a,float b,float x){float k=clamp((x-a)/(b-a),0.,1.);return k*k*(3.-2.*k);}
+float hp(vec2 i,vec2 N){return h(mod(i,N));}
+float pn2(vec2 x,vec2 N){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
+  return mix(mix(hp(i,N),hp(i+vec2(1.,0.),N),f.x),mix(hp(i+vec2(0.,1.),N),hp(i+1.,N),f.x),f.y);}
+float pfbm(vec2 x,vec2 N){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*pn2(x,N);x*=2.;N*=2.;a*=.5;}return s;}
+// The horizon, up from the bottom; how much closer the view is than the
+// picture; how many times nearer the ground is than the ceiling.
+const float HZ=.164,ZOOM=1.07,GROUND=2.5;
+// Where a screen point was in the picture once the camera has moved d
+// forward and e sideways, in the ceiling's own heights.
+vec2 drift(float AS,float d,float e){
+  vec2 z=vec2((v.x-.5)*AS,v.y-HZ)/ZOOM;
+  if(abs(z.y)<1e-4)return vec2(z.x/AS+.5,z.y+HZ);
+  float k=z.y>0.?1.:-GROUND;
+  float Y=1./(1./z.y+d*k),X=Y*(z.x/z.y+e*k);
+  return vec2(X/AS+.5,Y+HZ);
+}
+void scene(){
+  float AS=r.x/r.y;vec2 p=vec2(v.x*AS,v.y);
+  float ph=6.2831853*t/120.;
+  vec3 c=texture2D(u_pic,drift(AS,.13*(.5-.5*cos(ph)),.07*sin(ph))).rgb;
+  float lum=dot(c,vec3(.299,.587,.114));
+  float cl=ss(.2,.55,lum)*ss(.24,.3,v.y);
+  // The light: rose one minute, gold the next, from beyond the left lamp
+  // to beyond the right one.
+  float k=fract(t/60.),turn=mod(floor(t/60.),2.);
+  float band=exp(-pow((p.x-(-.9+(AS+1.8)*k))/.6,2.));
+  vec3 tint=turn<.5?vec3(1.,.66,.76):vec3(1.,.82,.58);
+  float sh=pfbm(vec2(v.x*10.-t*10./120.,v.y*6.),vec2(10.,6.));
+  c*=1.+.22*(sh-.5)*cl;
+  c=mix(c,min(c*tint*1.3,1.),cl*band*.75);
+  c+=tint*vec3(.15,.08,.12)*band*(1.-cl)*ss(.24,.6,v.y);
+  gl_FragColor=vec4(c,1.);
+}
+</script>
+<script>
+Picture({
+  image: 'pictures/sky-panes.jpg',
+  map: '4a6a6a5ead7835339c8f5d757e4813100c13280a0706050505050a636f60412f695248454f5f38357ea67b517c521411144974270c0606060607135a7d47170bafca7447443f3b3745a27897a84c15133e63632908070718070a488349100c236175935a46483f3a365160679761171430446b200b07120f0708342e1817687052528c8655507a8467342f2a2c321a15144a856f3e09090809090a0c1d70632e74545272695053a69a483d733c251d196165636d130b180c183714186c642414716657514e4b47667a583d838a65491b9487613526191f4153511210201f1416747f6e65514d4d474358698c9b8977217f69562b421b366c2e132f3c1c1618467d71727f6650507f67464c436585633f895864452b221c171340401a191a1f347c77817d6854505a5e48455f6369647661496956385a2847361a1a1c1e332233999282676f6754504d48454c726b4d653d4e2b3d664b20291e1e202e493a3b378c797b7f777a5e55514d484445614b6c4d5f54462e28212223242531556455636f727178766b676158534e4a45474d4d44393b28272828292a364350514b523e71716f6e6c6a6764605c57524d48423d383732303030303134373c3734343536787878777674726f6c6865615c57514c484543424141414241424242434343435150504f4e4f504f51525153535254575958606c757b7e7c777171727577787b2c2a2a2a2a2a2a2b2b2c2d2f2f313234383d4249525d6d7b81878d908d92949528272728282828282928292d2f3842595e6863586b6a6e6b69777a747f82828506d5b9cba6ff051eff4c77ffb6c204070350c02903000302020241b45c8d97e5b25806048fbd0606ffaa7bb2fbbd04043fe3756a27020102020746a54165660a934cb10606070605b276bdd0abdd0404cd7a61890e020959022ae67c72260a6170cb7a5c0550130706c9f0f279c40604b5ddd6802d05545c0204c77e6585d09b0303ee6c5578cbffde070706639a070437c19460ba0410030203040390a176747c1406b3645b589f8a8890ffb941080effe1e98d4d0c762365c64f5f8b6d840393613505060607a073b04ea48fc9ad159b6967c1876c9cc1b2b8400593780304959a93900606271d0595ccc1a5a19e3aab564b73af64d3758f28b2bf560515cf657e6c82750528ae8d4c72509c825fb1605fb5a2767a634105aea63d06053b895e50898b72110675652631b1b7b66a8c80706b85b59863b59d2505061a802f85654a7f3e72650708070708688d7b9b79899f6a93757b4e7223080663bb968482544f5a735b783b070807080c4d9a747689656f89563a07080809086e919a7e74202d3547482d3a380d0b0a090c3f5663504a5c0a0a0a09091254686360617b5808090909090a0b0d0d0e0e0f0e0e10101824100c0b0c0b0b1e2b3a290d0c0b0b08090b0d0b0c0d0e0f11121415171a1c1d1f1f1f1f1f1f1c1c1b1918171817165051535659585a5e6165696b6765656163645b5b605b5760686a6a6367616771120b09090b090c0c090609090b080a0c0e182a3e3c4d5846372d1f1427211a1c0c0c0b0b0a0c0d0b0f0b0b1d1e3b425136366376494a415256272e44342f2a23',
+  ink: '#1a233d',
+  soft: 'pictures/sky-panes-soft.jpg',
+  focus: [.5, .84],
+  layout: 'auto',
+  motion: 'motion',
+});
+</script></body></html>
