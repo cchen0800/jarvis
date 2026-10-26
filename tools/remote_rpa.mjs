@@ -1163,6 +1163,12 @@ async function phoneReal(browser, url) {
   await until(s => s.len === '10:00', 4000);
   s = await state();
   ok(/The test film/.test(s.title) && s.len === '10:00', 'with its title and its length', `"${s.title}", ${s.len}`);
+  // Back names the page behind, from the TV app's own read of it
+  // (BrowserPanel.pageBehind): the menu the film was picked on. A TV app
+  // without that read leaves a plain "Back". For a moment after the click
+  // the key still says what it said on the menu ("Back to TV home").
+  t = await until(s => s.back === 'Back to Test menu', 6000);
+  ok(t >= 0, 'Back names the page behind, from the TV app\'s own read', `${(await state()).back}, ${t} ms`);
   ok(s.cc === 'false', 'a Captions button, because this film has captions', `captions ${s.cc}`);
   await shot('2-film');
 

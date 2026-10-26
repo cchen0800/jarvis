@@ -67,6 +67,11 @@ class BackSaysWhereItGoes(unittest.TestCase):
         self.assertIn("b && b.to && appOpen()", body)
         self.assertIn("to = 'Back to'; name = String(b.to);", body)
 
+    def test_after_a_press_that_can_change_the_page_the_phone_looks_again_soon(self) -> None:
+        # Back's words lagged a page change by 3.5 s on the real chain: the
+        # phone waited for its next three-second read.
+        self.assertIn("(a.key === 'enter' || a.key === 'back')))) pollSoon(700, 1600);", JS)
+
     def test_with_the_comments_open_back_closes_them(self) -> None:
         self.assertIn("if (commentsOn()) { to = 'Close'; name = 'Comments'; }", JS)
         self.assertIn("if (key === 'back' && commentsOn()) { commentsToggle(); return; }", JS)

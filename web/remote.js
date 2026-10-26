@@ -1071,9 +1071,10 @@
       title = s.err ? (room.key === 'living' ? 'P3 not answering' : 'Not connected') : 'Connecting…';
       sub = room.key === 'living' ? '' : s.err;
     } else if (s.pending) {
-      ic = 'power'; title = s.pending.on ? 'Waking the TV…' : 'Turning the TV off…';
+      title = s.pending.on ? 'Waking the TV…' : 'Turning the TV off…';
     } else if (face === 'off') {
-      ic = 'power';
+      // The badge keeps the TV: the power key is beside it on the same row,
+      // and two power marks side by side read as two power keys.
       title = !x.connected ? (room.key === 'living' ? 'P3 not answering' : 'Not connected') : 'TV is off';
       sub = !x.connected ? (x.why || '') : tv && tv.reachable === false && tv.on !== false ? 'The TV is not answering' : '';
     } else if (face === 'ultra') {
@@ -1177,6 +1178,10 @@
       if (out.woke) { say('The TV woke up'); pollSoon(150); }
       // A TV that stayed on another input says so, every time.
       else if (out.tv_held || (actions.some(a => loud.has(a)) && out.message && !PLAIN.has(out.message))) say(out.message);
+      // A tap, OK or Back can open another page, and Back's words belong to
+      // the page they were read on: look again soon, not at the next
+      // three-second read (the real chain, 2026-10-26: 3.5 s of old words).
+      if (actions.some(a => a.type === 'click' || (a.type === 'key' && (a.key === 'enter' || a.key === 'back')))) pollSoon(700, 1600);
     } catch (e) {
       if (round === typedRound) tvTyped = tvHad;
       forget(); say(e.message, true);
