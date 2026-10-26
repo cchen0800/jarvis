@@ -269,6 +269,8 @@ def main() -> int:
     tvos.BY_ID["hbo"]["url"] = f"http://localhost:{args.port + 1}/tiles.html"
     server._tvos().recent = tvos.Recent(tmp / "recent.json")
     stage.show("idle")
+    # As server.main() does: every close saves the page and its second.
+    stage.on_close = server._before_close
 
     log = open(tmp / "stage.log", "w")
     app = subprocess.Popen([str(binary)], stdout=log, stderr=subprocess.STDOUT, env=dict(
@@ -498,6 +500,43 @@ def main() -> int:
         press({"type": "key", "key": "back"})
         ok(until(lambda: video() is None and call("/tvos/api/status").get("title") == "Test menu", 8) is not None,
            "Back leaves the film: no playback buttons on the menu")
+        press({"type": "home"})
+
+        # --- Home and back comes back where it was, at the same second
+        # (Chris, 2026-10-25: "I went home, I went back, it just reloads the
+        # YouTube page"). The close saves the page and its second, the TV app
+        # keeps the page behind Home, and the app's tile brings it back.
+        until(lambda: call("/tvos/api/status").get("app") is None, 6)
+        press({"type": "launch", "service": "youtube"})
+        until(lambda: (call("/tvos/api/status").get("title") or "") == "Test menu")
+        press({"type": "click"})
+        until(video)
+        press({"type": "media", "verb": "seek", "to": 200})
+        until(lambda: ((video() or {}).get("at") or 0) >= 200, 5)
+        press({"type": "home"})
+        ok(until(lambda: call("/tvos/api/status").get("app") is None, 6) is not None, "Home closes the film")
+        place = (call("/tvos/api/status").get("resume") or {}).get("youtube") or {}
+        ok(200 <= (place.get("pos") or 0) <= 206 and place.get("title") == "The test film · Jarvis",
+           "the place is the film and its second", place)
+        time.sleep(1.0)                     # the TV app parks its page a moment after it closes
+        t0 = time.time()
+        got = press({"type": "launch", "service": "youtube"})
+        row = until(lambda: ((video() or {}).get("at") or 0) >= 200 and video(), 10) or (video() or {})
+        ok(got.get("ok") is not False and 200 <= (row.get("at") or 0) <= 212,
+           "the app's tile brings the film back at that second",
+           f"{row.get('title')} at {row.get('at')} s, {time.time() - t0:.1f} s after the tap")
+        fake_seen = video() or {}
+        got = press({"type": "launch", "service": "youtube"})
+        ok(got.get("same") is True and (video() or {}).get("at", 0) >= fake_seen.get("at", 0),
+           "a tap on the app already on screen reloads nothing", got)
+        # Night's black frame keeps the film too: the next press brings it back.
+        call("/tv/show", {"kind": "black", "why": "look"})
+        ok(until(lambda: stage.state().get("kind") == "black", 4) is not None, "Night puts its black frame up")
+        time.sleep(1.0)
+        got = press({"type": "key", "key": "down"})
+        row = until(lambda: ((video() or {}).get("at") or 0) >= 200 and video(), 10) or (video() or {})
+        ok((got.get("message") or "").startswith("Back to") and (row.get("at") or 0) >= 200,
+           "a press after Night brings the film back where it was", f"{got.get('message')}, at {row.get('at')} s")
         press({"type": "home"})
 
         # --- Back on the page an app opened on (2026-10-04: "stuck at

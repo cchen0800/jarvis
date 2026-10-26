@@ -231,6 +231,8 @@ export class Browser {
     if (!pages.some(p=>p.id===this.homeId)) throw new Error('Start the Jarvis browser first.');
     let page = pages.find(p=>p.id===this.mediaId);
     if (!page) {page=await this.http('/json/new?'+encodeURIComponent(url),'PUT');this.mediaId=page.id;}
+    // Another app goes into the parked tab's place, so the parked app is gone.
+    this.parked=null;
     const session = await this.session(page);
     const result = await session.send('Page.navigate',{url});
     if (result.errorText) throw new Error(result.errorText);
@@ -286,19 +288,55 @@ export class Browser {
     if(!read.result.value)throw Object.assign(new Error('That screensaver is not on the living room TV.'),{status:409});
     return {message:'Screensaver saved.'};
   }
-  async homePage() {
+  // `park` keeps the app's tab behind the home page, paused, so the same
+  // app comes back as it was (unpark): the video at its second, no page
+  // load, no ad (2026-10-25). Only the Home press parks. Every other way
+  // home (the screensaver, a theme step) closes the app as before.
+  async homePage({park=false}={}) {
     if (this.ultraFeeds) await this.ultraClose();
     const pages = await this.pages();
     const home=pages.find(p=>p.id===this.homeId);
     if (!home) throw new Error('Start the Jarvis browser first.');
+    const media=park ? pages.find(p=>p.id===this.mediaId && p.id!==home.id) : null;
+    this.parked=null;
+    if(media) {
+      // Paused first, and only a video that was playing plays again later.
+      let playing=false;
+      try {
+        const session=await this.session(media),script=mediaScript();
+        const read=await session.send('Runtime.evaluate',{expression:mediaCall(script,'status',{}),returnByValue:true});
+        const now=read.result?.value;
+        playing=Boolean(now?.ok && now.found && !now.paused);
+        if(playing) await session.send('Runtime.evaluate',{expression:mediaCall(script,'pause',{}),returnByValue:true,userGesture:true});
+      } catch {}
+      this.parked={id:media.id,url:media.url,playing,at:Date.now()};
+    }
     // This profile belongs to the living-room screen. Home stops its media,
     // including a player opened in a new tab, while preserving login cookies.
     // A window that closed a moment ago may still be listed.
-    for (const page of pages.filter(p=>p.id!==home.id)) await this.closePage(page.id);
+    for (const page of pages.filter(p=>p.id!==home.id && p.id!==media?.id)) await this.closePage(page.id);
     const homeSession=await this.session(home);
-    await homeSession.send('Page.bringToFront');this.activeId=home.id;this.mediaId=null;this.lastFocus=0;this.ultraFeeds=null;
+    // A parked tab stays the media tab, so the next app replaces it.
+    await homeSession.send('Page.bringToFront');this.activeId=home.id;this.mediaId=media?.id || null;this.lastFocus=0;this.ultraFeeds=null;
     await this.fill(homeSession,home.id);
     return {message:'Home'};
+  }
+  // The address of the app parked behind Home, or null.
+  parkedUrl() {return this.parked?.url || null;}
+  // The parked app back in front, as it was. Null when its tab is gone.
+  async unpark() {
+    const parked=this.parked;this.parked=null;
+    if(!parked) return null;
+    const page=(await this.pages()).find(p=>p.id===parked.id);
+    if(!page) return null;
+    const session=await this.session(page);
+    await session.send('Page.bringToFront');this.activeId=page.id;this.mediaId=page.id;this.lastFocus=0;
+    await this.fill(session,page.id);
+    if(parked.playing) {
+      try {await session.send('Runtime.evaluate',{expression:mediaCall(mediaScript(),'play',{}),returnByValue:true,userGesture:true});} catch {}
+    }
+    this.cursor={x:400,y:300};
+    return {message:'Back',url:page.url};
   }
   async status() {
     try {

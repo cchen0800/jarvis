@@ -135,33 +135,93 @@ export class IslandDoor {
     Promise.resolve().then(()=>this.send(msg)).catch(()=>{});
   }
 }
+// What makes a page a place to come back to, the same rules as the
+// bedroom's (homectl/tvos.py, Recent). Since 2026-10-25 a place is a video
+// or an episode with its second. A menu or a search is not where he was
+// watching: Continue reopened a "fox" search from 11 Oct four times.
+export const PLACE_MAX_AGE_S=12*3600;   // older than this, Continue opens the front page
+export const TILE_RESUME_S=30*60;       // an app's own tile resumes a place this fresh
+const PLACE_EDGE_S=10;                  // the first and last seconds are not worth a jump
+const PLACE_READ_MS=1500;               // the most a close waits for the video's second
+const SEEK_WAIT_MS=45000;               // how long a resumed video may take to play again
+const sleep=ms=>new Promise(done=>setTimeout(done,ms));
+const RESUMES_ITSELF=new Set(['netflix','prime']);
+const ANY_PAGE=new Set(['music','food']);
+const SEARCH_PATH=/\/(?:search|results)(?:[/?]|$)/i;
+const VIDEO_PATH=/\/(?:watch|shorts|video|videos|episode|episodes|play|player|live)(?:[/?]|$)|\/@[^/]+\/video\/|^https?:\/\/youtu\.be\//i;
+export const isSearch=url=> {try {const u=new URL(url);return SEARCH_PATH.test(u.pathname) || u.searchParams.has('search_query');} catch {return false;}};
+export const isVideoPage=url=>VIDEO_PATH.test(String(url || ''));
+export function withSecond(url,pos) {
+  const u=new URL(url);u.searchParams.delete('t');u.searchParams.delete('start');u.searchParams.set('t',`${Math.floor(pos)}s`);u.hash='';return u.toString();
+}
+export const cleanTitle=t=>String(t || '').trim().replace(/^\(\d+\)\s*/,'').replace(/\s*[-|·]\s*(?:YouTube|Netflix|Max|HBO Max|Prime Video|Hulu|Disney\+)\s*$/i,'').trim();
+// The second worth coming back to, or null: not in the first ten seconds,
+// and not in the last ten, where the video has ended.
+export function second(at,length) {
+  at=Number(at);length=Number(length) || 0;
+  if(!Number.isFinite(at) || at<PLACE_EDGE_S || (length && length-at<=PLACE_EDGE_S)) return null;
+  return Math.floor(at);
+}
 // Remembers the last few apps opened, newest first, with the page each one
 // was left on, for the Continue row. Resume opens that page, not the app's
 // front door. The page is the browser's own record (place), never a URL a
 // remote sent, and it is only kept when it belongs to that app's own site.
+// Since 2026-10-25 it keeps the second too (pos), so a video comes back where
+// it was, not at 0:00.
 export class Recent {
-  constructor(file) {
-    this.file=file;this.rows=[];
+  constructor(file,clock=()=>Date.now()/1000) {
+    this.file=file;this.clock=clock;this.rows=[];
     try {
       if(file && existsSync(file)) for(const row of JSON.parse(readFileSync(file,'utf8'))) {
         // Before 2026-10-01 the file was a bare list of ids.
         if(typeof row==='string' && catalog.some(s=>s.id===row)) this.rows.push({id:row});
-        else if(row && typeof row==='object' && catalog.some(s=>s.id===row.id)) this.rows.push({id:row.id,...(row.url?{url:row.url,title:row.title || '',at:row.at}:{})});
+        else if(row && typeof row==='object' && catalog.some(s=>s.id===row.id)) this.rows.push({id:row.id,...(row.url?{url:row.url,title:row.title || '',at:row.at,...(row.pos?{pos:row.pos}:{}),video:!!row.video}:{})});
       }
     } catch {}
     this.rows=this.rows.slice(0,6);
   }
   get ids() {return this.rows.map(r=>r.id);}
   add(id) {const row=this.rows.find(r=>r.id===id) || {id};this.rows=[row,...this.rows.filter(other=>other.id!==id)].slice(0,6);this.save();}
-  place(id,url,title='') {
+  // Where an app was when he left it. `video` is the page's own read
+  // (tvos/media.js): true when a video was on, false when the page had
+  // none, null when it did not answer. Kept: a video or episode page, any
+  // page a video played on, any page of a music or food app but its front.
+  // Leaving a search, a front page or a menu clears the older place.
+  place(id,url,title='',{at=null,length=null,video=null}={}) {
     const service=catalog.find(s=>s.id===id);
-    if(!service || appFor(url)!==id || url.replace(/\/$/,'')===service.url.replace(/\/$/,'')) return;
+    if(!service || appFor(url)!==id) return;
+    const front=url.replace(/\/$/,'')===service.url.replace(/\/$/,'');
+    const keep=!isSearch(url) && (video===true || (!front && (isVideoPage(url) || ANY_PAGE.has(service.group))));
     let row=this.rows.find(r=>r.id===id);
+    if(!keep) {
+      if(row?.url) {for(const k of ['url','title','at','pos','video']) delete row[k];this.save();}
+      return;
+    }
     if(!row) {row={id};this.rows=[row,...this.rows].slice(0,6);}
-    Object.assign(row,{url:String(url).slice(0,2000),title:String(title || '').slice(0,120),at:Date.now()/1000});this.save();
+    Object.assign(row,{url:String(url).slice(0,2000),title:cleanTitle(title).slice(0,120),at:this.clock(),video:video===true || (!front && isVideoPage(url))});
+    const pos=video===false ? null : second(at,length);
+    if(pos===null) delete row.pos;else row.pos=pos;
+    this.save();
   }
-  urlFor(id) {return this.rows.find(r=>r.id===id)?.url || null;}
-  resume() {return Object.fromEntries(this.rows.filter(r=>r.url).map(r=>[r.id,{title:r.title || '',at:r.at}]));}
+  fresh(id,maxAge=PLACE_MAX_AGE_S) {
+    const row=this.rows.find(r=>r.id===id);
+    return row?.url && this.clock()-Number(row.at || 0)<=maxAge ? row : null;
+  }
+  // The address that brings the app back where he left it, or null when no
+  // place is under `maxAge` seconds old. YouTube opens at its second.
+  urlFor(id,maxAge=PLACE_MAX_AGE_S) {
+    const row=this.fresh(id,maxAge);
+    if(!row) return null;
+    return row.pos && id==='youtube' && isVideoPage(row.url) ? withSecond(row.url,row.pos) : row.url;
+  }
+  // [second, title] to jump to once the video plays again, for an app whose
+  // address cannot carry a second. Null for YouTube and the apps that
+  // resume by themselves.
+  seekFor(id) {
+    const row=this.fresh(id);
+    return row?.pos && !(id==='youtube' && isVideoPage(row.url)) && !RESUMES_ITSELF.has(id) ? [row.pos,row.title || ''] : null;
+  }
+  resume() {return Object.fromEntries(this.rows.filter(r=>this.fresh(r.id)).map(r=>[r.id,{title:r.title || '',at:r.at,video:!!r.video,...(r.pos?{pos:r.pos}:{})}]));}
   save() {if(this.file) try {mkdirSync(dirname(this.file),{recursive:true});writeFileSync(this.file,JSON.stringify(this.rows));} catch {}}
 }
 // The arrow keys, and the tags a page's own highlight can sit on. HBO Max
@@ -367,7 +427,8 @@ export function validateAction(action) {
       return {type:'launch',service:service.id,query:action.query.trim()};
     }
     // Resume is a flag, never a URL: the page comes from the browser's own record.
-    return {type:'launch',service:service.id,...(action.resume===true ? {resume:true}: {})};
+    // Fresh is a long press on a tile: the app's front page, never the place.
+    return {type:'launch',service:service.id,...(action.resume===true ? {resume:true} : action.fresh===true ? {fresh:true} : {})};
   }
   throw new Error('Unsupported control.');
 }
@@ -442,15 +503,18 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
   async function run(action) {
     if(action.type==='island') return islandPress([action]);
     if(action.type==='ambient_settings')return action.saver?browser.keepSaver(action.saver,action.wallpaper):browser.ambientSettings(action.idleMinutes);
-    if(action.type==='standby') {ambient.stale?.();return browser.standby(action.scene,action.wallpaper);}
+    // The screensaver, the theme arrows and Light sync close the app too, so
+    // each saves its place first (they saved nothing before 2026-10-25).
+    if(action.type==='standby') {ambient.stale?.();await leaving('screensaver');return browser.standby(action.scene,action.wallpaper);}
     // Light sync (lightsync.mjs): the page opens like an app, so Home ends it.
     if(action.type==='lightsync') {
       if(!lightsync) throw new Error('Light sync is not set up on this P3.');
       await lightsync.ensure();
+      await leaving('light sync');
       return {...await browser.navigate(lightsync.url(action.mode)),message:'Light sync on the TV'};
     }
     // A theme step goes to the screensaver itself; waking would end it.
-    if(action.type==='theme') return browser.themeStep(action.step);
+    if(action.type==='theme') {await leaving('theme');return browser.themeStep(action.step);}
     // The volume is Windows' own: it needs no page and wakes nothing.
     if(action.type==='volume') {
       const got=await browser.volumeSet?.(action.level);
@@ -493,7 +557,10 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       const got=await browser.fullscreenKey();
       return got ? {message:got.say || 'Full screen',media:mediaRow(got)} : {message:'No video on this page'};
     }
-    if(action.type==='home') {await leaving();return browser.homePage();}
+    // Home parks the app behind the home page, paused, so the same app
+    // comes back as it was (browser.mjs park). One Home and Resume on
+    // 22 Oct cost a 2:56 ad, about 15 Skip presses and the song.
+    if(action.type==='home') {await leaving('remote');return browser.homePage({park:true});}
     // A game, or the list of games with no id. It opens like an app, so
     // Home ends it.
     if(action.type==='game') {
@@ -543,10 +610,29 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       return {...result,message:'Opened '+linkName(action.url)};
     }
     if(action.type==='launch') {
-      await leaving();
       const service=catalog.find(item=>item.id===action.service);
-      const url=action.query ? searchUrl(service,action.query) : (action.resume && recent.urlFor(service.id)) || service.url;
-      const result=await browser.navigate(url);recent.add(service.id);return {...result,message:'Opened '+service.name+' website'};
+      const plain=!action.query && !action.fresh;
+      // The app on screen, tapped again: nothing is sent. Resume on 22 Oct
+      // reloaded the song that was playing, and put an ad in front of it.
+      if(plain) {
+        let now=null;try {now=await browser.status();} catch {}
+        if(now?.connected && now.url && now.url!==browser.home && appFor(now.url)===service.id)
+          return {message:service.name+' is on',same:true};
+      }
+      await leaving('remote');
+      // The app Home parked comes back as it was, at its second, with no
+      // page load and no ad. A long press (fresh) or a search loads anew.
+      if(plain && browser.unpark && appFor(browser.parkedUrl?.() || '')===service.id) {
+        const back=await browser.unpark().catch(()=>null);
+        if(back) {recent.add(service.id);return {...back,message:'Back to '+service.name};}
+      }
+      // A tile resumes a place under 30 minutes old; Continue, one under 12 hours.
+      const place=plain ? recent.urlFor(service.id,action.resume ? PLACE_MAX_AGE_S : TILE_RESUME_S) : null;
+      const url=action.query ? searchUrl(service,action.query) : place || service.url;
+      const result=await browser.navigate(url);recent.add(service.id);
+      const seek=place && recent.seekFor(service.id);
+      if(seek) seekWhenBack(...seek);
+      return {...result,message:'Opened '+service.name+' website'};
     }
     // A click or OK can take the page's highlight away, so the next arrow may wake it again.
     if(action.type==='click' || (action.type==='key' && action.key==='enter')) woke=null;
@@ -607,14 +693,39 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     let now;try {now=await browser.selected();} catch {return false;}
     return Boolean(catalog.find(s=>s.id===appFor(now.url))?.feed) && !ITEM_TAGS.has(now.tag);
   }
-  // About to close or replace the app: remember the page it was on, so
-  // Continue can bring it back. Read from the browser, never from the phone.
-  async function leaving() {
+  // About to close or replace the app: remember the page and the second it
+  // was on, so Continue can bring it back there. Read from the browser,
+  // never from the phone: Chrome's own address follows autoplay, and one
+  // read of the video (tvos/media.js) gives the second. `why` names who
+  // closed it, in a log line when nothing could be saved.
+  async function leaving(why='remote') {
     try {
       const state=await browser.status();
-      const id=state.connected && state.url && state.url!==browser.home?appFor(state.url):null;
-      if(id) recent.place(id,state.url,state.title || '');
-    } catch {}
+      if(!state.connected || !state.url || state.url===browser.home) return;
+      const id=appFor(state.url);
+      if(!id) return;
+      const read=await Promise.race([browser.media?.('status',{all:true}).catch(()=>null),sleep(PLACE_READ_MS).then(()=>null)]);
+      const video=read ? read.found!==false : null;
+      recent.place(id,state.url,(read?.found!==false && read?.title) || state.title || '',{at:read?.at,length:read?.length,video});
+      if(!recent.fresh(id)) console.log(`leaving (${why}): ${id} kept no place, it was not a video page`);
+    } catch(e) {console.log(`leaving (${why}): nothing saved: ${e.message}`);}
+  }
+  // Jump to `pos` once the resumed video plays again, for an app whose
+  // address cannot carry a second. It waits for the same title, so an ad in
+  // front of the film does not take the jump. The press has answered already.
+  function seekWhenBack(pos,title) {
+    const end=Date.now()+SEEK_WAIT_MS;
+    const look=async()=> {
+      while(Date.now()<end) {
+        await sleep(1000);
+        let got=null;try {got=await browser.media('status',{});} catch {continue;}
+        if(!got?.found) continue;
+        const same=!title || cleanTitle(got.title)===title;
+        if(same && Number(got.at || 0)<pos-PLACE_EDGE_S) {await browser.media('seek',{to:pos}).catch(()=>{});return;}
+        if(same) return;
+      }
+    };
+    look().catch(()=>{});
   }
   // Lighting is independent of the TV browser; a slow bulb cannot stall the touchpad.
   let lightTail=Promise.resolve(),lightQueued=0;

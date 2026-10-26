@@ -256,7 +256,7 @@ class WhatEachPressDoesTests(unittest.TestCase):
     def test_a_held_tv_is_said_not_hidden(self) -> None:
         fake = FakeHands()
         fake.answer = {"ok": True, "tv_held": True, "tv": "the TV is locked"}
-        out = remote(fake).run_all([{"type": "launch", "service": "hulu"}])
+        out = remote(fake).run_all([{"type": "launch", "service": "netflix"}])
         self.assertTrue(out["tv_held"])
         self.assertIn("the TV is locked", out["message"])
 
@@ -292,7 +292,8 @@ class TheRoomsRulesTests(unittest.TestCase):
                 patch.dict(server._PANEL_TEXT, {"url": "https://www.hulu.com/", "title": "Hulu"}):
             self.assertEqual(server._tvos_panel()["title"], "")
         with patch.object(server.stage, "state", return_value={"kind": "panel", "payload": {"src": "https://www.disneyplus.com/"}}), \
-                patch.dict(server._PANEL_TEXT, {"url": "https://www.disneyplus.com/browse", "title": "Disney+"}):
+                patch.dict(server._PANEL_TEXT, {"url": "https://www.disneyplus.com/browse", "title": "Disney+"}), \
+                patch.dict(server._LAST_VIDEO, {"t": 0.0, "row": None}):
             got = server._tvos_panel()
             self.assertEqual((got["url"], got["title"]), ("https://www.disneyplus.com/browse", "Disney+"))
 
@@ -436,12 +437,22 @@ class ResumeSearchAndTheTelevisionTests(unittest.TestCase):
         self.assertEqual(st["resume"]["netflix"]["title"], "Severance")
         r.run_all([{"type": "launch", "service": "netflix", "resume": True}])
         self.assertEqual(fake.calls[-1], ("show_page", "https://www.netflix.com/watch/81234?trackId=1"))
-        r.run_all([{"type": "launch", "service": "netflix"}])        # a plain open is the front door
+        # Netflix is on: its tile again sends nothing, so nothing reloads.
+        fake.calls.clear()
+        out = r.run_all([{"type": "launch", "service": "netflix"}])
+        self.assertEqual(fake.calls, [])
+        self.assertTrue(out["same"])
+        # Home, then the tile: a place under 30 minutes old comes back.
+        r.run_all([{"type": "home"}])
+        r.run_all([{"type": "launch", "service": "netflix"}])
+        self.assertEqual(fake.calls[-1], ("show_page", "https://www.netflix.com/watch/81234?trackId=1"))
+        # A long press (fresh) is the front door.
+        r.run_all([{"type": "home"}])
+        r.run_all([{"type": "launch", "service": "netflix", "fresh": True}])
         self.assertEqual(fake.calls[-1], ("show_page", "https://www.netflix.com/"))
-        # Nothing but the app's own site is ever kept, and never the front door.
+        # Nothing but the app's own site is ever kept.
         rec = r.recent
         rec.place("netflix", "https://evil.example/watch", "x")
-        rec.place("netflix", "https://www.netflix.com/", "front door")
         self.assertEqual(rec.url_for("netflix"), "https://www.netflix.com/watch/81234?trackId=1")
         # The file is read back, old bare-id files included.
         again = tvos.Recent(rec.path)

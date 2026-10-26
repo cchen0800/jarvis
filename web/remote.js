@@ -2473,24 +2473,52 @@
   // TV does. A tile wears the app's logo over its own colours and name, so
   // a logo that does not load leaves a tile that still says what it is.
   const recentIds = () => (here().status?.recent || []).filter(id => BY_ID[id]);
-  function appTile(a, onTap, {resume = null, more = ''} = {}) {
+  // An app's own tile resumes a place this fresh, as the TV does
+  // (TILE_RESUME_S in homectl/tvos.py and livingroom/server.mjs).
+  const TILE_RESUME_S = 30 * 60;
+  const ageOf = at => {
+    const m = Math.max(0, Math.round((Date.now() / 1000 - (at || 0)) / 60));
+    return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago';
+  };
+  // A tile that brings the place back says where: "Rhiannon · 2:31", and
+  // how long ago. A long press opens the app's front page instead.
+  function appTile(a, onTap, {resume = null, more = '', fresh = null} = {}) {
+    const where = resume ? [resume.title, resume.pos ? clockOf(resume.pos) : ''].filter(Boolean).join(' · ') : '';
     const b = el('button', {type: 'button', class: 'app', data: {app: a.id},
       style: {'--app-bg': a.color, '--app-ink': a.ink},
-      'aria-label': (resume ? 'Resume ' : more ? more + ' in ' : 'Open ') + a.name + (resume && resume.title ? ': ' + resume.title : '')},
+      'aria-label': (resume ? 'Back to ' : more ? more + ' in ' : 'Open ') + a.name + (where ? ': ' + where : '')},
     logoFor(a),
-    resume ? el('span', {class: 'resume'}, 'Resume') : null,
+    resume ? el('span', {class: 'resume'}, (resume.video ? 'Back' : 'Resume') + (resume.at ? ' · ' + ageOf(resume.at) : '')) : null,
     el('span', {class: 'name'}, a.name),
-    resume && resume.title ? el('span', {class: 'more'}, resume.title) : more ? el('span', {class: 'more'}, more) : null);
-    b.addEventListener('click', () => onTap(b));
+    where ? el('span', {class: 'more'}, where) : more ? el('span', {class: 'more'}, more) : null);
+    let hold = 0, held = false;
+    b.addEventListener('pointerdown', e => {
+      held = false; clearTimeout(hold);
+      if (e.button !== 0 || !fresh) return;
+      hold = setTimeout(() => { held = true; haptic('strong'); fresh(); }, 600);
+    });
+    for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, () => clearTimeout(hold));
+    b.addEventListener('contextmenu', e => { if (fresh) e.preventDefault(); });
+    b.addEventListener('click', () => {
+      // The finger lifting after a hold is a click too. It changes nothing.
+      if (held) { held = false; return; }
+      onTap(b);
+    });
     return b;
   }
+  // The place a tile tap brings back: under 30 minutes for a plain tile,
+  // under 12 hours (all the TV sends) for the Continue row.
+  const freshPlace = (resume, id, any = false) => {
+    const r = resume[id];
+    return r && (any || Date.now() / 1000 - (r.at || 0) < TILE_RESUME_S) ? r : null;
+  };
   // An app opens at once on the phone: Now wears it and the face turns to
   // Browse while the TV loads it.
-  function openApp(id, {resume = false, query = null} = {}) {
+  function openApp(id, {resume = false, query = null, fresh = false} = {}) {
     const a = BY_ID[id], s = here();
     if (!a) return;
     const action = {type: 'launch', service: id};
-    if (query) action.query = query; else if (resume) action.resume = true;
+    if (query) action.query = query; else if (resume) action.resume = true; else if (fresh) action.fresh = true;
     if (!send(action)) return;
     s.opening = {app: id, until: Date.now() + 9000};
     s.media = null; s.mediaMiss = 0; shown = '';
@@ -2528,16 +2556,17 @@
     paintSceneChips();
     if (key === homeKey) return;
     homeKey = key;
-    refill($('#recent'), recent.map(id => appTile(BY_ID[id], () => openApp(id, {resume: Boolean(resume[id])}),
-      {resume: resume[id] || null})));
+    const tile = (a, any) => appTile(a, () => openApp(a.id, {resume: any && Boolean(resume[a.id])}),
+      {resume: freshPlace(resume, a.id, any), fresh: () => openApp(a.id, {fresh: true})});
+    refill($('#recent'), recent.map(id => tile(BY_ID[id], true)));
     appear($('#recent-head'), recent.length);
     const grid = [];
-    if (!allApps) for (const id of FIRST_APPS) grid.push(appTile(BY_ID[id], () => openApp(id)));
+    if (!allApps) for (const id of FIRST_APPS) grid.push(tile(BY_ID[id], false));
     else for (const g of GROUPS) {
       const list = APPS.filter(a => a.group === g.id);
       if (!list.length) continue;
       grid.push(el('span', {class: 'app group-head'}, g.name));
-      for (const a of list) grid.push(appTile(a, () => openApp(a.id)));
+      for (const a of list) grid.push(tile(a, false));
     }
     $('#apps').replaceChildren(...grid);
     appear($('#apps'), !appsShut); appear($('#all-apps'), !appsShut);

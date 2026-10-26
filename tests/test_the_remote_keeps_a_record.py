@@ -272,10 +272,12 @@ class TheBedroomRemoteTests(unittest.TestCase):
         r, path = self.remote(FakeHands())
         r.run_all([{"type": "home"}], via="wifi")
         got = rows(path)
-        self.assertEqual([x["kind"] for x in got], ["screen", "press"])
-        self.assertEqual((got[1]["press"], got[1]["via"], got[1]["said"]), (["home"], "wifi", "Home"))
-        self.assertEqual(got[1]["screen"]["app"], "hulu")
-        self.assertEqual(got[1]["screen"]["age"], 0.0)
+        # The app closing is a row of its own, with its reason (2026-10-25).
+        self.assertEqual([x["kind"] for x in got], ["screen", "closed", "press"])
+        self.assertEqual((got[1]["why"], got[1]["app"], got[1]["room"]), ("remote", "hulu", "bedroom"))
+        self.assertEqual((got[2]["press"], got[2]["via"], got[2]["said"]), (["home"], "wifi", "Home"))
+        self.assertEqual(got[2]["screen"]["app"], "hulu")
+        self.assertEqual(got[2]["screen"]["age"], 0.0)
 
     def test_a_press_that_throws_is_kept_as_refused(self) -> None:
         fake = FakeHands()

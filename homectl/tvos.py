@@ -590,6 +590,9 @@ def validate(action) -> dict:
         # A flag, never a URL: the page comes from the TV's own record.
         if action.get("resume") is True:
             out["resume"] = True
+        # A long press on a tile: the app's front page, never the place.
+        elif action.get("fresh") is True:
+            out["fresh"] = True
         return out
     if kind == "open":
         return {"type": "open", "url": checked_link(action.get("url"))}
@@ -786,6 +789,80 @@ def light_command(text, looks=()) -> dict | None:
 
 # ------------------------------------------------------------------- recent
 
+# What makes a page a place to come back to (Recent.place). Since
+# 2026-10-25 a place is a video or an episode with its second. A menu or a
+# search he left is not where he was watching, and an older place kept
+# behind one reopened a week-old clip three times on 23 Oct.
+PLACE_MAX_AGE_S = 12 * 3600   # older than this, Continue opens the front page
+PLACE_EDGE_S = 10             # the first and last seconds are not worth a jump
+TILE_RESUME_S = 30 * 60       # an app's own tile resumes a place this fresh
+# How long the room waits for a resumed video to play again before it jumps
+# to the second (seek_for), and how often it looks.
+SEEK_WAIT_S = 45.0
+SEEK_LOOK_S = 1.0
+# A second _leaving for the same app this soon is the same close, come in
+# by the stage after the press.
+LEFT_SAME_S = 3.0
+# Apps that bring a film back at the right minute from the account itself
+# (Dallas Buyers Club at 32:02, Carrie at 12:46). The room never seeks them.
+RESUMES_ITSELF = ("netflix", "prime")
+# Apps whose every page is the place: a song plays across all of Spotify,
+# and a shop's cart sits on the store's page.
+ANY_PAGE = ("music", "food")
+SEARCH_PATH = re.compile(r"/(?:search|results)(?:[/?]|$)", re.I)
+VIDEO_PATH = re.compile(r"/(?:watch|shorts|video|videos|episode|episodes|play|player|live)(?:[/?]|$)"
+                        r"|/@[^/]+/video/|^https?://youtu\.be/", re.I)
+
+
+def is_search(url: str) -> bool:
+    """A page of search results: never a place."""
+    try:
+        parts = urllib.parse.urlparse(url or "")
+    except ValueError:
+        return False
+    return bool(SEARCH_PATH.search(parts.path or "")) or "search_query=" in (parts.query or "")
+
+
+def is_video_page(url: str) -> bool:
+    """An address that names a video or an episode."""
+    return bool(VIDEO_PATH.search(url or ""))
+
+
+def with_second(url: str, pos: int) -> str:
+    """A YouTube address that opens at `pos` seconds. Its old `t` goes and
+    the rest (a playlist) stays. On 23 Oct an address with &t=163s opened at
+    2:43 in the bedroom."""
+    parts = urllib.parse.urlsplit(url)
+    query = [(k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+             if k not in ("t", "start")]
+    query.append(("t", f"{int(pos)}s"))
+    return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(query), fragment=""))
+
+
+def clean_title(title: str) -> str:
+    """A page title as a person says it: no "(174) " count of notices in
+    front, and no " - YouTube" after."""
+    t = re.sub(r"^\(\d+\)\s*", "", (title or "").strip())
+    return re.sub(r"\s*[-|·]\s*(?:YouTube|Netflix|Max|HBO Max|Prime Video|Hulu|Disney\+)\s*$",
+                  "", t, flags=re.I).strip()
+
+
+def _second(at, length) -> int | None:
+    """The second worth coming back to, or None: not in the first ten
+    seconds, and not in the last ten, where the video has ended."""
+    try:
+        at = float(at)
+    except (TypeError, ValueError):
+        return None
+    try:
+        length = float(length or 0)
+    except (TypeError, ValueError):
+        length = 0.0
+    if at < PLACE_EDGE_S or (length and length - at <= PLACE_EDGE_S):
+        return None
+    return int(at)
+
+
 class Recent:
     """The last six apps opened, newest first, with the page each one was
     left on, for the Continue row.
@@ -796,10 +873,11 @@ class Recent:
     phone sent, and it is only kept when it belongs to that app's own site.
     """
 
-    KEEP = ("id", "url", "title", "at")
+    KEEP = ("id", "url", "title", "at", "pos", "video")
 
-    def __init__(self, path: Path = RECENT_FILE):
+    def __init__(self, path: Path = RECENT_FILE, clock: Callable[[], float] = time.time):
         self.path = path
+        self.clock = clock
         self.lock = threading.Lock()
         self.rows: list[dict] = []
         try:
@@ -823,27 +901,89 @@ class Recent:
             self.rows = [row, *[r for r in self.rows if r["id"] != app_id]][:6]
             self._save()
 
-    def place(self, app_id: str, url: str, title: str = "") -> None:
-        """Where an app was when he left it. Dropped unless the page is on
-        the app's own site and is not the front door itself."""
+    def place(self, app_id: str, url: str, title: str = "", at=None, length=None,
+              video: bool | None = None) -> None:
+        """Where an app was when he left it.
+
+        `video` is the page's own read (tvos/media.js): True when a video
+        was on, False when the page had none, None when it did not answer.
+        `at` and `length` are that video's seconds.
+
+        Kept: a video or episode page, any page a video played on (Prime
+        plays a film over its title page), and any page of a music or food
+        app but its front page. Not kept: a search, a front page, a menu.
+        Leaving one of those clears the older place, because the older
+        place is not where he was.
+        """
         app = BY_ID.get(app_id)
-        if not app or app_for(url) != app_id or url.rstrip("/") == app["url"].rstrip("/"):
+        if not app or app_for(url) != app_id:
             return
+        front = url.rstrip("/") == app["url"].rstrip("/")
+        # ESPN's and PBS's front pages are /watch/ and /video/, so "front"
+        # is asked first.
+        keep = not is_search(url) and (
+            video is True
+            or (not front and (is_video_page(url) or app.get("group") in ANY_PAGE)))
         with self.lock:
             row = next((r for r in self.rows if r["id"] == app_id), None)
+            if not keep:
+                if row is not None and row.get("url"):
+                    for k in ("url", "title", "at", "pos", "video"):
+                        row.pop(k, None)
+                    self._save()
+                return
             if row is None:
                 row = {"id": app_id}
                 self.rows = [row, *self.rows][:6]
-            row.update(url=url[:2000], title=(title or "")[:120], at=time.time())
+            row.update(url=url[:2000], title=clean_title(title)[:120], at=self.clock(),
+                       video=bool(video is True or (not front and is_video_page(url))))
+            pos = _second(at, length) if video is not False else None
+            if pos is None:
+                row.pop("pos", None)
+            else:
+                row["pos"] = pos
             self._save()
 
-    def url_for(self, app_id: str) -> str | None:
-        return next((r.get("url") for r in self.rows if r["id"] == app_id), None)
+    def _fresh(self, app_id: str, max_age: float = PLACE_MAX_AGE_S) -> dict | None:
+        row = next((r for r in self.rows if r["id"] == app_id), None)
+        if not row or not row.get("url"):
+            return None
+        if self.clock() - float(row.get("at") or 0) > max_age:
+            return None
+        return row
+
+    def url_for(self, app_id: str, max_age: float = PLACE_MAX_AGE_S) -> str | None:
+        """The address that brings the app back where he left it, or None
+        when no place is under `max_age` seconds old. YouTube opens at its
+        second; the other apps get theirs from `seek_for`."""
+        row = self._fresh(app_id, max_age)
+        if not row:
+            return None
+        url = row["url"]
+        if row.get("pos") and app_id == "youtube" and is_video_page(url):
+            return with_second(url, row["pos"])
+        return url
+
+    def seek_for(self, app_id: str) -> tuple[int, str] | None:
+        """(second, title) to jump to once the video plays again, for an app
+        whose address cannot carry a second. None for YouTube (its address
+        does) and for the apps that resume by themselves."""
+        row = self._fresh(app_id)
+        if (not row or not row.get("pos") or app_id in RESUMES_ITSELF
+                or (app_id == "youtube" and is_video_page(row["url"]))):
+            return None
+        return int(row["pos"]), row.get("title") or ""
 
     def resume(self) -> dict:
-        """What the Continue row shows under each app: the page's title."""
-        return {r["id"]: {"title": r.get("title") or "", "at": r.get("at")}
-                for r in self.rows if r.get("url")}
+        """What the Continue row shows under each app: the page's title, its
+        second and when he left. Only a place under 12 hours old."""
+        out = {}
+        for r in self.rows:
+            if self._fresh(r["id"]):
+                out[r["id"]] = {"title": r.get("title") or "", "at": r.get("at"),
+                                "video": bool(r.get("video")),
+                                **({"pos": r["pos"]} if r.get("pos") else {})}
+        return out
 
     def _save(self) -> None:
         try:
@@ -913,6 +1053,22 @@ class Hands:
     # on a screen Chris can see. Does nothing on any other screen. Optional:
     # a test leaves it out.
     lift_black: Callable[[], None] | None = None
+    # One fresh read of the video on the open page (tvos/media.js status:
+    # url, title, at, length, found), capped at about 1.5 s, or None. Every
+    # close asks it, so the place saved is the page and second on screen,
+    # not the page the server last heard about. Optional: a test leaves it
+    # out and the place is the panel's address alone.
+    place_now: Callable[[], dict | None] | None = None
+    # Lift Night's black frame by reopening the app it closed, at its second.
+    # Returns the stage's answer when it reopened one, or None when there was
+    # no black or nothing to reopen (then lift_black runs as before).
+    reopen_after_black: Callable[[], dict | None] | None = None
+
+
+# Presses that put a screen of their own up, so they never bring back the
+# app Night closed (Remote.run_all).
+OPENS_A_SCREEN = ("launch", "open", "home", "game", "ultra", "ambient", "theme",
+                  "tv", "lightsync", "sleep")
 
 
 class Remote:
@@ -941,6 +1097,10 @@ class Remote:
         # Tab only while that page has a thing selected that is not a thing
         # to press (see _wake_highlight).
         self._woke: str | None = None
+        # The app last saved by _leaving, and when, so one close that comes
+        # in by two doors is saved once.
+        self._left: str | None = None
+        self._left_at = 0.0
         # The island's slots, newest wins (T073b).
         self.door = IslandDoor(hands.island) if hands.island else None
 
@@ -951,7 +1111,7 @@ class Remote:
         if not p.get("open"):
             title = "Home"
         else:
-            title = p.get("title") or (BY_ID[app]["name"] if app else "A web page")
+            title = clean_title(p.get("title") or "") or (BY_ID[app]["name"] if app else "A web page")
         # "arrows" and "feed" both need a TV that says what its page has
         # selected: one to wake a highlight, one to tell OK from Enter.
         features = [f for f in FEATURES if (f not in ("arrows", "feed") or self.hands.selected)
@@ -1010,12 +1170,22 @@ class Remote:
         press = self.activity.press("bedroom", checked, via) if self.activity else None
         try:
             # Night is a black frame. The volume above may change in the dark;
-            # any other press brings the screen back first.
-            if self.hands.lift_black:
+            # any other press brings the screen back first. Since 2026-10-25
+            # a press that opens nothing of its own brings back the app Night
+            # closed, at its second, and that is the whole answer: a Pause or
+            # a Back sent on into the page just reopened would undo it.
+            reopened = None
+            if (self.hands.reopen_after_black
+                    and not any(a["type"] in OPENS_A_SCREEN for a in checked)):
+                reopened = self.hands.reopen_after_black()
+            if reopened is None and self.hands.lift_black:
                 self.hands.lift_black()
             with self.lock:
-                for action in checked:
-                    last = self.run(action)
+                if reopened is not None:
+                    last = self._said(reopened, reopened.get("say") or "Back where you were")
+                else:
+                    for action in checked:
+                        last = self.run(action)
         except Exception as e:
             if press:
                 press.done({"ok": False, "error": str(e)})
@@ -1029,15 +1199,29 @@ class Remote:
         h = self.hands
         if kind == "launch":
             app = BY_ID[action["service"]]
+            p = h.panel()
+            # The app on screen is tapped again: nothing is sent. Three
+            # Resume taps on 22 Oct reloaded the song that was playing, and
+            # one reload put a 94 s ad in front of it.
+            if (not action.get("query") and not action.get("fresh") and p.get("open")
+                    and app_for(p.get("url") or p.get("src") or "") == app["id"]):
+                return {"ok": True, "message": f"{app['name']} is on", "same": True}
             self._leaving()
-            url = app["url"]
+            url, seek = app["url"], None
             if action.get("query"):
                 url = search_url(app, action["query"])
-            elif action.get("resume") and self.recent.url_for(app["id"]):
-                url = self.recent.url_for(app["id"])
+            elif not action.get("fresh"):
+                # A tile resumes a place under 30 minutes old; Continue, one
+                # under 12 hours. A long press (fresh) opens the front page.
+                place = self.recent.url_for(app["id"], PLACE_MAX_AGE_S if action.get("resume")
+                                            else TILE_RESUME_S)
+                if place:
+                    url, seek = place, self.recent.seek_for(app["id"])
             got = h.show_page(url)
             self.recent.add(app["id"])
             self.x, self.y = 0.5, 0.5
+            if seek and got.get("ok") is not False:
+                self._seek_when_back(*seek)
             return self._said(got, f"Opened {app['name']}")
         if kind == "open":
             # A link pasted on the phone. Its app, when it has one, joins
@@ -1404,17 +1588,78 @@ class Remote:
         return self._said(h.ultra(url, n, action["service"]),
                           f"{n} {name} feed" + ("" if n == 1 else "s"))
 
-    def _leaving(self) -> None:
-        """About to close or replace the app: remember the page it was on,
-        so Continue can bring it back."""
+    def _leaving(self, why: str = "remote") -> bool:
+        """About to close or replace the app: remember the page and the
+        second it was on, so Continue can bring it back there.
+
+        Every close of the bedroom's app comes here: a press, and through
+        the stage (server.py `_before_close`) a look, the idle clock, the
+        sleep timer and anything else. `why` names which, in the record of
+        presses, so "it closed by itself" has a reason. True when this call
+        saved the close, False when there was none or it was saved already.
+        """
         self._woke = None                    # the next page is a new page
         p = self.hands.panel()
         if not p.get("open"):
-            return
-        url = p.get("url") or p.get("src") or ""
+            return False
+        src = p.get("src") or ""
+        # A press closes the app here and then again through the stage a
+        # moment later. The second one is the same close: the same app, opened
+        # at the same moment (`opened`, the stage's own time for it).
+        now, same = time.time(), (src, p.get("opened"))
+        if self._left == same and now - self._left_at < LEFT_SAME_S:
+            return False
+        self._left, self._left_at = same, now
+        url, title = p.get("url") or src, p.get("title") or ""
+        read = None
+        if self.hands.place_now and not p.get("ultra"):
+            try:
+                read = self.hands.place_now()
+            except Exception:
+                read = None
+        video = at = length = None
+        if read and read.get("ok"):
+            # The page's own address beats the server's last read of it:
+            # autoplay and Next change the video and load no page.
+            if read.get("url") and app_for(read["url"]) == app_for(url):
+                url = read["url"]
+            title = read.get("title") or title
+            video = bool(read.get("found"))
+            at, length = read.get("at"), read.get("length")
         app = app_for(url)
         if app:
-            self.recent.place(app, url, p.get("title") or "")
+            self.recent.place(app, url, title, at=at, length=length, video=video)
+        if self.activity:
+            pos = _second(at, length) if video else None
+            self.activity.note("closed", room="bedroom", why=why, app=app,
+                               **({"pos": pos} if pos is not None else {}))
+        return True
+
+    def _seek_when_back(self, pos: int, title: str) -> None:
+        """Jump to `pos` once the resumed video plays again, for an app whose
+        address cannot carry a second. It waits for the same title, so an ad
+        in front of the film does not take the jump. Off-thread: the press
+        has answered already."""
+        def run() -> None:
+            end = time.time() + SEEK_WAIT_S
+            while time.time() < end:
+                time.sleep(SEEK_LOOK_S)
+                try:
+                    got = self.hands.media("status") or {}
+                except Exception:
+                    continue
+                if not got.get("ok") or not got.get("found"):
+                    continue
+                same = not title or clean_title(got.get("title") or "") == title
+                if same and float(got.get("at") or 0) < pos - PLACE_EDGE_S:
+                    try:
+                        self.hands.media("seek", to=pos)
+                    except Exception:
+                        pass
+                    return
+                if same:
+                    return                   # it came back at its place by itself
+        threading.Thread(target=run, daemon=True).start()
 
     def _tv(self, action: dict) -> dict:
         h = self.hands
@@ -1462,7 +1707,7 @@ class Remote:
             self.sleep_at = None
             self._sleep_timer = None
             try:
-                self._leaving()
+                self._leaving("sleep timer")
                 # Close the app without waking the TV or moving its input:
                 # the plain home is "a person asked", and woke a dark panel
                 # and walked the picker to HDMI 2 just before going off.

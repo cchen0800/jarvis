@@ -299,7 +299,7 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 /* 14 px fits every name on one line in a third of a phone (measured 2026-10-02). */
 .app-grid .app .name { font-size: 14px; }
 .recent-row .app { flex: none; width: 144px; height: 81px; scroll-snap-align: start; }
-.recent-row .app .resume { position: absolute; top: 6px; left: 6px; height: 20px; padding: 0 8px; border-radius: 10px; display: flex; align-items: center; font-size: 11px; font-weight: 700; background: rgba(0, 0, 0, .62); color: #fff; }
+.app .resume { position: absolute; top: 6px; left: 6px; height: 20px; padding: 0 8px; border-radius: 10px; display: flex; align-items: center; font-size: 11px; font-weight: 700; background: rgba(0, 0, 0, .62); color: #fff; }
 .app.busy { opacity: .6; }
 /* This TV's own apps (Games, Island, Ultra scroll): a drawn picture fills the
    tile, and the name sits on it over a shade so it reads on any picture. */

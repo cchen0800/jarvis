@@ -192,6 +192,7 @@ class TurningTheTvOnIsNotARequest(unittest.TestCase):
         with patch.object(server.firetv, "his_screen", return_value=watching), \
              patch.object(server, "_ensure_stage") as ensure, \
              patch.object(server, "_TV_ACT_AT", 0.0), \
+             patch.object(server.stage, "state", return_value={"kind": "idle"}), \
              patch.object(server.stage, "show",
                           side_effect=lambda *a, **k: seen.update(
                               stage=seen["stage"] + 1)), \

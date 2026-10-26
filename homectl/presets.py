@@ -487,13 +487,16 @@ def _settings_for(light_name: str, spec: dict) -> dict | None:
     return spec.get("*")
 
 
-def _stage(kind: str, wake: bool = True) -> dict:
+def _stage(kind: str, wake: bool = True, chosen: bool = True) -> dict:
     """Push a stage kind to the running server, which owns the stage state.
     wake=False repaints without waking a sleeping TV, which is what a preset
-    that ends in standby wants: the frame is already right when it comes back."""
+    that ends in standby wants: the frame is already right when it comes back.
+    `why` tells the server a look sent it: a black frame saves the app it
+    closes, and a "clear" clears only Night's black frame. `chosen` says
+    Chris picked the look, so the app Night closed may come back."""
     req = urllib.request.Request(
         f"http://127.0.0.1:{config.ENV.get('HOMECTL_PORT', '18130')}/tv/show",
-        data=json.dumps({"kind": kind, "wake": wake}).encode(),
+        data=json.dumps({"kind": kind, "wake": wake, "why": "look", "chosen": chosen}).encode(),
         headers={"Content-Type": "application/json",
                  "Authorization": f"Bearer {config.ENV.get('HOMECTL_TOKEN', '')}"},
         method="POST")
@@ -551,9 +554,9 @@ def _tv_part(preset: dict, chosen: bool = True) -> dict:
     try:
         if want.get("stage"):
             # Paint the frame before the TV sleeps, and never wake it to do so.
-            out["stage"] = _stage(want["stage"], wake=not standby)
+            out["stage"] = _stage(want["stage"], wake=not standby, chosen=chosen)
         elif prev.get("stage"):
-            out["stage"] = _stage("clear")
+            out["stage"] = _stage("clear", chosen=chosen)
     except Exception as e:
         out["stage"] = {"ok": False, "error": str(e)}
     try:

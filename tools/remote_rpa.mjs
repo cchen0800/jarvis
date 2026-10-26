@@ -422,6 +422,16 @@ async function phoneRoom(browser, room, path, dark = false) {
     await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
   };
   const tap = sel => page.tap(sel);
+  // A finger held on a button for 0.7 s, then lifted (an app tile's long
+  // press opens its front page; the lift is a click the page ignores).
+  const longPress = sel => page.evaluate(async s => {
+    const b = document.querySelector(s), r = b.getBoundingClientRect();
+    const at = {bubbles: true, pointerId: 41, button: 0, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2};
+    b.dispatchEvent(new PointerEvent('pointerdown', at));
+    await new Promise(done => setTimeout(done, 700));
+    b.dispatchEvent(new PointerEvent('pointerup', at));
+    b.click();
+  }, sel);
   // A press on the TV that does not come from this phone.
   const elsewhere = action => page.evaluate(async ([api, act]) => {
     await fetch(api + '/actions', {method: 'POST', credentials: 'same-origin',
@@ -711,7 +721,11 @@ async function phoneRoom(browser, room, path, dark = false) {
   const listUp = ms => page.waitForFunction(() => document.querySelectorAll('#tube-list .yt-row').length > 0, null, {timeout: ms}).then(() => true, () => false);
   await tap('#dock [data-home]');
   await waitFace('home', 4000);
-  await tap('#apps [data-app="youtube"]');
+  // Since 2026-10-25 a tile brings back the video it was left on under 30
+  // minutes ago, and says so; a long press opens the front page.
+  const back = await page.evaluate(() => document.querySelector('#apps [data-app="youtube"] .resume')?.textContent || '');
+  if (back) ok(/^Back/.test(back), 'the YouTube tile says it brings the video back', back);
+  await longPress('#apps [data-app="youtube"]');
   t = await waitFace('tube', 2000);
   ok(t >= 0, 'YouTube opens on the YouTube face, not the pad', `face ${(await state()).up}, ${t} ms`);
   ok(await listUp(8000), "the TV page's videos show on the phone", `${await tubeRows()} videos`);

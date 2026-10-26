@@ -47,7 +47,7 @@ class NightGoesDark(unittest.TestCase):
         self.stages, self.acts, self.inputs = [], [], []
         for target, fake in (
                 (mock.patch.object(presets, "_stage"),
-                 lambda kind, wake=True: self.stages.append(kind) or {"ok": True}),
+                 lambda kind, wake=True, chosen=True: self.stages.append(kind) or {"ok": True}),
                 (mock.patch.object(presets, "_tvos_act"),
                  lambda a: self.acts.append(a) or {"ok": True}),
                 (mock.patch.object(firetv, "switch_input"),

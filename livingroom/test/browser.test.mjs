@@ -270,9 +270,19 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   await pe(`(() => {const pad=document.querySelector('#touchpad');pad.dispatchEvent(new PointerEvent('pointerdown',{pointerId:11,clientX:30,clientY:100,bubbles:true}));pad.dispatchEvent(new PointerEvent('pointermove',{pointerId:11,clientX:100,clientY:100,bubbles:true}));pad.dispatchEvent(new PointerEvent('pointerup',{pointerId:11,clientX:100,clientY:100,bubbles:true}));})()`);
   await until(()=>evalPage(browser,'window.lastKey'),key=>key==='ArrowRight');
   assert.equal(await pe('document.querySelector("#pad-direction").textContent'),'Right');
+  const parkedTab=browser.mediaId;
   await pe(`document.querySelector('[data-action="home"]').click()`);
+  // Since 2026-10-25 Home parks the app's tab behind the home page, so the
+  // same app comes back as it was. Every other tab closes: Home also closes
+  // the remote tab in this QA profile; real phones are on their own devices
+  // and never belong to the TV browser's tab set.
+  await until(()=>browser.pages(),pages=>pages.length===2 && pages.some(p=>p.id===browser.homeId) && pages.some(p=>p.id===parkedTab));
+  assert.equal(browser.activeId,browser.homeId,'the home page is in front');
+  assert.ok(browser.parkedUrl(),'the app is parked');
+  const back=await browser.unpark();
+  assert.ok(back,'the parked app comes back');
+  assert.equal(browser.activeId,parkedTab);
+  await browser.homePage();
   await until(()=>browser.pages(),pages=>pages.length===1 && pages[0].id===browser.homeId);
-  // Home also closes the remote tab in this QA profile; real phones are on
-  // their own devices and never belong to the TV browser's tab set.
   assert.ok(homeSession);
 });

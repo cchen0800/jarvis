@@ -10,6 +10,7 @@ Every route needs  Authorization: Bearer <HOMECTL_TOKEN>  except /health.
 from __future__ import annotations
 
 import base64
+import contextlib
 import csv
 import gzip
 import hashlib
@@ -24,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -3471,6 +3473,8 @@ def _host(url: str | None) -> str:
 _PANEL_TEXT: dict = {"text": "", "url": "", "at": 0.0, "y": 0, "end": True,
                      "by": "", "elements": []}
 PANEL_TEXT_MAX = 4000
+# When the server asked the app for its first read since it started.
+_PANEL_ASKED = {"at": 0.0}
 
 # One click at a time, and the caller waits for the screen to say what it did.
 # What the appliance last said it did. There is deliberately no id counter
@@ -4589,6 +4593,12 @@ def _act_result(body: dict) -> dict:
         except Exception:
             got["ok"] = False
             got["why"] = "the photograph did not decode"
+    # A read of the video (tvos/media.js status, or the look after a press):
+    # the newest one stands in when a close cannot wait for its own.
+    if got["ok"] and isinstance(got.get("found"), bool) and "at" in got:
+        _LAST_VIDEO.update(t=time.time(), row=dict(got))
+        if got["found"] and got.get("paused") is False:
+            _LAST_VIDEO["played"] = time.time()
     with _CLICK_LOCK:
         _CLICK["result"] = got
     with _ACT_RESULT_COND:
@@ -5598,6 +5608,58 @@ def _video_now() -> dict | None:
     return got
 
 
+# The newest read of the video on the bedroom's page (tvos/media.js status),
+# whoever asked for it: the phone's card asks every few seconds while it is
+# open, and every press on it reads the video back. _act_result keeps it.
+_LAST_VIDEO: dict = {"t": 0.0, "row": None}
+LAST_VIDEO_FRESH_S = 10.0
+# The most a close waits for the page to say where the video is.
+PLACE_READ_S = 1.5
+# Why the app is closing, set by the caller that closes it (_closing_because),
+# for the record of presses. A close with none set names its callers instead.
+_CLOSE_WHY = threading.local()
+
+
+@contextlib.contextmanager
+def _closing_because(why: str):
+    _CLOSE_WHY.why = why
+    try:
+        yield
+    finally:
+        _CLOSE_WHY.why = None
+
+
+def _tvos_place_now() -> dict | None:
+    """One fresh read of the video on the open page, for the place a close
+    saves (homectl/tvos.py Remote._leaving): its address, title and second.
+    A read under 10 s old stands in when the page is slow. None with no app
+    open or no TV page to ask, so a test or a dead app costs no wait."""
+    if (stage.state() or {}).get("kind") != "panel" or not stage.page_seen():
+        return None
+    got = _act({"do": "media", "verb": "status", "seconds": 1.0}, timeout=PLACE_READ_S)
+    if got.get("ok"):
+        return got
+    row = _LAST_VIDEO["row"]
+    if row and time.time() - _LAST_VIDEO["t"] < LAST_VIDEO_FRESH_S:
+        return row
+    return None
+
+
+def _before_close() -> None:
+    """The stage is about to close or replace the bedroom's app
+    (stage.on_close). Save its page and second, and say why it closed.
+    Two closes on 23 and 25 Oct left no reason in any log: a close with no
+    reason set now names the functions that asked for it."""
+    why = getattr(_CLOSE_WHY, "why", None)
+    if not why:
+        names = [f.name for f in traceback.extract_stack()[:-3]
+                 if f.filename.endswith("server.py") and not f.name.startswith("_stage_")][-3:]
+        why = "other: " + (" < ".join(reversed(names)) or "unknown")
+    # A press saved its own close a moment ago; then there is nothing to say.
+    if _tvos()._leaving(why) and why.startswith("other: "):
+        print(f"tvos: the app closed with no reason given ({why})", file=sys.stderr)
+
+
 def _video_is_playing() -> bool:
     """True when the browser panel has a video that is moving.
 
@@ -5647,7 +5709,8 @@ def _sweep_once() -> str:
     was = stage.state() or {}
     print(f"lease sweeper: {was.get('kind')} went home after its idle time"
           f" ({str((was.get('payload') or {}).get('src') or '')[:80]})", file=sys.stderr)
-    _stage_home()
+    with _closing_because("idle clock"):
+        _stage_home()
     return "home"
 
 
@@ -5838,6 +5901,7 @@ def _tv_watch(room: str, q: dict) -> dict:
             seen["wake"] = {None: "waking", True: "woke", False: "failed"}[_BEDROOM_WAKE["ok"]]
     return {"ok": True, "version": seen["version"], "tv": seen}
 TV_ACT_GRACE = 45            # hands off this long after a Jarvis TV action
+TV_ON_KEEPS_APP_S = 600      # an app that played this recently survives the TV coming on
 _TV_ACT_AT = 0.0
 
 
@@ -5868,7 +5932,19 @@ def _tv_wake_worker() -> None:
             time.sleep(TV_SETTLE_SECONDS)
             if firetv.his_screen():
                 continue         # Netflix, YouTube, another socket: his.
-            stage.show("face")
+            # An app on the Mini's input is his too, unless its time ran out
+            # or nothing played in it for ten minutes: then it is last
+            # night's page, and the morning clears it. This rule closed an
+            # app with no word in any log on 23 and 25 Oct (the audit's
+            # best guess for both).
+            snap = stage.state() or {}
+            played = max(float(_LAST_VIDEO.get("played") or 0), float(snap.get("at") or 0))
+            if (snap.get("kind") == "panel" and not stage.expired()
+                    and time.time() - played < TV_ON_KEEPS_APP_S):
+                print("tv wake protocol: the TV came on with an app open; left it", file=sys.stderr)
+                continue
+            with _closing_because("tv-on rule"):
+                stage.show("face")
             _ensure_stage()          # this marks the action as Jarvis's own
         except Exception as e:
             print(f"tv wake protocol: {e}", file=sys.stderr)
@@ -6086,6 +6162,15 @@ def _stage_paint(body: dict, held: dict) -> dict:
         out = stage.show("answer", payload, ttl=ttl)
         settle()
         return dict(out, ok=True, answer_id=payload["answer_id"], submitted=True)
+    if kind == "clear" and body.get("why") == "look":
+        # A look leaving Night (homectl/presets.py). Only a black frame is
+        # Night's to clear: an app opened since then stays, which it did not
+        # until 2026-10-25. A look Chris picked brings back the app Night
+        # closed; one the clock picked goes home, and Continue keeps the place.
+        if (stage.state() or {}).get("kind") != "black":
+            return {"ok": True, "skipped": "the screen is not Night's black frame"}
+        if body.get("chosen") and (back := _tvos_reopen_after_black()):
+            return back
     if kind in ("clear", "idle", "home"):
         out = _stage_home(wake=wake, asked=asked)
         if out.pop("tv_held", False):
@@ -6225,7 +6310,13 @@ def _stage_paint(body: dict, held: dict) -> dict:
         settle()
         return out
     if kind in ("black", "blackout", "dark"):
-        out = stage.show("black")
+        was = stage.state() or {}
+        with _closing_because(str(body.get("why") or "black frame")[:20]):
+            out = stage.show("black")
+        if was.get("kind") == "panel":
+            _night_keeps(str((was.get("payload") or {}).get("src") or ""))
+        elif was.get("kind") != "black":
+            _NIGHT_PLACE.clear()
         # wake=false paints the frame without waking a sleeping TV. Night mode
         # keeps the TV on (it is the speaker), but "turn off the TV" over a
         # black frame is still a state this has to leave alone.
@@ -6707,6 +6798,44 @@ def _tvos_lift_black() -> None:
         threading.Thread(target=firetv.brightness, args=(saved,), daemon=True).start()
 
 
+# The app Night's black frame closed, and where: reopened at that second when
+# a press lifts the black, or a look Chris picks replaces it (fix plan step
+# 6, 2026-10-25). On 23 Oct a Night tap closed a video at 0:43, and getting
+# back to it took 7 presses and 20 s.
+_NIGHT_PLACE: dict = {}
+
+
+def _night_keeps(src: str) -> None:
+    """Remember the place the black frame just closed. The close itself
+    saved it in Continue (stage.on_close), so this reads it back."""
+    _NIGHT_PLACE.clear()
+    app = tvos_mod.app_for(src)
+    remote = _tvos()
+    url = remote.recent.url_for(app) if app else None
+    if url:
+        _NIGHT_PLACE.update(t=time.time(), app=app, url=url, seek=remote.recent.seek_for(app),
+                            title=(remote.recent.resume().get(app) or {}).get("title") or "")
+
+
+def _tvos_reopen_after_black() -> dict | None:
+    """Lift Night's black frame by opening the app it closed, at its second.
+    None when the screen is not black or Night closed nothing."""
+    if (stage.state() or {}).get("kind") != "black":
+        return None
+    place = dict(_NIGHT_PLACE)
+    _NIGHT_PLACE.clear()
+    if not place or time.time() - place["t"] > tvos_mod.PLACE_MAX_AGE_S:
+        return None
+    saved = config.mutate_state(lambda state: state.pop("tv_brightness_saved", None))
+    if saved is not None:
+        threading.Thread(target=firetv.brightness, args=(saved,), daemon=True).start()
+    got = _tvos_show(place["url"])
+    if place.get("seek") and got.get("ok") is not False:
+        _tvos()._seek_when_back(*place["seek"])
+    name = tvos_mod.BY_ID[place["app"]]["name"]
+    return dict(got, say=f"Back to {place['title'] or name}")
+
+
 def _tvos_selected() -> dict | None:
     """What the app's page has selected, for an app that moves its own
     highlight with the arrow keys (homectl/tvos.py _wake_highlight):
@@ -6775,16 +6904,30 @@ def _tvos_panel() -> dict:
         return {"open": False}
     src = (st.get("payload") or {}).get("src", "")
     from urllib.parse import urlparse
-    seen = _PANEL_TEXT.get("url") or ""
+    if not _PANEL_TEXT["at"] and not _PANEL_ASKED["at"] and stage.page_seen():
+        # A restart forgets the page the app is on (it lives in memory), and
+        # the next close would save the address the app first opened. One
+        # read, the first time anyone asks after the start.
+        _PANEL_ASKED["at"] = time.time()
+        stage.act({"do": "read"})
+    seen, title, read_at = _PANEL_TEXT.get("url") or "", _PANEL_TEXT.get("title") or "", _PANEL_TEXT["at"]
+    # The newest read of the video says the page too (tvos/media.js url),
+    # and it follows autoplay and Next, which load no page.
+    video = _LAST_VIDEO.get("row") or {}
+    if video.get("url") and _LAST_VIDEO["t"] > read_at:
+        seen, title, read_at = video["url"], video.get("title") or title, _LAST_VIDEO["t"]
     # The last read may be of the page before this one; only trust its title
     # when it is the same site. The same app counts as the same site: HBO
     # Max opens at www.hbomax.com and moves to play.hbomax.com by itself, so
     # the phone never got its title, and its address stayed the front door.
+    # A read from before this app opened is the app before (the phone named
+    # the old video for about 5 s after a fresh open).
     app = tvos_mod.app_for(src)
-    same = bool(seen) and (urlparse(seen).hostname == urlparse(src).hostname
-                           or (app is not None and tvos_mod.app_for(seen) == app))
+    same = bool(seen) and read_at >= float(st.get("at") or 0) and (
+        urlparse(seen).hostname == urlparse(src).hostname
+        or (app is not None and tvos_mod.app_for(seen) == app))
     out = {"open": True, "src": src, "url": seen if same else src,
-           "title": (_PANEL_TEXT.get("title") or "") if same else ""}
+           "title": title if same else "", "opened": st.get("at")}
     ultra = (st.get("payload") or {}).get("ultra")
     if ultra:
         out["ultra"] = ultra
@@ -7266,7 +7409,9 @@ def _tvos() -> "tvos_mod.Remote":
             ultra_do=_tvos_ultra_do,
             standby=_tvos_standby_now,
             selected=_tvos_selected,
-            lift_black=_tvos_lift_black), activity=_ACTIVITY)
+            lift_black=_tvos_lift_black,
+            reopen_after_black=_tvos_reopen_after_black,
+            place_now=_tvos_place_now), activity=_ACTIVITY)
         # The bedroom's status is this process's own memory, so the record
         # of presses reads it fresh at every press and on its slow clock.
         _ACTIVITY.look("bedroom", lambda: _tvos().status())
@@ -9234,6 +9379,9 @@ def main() -> int:
     # bedroom's own stage state every few seconds. No TV is asked anything.
     _ACTIVITY.note("start")
     _tvos()
+    # Every close of the bedroom's app saves its page and second first,
+    # whoever closed it: a press, a look, the idle clock, Burse.
+    stage.on_close = _before_close
     threading.Thread(target=_ACTIVITY.watch, args=("bedroom",), daemon=True).start()
     print(f"homectl listening on http://{HOST}:{PORT}", file=sys.stderr)
     srv.serve_forever()

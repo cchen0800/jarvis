@@ -332,6 +332,27 @@ def _plain(payload: dict | None) -> dict | None:
     return walk(payload) if payload else payload
 
 
+# Called just before an open app (a panel) is closed or replaced, while the
+# page is still on screen, with nothing held: server.py saves the page and
+# its second here (_before_close), so every close passes one spot, whoever
+# asked for it. None until server.py sets it.
+on_close = None
+
+
+def _closing(kind: str, payload: dict | None) -> None:
+    if on_close is None:
+        return
+    with _COND:
+        was_kind = _STATE.get("kind")
+        was_src = (_STATE.get("payload") or {}).get("src")
+    if was_kind != "panel" or (kind == "panel" and (payload or {}).get("src") == was_src):
+        return
+    try:
+        on_close()
+    except Exception:
+        pass                   # never the reason the screen does not change
+
+
 def show(kind: str, payload: dict | None = None,
          ttl: float | None = -1.0) -> dict:
     """Put something on the screen, with a lease on it.
@@ -342,6 +363,7 @@ def show(kind: str, payload: dict | None = None,
     if ttl == -1.0:
         ttl = LEASE.get(kind, 300.0)
     payload = _plain(payload)
+    _closing(kind, payload)
     # A deck the room painted itself IS home, so it never expires into home.
     if kind == "cards" and (payload or {}).get("ambient"):
         ttl = None
@@ -525,10 +547,21 @@ def summary(now: float | None = None) -> dict:
     return out
 
 
+# When the TV page last asked for the state. It asks at least every 30 s, so
+# an older time means no screen is there to answer an act (a test, or the
+# app is down), and a caller can skip a read that would only time out.
+_POLLED = {"t": 0.0}
+
+
+def page_seen(within: float = 60.0) -> bool:
+    return time.time() - _POLLED["t"] <= within
+
+
 def wait(since: int, timeout: float = 0.0) -> dict:
     """Return the state, holding up to timeout seconds for a version > since.
     This is the long-poll the TV page sits on."""
     deadline = time.time() + max(0.0, min(timeout, 30.0))
+    _POLLED["t"] = time.time()
     with _COND:
         while _STATE["version"] <= since:
             left = deadline - time.time()

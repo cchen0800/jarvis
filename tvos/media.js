@@ -747,6 +747,10 @@
     var skip = skipButton();
     return {
       ok: true, found: !!v, app: app, kind: v && v.tagName === 'AUDIO' ? 'music' : 'video', title: title(v),
+      // The page's own address: autoplay and Next change the video and load
+      // no page, so the room's last read of the address is often the video
+      // before. A close saves this one (Remote._leaving).
+      url: String(location.href).slice(0, 300),
       at: Math.max(0, Math.round(at || 0)),
       length: isFinite(length) && length > 0 ? Math.round(length) : 0,
       paused: !!paused, muted: !!(v && v.muted),
