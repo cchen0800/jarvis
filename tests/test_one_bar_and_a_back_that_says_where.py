@@ -154,3 +154,12 @@ class TheFeedIsACard(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AMovingFingerIsNoHold(unittest.TestCase):
+    def test_a_tile_or_chip_hold_ends_when_the_finger_moves(self) -> None:
+        # A slow swipe across the apps opened the tile it began on: a touch
+        # stays on its tile, and the 0.6 s hold never looked at the finger.
+        tile = JS[JS.index("function appTile("):JS.index("function appTile(") + 1600]
+        self.assertIn("b.addEventListener('pointermove', e => { if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 10) clearTimeout(hold); });", tile)
+        self.assertIn("Math.hypot(e.clientX - from.x, e.clientY - from.y) > 10) clearTimeout(holdTimer); });", JS)

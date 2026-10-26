@@ -328,7 +328,7 @@ async function homeStaysPut(page, touch, state) {
   // A finger from the right side of a box, 150 px to the left, and up. Home
   // first moves up or down (never sideways) to put the box in its middle:
   // with a Recent row, the buttons under the apps start below the dock.
-  const across = async sel => {
+  const across = async (sel, step = 16) => {
     // A face that came up by itself takes no touch for its first 350 ms
     // (the Turn on before this lands Home on its own), so the finger waits
     // for it to settle, as a person looking at it would.
@@ -347,7 +347,7 @@ async function homeStaysPut(page, touch, state) {
     }, [sel, x, y]);
     if (!under) ok(false, `the robot's finger reaches ${sel}`, `${what} is at ${Math.round(x)}, ${Math.round(y)}`);
     await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]});
-    for (let i = 1; i <= 12; i++) { await touch.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: x - i * 12.5, y}]}); await sleep(16); }
+    for (let i = 1; i <= 12; i++) { await touch.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: x - i * 12.5, y}]}); await sleep(step); }
     const during = await home();
     await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
     await sleep(350);
@@ -360,6 +360,11 @@ async function homeStaysPut(page, touch, state) {
   ok(!during.left && !now.left && during.apps === was.apps && now.apps === was.apps, 'a finger across the apps does not move Home sideways',
     `Home moved ${Math.max(during.left, now.left)} px`);
   ok((await state()).up === 'home', 'and that finger opens no app', (await state()).up);
+  // A slow finger, 0.9 s across, is a swipe too. A hold on a tile opens its
+  // front page after 0.6 s, and the touch stays on the tile it began on, so
+  // a slow swipe used to open that app (2026-10-26).
+  await across('#apps', 75);
+  ok((await state()).up === 'home', 'a slow finger across the apps opens no app either', (await state()).up);
   if (was.moreRoom > 0) {
     await across('#home-chips');
     now = await home();

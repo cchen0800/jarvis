@@ -70,8 +70,15 @@ class TheRoomKey(unittest.TestCase):
         short when long. Back is the one key that gives up room."""
         narrow = self.css[self.css.index("@media (max-width: 359px) {"):]
         self.assertIn(".back-lines { display: none; }", narrow[:300])
-        self.assertIn(".back-key { flex: 1 1 auto; min-width: 0;", self.css)
+        self.assertIn(".back-key { flex: none; width: 48px;", narrow[:300])
+        self.assertIn(".back-key { flex: 0 1 auto; min-width: 0;", self.css)
         self.assertIn(".back-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }", self.css)
+
+    def test_back_is_as_wide_as_its_words(self) -> None:
+        # Chris, 2026-10-26: "the back button is too big". The left group
+        # fits its words; its auto margin keeps Home and the right group
+        # where they were, so nothing moves when the words change.
+        self.assertIn(".keys-left { flex: 0 1 auto; min-width: 0; margin-right: auto; }", self.css)
 
     def test_the_key_says_where_it_is_and_where_a_tap_goes(self) -> None:
         self.assertIn("setAttribute('aria-label', room.name + '. Change to ' + nextRoom().name + '. Hold for night');", self.js)

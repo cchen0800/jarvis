@@ -2712,12 +2712,16 @@
     resume ? el('span', {class: 'resume'}, (resume.video ? 'Back' : 'Resume') + (resume.at ? ' · ' + ageOf(resume.at) : '')) : null,
     el('span', {class: 'name'}, a.name),
     where ? el('span', {class: 'more'}, where) : more ? el('span', {class: 'more'}, more) : null);
-    let hold = 0, held = false;
+    let hold = 0, held = false, from = null;
     b.addEventListener('pointerdown', e => {
-      held = false; clearTimeout(hold);
+      held = false; clearTimeout(hold); from = {x: e.clientX, y: e.clientY};
       if (e.button !== 0 || !fresh) return;
       hold = setTimeout(() => { held = true; haptic('strong'); fresh(); }, 600);
     });
+    // A finger that moves is a swipe, not a hold. A touch stays on its
+    // tile, so a slow swipe across the apps used to open the tile it began
+    // on after 0.6 s (the robot, 2026-10-26).
+    b.addEventListener('pointermove', e => { if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 10) clearTimeout(hold); });
     for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, () => clearTimeout(hold));
     b.addEventListener('contextmenu', e => { if (fresh) e.preventDefault(); });
     b.addEventListener('click', () => {
@@ -3825,7 +3829,10 @@
       const b = el('button', {type: 'button', class: 'chip-btn', 'aria-label': 'Start ' + sc.name},
         icon('sparkle', 's18'), sc.name);
       let holdTimer = 0, held = false;
-      b.addEventListener('pointerdown', () => { held = false; holdTimer = setTimeout(() => { held = true; haptic('strong'); eatLift(); editScene(sc); }, 520); });
+      let from = null;
+      b.addEventListener('pointerdown', e => { held = false; from = {x: e.clientX, y: e.clientY}; holdTimer = setTimeout(() => { held = true; haptic('strong'); eatLift(); editScene(sc); }, 520); });
+      // A slide along the row is no hold (see appTile).
+      b.addEventListener('pointermove', e => { if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 10) clearTimeout(holdTimer); });
       for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, () => clearTimeout(holdTimer));
       b.addEventListener('click', e => { if (held) { e.preventDefault(); return; } runScene(sc, b); });
       b.addEventListener('contextmenu', e => e.preventDefault());
