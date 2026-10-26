@@ -1261,7 +1261,7 @@
       if (!here().looks.length) loadLooks();
     }
     if (next === 'tj') { paintTj(); loadTj(true); }
-    if (next === 'settings') { paintSettings(); paintTalk(); loadScenes(); readTv(); loadFriends(); }
+    if (next === 'settings') { paintSettings(); paintTalk(); loadScenes(); readTv(); loadFriends(); loadRoomSwitches(); }
     if (prev === 'settings' && next !== 'settings') talkLeave();
     if (next === 'tv') { poll(); readMediaSoon(0); takeShot(); }
     paintCredit();
@@ -6143,6 +6143,23 @@
       st.bedroom.lock = 'locked' in out ? out : {...st.bedroom.lock, locked: on};
       say(on ? 'Hands off: Jarvis cannot take the TV' : 'Jarvis may use the TV again');
       readTv();
+    } catch (err) { e.target.checked = !on; say(err.message, true); }
+  });
+  // Clock looks and Reminders (homectl/settings.py clock_looks, proactive):
+  // the bedroom's own switches since 2026-10-25, apart from the old voice
+  // switch that had stopped both since 30 Sep.
+  async function loadRoomSwitches() {
+    if (LOCK) return;
+    try {
+      const got = await call('/settings');
+      for (const box of $$('[data-setting]')) box.checked = Boolean(got.values?.[box.dataset.setting]);
+    } catch (e) { /* the rows keep what they showed */ }
+  }
+  for (const box of $$('[data-setting]')) box.addEventListener('change', async e => {
+    const on = e.target.checked, name = e.target.dataset.setting;
+    try {
+      await call('/settings', {[name]: on});
+      say((name === 'clock_looks' ? 'Clock looks ' : 'Reminders ') + (on ? 'on' : 'off'));
     } catch (err) { e.target.checked = !on; say(err.message, true); }
   });
   $('#speed').addEventListener('input', () => {

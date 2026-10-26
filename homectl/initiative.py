@@ -234,10 +234,17 @@ def notice(text: str, rung: int, reason: str = "", watching: str = "",
         rung = 0
         notes.append(f"already told him {said}")
 
-    # Off is off. It outranks the ceiling and it outranks urgent.
+    # Off is off. It outranks the ceiling and it outranks urgent. Since
+    # 2026-10-25 "Helpful reminders" is its own switch: on, a notice may still
+    # reach the screen (For you), and nothing louder while the room is off.
     if standby.is_off():
-        rung = 0
-        notes.append("the room is off")
+        from . import settings
+        if settings.get("proactive") and rung >= 1:
+            rung = 1
+            notes.append("the room is off: the screen only")
+        else:
+            rung = 0
+            notes.append("the room is off")
     elif rung >= 2 and ambient.is_quiet() and not urgent:
         # A muted room does not flash either: the pulse follows the same
         # permission as the words. Learned the hard way from 76 suppressed

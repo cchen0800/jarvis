@@ -330,7 +330,7 @@ class TheClockLeavesHisShowAloneTests(_Wall):
     def test_the_mood_clock_waits_for_his_show(self) -> None:
         from homectl import ambient, scenes
         now = time.time()
-        config.update_state(mood_slot=None, last_manual_at=0)
+        config.update_state(mood_slot=None, last_manual_at=0, room_scenes={}, scene=None)
         with mock.patch.object(ambient, "MOOD_ENABLED", True), \
                 mock.patch.object(ambient, "_slot_for", return_value=("evening", now - 5)), \
                 mock.patch.object(ambient, "_room_is_lit", return_value=True), \

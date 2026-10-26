@@ -110,7 +110,8 @@ def tick(now=None):
     if not settings.get("proactive"):
         return []
     from . import ambient, initiative, standby
-    if standby.is_off() or initiative.ceiling() < 1:
+    # Its own switch ("proactive" above) since 2026-10-25, not the old voice switch.
+    if initiative.ceiling() < 1:
         return []
     out = []
     checks = 0

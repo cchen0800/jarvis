@@ -217,9 +217,11 @@ def _slot_for(now: float) -> tuple[str, float] | None:
 
 
 def _room_is_lit() -> bool:
-    """The schedule adjusts a room in use. It never turns lights on by itself."""
+    """The schedule adjusts a room in use. It never turns lights on by itself.
+    The bedroom's lights only: a lit living room is not a lit bedroom, and
+    before 2026-10-25 it would have let the clock light a dark bedroom."""
     try:
-        inventory = lights.inventory()
+        inventory = lights.inventory(room=config.DEFAULT_ROOM)
     except Exception:
         return False
     for target in inventory:
@@ -243,10 +245,28 @@ def _his_show_plays() -> bool:
         return False
 
 
+# Looks Chris put on for a purpose. The clock never moves the room off one.
+# Movie: the audit of 2026-10-25 warned a 22:00 Wind Down would undo it
+# mid-film. Night and Sleep: a clock look leaving Night would lift its black
+# screen.
+LOOKS_THE_CLOCK_LEAVES = ("movie", "night", "sleep")
+
+
+def clock_looks_on() -> bool:
+    """The "Clock looks" switch in Settings. It is its own switch since
+    2026-10-25: the old voice switch (var/power.json) had stopped the looks
+    by accident since 30 Sep."""
+    from . import settings
+    try:
+        return bool(settings.get("clock_looks"))
+    except Exception:
+        return True
+
+
 def mood_tick(now: float | None = None) -> dict | None:
     """Move the room to the look the clock asks for. Returns what it did."""
     now = now or time.time()
-    if not MOOD_ENABLED:
+    if not MOOD_ENABLED or not clock_looks_on():
         return None
     slot = _slot_for(now)
     if slot is None:
@@ -261,6 +281,8 @@ def mood_tick(now: float | None = None) -> dict | None:
         return None
     if state.get("last_manual_at", 0) > now - MANUAL_GRACE_S:
         return None                      # Chris is driving; try again in a minute
+    if (state.get("room_scenes") or {}).get(config.DEFAULT_ROOM, state.get("scene")) in LOOKS_THE_CLOCK_LEAVES:
+        return None                      # a look he put on for a purpose
     if _his_show_plays():
         return None                      # a light show he started; try again in a minute
     if not _room_is_lit():
@@ -962,14 +984,26 @@ def tick(now: float | None = None, force: bool = False) -> dict:
         out["personal_error"] = type(e).__name__
     from . import standby
     if standby.is_off():
-        # Off is off: no mood repaint, no alarm, no morning brief. The room
-        # keeps whatever look it has and waits for the switch.
+        # The old voice switch: no alarm, no morning brief, no deck. Since
+        # 2026-10-25 the clock looks and the reminders have switches of their
+        # own in Settings, so they run here too when those are on.
         # Personal work is on the phone and continues while the bedroom is off.
+        from . import settings
         try:
-            from . import messaging
-            out['delivered'] = messaging.drain(key_prefix='personal:')
+            from . import messaging, watches
+            if settings.get("proactive"):
+                out["delivered"] = messaging.drain()
+                out["watches"] = watches.tick(now)
+            else:
+                out['delivered'] = messaging.drain(key_prefix='personal:')
         except Exception as e:
             out['delivery_error'] = type(e).__name__
+        try:
+            mood = mood_tick(now)
+            if mood:
+                out["mood"] = mood
+        except Exception as e:
+            out["mood_error"] = str(e)
         return {"off": True, **{k: v for k, v in out.items() if v}}
     try:
         from . import messaging, watches

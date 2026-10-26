@@ -249,7 +249,7 @@ def delivery_allowed(record: dict) -> bool:
     if personal:
         if not settings.get("personal_enabled"):
             return False
-    elif standby.is_off() or initiative.ceiling() < 3:
+    elif (standby.is_off() and not settings.get("proactive")) or initiative.ceiling() < 3:
         return False
     if ambient.is_quiet() and not record.get("urgent"):
         return False

@@ -24,7 +24,13 @@ SCHEMA = [
      "hint": "Keep explicitly assigned personal tasks and preparation running while the room is off. Phone delivery respects quiet hours. Turn off to pause new work and delivery."},
     {"name": "proactive", "label": "Helpful reminders", "kind": "toggle",
      "default": False, "env": "PROACTIVE_ENABLED", "true": "1", "false": "0",
-     "hint": "Deadline, watched-page and personal check-ins, plus today's recorded training plan. At most two unsolicited phone messages a day."},
+     "hint": "Deadline, watched-page and personal check-ins, plus today's recorded training plan, on your phone and in For you. At most two unsolicited phone messages a day."},
+    # The bedroom's looks by the hour (homectl/ambient.py mood_tick). Their
+    # own switch since 2026-10-25: the old voice switch had stopped them by
+    # accident since 30 Sep, and Chris wants them back.
+    {"name": "clock_looks", "label": "Clock looks", "kind": "toggle",
+     "default": True,
+     "hint": "Deep Work at 8:00, Evening at 18:00, Wind Down at 22:00, in the bedroom. Only when a light is already on, and never for 2 hours after you change one."},
     {"name": "speech_speed", "label": "Speaking speed", "kind": "range",
      "min": 0.7, "max": 1.2, "step": 0.01, "default": 1.12,
      "env": "ELEVEN_SPEED", "format": "x",
