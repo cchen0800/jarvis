@@ -157,6 +157,12 @@ class TheBoard(unittest.TestCase):
 
     def test_a_theme_gets_the_next_number(self) -> None:
         taken = max(int(p.name[:2]) for p in THEMES.glob("[0-9][0-9]-*.html"))
+        if taken >= 99:
+            # Every two-digit number is used (99 Smear and Sky panes,
+            # 2026-10-26): it says so and makes nothing.
+            with self.assertRaises(SystemExit):
+                board.next_id("a-new-one")
+            return
         self.assertEqual(board.next_id("a-new-one"), f"{taken + 1:02d}-a-new-one")
 
 
