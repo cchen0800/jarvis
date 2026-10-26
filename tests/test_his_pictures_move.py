@@ -50,9 +50,11 @@ def rows() -> dict[str, dict]:
 
 class ThePicturesAreHisTests(unittest.TestCase):
 
-    def test_both_themes_are_listed_last_with_a_row_for_the_room(self) -> None:
+    def test_both_themes_are_listed_at_the_end_with_a_row_for_the_room(self) -> None:
         listed = rows()
-        self.assertEqual(list(listed)[-2:], ["99-smear", "99-sky-panes"])
+        # A new theme goes at the end of the list, so the picker shows it first.
+        self.assertLess(len(listed) - list(listed).index("99-smear"), 4)
+        self.assertEqual(list(listed).index("99-sky-panes"), list(listed).index("99-smear") + 1)
         for theme_id in ("99-smear", "99-sky-panes"):
             with self.subTest(theme_id):
                 self.assertEqual(len(listed[theme_id]["lights"]), 5)

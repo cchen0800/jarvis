@@ -701,14 +701,6 @@ window.THEMES = [
   "lights": ["8fc4ea", "7c8cff", "a07cff", "e0a0d0", "ffe14d"]
  },
  {
-  "id": "07-skyspace",
-  "name": "Skyspace",
-  "group": "Super",
-  "family": "super / sky",
-  "pitch": "The TV is an opening to the sky, one calm colour, and the lamps light the room a colour that sets it off, like a James Turrell sky room.",
-  "lights": ["ff9a48", "ff6b8c", "ffb87a", "ff7057", "db52c7"]
- },
- {
   "id": "99-smear",
   "name": "Smear",
   "group": "Pictures",
@@ -723,5 +715,14 @@ window.THEMES = [
   "family": "picture / surreal",
   "pitch": "A night sky seen through a ceiling of glass panes full of pink clouds. You drift slowly under it, and a rose then gold light crosses from one lamp to the other.",
   "lights": ["1e2a80", "3a3aa0", "8a4ab0", "e070a8", "ff9ab8"]
+ },
+ {
+  "id": "07-skyspace",
+  "name": "Skyspace",
+  "group": "Super",
+  "family": "super / sky",
+  "pitch": "The TV is an opening to the sky, one calm colour, and the lamps light the room a colour that sets it off, like a James Turrell sky room.",
+  "lights": ["ff9a48", "ff6b8c", "ffb87a", "ff7057", "db52c7"]
+
  }
 ];
