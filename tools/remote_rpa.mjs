@@ -298,12 +298,17 @@ async function pressVolume(page, touch, id, ms = 60) {
   return Number(await page.locator('#vol-num').textContent());
 }
 // One touch on a part of the page that is no button, so it presses nothing.
+// A finger counts as the button beside it: Chrome gives a tap 2 px left of
+// an app tile to the tile, as a phone does, so no button may be within 24 px.
 async function tapBlank(page) {
   const at = await page.evaluate(() => {
-    for (let y = 700; y > 60; y -= 12) for (const x of [14, 195, 376]) {
+    const blank = (x, y) => {
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return true;
       const n = document.elementFromPoint(x, y);
-      if (n && !n.closest('button, a, input, label, #vol-pop, #pad, .wheel')) return [x, y];
-    }
+      return n && !n.closest('button, a, input, label, #vol-pop, #pad, .wheel');
+    };
+    const clear = (x, y) => [[0, 0], [-24, 0], [24, 0], [0, -24], [0, 24]].every(([dx, dy]) => blank(x + dx, y + dy));
+    for (let y = 700; y > 60; y -= 12) for (const x of [14, 195, 376]) if (clear(x, y)) return [x, y];
     return [4, 4];
   });
   await page.touchscreen.tap(at[0], at[1]);
@@ -384,10 +389,17 @@ async function phoneRoom(browser, room, path, dark = false) {
   if (CSS) await ctx.route('**/remote.css*', route => route.fulfill({status: 200, contentType: 'text/css; charset=utf-8', body: readFileSync(CSS, 'utf8')}));
   if (JS) await ctx.route('**/remote.js*', route => route.fulfill({status: 200, contentType: 'text/javascript; charset=utf-8', body: readFileSync(JS, 'utf8')}));
   const url = `http://127.0.0.1:${PORT}${path}`;
-  const state = () => page.evaluate(() => ({
-    up: [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(','),
-    pad: document.querySelector('#pad [data-pad][aria-pressed="true"]')?.dataset.pad || '',
-    play: document.querySelector('#np-play')?.getAttribute('aria-label') || ''}));
+  // `up` is what the phone offers: 'video' while the playback keys are up
+  // (since 2026-10-26 the small player under the pad or the YouTube list,
+  // or the whole player), else the face. `faces` is the face itself.
+  const state = () => page.evaluate(() => {
+    const faces = [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(',');
+    const player = !document.querySelector('#player').hidden;
+    return {up: player && ['browse', 'tube'].includes(faces) ? 'video' : faces, faces, player,
+      pad: document.querySelector('#pad [data-pad][aria-pressed="true"]')?.dataset.pad || '',
+      play: document.querySelector('#pl-play')?.getAttribute('aria-label') || '',
+      back: document.querySelector('#back-key')?.getAttribute('aria-label') || ''};
+  });
   // Waits for one face, and says how long the phone took to show it.
   const waitFace = async (want, ms) => {
     const t0 = Date.now();
@@ -403,7 +415,15 @@ async function phoneRoom(browser, room, path, dark = false) {
     while (Date.now() - t0 < ms) { seen.add((await state()).up); await sleep(200); }
     return [...seen].every(f => f === want) ? '' : [...seen].join(' then ');
   };
-  const shot = async name => { if (SHOTS) await page.screenshot({path: join(SHOTS, `${room}${dark ? '-dark' : ''}-${name}.png`)}); };
+  // A picture waits for the faces to stop moving (1.2 s at most), or it
+  // shows a face halfway through its glide, laid over the player.
+  const shot = async name => {
+    if (!SHOTS) return;
+    await page.evaluate(() => Promise.race([
+      Promise.all(document.getAnimations().filter(a => a.effect?.getTiming?.().iterations !== Infinity).map(a => a.finished.catch(() => {}))),
+      new Promise(r => setTimeout(r, 1200))]));
+    await page.screenshot({path: join(SHOTS, `${room}${dark ? '-dark' : ''}-${name}.png`)});
+  };
   // A person looks at a face that just came up before they tap it. A face
   // that comes up by itself takes no press for its first 350 ms, so the
   // robot waits as a person would; `atOnce` is the tap already on its way.
@@ -421,7 +441,18 @@ async function phoneRoom(browser, room, path, dark = false) {
     for (let i = 1; i <= 8; i++) { await touch.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: x + i * 8, y}]}); await sleep(16); }
     await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
   };
-  const tap = sel => page.tap(sel);
+  // A hidden target says what the phone showed instead of only timing out.
+  const tap = async sel => {
+    try { await page.tap(sel, {timeout: 8000}); }
+    catch (e) { throw new Error(`no ${sel} to tap: ${JSON.stringify(await state().catch(() => ({})))}`); }
+  };
+  // A screen from the one bar: the screen key opens the screens, a pick
+  // opens one and puts them away. A laptop shows them open.
+  const openTab = async tab => {
+    if (await page.locator('#mode-key').isVisible()) await tap('#mode-key');
+    await tap(`[data-tab="${tab}"]`);
+    await sleep(250);
+  };
   // A finger held on a button for 0.7 s, then lifted (an app tile's long
   // press opens its front page; the lift is a click the page ignores).
   const longPress = sel => page.evaluate(async s => {
@@ -455,7 +486,7 @@ async function phoneRoom(browser, room, path, dark = false) {
   {
     const api = room === 'living' ? '/living-room/api' : '/tvos/api';
     const tvLevel = () => page.evaluate(async a => (await (await fetch(a + '/volume', {credentials: 'same-origin'})).json()).level, api);
-    ok(await page.locator('#dock [data-key="volume_up"], #dock [data-key="volume_down"]').count() === 0, 'the dock has no plus or minus');
+    ok(await page.locator('#foot [data-key="volume_up"], #foot [data-key="volume_down"]').count() === 0, 'the bar has no plus or minus');
     const had = await tvLevel();
     let from = posts.length;
     // 46 px, less the 6 px a finger may wander: 40 px of the 184 px track.
@@ -558,19 +589,26 @@ async function phoneRoom(browser, room, path, dark = false) {
   await shot('3-video');
   // 3. Paused is still a video: Play stays up.
   await look();
-  await tap('#np-play');
+  await tap('#pl-play');
   await sleep(300);
   s = await state();
   ok(s.play === 'Play', 'Pause turns into Play', s.play);
   const kept = await holds('video', 6000);
   ok(!kept, 'a paused video keeps its playback buttons', kept);
-  // 4. The dock's Pointer still opens the pad over a video, and closes it.
-  await tap('#pad-key');
-  ok((await state()).up === 'browse', 'the dock Pointer opens the pad over the video');
-  await tap('#pad-key');
-  ok((await state()).up === 'video', 'a second tap puts the pad away');
+  // 4. The pad stays while the video plays (2026-10-26: nothing swaps under
+  // the thumb), with the small player under it. Its name opens the whole
+  // player, and Done puts it away.
+  s = await state();
+  ok(s.faces === 'browse' && s.player, 'the pad stays up, with the small player under it', `face ${s.faces}`);
+  ok(/^Back to /.test(s.back), 'Back says where it goes', s.back);
+  await tap('#player-open');
+  ok((await state()).faces === 'video', 'a tap on the small player opens the whole player');
+  await shot('3b-player');
+  await tap('#player-done');
+  s = await state();
+  ok(s.faces === 'browse' && s.player, 'Done puts it away: the pad and the small player again', `face ${s.faces}`);
   // 5. Back leaves the video: the pointer comes back.
-  await tap('#dock [data-key="back"]');
+  await tap('#back-key');
   t = await waitFace('browse', 6000);
   ok(t >= 0 && t < 4000, 'Back from a video brings the pointer back', `${t} ms`);
   await shot('4-back-to-menus');
@@ -579,17 +617,20 @@ async function phoneRoom(browser, room, path, dark = false) {
   // nothing, but a slide on the pad still moves the pointer at once.
   await tapPad();
   ok(await flipTo('video', 5000), 'a video plays again');
-  const nb = await page.locator('#np-next').boundingBox();
+  const nb = await page.locator('#pl-next').boundingBox();
   await page.touchscreen.tap(nb.x + nb.width / 2, nb.y + nb.height / 2);
   await sleep(700);
   let at = await page.locator('#np-at').textContent();
-  ok(!/^0:0/.test(at), 'a tap that lands on Next as the playback buttons appear presses nothing', `the video is at ${at}`);
-  await page.touchscreen.tap(nb.x + nb.width / 2, nb.y + nb.height / 2);
+  s = await state();
+  ok(!/^0:0/.test(at) && s.faces === 'browse', 'a tap that lands as the small player comes up presses nothing, there or on the face', `the video is at ${at}, face ${s.faces}`);
+  // Next where it now stands: the box above was read while it rose.
+  const nb2 = await page.locator('#pl-next').boundingBox();
+  await page.touchscreen.tap(nb2.x + nb2.width / 2, nb2.y + nb2.height / 2);
   await sleep(700);
   at = await page.locator('#np-at').textContent();
   ok(/^0:0/.test(at), 'Next works a moment later', `the video is at ${at}`);
   await elsewhere({type: 'key', key: 'back'});
-  ok(await flipTo('browse', 10000), 'the video ends by itself');
+  ok(await flipTo('browse', 10000), 'the video ends by itself', JSON.stringify(await state()));
   let from = posts.length;
   await slidePad();
   await sleep(500);
@@ -598,7 +639,7 @@ async function phoneRoom(browser, room, path, dark = false) {
   await tapPad();
   ok(await flipTo('video', 5000), 'a video plays again');
   await elsewhere({type: 'key', key: 'back'});
-  ok(await flipTo('browse', 10000), 'the video ends by itself');
+  ok(await flipTo('browse', 10000), 'the video ends by itself', JSON.stringify(await state()));
   from = posts.length;
   await tapPad(true);
   const quiet = await holds('browse', 5000);
@@ -610,13 +651,13 @@ async function phoneRoom(browser, room, path, dark = false) {
   await tap('[data-arrow="enter"]');
   t = await waitFace('video', 5000);
   ok(t >= 0, 'OK on the arrows starts a video', `${t} ms`);
-  await tap('#dock [data-key="back"]');
+  await tap('#back-key');
   t = await waitFace('browse', 6000);
   s = await state();
   ok(t >= 0 && s.pad === 'arrows', 'back on the menus, the arrows stay for this app', `pad ${s.pad}`);
 
   // 7. Another app starts on the pointer again.
-  await tap('#dock [data-home]');
+  await tap('#home-key');
   ok(await waitFace('home', 4000) >= 0, 'Home goes home');
   await tap('#apps [data-app="netflix"]');
   t = await waitFace('browse', 2000);
@@ -633,7 +674,7 @@ async function phoneRoom(browser, room, path, dark = false) {
     if (img) await page.touchscreen.tap(img.x + img.width / 2, img.y + img.height / 2);
     t = await waitFace('video', 5000);
     ok(t >= 0, 'a tap on the picture starts a video', `${t} ms`);
-    await tap('#dock [data-key="back"]');
+    await tap('#back-key');
     ok(await waitFace('browse', 6000) >= 0, 'Back from it: the picture again');
     await tap('#pad [data-pad="pointer"]');
   }
@@ -644,7 +685,7 @@ async function phoneRoom(browser, room, path, dark = false) {
   await page.reload();
   t = await waitFace('video', 8000);
   ok(t >= 0, 'the remote opens on the playback buttons while a video plays', `${t} ms after load`);
-  await tap('#dock [data-key="back"]');
+  await tap('#back-key');
   ok(await waitFace('browse', 6000) >= 0, 'Back: the pointer');
   await page.reload();
   t = await waitFace('browse', 8000);
@@ -672,7 +713,7 @@ async function phoneRoom(browser, room, path, dark = false) {
   ok(t >= 0 && !steady && s.pad === 'pointer', 'Hulu, opened over a playing video, starts on the pointer and stays', steady || `${t} ms`);
 
   // 12. A pasted link to a video plays at once: playback, with no tap.
-  await tap('#dock [data-home]');
+  await tap('#home-key');
   await waitFace('home', 4000);
   await tap('#search');
   await page.keyboard.type('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
@@ -698,7 +739,7 @@ async function phoneRoom(browser, room, path, dark = false) {
   if (listed >= 0) {
     const title = await page.evaluate(() => document.querySelector('#yt-list .yt-row .yt-title').textContent);
     await tap('#yt-list .yt-row');
-    ok(await page.evaluate(t => document.querySelector('#now-title').textContent === t, title), 'Now shows the chosen video at once', title);
+    ok(await page.evaluate(() => document.querySelector('#now-title').textContent === 'YouTube'), 'the top row names YouTube at once');
     t = await waitFace('video', 9000);
     ok(t >= 0, 'the chosen video comes up on the playback buttons', `${t} ms`);
     // The phone asks for full screen once the TV says the video plays.
@@ -719,7 +760,7 @@ async function phoneRoom(browser, room, path, dark = false) {
   // comments that scroll from the phone.
   const tubeRows = () => page.evaluate(() => document.querySelectorAll('#tube-list .yt-row').length);
   const listUp = ms => page.waitForFunction(() => document.querySelectorAll('#tube-list .yt-row').length > 0, null, {timeout: ms}).then(() => true, () => false);
-  await tap('#dock [data-home]');
+  await tap('#home-key');
   await waitFace('home', 4000);
   // Since 2026-10-25 a tile brings back the video it was left on under 30
   // minutes ago, and says so; a long press opens the front page.
@@ -731,48 +772,51 @@ async function phoneRoom(browser, room, path, dark = false) {
   ok(await listUp(8000), "the TV page's videos show on the phone", `${await tubeRows()} videos`);
   ok(!(await holds('tube', 3000)), 'and the face stays while YouTube shows its menus');
   await shot('7c-youtube-face');
-  await tap('#pad-key');
+  await tap('.face-tube [data-pad-open]');
   s = await state();
-  ok(s.up === 'browse' && s.pad === 'pointer', "the dock's Pointer shows the pad over YouTube", `face ${s.up}, pad ${s.pad}`);
-  await tap('#pad-key');
-  ok((await state()).up === 'tube', 'a second tap puts the pad away');
+  ok(s.up === 'browse' && s.pad === 'pointer', "the Pointer key beside the search shows the pad over YouTube", `face ${s.up}, pad ${s.pad}`);
+  await tap('#pad-close');
+  ok((await state()).up === 'tube', 'its X puts the pad away');
   await look();
   await tap('#tube-list .yt-row');
   t = await waitFace('video', 9000);
-  ok(t >= 0, 'a tap on a video plays it: the playback buttons come up', `${t} ms`);
-  ok(await page.evaluate(() => !!document.querySelector('.face-video #tube')), 'Up next sits under the playback buttons');
+  ok(t >= 0, 'a tap on a video plays it: the small player comes up', `${t} ms`);
+  ok((await state()).faces === 'tube', 'YouTube stays, with Up next over the small player');
   ok(await listUp(8000), 'with videos in it', `${await tubeRows()} videos`);
   await look();
+  await tap('#player-open');
   await tap('#np-comments');
   const barUp = await page.waitForFunction(() => !document.querySelector('#comments-bar').hidden, null, {timeout: 4000}).then(() => true, () => false);
   ok(barUp, 'Comments opens the comments, and the bar to scroll them comes up');
   await shot('7d-youtube-comments');
+  await tap('#player-done');
+  ok((await state()).back === 'Close the comments', 'Back says it closes the comments', (await state()).back);
   if (barUp) {
     let from = posts.length;
     await tap('[data-comments-go="down"]');
     await sleep(400);
     ok(/"verb":"comments_down"/.test(posts.slice(from).join(' ')), 'Down in the bar scrolls the comments', posts.slice(from).join(' ').slice(0, 120));
     from = posts.length;
-    await tap('#pad-key');
+    await tap('.face-tube [data-pad-open]');
     await tap('#pad [data-pad="arrows"]');
     await tap('[data-arrow="up"]');
     await sleep(400);
     let sent = posts.slice(from).join(' ');
     ok(/"verb":"comments_up"/.test(sent) && !/"key":"up"/.test(sent), 'Up on the arrows scrolls the comments, not the page', sent.slice(0, 120));
     await tap('#pad [data-pad="pointer"]');
-    await tap('#pad-key');
+    await tap('#pad-close');
     await tap('#comments-bar [data-comments]');
     const shut = await page.waitForFunction(() => document.querySelector('#comments-bar').hidden, null, {timeout: 4000}).then(() => true, () => false);
     ok(shut, 'Close puts the comments and the bar away');
     from = posts.length;
-    await tap('#pad-key');
+    await tap('.face-tube [data-pad-open]');
     await tap('#pad [data-pad="arrows"]');
     await tap('[data-arrow="up"]');
     await sleep(400);
     sent = posts.slice(from).join(' ');
     ok(/"key":"up"/.test(sent) && !/comments_up/.test(sent), 'with the comments closed, Up is an arrow again', sent.slice(0, 120));
     await tap('#pad [data-pad="pointer"]');
-    await tap('#pad-key');
+    await tap('#pad-close');
   }
   ok((await state()).up === 'video', 'the video is still on the playback buttons', (await state()).up);
 
@@ -802,7 +846,7 @@ async function phoneRoom(browser, room, path, dark = false) {
   await ctx.route('**' + api + '/status', stale);
   ok(/"app": ?"youtube"/.test(before), 'the TV names YouTube before Home is pressed', before.slice(0, 80));
   staleUntil = Date.now() + 1200;
-  await tap('#dock [data-home]');
+  await tap('#home-key');
   const wobble = await holds('home', 3200);
   ok(!wobble, 'Home stays on Home while the TV still names the app', wobble);
   await ctx.unroute('**' + api + '/status', stale);
@@ -811,34 +855,50 @@ async function phoneRoom(browser, room, path, dark = false) {
   ok(await waitFace('browse', 2000) >= 0, 'an app opened right after Home still comes up');
   ok(!(await holds('browse', 1600)), 'and stays up');
 
-  // 13c. TikTok and Reels: the site's own buttons under the pad, and on no
-  // other app. A press is the clip's own Like, Comments or Save.
-  ok(await page.locator('#feed-tools').isHidden() && await page.locator('#feed-speed').isHidden(), 'Netflix has no feed buttons and no 2x key');
+  // 13c. TikTok and Reels: one card to swipe, with the site's own buttons
+  // down its side, and on no other app. A press is the clip's own Like,
+  // Comments or Save; a swipe up is the next video.
+  ok(await page.locator('.face-feed').isHidden() && await page.locator('#feed-speed').isHidden(), 'Netflix has no feed card and no 2x key');
   for (const [id, name] of [['tiktok', 'TikTok'], ['instagram', 'Reels']]) {
-    await tap('#dock [data-home]');
+    await tap('#home-key');
     await waitFace('home', 4000);
     if (!(await page.locator(`#apps [data-app="${id}"]`).count())) await tap('#all-apps');
     await tap(`#apps [data-app="${id}"]`);
-    t = await waitFace('browse', 3000);
-    const row = await page.locator('#feed-tools').isVisible();
-    ok(t >= 0 && row, `${name} shows Like, Comments, Save and Pause under the pad`, `face ${(await state()).up}`);
+    t = await waitFace('feed', 3000);
+    const row = await page.locator('.feed-rail').isVisible();
+    ok(t >= 0 && row, `${name} opens on its card, with Like, Comments and Save down its side`, `face ${(await state()).up}`);
     if (id === 'tiktok') await shot('8-tiktok');
     await look();
+    // A swipe up is the next video: the TV's own Down key.
     posts.length = 0;
-    await tap('#feed-tools [data-feed-do="comments"]');
+    {
+      const c = await page.locator('#feed-card').boundingBox(), x = c.x + c.width * 0.35;
+      await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y: c.y + c.height * 0.75}]});
+      for (let i = 1; i <= 8; i++) { await touch.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x, y: c.y + c.height * (0.75 - i * 0.05)}]}); await sleep(16); }
+      await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+      await sleep(500);
+      ok(posts.some(p => /"type":"key","key":"down"/.test(p)), `a swipe up on ${name} asks for the next video`, posts.join(' ').slice(0, 120));
+    }
+    posts.length = 0;
+    await tap('.feed-rail [data-feed-do="comments"]');
     await sleep(700);
     const sent = posts.some(p => /"type":"media","verb":"comments"/.test(p));
     const word = await page.evaluate(() => document.querySelector('#toast')?.textContent || '');
     ok(sent, `Comments on ${name} presses the site's own button`, posts.join(' ').slice(0, 120));
     ok(/Comments open/.test(word), 'and the phone says what the TV did', word);
-    const fits = await page.evaluate(() => { const r = document.querySelector('#feed-tools'), f = document.querySelector('.face-browse'); return r.scrollWidth <= r.clientWidth && f.scrollHeight <= f.clientHeight + 1; });
-    ok(fits, 'the row fits the face');
+    const fits = await page.evaluate(() => { const r = document.querySelector('#feed-tools'), f = document.querySelector('.face-feed'); return r.scrollWidth <= r.clientWidth && f.scrollHeight <= f.clientHeight + 1; });
+    ok(fits, 'the card and the row under it fit the face');
+    ok((await state()).back === 'Close the comments', 'Back says it closes the comments', (await state()).back);
+    posts.length = 0;
+    await tap('#back-key');
+    await sleep(700);
+    ok(posts.some(p => /"type":"media","verb":"comments"/.test(p)) && !posts.some(p => /"key":"back"/.test(p)), 'and Back closes them, with no Back to the page', posts.join(' ').slice(0, 120));
     // 2x (Chris, 2026-10-12): one key, lit while the TV plays at 2x.
     const speed = () => page.evaluate(() => { const b = document.querySelector('#feed-speed'), r = b.parentElement;
       return {up: !b.hidden && b.getClientRects().length > 0, lit: b.getAttribute('aria-pressed'), word: document.querySelector('#toast-text')?.textContent || '',
         fits: r.scrollWidth <= r.clientWidth && [...r.children].every(k => k.hidden || k.scrollWidth <= k.clientWidth)}; });
     let sp = await speed();
-    ok(sp.up && sp.lit === 'false' && sp.fits, `${name} has a 2x key beside Type, dark at first, and the row still fits`, JSON.stringify(sp));
+    ok(sp.up && sp.lit === 'false' && sp.fits, `${name} has a 2x key under the card, dark at first, and the row still fits`, JSON.stringify(sp));
     posts.length = 0;
     await tap('#feed-speed');
     await sleep(700);
@@ -852,21 +912,21 @@ async function phoneRoom(browser, room, path, dark = false) {
       ok(sp.lit === 'false' && /Normal speed/.test(sp.word), 'a second press goes back to normal speed', JSON.stringify(sp));
     } else {
       // Left at 2x: the app opened again starts at the site's own speed.
-      await tap('#dock [data-home]');
+      await tap('#home-key');
       await waitFace('home', 4000);
       await tap(`#apps [data-app="${id}"]`);
-      await waitFace('browse', 3000);
+      await waitFace('feed', 3000);
       await sleep(400);
       ok((await speed()).lit === 'false', 'the key is dark when the app opens again');
     }
-    if (await page.locator('#all-apps[aria-expanded="true"]').count()) { await tap('#dock [data-home]'); await waitFace('home', 4000); await tap('#all-apps'); }
+    if (await page.locator('#all-apps[aria-expanded="true"]').count()) { await tap('#home-key'); await waitFace('home', 4000); await tap('#all-apps'); }
   }
 
   // 13d. Ultra scroll. Chris, 2026-10-25: "when i add reels or toks it
   // takes too long". Each tap on + goes out at once, one after another, the
   // phone draws the TV's grid as it grows, and a feed picked on the phone
   // gets the button alone.
-  await tap('#dock [data-home]');
+  await tap('#home-key');
   await waitFace('home', 4000);
   if (await page.locator('[data-go="ultra"]:not([hidden])').count()) {
     await page.locator('[data-go="ultra"]').scrollIntoViewIfNeeded();
@@ -891,26 +951,31 @@ async function phoneRoom(browser, room, path, dark = false) {
     await tap('[data-ultra-do="like"]');
     await sleep(500);
     ok(posts.some(p => /"type":"ultra_do","do":"like","feed":2/.test(p)), 'a tap on feed 2 picks it: Like goes to that feed alone', posts.join(' ').slice(0, 120));
-    await tap('#dock [data-home]');
+    await tap('#home-key');
     ok(await waitFace('home', 4000) >= 0, 'Home closes the grid');
   }
 
   // 14. Music is not a video app: the song's buttons come up as before.
-  await tap('#dock [data-home]');
+  await tap('#home-key');
   await waitFace('home', 4000);
   await tap('#apps [data-app="spotify"]');
   t = await waitFace('music', 8000);
   ok(t >= 0, 'Spotify opens on its song', `${t} ms`);
   await shot('6-spotify');
-  await tap('#dock [data-home]');
+  await tap('#home-key');
   await waitFace('home', 4000);
 
   // 15. The other tabs: a card moves up and down only, like Home.
   const tabs = await page.evaluate(() => [...document.querySelectorAll('[data-tab]')]
     .filter(b => b.getClientRects().length && b.dataset.tab !== 'tv').map(b => b.dataset.tab));
   for (const tab of tabs) {
-    await tap(`[data-tab="${tab}"]`);
+    await openTab(tab);
     await sleep(500);
+    if (tab === tabs[0]) {
+      const bar = await page.evaluate(() => ({menu: document.querySelector('#foot').classList.contains('menu-open'),
+        icon: document.querySelector('#mode-icon').getAttribute('href')}));
+      ok(!bar.menu && bar.icon === '#i-bulb', 'a pick opens Lights, puts the screens away, and the key wears a bulb', JSON.stringify(bar));
+    }
     const wider = await page.evaluate(() => { const c = document.querySelector('.panel.card:not([hidden])'); return c ? c.scrollWidth - c.clientWidth : -1; });
     ok(wider === 0, `nothing on the ${tab} card is wider than the card`, wider < 0 ? 'no card came up' : `${wider} px wider`);
   }
@@ -920,7 +985,7 @@ async function phoneRoom(browser, room, path, dark = false) {
   if (room === 'living') {
     const lampsOf = async () => (await page.evaluate(() => fetch('/room?room=living%20room').then(r => r.json()))).lights
       .filter(l => l.group).reduce((all, l) => ({...all, [l.name]: !l.on ? 'off' : l.color_temp ? l.color_temp + 'k' : l.color}), {});
-    await tap('[data-tab="lights"]');
+    await openTab('lights');
     await sleep(700);
     await tap('#open-lamps');
     await sleep(600);
@@ -1000,9 +1065,9 @@ async function phoneRoom(browser, room, path, dark = false) {
       headers: {'Content-Type': 'application/json', 'X-Jarvis-Remote': '1'}, body: JSON.stringify({actions: [{type: 'launch', service: 'netflix'}]})}));
     let said = {};
     for (let t0 = Date.now(); Date.now() - t0 < 6000 && said.state !== 'protected'; await sleep(300)) said = await sync();
-    await tap('[data-tab="tv"]');
+    await openTab('tv');
     await sleep(400);
-    await tap('[data-tab="lights"]');
+    await openTab('lights');
     await sleep(1200);
     const line = await page.evaluate(() => { const n = document.querySelector('#video-sync-note'); return n.hidden ? '' : n.textContent; });
     ok(line === "This app locks its picture, so the strip can't copy it.", 'Netflix: the line says the strip cannot copy it', line || JSON.stringify(said));
@@ -1014,7 +1079,7 @@ async function phoneRoom(browser, room, path, dark = false) {
     await page.evaluate(() => fetch('/living-room/api/actions', {method: 'POST', credentials: 'same-origin',
       headers: {'Content-Type': 'application/json', 'X-Jarvis-Remote': '1'}, body: JSON.stringify({actions: [{type: 'home'}]})}));
   }
-  await tap('[data-tab="tv"]');
+  await openTab('tv');
 
   ok(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
   ok(bad.length === 0, 'no server errors', bad.slice(0, 3).join(' | '));
@@ -1034,17 +1099,23 @@ async function phoneReal(browser, url) {
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('response', r => { if (r.status() >= 500) bad.push(`${r.status()} ${new URL(r.url()).pathname}`); });
   page.on('request', r => { if (r.method() === 'POST' && /\/actions$/.test(new URL(r.url()).pathname)) posts.push(r.postData() || ''); });
-  const state = () => page.evaluate(() => ({
-    up: [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(','),
-    pad: document.querySelector('#pad [data-pad][aria-pressed="true"]')?.dataset.pad || '',
-    play: document.querySelector('#np-play')?.getAttribute('aria-label') || '',
-    title: document.querySelector('#now-title')?.textContent || '',
-    len: document.querySelector('#np-len')?.textContent || '',
-    at: document.querySelector('#np-at')?.textContent || '',
-    cc: document.querySelector('#np-captions')?.hidden ? 'none' : document.querySelector('#np-captions')?.getAttribute('aria-pressed'),
-    next: !document.querySelector('#np-next')?.hidden,
-    full: document.querySelector('#np-full')?.getAttribute('aria-pressed'),
-    toast: document.querySelector('#toast')?.hidden ? '' : document.querySelector('#toast-text')?.textContent || ''}));
+  // `up` is 'video' while the playback keys are up: the small player
+  // under the pad or the list, or the whole player (as in phoneRoom).
+  const state = () => page.evaluate(() => {
+    const faces = [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(',');
+    const player = !document.querySelector('#player').hidden;
+    return {up: player && ['browse', 'tube'].includes(faces) ? 'video' : faces, faces, player,
+      pad: document.querySelector('#pad [data-pad][aria-pressed="true"]')?.dataset.pad || '',
+      play: document.querySelector('#pl-play')?.getAttribute('aria-label') || '',
+      title: document.querySelector('#pl-title')?.textContent || '',
+      len: document.querySelector('#np-len')?.textContent || '',
+      at: document.querySelector('#np-at')?.textContent || '',
+      cc: document.querySelector('#np-captions')?.hidden ? 'none' : document.querySelector('#np-captions')?.getAttribute('aria-pressed'),
+      next: !document.querySelector('#pl-next')?.hidden,
+      full: document.querySelector('#np-full')?.getAttribute('aria-label') === 'Exit full screen' ? 'true' : 'false',
+      back: document.querySelector('#back-key')?.getAttribute('aria-label') || '',
+      toast: document.querySelector('#toast')?.hidden ? '' : document.querySelector('#toast-text')?.textContent || ''};
+  });
   const until = async (test, ms) => {
     const t0 = Date.now();
     while (Date.now() - t0 < ms) { if (test(await state())) return Date.now() - t0; await sleep(50); }
@@ -1073,7 +1144,7 @@ async function phoneReal(browser, url) {
 
   // "YouTube" here is the test menu. It opens on the YouTube face, and its
   // menu (with a trailer playing in a corner) never brings the playback
-  // buttons. The dock's Pointer shows the pad.
+  // buttons. The Pointer key beside the search shows the pad.
   await tap('#apps [data-app="youtube"]');
   t = await until(s => s.up === 'tube', 3000);
   let s = await state();
@@ -1081,14 +1152,14 @@ async function phoneReal(browser, url) {
   const drift = await holds('tube', 8000);
   ok(!drift, 'no playback buttons for 8 s on the real menu', drift);
   await shot('1-menu');
-  await tap('#pad-key');
+  await tap('.face-tube [data-pad-open]');
   s = await state();
-  ok(s.up === 'browse' && s.pad === 'pointer', "the dock's Pointer shows the pad", `face ${s.up}, pad ${s.pad}`);
+  ok(s.up === 'browse' && s.pad === 'pointer', "the Pointer key shows the pad", `face ${s.up}, pad ${s.pad}`);
 
   // A tap on the pad clicks the TV: the film starts, and the phone follows.
   await tapPad();
   t = await until(s => s.up === 'video', 8000);
-  ok(t >= 0, 'a tap that starts the film brings up the playback buttons', `${t} ms`);
+  ok(t >= 0 && (await state()).faces === 'browse', 'a tap that starts the film brings up the small player, under the pad', `${t} ms`);
   await until(s => s.len === '10:00', 4000);
   s = await state();
   ok(/The test film/.test(s.title) && s.len === '10:00', 'with its title and its length', `"${s.title}", ${s.len}`);
@@ -1097,7 +1168,7 @@ async function phoneReal(browser, url) {
 
   // Pause, and it stays paused on the TV.
   await look();
-  await tap('#np-play');
+  await tap('#pl-play');
   t = await until(s => s.play === 'Play', 2000);
   ok(t >= 0, 'Pause turns into Play', (await state()).play);
   await sleep(2600);                      // past the next look at the TV
@@ -1106,13 +1177,17 @@ async function phoneReal(browser, url) {
   const b = secs((await state()).at);
   s = await state();
   ok(s.up === 'video' && s.play === 'Play' && a === b, 'the TV really paused: the time stands still', `${a} s then ${b} s`);
-  await tap('#np-play');
+  await tap('#pl-play');
   t = await until(s => s.play === 'Pause', 2500);
   await sleep(4500);
   const c = secs((await state()).at);
   ok(t >= 0 && c > b + 1, 'Play starts it again: the time moves', `${b} s then ${c} s`);
 
-  // Captions and full screen answer with what the TV did.
+  // Captions and full screen answer with what the TV did, in the whole
+  // player. Full screen is one key that says what a press does.
+  await tap('#player-open');
+  await until(s => s.faces === 'video', 1500);
+  await look();
   await tap('#np-captions');
   t = await until(s => s.cc === 'true', 3000);
   ok(t >= 0, 'Captions turn on', `${t} ms`);
@@ -1123,21 +1198,23 @@ async function phoneReal(browser, url) {
   await sleep(4500);
   ok(t >= 0 && (await state()).full === 'true', 'Full screen is on, and stays on at the next look', `${t} ms`);
   await shot('3-full-screen');
-  await tap('#np-window');
+  await tap('#np-full');
   t = await until(s => s.full === 'false', 3000);
-  ok(t >= 0, 'Exit full screen takes it back', `${t} ms`);
+  ok(t >= 0, 'the same key, now Exit full screen, takes it back', `${t} ms`);
 
-  // The pad's own Full screen button, over the film.
-  await tap('#pad-key');
-  await until(s => s.up === 'browse', 1500);
+  // The small player's Full screen key, under the pad. Done goes back to
+  // the pad the player was opened over, not to the YouTube list.
+  await tap('#player-done');
+  t = await until(s => s.faces === 'browse', 1500);
+  ok(t >= 0 && await page.locator('#pad-close').isVisible(), 'Done goes back to the pad the player was opened over', `face ${(await state()).faces}`);
   await look();
-  await tap('#browse-tools [data-key="fullscreen"]');
-  t = await until(s => /^Full screen$/.test(s.toast), 4000);
-  ok(t >= 0, 'the pad\'s Full screen button fills the screen with the film', (await state()).toast || 'no word');
+  await tap('#pl-full');
+  t = await until(s => s.full === 'true', 4000);
+  ok(t >= 0, 'the small player\'s Full screen key fills the screen with the film', `${t} ms`);
   await sleep(2200);
-  await tap('#browse-tools [data-key="fullscreen"]');
-  t = await until(s => /Full screen off/.test(s.toast), 4000);
-  ok(t >= 0, 'and a second press takes it back', (await state()).toast || 'no word');
+  await tap('#pl-full');
+  t = await until(s => s.full === 'false', 4000);
+  ok(t >= 0, 'and a second press takes it back', `${t} ms`);
 
   // The volume slider: finger down on the key, slide up, lift. The level
   // rides the Wi-Fi line at home and makes no request, so it is read where
@@ -1157,10 +1234,10 @@ async function phoneReal(browser, url) {
   }
 
   // Back leaves the film, and the YouTube face comes back over the menu.
-  await tap('#pad-key');
-  await until(s => s.up === 'video', 1500);
+  await tap('#pad-close');
+  await until(s => s.faces === 'tube', 1500);
   await look();
-  await tap('#dock [data-key="back"]');
+  await tap('#back-key');
   t = await until(s => s.up === 'tube', 6000);
   ok(t >= 0 && t < 4500, 'Back from the film brings the YouTube face back', `${t} ms`);
   const calm = await holds('tube', 5000);
@@ -1267,7 +1344,7 @@ async function livingTv(browser) {
   s = await until(x => ['browse', 'tube'].includes(x.face) && !x.sub.includes('PS5'), 8000);
   const shows = await page.evaluate(async () => (await (await fetch('/living-tv')).json()).showing);
   ok(shows === 'Jarvis' && !s.sub.includes('PS5'), 'an app opened while the TV shows the PS5 turns the TV to Jarvis', `the TV shows ${shows}; the phone says "${s.sub}"`);
-  await tap('#dock [data-home]');
+  await tap('#home-key');
   await until(x => x.face === 'home');
   await tap('#power');
   await until(x => x.inputs.includes('Jarvis*'));
@@ -1303,7 +1380,7 @@ async function livingTv(browser) {
   await lookAgain();
   s = await until(x => x.sub.includes('The TV is not answering'));
   ok(s.face !== 'off' && s.sub.includes('The TV is not answering'), 'a TV that stops answering keeps the open app\'s buttons', `${s.face}, ${s.sub}`);
-  await tap('#dock [data-home]');
+  await tap('#home-key');
   s = await until(x => x.face === 'off', 9000);
   ok(s.face === 'off', 'and with nothing open it counts as off', s.face);
 
@@ -1442,7 +1519,7 @@ async function gamesPad(browser, width, height) {
   });
   const state = () => page.evaluate(() => ({
     up: [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(','),
-    top: document.querySelector('#now-top').textContent, title: document.querySelector('#now-title').textContent}));
+    title: document.querySelector('#now-title').textContent}));
   const face = async (want, ms = 4000) => { for (const t0 = Date.now(); Date.now() - t0 < ms && (await state()).up !== want;) await sleep(40); return (await state()).up; };
   const tag = `games-${width}`;
 
@@ -1459,7 +1536,7 @@ async function gamesPad(browser, width, height) {
   const bed = await face('game');
   await sleep(1800);   // past the next read of the TV, which must agree
   const bedNow = await state();
-  ok(bed === 'game' && bedNow.up === 'game' && bedNow.title === 'Tennis', 'a tap on Tennis brings up the game pad in the bedroom, and it stays', `${bedNow.up}: ${bedNow.top}, ${bedNow.title}`);
+  ok(bed === 'game' && bedNow.up === 'game' && bedNow.title === 'Tennis', 'a tap on Tennis brings up the game pad in the bedroom, and it stays', `${bedNow.up}: ${bedNow.title}`);
   await page.tap('[data-game-key=enter]');
   await page.tap('[data-game-key=back]');
   await sleep(400);
@@ -1691,12 +1768,12 @@ async function gamesPad(browser, width, height) {
   await page.tap('[data-go=games]');
   await sleep(900);
   const picks = await page.evaluate(() => {
-    const dock = document.querySelector('#dock').getBoundingClientRect();
+    const dock = document.querySelector('#foot').getBoundingClientRect();
     return [...document.querySelectorAll('[data-game]')].map(b => { const r = b.getBoundingClientRect();
       return {name: b.textContent, w: Math.round(r.width), h: Math.round(r.height), cut: b.scrollWidth > b.clientWidth, seen: r.top >= 0 && r.bottom <= dock.top && r.left >= 0 && r.right <= innerWidth}; });
   });
   ok(picks.length === 5 && picks.map(p => p.name).join() === 'Tennis,Golf,Brawl,Rift,Skate', 'the five games are offered by name', picks.map(p => p.name).join(', '));
-  ok(picks.every(p => p.seen && !p.cut && p.h >= 40), 'each name is whole, above the dock, and big enough to tap', picks.map(p => `${p.w}x${p.h}${p.seen ? '' : ' hidden'}${p.cut ? ' cut' : ''}`).join(' '));
+  ok(picks.every(p => p.seen && !p.cut && p.h >= 40), 'each name is whole, above the bar, and big enough to tap', picks.map(p => `${p.w}x${p.h}${p.seen ? '' : ' hidden'}${p.cut ? ' cut' : ''}`).join(' '));
   if (SHOTS) await page.screenshot({path: join(SHOTS, tag + '-1-pick.png')});
 
   const t0 = Date.now();
@@ -1705,20 +1782,20 @@ async function gamesPad(browser, width, height) {
   ok(up === 'game' && took < 400, 'a tap on Golf brings up the game pad at once', `${up} after ${took} ms`);
   await sleep(1800);   // past the next read of the TV, which must agree
   const now = await state();
-  ok(now.up === 'game' && now.top === 'Games' && now.title === 'Golf', 'and it stays: the card reads Games, Golf', `${now.up}: ${now.top}, ${now.title}`);
+  ok(now.up === 'game' && now.title === 'Golf', 'and it stays: the top row reads Golf', `${now.up}: ${now.title}`);
   ok(sent.join() === 'game:golf', 'the phone named the game and sent nothing else', sent.join(' '));
   if (SHOTS) await page.screenshot({path: join(SHOTS, tag + '-2-pad.png')});
 
   // The pad: five keys a thumb finds without a look, none on top of another.
   const keys = await page.evaluate(() => {
-    const dock = document.querySelector('#dock').getBoundingClientRect();
+    const dock = document.querySelector('#foot').getBoundingClientRect();
     return [...document.querySelectorAll('[data-game-key]'), document.querySelector('#game-list')].map(b => { const r = b.getBoundingClientRect();
       return {key: b.dataset.gameKey || 'list', l: r.left, t: r.top, r: r.right, b: r.bottom, seen: r.top >= 0 && r.bottom <= dock.top + 1 && r.left >= 0 && r.right <= innerWidth}; });
   });
   const over = keys.some((a, i) => keys.some((b, j) => j > i && a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1));
   ok(keys.length === 7 && keys.every(k => k.seen && k.r - k.l >= 48 && k.b - k.t >= 48), 'every key of the pad is on the page and at least 48 px', keys.map(k => `${k.key} ${Math.round(k.r - k.l)}x${Math.round(k.b - k.t)}`).join(', '));
   ok(!over, 'no key lies over another');
-  ok(await page.evaluate(() => getComputedStyle(document.querySelector('#pad-key')).pointerEvents === 'none'), 'the pointer key is put away: a game takes taps only');
+  ok(await page.evaluate(() => !document.querySelector('.face-game [data-pad-open]') && !document.querySelector('#pad-key')), 'no pointer key on the game pad: a game takes taps only');
 
   sent.length = 0;
   for (const key of ['up', 'left', 'right', 'down', 'enter']) { await page.tap(`[data-game-key=${key}]`); await sleep(120); }
@@ -1742,10 +1819,10 @@ async function gamesPad(browser, width, height) {
   await page.tap('#game-list');
   await sleep(1800);
   const list = await state();
-  ok(sent.join() === 'game:' && list.up === 'game' && list.title === 'Pick a game on the TV', 'Games puts the list on the TV and keeps the pad', `${sent.join(' ')}; ${list.title}`);
+  ok(sent.join() === 'game:' && list.up === 'game' && list.title === 'Games', 'Games puts the list on the TV and keeps the pad', `${sent.join(' ')}; ${list.title}`);
   // The dock's own Back is the same Back.
   sent.length = 0;
-  await page.tap('#dock [data-key=back]');
+  await page.tap('#back-key');
   await sleep(400);
   ok(sent.join() === 'back', 'the Back key in the dock reaches the game too', sent.join(' '));
 
@@ -1827,7 +1904,7 @@ async function phoneSlips(browser) {
   const seen = new Set();
   for (let i = 0; i < 6; i++) { seen.add(await face()); await sleep(100); }
   pressed.length = 0;
-  await page.tap('#dock [data-key="back"]');
+  await page.tap('#back-key');
   await sleep(500);
   ok(statusFailed > 0 && [...seen].every(f => f === 'home'), 'a status read that fails leaves the face as it was', `${statusFailed} failed, faces ${[...seen].join(' then ')}`);
   ok(pressed.some(a => a.key === 'back'), 'and a key pressed then still reaches the TV', JSON.stringify(pressed));
@@ -1838,9 +1915,9 @@ async function phoneSlips(browser) {
   // The lift makes a click on whatever is under the finger by then, here
   // and on an iPhone: the sheet's shade.
   // The scenes come with the page, and Settings reads them again.
-  await page.tap('[data-tab="settings"]');
+  await page.tap('#mode-key'); await page.tap('[data-tab="settings"]');
   await sleep(800);
-  await page.tap('[data-tab="tv"]');
+  await page.tap('#mode-key'); await page.tap('[data-tab="tv"]');
   await sleep(600);
   const touch = await ctx.newCDPSession(page);
   const chip = await page.locator('#scene-chips button', {hasText: 'Movie night'}).boundingBox({timeout: 5000});
@@ -1895,12 +1972,12 @@ async function phoneSlips(browser) {
     recent: Boolean(document.querySelector('#search-in .yt-recent')), says: document.querySelector('#search').placeholder}));
   ok(!sheet.open && !sheet.recent && sheet.says === 'Search Netflix', '"Search Netflix" shows no YouTube recent searches', JSON.stringify(sheet));
   await page.keyboard.press('Escape');
-  await page.tap('#dock [data-home]');
+  await page.tap('#home-key');
   await until('home');
 
   // 6. A show speed set in one room while the other room's is on its way
   // goes to the room it was set in.
-  await page.tap('[data-tab="lights"]');
+  await page.tap('#mode-key'); await page.tap('[data-tab="lights"]');
   await page.waitForSelector('#show-speed', {state: 'visible', timeout: 5000}).catch(() => {});
   const bar = async () => page.locator('#show-speed').boundingBox();
   let b = await bar();
@@ -1964,6 +2041,7 @@ async function phonePart() {
   try {
     if (ONLY === 'games') { await gamesPad(browser, 390, 844); await gamesPad(browser, 375, 812); await gamesPad(browser, 320, 568); return; }
     if (ONLY === 'slips') { await phoneSlips(browser); return; }
+    if (ONLY === 'dark') { await phoneRoom(browser, 'bedroom', '/remote', true); return; }
     if (ONLY !== 'saver') {
       await phoneRoom(browser, 'bedroom', '/remote');
       await phoneRoom(browser, 'living', '/living-room/');
@@ -1988,7 +2066,7 @@ if (REAL) {
     await saverFaces(browser, 'bedroom, the real TV app', REAL);
   } finally { await browser.close(); }
 } else {
-  if (!['phone', 'saver', 'games', 'slips'].includes(ONLY)) { await tvPart(); if (LIVE) await livePart(); }
+  if (!['phone', 'saver', 'games', 'slips', 'dark'].includes(ONLY)) { await tvPart(); if (LIVE) await livePart(); }
   if (ONLY !== 'tv') await phonePart();
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nevery check passed');

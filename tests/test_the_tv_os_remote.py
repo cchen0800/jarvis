@@ -199,11 +199,65 @@ class WhatEachPressDoesTests(unittest.TestCase):
         self.assertEqual(fake.calls, [("nav", "back"), ("show_page", "https://www.youtube.com/")])
         self.assertEqual(out, {"ok": True, "message": "Back to YouTube"})
 
-    def test_back_on_an_apps_front_page_is_escape(self) -> None:
+    def test_back_on_an_apps_front_page_goes_to_the_tv_home(self) -> None:
+        # One rule for both TVs (2026-10-26): the page behind, the app's
+        # front page, then the TV's home. It used to press Escape here.
         fake = FakeHands(src="https://www.youtube.com/")
         fake.answers["nav"] = {"ok": False, "why": "there is nothing behind this page", "first": True}
-        remote(fake).run_all([{"type": "key", "key": "back"}])
-        self.assertEqual(fake.calls, [("nav", "back"), ("keys", "escape")])
+        out = remote(fake).run_all([{"type": "key", "key": "back"}])
+        self.assertEqual(fake.calls, [("nav", "back"), ("home",)])
+        self.assertEqual(out["message"], "Home")
+
+    def test_the_status_says_where_back_goes(self) -> None:
+        # Chris, 2026-10-26: "back button is confusing and is hard to expect
+        # what it will go back to". The phone's key says the place.
+        def goes(src, back=None, **more):
+            fake = FakeHands(src=src)
+            if back is not None:
+                fake.state["back"] = back
+            fake.state.update(more)
+            return remote(fake).status().get("back")
+        recommended = {"title": "Recommended - YouTube", "url": "https://www.youtube.com/feed/recommended"}
+        self.assertEqual(goes("https://www.youtube.com/watch?v=abc", recommended), {"to": "Recommended"})
+        # A page named only for its app, or "Home", is named by the app,
+        # so "Back to Home" never sounds like the TV's home.
+        self.assertEqual(goes("https://www.netflix.com/title/1", {"title": "Home - Netflix", "url": "https://www.netflix.com/browse"}), {"to": "Netflix"})
+        self.assertEqual(goes("https://www.youtube.com/watch?v=abc", {"title": "YouTube", "url": "https://www.youtube.com/"}), {"to": "YouTube"})
+        # Nothing behind: the app's front page, then the TV's home.
+        self.assertEqual(goes("https://www.youtube.com/watch?v=abc", {}), {"to": "YouTube"})
+        self.assertEqual(goes("https://www.youtube.com/", {}), {"to": "TV home"})
+        self.assertEqual(goes("https://play.hbomax.com/show/abc", {}), {"to": "HBO Max"})
+        # A TV app that does not report the page behind says nothing, and
+        # neither does a page that is no app's: the key says a plain "Back".
+        self.assertIsNone(goes("https://www.youtube.com/watch?v=abc"))
+        self.assertIsNone(goes("https://example.com/a", {}))
+        # Ultra scroll and a game have Backs of their own.
+        self.assertIsNone(goes("https://www.tiktok.com/foryou", {}, ultra={"service": "tiktok", "count": 2}))
+
+    def test_the_page_behind_is_only_trusted_from_a_read_of_this_page(self) -> None:
+        state = {"kind": "panel", "payload": {"src": "https://www.youtube.com/watch?v=abc"}, "at": 0}
+        behind = {"title": "Recommended - YouTube", "url": "https://www.youtube.com/feed/recommended"}
+        with patch.object(server.stage, "state", return_value=state), \
+                patch.dict(server._PANEL_TEXT, {"url": "https://www.youtube.com/watch?v=abc", "title": "A", "at": 1.0, "back": behind}), \
+                patch.dict(server._LAST_VIDEO, {"t": 0.0, "row": None}):
+            self.assertEqual(server._tvos_panel()["back"], behind)
+        # Autoplay moved on after the read: the page behind is not known.
+        with patch.object(server.stage, "state", return_value=state), \
+                patch.dict(server._PANEL_TEXT, {"url": "https://www.youtube.com/watch?v=abc", "title": "A", "at": 1.0, "back": behind}), \
+                patch.dict(server._LAST_VIDEO, {"t": 2.0, "row": {"url": "https://www.youtube.com/watch?v=xyz", "title": "B"}}):
+            self.assertNotIn("back", server._tvos_panel())
+        # A TV app from before 2026-10-26 reports none.
+        with patch.object(server.stage, "state", return_value=state), \
+                patch.dict(server._PANEL_TEXT, {"url": "https://www.youtube.com/watch?v=abc", "title": "A", "at": 1.0, "back": None}), \
+                patch.dict(server._LAST_VIDEO, {"t": 0.0, "row": None}):
+            self.assertNotIn("back", server._tvos_panel())
+
+    def test_the_tv_app_report_keeps_only_a_web_page_behind(self) -> None:
+        self.assertEqual(server._back_item({"title": "Recommended", "url": "https://www.youtube.com/feed"}),
+                         {"title": "Recommended", "url": "https://www.youtube.com/feed"})
+        self.assertEqual(server._back_item({}), {})
+        self.assertEqual(server._back_item({"title": "x", "url": "about:blank"}), {})
+        self.assertEqual(server._back_item("nope"), {})
 
     def test_back_on_a_search_goes_to_the_app_and_not_to_its_namesake(self) -> None:
         # tv.youtube.com ends in youtube.com, and is another app.

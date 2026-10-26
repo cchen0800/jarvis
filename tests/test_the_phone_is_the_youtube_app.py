@@ -174,10 +174,13 @@ class TheCommentsTests(unittest.TestCase):
 
 class ThePhoneIsTheYouTubeAppTests(unittest.TestCase):
     def test_youtube_has_its_own_face_and_the_video_carries_it(self) -> None:
-        self.assertIn("return tubeApp() ? 'tube' : 'browse';", JS)
+        self.assertIn("function appFace() { return tubeApp() ? 'tube' : feedApp() ? 'feed' : 'browse'; }", JS)
         self.assertIn('data-face="tube"', HTML)
         self.assertIn('id="tube-search"', HTML)
-        self.assertIn("const onVideo = want === 'video' && tubeApp() && here().media?.kind !== 'music';", JS)
+        # Since 2026-10-26 a video that starts keeps the face, and the small
+        # player comes up under the list ("nothing swaps under the thumb").
+        self.assertIn("const small = videoOn() && want !== 'video' && (face === 'browse' || face === 'tube');", JS)
+        self.assertNotIn("return s.media.kind === 'music' ? 'music' : 'video';", JS)
 
     def test_a_tap_from_the_tv_s_list_adds_no_search(self) -> None:
         self.assertIn("refill(box, vids.slice(0, 40).map((v, i) => ytRow(v, '', i, {list: true, big})));", JS)

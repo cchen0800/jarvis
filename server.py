@@ -3631,6 +3631,14 @@ def _panel_js() -> dict:
     return {"ok": True, "js": browse.SNAPSHOT_JS}
 
 
+def _back_item(item) -> dict:
+    """The page behind the panel's page, as the appliance reported it: a
+    title and an address, or {} for none."""
+    if not isinstance(item, dict) or not str(item.get("url") or "").startswith(("http://", "https://")):
+        return {}
+    return {"title": str(item.get("title") or "")[:120], "url": str(item["url"])[:500]}
+
+
 def _panel_text_put(body: dict) -> dict:
     """The appliance reporting what its panel says. Observation, not intent."""
     text = str(body.get("text") or "")
@@ -3668,6 +3676,10 @@ def _panel_text_put(body: dict) -> dict:
         "y": int(body.get("y") or 0),
         "end": bool(body.get("end", True)),
         "by": str(body.get("by") or "")[:40],
+        # The page Back goes to, for the phone's Back key to name
+        # (BrowserPanel.backReport): {} on an app's first page. A TV app
+        # built before 2026-10-26 sends none, and None means "not known".
+        "back": _back_item(body.get("back")) if "back" in body else None,
         # `where` carries through. It is what separates a search result from
         # the site's own furniture, and dropping it here is what left Burse
         # clicking YouTube's hamburger when Chris asked for the first video.
@@ -7074,6 +7086,12 @@ def _tvos_panel() -> dict:
         or (app is not None and tvos_mod.app_for(seen) == app))
     out = {"open": True, "src": src, "url": seen if same else src,
            "title": title if same else "", "opened": st.get("at")}
+    # The page behind, only from a read of the page on the screen now. A
+    # newer read of the video on another address (autoplay, Next) means
+    # the page moved after it, and then nothing is known.
+    back = _PANEL_TEXT.get("back")
+    if same and back is not None and seen == (_PANEL_TEXT.get("url") or ""):
+        out["back"] = dict(back)
     ultra = (st.get("payload") or {}).get("ultra")
     if ultra:
         out["ultra"] = ultra

@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import http from 'node:http';
-import { createApp, Pairing, validateAction } from '../server.mjs';
+import { createApp, Pairing, validateAction, backPlan } from '../server.mjs';
 import { Browser } from '../browser.mjs';
 import { catalog, command } from '../catalog.mjs';
 
@@ -150,6 +150,47 @@ test('Ultra scroll: one to ten feeds of a named site, moved one at a time or all
   assert.equal(left.message,'Home');
   assert.deepEqual(seen,[['do','back','all'],['do','back','all'],['home']]);
   assert.equal(up,null,'the grid is gone');
+});
+
+test('Back by one rule on both TVs, and the phone is told where it goes',async t=> {
+  // Chris, 2026-10-26: "back button is confusing and is hard to expect what
+  // it will go back to". The page behind, if it is the same app's; with
+  // none, the app's front page; from the front page, the TV's home.
+  const at=(url,behind)=>backPlan({connected:true,url,behind});
+  assert.deepEqual(at('https://www.youtube.com/watch?v=a',{title:'Recommended - YouTube',url:'https://www.youtube.com/feed/recommended'}),
+    {go:'page',to:'Recommended'});
+  assert.deepEqual(at('https://www.netflix.com/title/1',{title:'Home - Netflix',url:'https://www.netflix.com/browse'}),{go:'page',to:'Netflix'});
+  // The tab goes from app to app: the app before is not behind this one.
+  assert.deepEqual(at('https://www.netflix.com/title/1',{title:'YouTube',url:'https://www.youtube.com/'}),
+    {go:'front',to:'Netflix',url:'https://www.netflix.com/'});
+  assert.deepEqual(at('https://www.youtube.com/watch?v=a',{}),{go:'front',to:'YouTube',url:'https://www.youtube.com/'});
+  assert.deepEqual(at('https://www.youtube.com/',{}),{go:'home',to:'TV home'});
+  assert.equal(at('https://example.com/a',{}),null,'a page that is no app\'s keeps the browser\'s own Back');
+  assert.equal(at('https://www.youtube.com/',undefined),null,'a P3 that does not read the history says nothing');
+
+  const seen=[];let state={connected:true,title:'Video',url:'https://www.youtube.com/watch?v=a',behind:{}};
+  const browser={status:async()=>state,ultraState:()=>null,
+    navigate:async url=> {seen.push(['navigate',url]);state={connected:true,title:'YouTube',url,behind:{}};return {message:'Opened website',url};},
+    homePage:async opts=> {seen.push(['home',opts]);state={connected:true,title:'Jarvis',url:'http://127.0.0.1/'};return {message:'Home'};},
+    input:async a=> {seen.push(['input',a.type,a.key]);},media:async()=>null};
+  const app=createApp({browser});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  t.after(()=> {app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;
+  const post=(path,body,cookie='')=>fetch(base+path,{method:'POST',headers:{Origin:base,'Content-Type':'application/json','X-Jarvis-Remote':'1',Cookie:cookie},body:JSON.stringify(body)});
+  const cookie=(await post('/api/pair',{pin:app.pairing.pin})).headers.get('set-cookie').split(';')[0];
+  const status=async()=>(await (await fetch(base+'/api/status',{headers:{Cookie:cookie}})).json());
+  const back=async()=>(await (await post('/api/actions',{actions:[{type:'key',key:'back'}]},cookie)).json());
+  let s=await status();
+  assert.deepEqual(s.back,{to:'YouTube'});assert.equal('behind' in s,false,'the history stays on the P3');
+  assert.equal((await back()).message,'Back to YouTube');
+  assert.deepEqual((await status()).back,{to:'TV home'});
+  assert.equal((await back()).message,'TV home');
+  assert.deepEqual(seen,[['navigate','https://www.youtube.com/'],['home',{park:true}]]);
+  // A page behind in the same app: the browser's own Back.
+  seen.length=0;state={connected:true,title:'Video',url:'https://www.youtube.com/watch?v=b',behind:{title:'Recommended - YouTube',url:'https://www.youtube.com/feed/recommended'}};
+  assert.deepEqual((await status()).back,{to:'Recommended'});
+  await back();
+  assert.deepEqual(seen,[['input','key','back']]);
 });
 
 test('The fifty screensaver themes are served for the screensaver frame, and nothing else',async t=> {

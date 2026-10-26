@@ -320,9 +320,9 @@ class ThePhonePageTests(unittest.TestCase):
         self.page = (ROOT / "web" / "remote.html").read_text()
         self.code = (ROOT / "web" / "remote.js").read_text()
 
-    def test_one_volume_key_on_the_dock_and_plus_and_minus_on_the_slider(self) -> None:
-        dock = self.page[self.page.index('id="dock"'):]
-        dock = dock[:dock.index("</section>")]
+    def test_one_volume_key_on_the_bar_and_plus_and_minus_on_the_slider(self) -> None:
+        dock = self.page[self.page.index('<div class="foot" id="foot">'):]
+        dock = dock[:dock.index("</nav>")]
         self.assertIn('id="vol-key"', dock)
         self.assertNotIn('data-key="volume_up"', self.page)
         self.assertNotIn('data-key="volume_down"', self.page)

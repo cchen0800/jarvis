@@ -96,15 +96,24 @@ class ThePhoneShowsTheRowTests(unittest.TestCase):
     PAGE = (ROOT / "web" / "remote.html").read_text()
     JS = (ROOT / "web" / "remote.js").read_text()
 
-    def test_four_buttons_under_the_pad(self) -> None:
-        row = self.PAGE.split('id="feed-tools"', 1)[1].split("</div>", 1)[0]
-        for verb in ("like", "comments", "save", "toggle"):
-            self.assertIn(f'data-feed-do="{verb}"', row)
-        self.assertLess(self.PAGE.index('id="feed-tools"'), self.PAGE.index('id="browse-tools"'))
+    def test_three_buttons_down_the_side_of_the_card(self) -> None:
+        # Since 2026-10-26 a feed is one card to swipe, as the app itself is
+        # used, and the tap on it is the pause (the log: Down 288 presses,
+        # Comments 53, the rest 5 between them).
+        face = self.PAGE.split('data-face="feed"', 1)[1].split('data-face="video"', 1)[0]
+        rail = face.split('class="feed-rail"', 1)[1].split("</div>", 1)[0]
+        for verb in ("like", "comments", "save"):
+            self.assertIn(f'data-feed-do="{verb}"', rail)
+        self.assertNotIn('data-feed-do="toggle"', self.PAGE)
+        self.assertIn("tvAction({type: 'media', verb: 'toggle'})", self.JS)
 
     def test_only_on_a_feed_and_only_where_the_tv_can_press_them(self) -> None:
-        self.assertIn("appear($('#feed-tools'), a && a.feed && features().has('feed_buttons'));", self.JS)
+        self.assertIn("return Boolean(a && a.feed && features().has('feed_buttons'));", self.JS)
+        self.assertIn("function appFace() { return tubeApp() ? 'tube' : feedApp() ? 'feed' : 'browse'; }", self.JS)
         self.assertIn("await tvAction({type: 'media', verb})", self.JS)
+        # A swipe is the TV's own Up and Down, so with the comments open it
+        # scrolls them (send).
+        self.assertIn("send({type: 'key', key: next ? 'down' : 'up'});", self.JS)
 
 
 class TheFeedPlaysAtTwiceTheSpeedTests(unittest.TestCase):
@@ -120,11 +129,11 @@ class TheFeedPlaysAtTwiceTheSpeedTests(unittest.TestCase):
         self.assertEqual(got["message"], "2x speed")
         self.assertEqual(activity.press_names([{"type": "media", "verb": "speed"}]), ["media:speed"])
 
-    def test_the_key_sits_with_type_and_full_screen_and_shows_only_on_a_feed(self) -> None:
-        tools = self.PAGE.split('id="browse-tools"', 1)[1].split("</div>", 1)[0]
+    def test_the_key_sits_under_the_feed_and_shows_only_where_the_tv_can(self) -> None:
+        tools = self.PAGE.split('id="feed-tools"', 1)[1].split("</div>", 1)[0]
         self.assertIn('id="feed-speed" data-feed-do="speed" aria-pressed="false"', tools)
         self.assertIn(" hidden>", tools.split('id="feed-speed"', 1)[1].split("</button>", 1)[0])
-        self.assertIn("a && a.feed && features().has('feed_speed')", self.JS)
+        self.assertIn("const on = a && f.has('feed_speed') ? room.key + ' ' + a.id : '';", self.JS)
         self.assertIn('id="i-speed"', self.PAGE)
 
     def test_the_key_is_lit_from_the_tvs_own_answer(self) -> None:

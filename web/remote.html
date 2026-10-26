@@ -18,13 +18,14 @@
 <script src="/remote.js?v=__REMOTE_VERSION__" defer></script>
 </head>
 <!--
-  The phone remote for both rooms. Three zones on the TV tab, top to bottom:
-  Now (what is on the TV; tap it for the apps), the face (the buttons for
-  what is on: Off, Home, Browse, Video, Music, Ultra or Screensaver), and the
-  dock (Back, Pointer, Home and the volume, the same on every face; the
-  volume key opens a slider over itself). The bar
-  at the bottom opens Lights, Talk, TJ and Settings. Design review:
-  https://claude.ai/artifact/MV2nQKWTpAm3qxzLtrPrjB (2026-10-02).
+  The phone remote for both rooms. The top row says what is on the TV (tap
+  it for the apps). Under it is the face: the buttons for what is on (Off,
+  Home, the pad, YouTube's list, a feed, Music, Ultra or Screensaver). A
+  video that plays adds a small player over the bar, and a tap on it opens
+  the whole player. One bar at the bottom: the screen key (TV, Lights, TJ,
+  Settings) with Back beside it, Home on its own, then the volume and the
+  room key. Back says where it goes. Design (2026-10-26):
+  https://claude.ai/artifact/AuWje9c4apn5KfRSWCqxZF.
   server.py fills data-room (which room opens first), data-token and #boot
   (the apps, the bedroom's status and the scenes, so the first paint needs
   no request).
@@ -92,26 +93,24 @@
 <h1 class="sr-only" id="page-title">Remote</h1>
 
 <header class="top">
-  <!-- The room's name. The key that changes room is at the bottom right. -->
-  <span class="room-title"><i class="alive" aria-hidden="true"></i><span id="room-name">Bedroom</span></span>
+  <!-- Now: the room and anything to know about it (a sleep timer, another
+       input) on the small line, and the app on the big one. No card (Chris,
+       2026-10-26: "why do we have this big header for no reason"). A tap
+       shows the apps; a second tap puts them away. The key that changes
+       room is at the bottom right. -->
+  <button type="button" class="now" id="now" aria-expanded="false" aria-describedby="now-top">
+    <span class="badge" id="now-badge" aria-hidden="true"><svg class="ic s18"><use href="#i-tv"/></svg></span>
+    <span class="now-lines">
+      <span class="now-top" id="now-top"><i class="alive" aria-hidden="true"></i><span id="room-name">Bedroom</span><span class="now-sub" id="now-sub"></span></span>
+      <span class="now-title"><span class="now-name" id="now-title" role="status">Connecting…</span><svg class="ic s14 heavy now-go" aria-hidden="true"><use href="#i-down"/></svg></span>
+    </span>
+  </button>
   <button type="button" id="power" class="glass round" aria-label="TV power" aria-haspopup="dialog"><svg class="ic s20" aria-hidden="true"><use href="#i-power"/></svg></button>
 </header>
 
 <main class="stage">
-  <!-- TV: Now, the face, the dock. -->
+  <!-- TV: the face, then what plays (the small player). -->
   <section class="panel tv" data-panel="tv" aria-label="TV remote">
-    <!-- Now: what is on the TV. Tap it for the apps; tap again to go back. -->
-    <button type="button" class="glass now" id="now" aria-describedby="now-sub">
-      <span class="badge" id="now-badge" aria-hidden="true"><svg class="ic s20"><use href="#i-tv"/></svg></span>
-      <span class="now-lines">
-        <span class="now-top" id="now-top">On the TV</span>
-        <span class="now-title" id="now-title" role="status">Connecting…</span>
-        <span class="now-sub" id="now-sub"></span>
-      </span>
-      <span class="now-go" id="now-go" aria-hidden="true"><svg class="ic s16 bold"><use href="#i-grid"/></svg></span>
-      <i class="now-bar" id="now-bar" aria-hidden="true"></i>
-    </button>
-
     <div class="faces" id="faces">
       <!-- Off: the TV is dark (bedroom) or the P3 does not answer. -->
       <div class="face face-off" data-face="off" hidden>
@@ -172,12 +171,20 @@
         </div>
       </div>
 
-      <!-- Browse: an app is open and nothing plays. The pad, or a picture
-           of the TV to tap on. Also what the dock's Pointer opens. -->
+      <!-- Browse: an app is open. The pad, or a picture of the TV to tap
+           on. It stays while a video plays: the small player sits under
+           it. YouTube, a feed and the music open it with their Pointer key,
+           and its X puts it away again. -->
       <div class="face face-browse" data-face="browse" hidden>
         <div id="pad" class="glass pad" role="application" aria-label="Touchpad: slide to move the TV pointer, tap to click, two fingers to scroll">
-          <div class="seg pad-mode" role="group" aria-label="Pad mode">
-            <button type="button" data-pad="pointer" aria-pressed="true">Pointer</button><button type="button" data-pad="arrows" aria-pressed="false">Arrows</button><button type="button" data-pad="picture" aria-pressed="false" data-needs="picture">Picture</button>
+          <!-- The mode at the left, and the X when the pad opened over
+               another face. A row, not two buttons placed by hand: on an
+               iPhone a placed button can lose its place (2026-10-04). -->
+          <div class="pad-top">
+            <div class="seg pad-mode" role="group" aria-label="Pad mode">
+              <button type="button" data-pad="pointer" aria-pressed="true">Pointer</button><button type="button" data-pad="arrows" aria-pressed="false">Arrows</button><button type="button" data-pad="picture" aria-pressed="false" data-needs="picture">Picture</button>
+            </div>
+            <button type="button" class="pad-close" id="pad-close" aria-label="Close the pad" hidden><svg class="ic s18 bold" aria-hidden="true"><use href="#i-x"/></svg></button>
           </div>
           <div class="pad-hint" id="pad-hint" aria-hidden="true">
             <span class="h1">Slide to move · tap to click</span>
@@ -203,28 +210,43 @@
             <span class="wheel-arrow bottom" aria-hidden="true"><svg class="ic s22"><use href="#i-down"/></svg></span>
           </div>
         </div>
-        <!-- TikTok and Reels: the site's own buttons, for the clip on screen. -->
-        <div class="tools" id="feed-tools" role="group" aria-label="Feed buttons" hidden>
-          <button type="button" class="glass tool" data-feed-do="like"><svg class="ic s20" aria-hidden="true"><use href="#i-heart"/></svg>Like</button>
-          <button type="button" class="glass tool" data-feed-do="comments"><svg class="ic s20" aria-hidden="true"><use href="#i-bubble"/></svg>Comments</button>
-          <button type="button" class="glass tool" data-feed-do="save"><svg class="ic s20" aria-hidden="true"><use href="#i-bookmark"/></svg>Save</button>
-          <button type="button" class="glass tool" data-feed-do="toggle"><svg class="ic s20" aria-hidden="true"><use href="#i-playpause"/></svg>Pause</button>
-        </div>
         <div class="tools" id="browse-tools">
           <button type="button" class="glass tool" id="open-typing"><svg class="ic s20" aria-hidden="true"><use href="#i-keys"/></svg>Type</button>
           <button type="button" class="glass tool" id="app-search" hidden><svg class="ic s20" aria-hidden="true"><use href="#i-search"/></svg><span id="app-search-text">Search</span></button>
-          <button type="button" class="glass tool" id="feed-speed" data-feed-do="speed" aria-pressed="false" aria-label="2x speed" hidden><svg class="ic s20" aria-hidden="true"><use href="#i-speed"/></svg>2x</button>
-          <button type="button" class="glass tool" data-key="fullscreen" data-needs="fullscreen"><svg class="ic s20" aria-hidden="true"><use href="#i-expand"/></svg>Full screen</button>
         </div>
       </div>
 
-      <!-- Video: a time bar, the transport, and the site's own buttons. -->
-      <div class="face face-video" data-face="video" hidden>
-        <!-- The Movie look, offered once a film plays after dark (bedroom). -->
-        <div class="chips wrap" id="movie-offer" role="group" aria-label="Movie look" hidden>
-          <button type="button" data-movie="yes"><svg class="ic s18" aria-hidden="true"><use href="#i-bulb"/></svg>Movie look</button>
-          <button type="button" data-movie="no">Not now</button>
+      <!-- TikTok and Reels: one card to swipe, as the app itself is used.
+           Up is the next video, down the one before, and a tap plays or
+           pauses. The site's own Like, Comments and Save down its side (the
+           log, 2026-10-04 to 10-25: Down 288 presses, Comments 53, the rest
+           5). The pad is the Pointer key, for a sign-in sheet. -->
+      <div class="face face-feed" data-face="feed" hidden>
+        <div class="glass feed-card" id="feed-card" tabindex="0" role="application" aria-label="Swipe up for the next video, down for the one before. Tap to pause.">
+          <div class="feed-hint" aria-hidden="true">
+            <svg class="ic s30" aria-hidden="true"><use href="#i-up"/></svg>
+            <span class="h1">Swipe up for next</span>
+            <span class="h2">Tap to pause</span>
+            <span class="h3" id="feed-word"></span>
+          </div>
+          <div class="feed-rail" role="group" aria-label="This video">
+            <button type="button" data-feed-do="like"><span class="dot"><svg class="ic s24" aria-hidden="true"><use href="#i-heart"/></svg></span>Like</button>
+            <button type="button" data-feed-do="comments" aria-pressed="false"><span class="dot"><svg class="ic s24" aria-hidden="true"><use href="#i-bubble"/></svg></span>Comments</button>
+            <button type="button" data-feed-do="save"><span class="dot"><svg class="ic s24" aria-hidden="true"><use href="#i-bookmark"/></svg></span>Save</button>
+          </div>
         </div>
+        <div class="tools" id="feed-tools">
+          <button type="button" class="glass tool" data-pad-open><svg class="ic s20" aria-hidden="true"><use href="#i-pointer"/></svg>Pointer</button>
+          <button type="button" class="glass tool" id="feed-search" hidden><svg class="ic s20" aria-hidden="true"><use href="#i-search"/></svg>Search</button>
+          <button type="button" class="glass tool" id="feed-speed" data-feed-do="speed" aria-pressed="false" aria-label="2x speed" hidden><svg class="ic s20" aria-hidden="true"><use href="#i-speed"/></svg>2x</button>
+        </div>
+      </div>
+
+      <!-- The player, open: the time bar, the transport and the site's own
+           buttons. It opens from the small player and covers the face until
+           Done. Full screen is one key that says which it is. -->
+      <div class="face face-video" data-face="video" hidden>
+        <div class="player-head"><h3 class="np-title" id="np-title">Now playing</h3><button type="button" class="pill" id="player-done">Done</button></div>
         <div class="glass media-card">
           <div class="scrub" id="np-scrub" role="slider" tabindex="0" aria-label="Video position" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
             <span class="fill" id="np-fill"></span>
@@ -238,11 +260,9 @@
           </div>
         </div>
         <div class="acts" role="group" aria-label="Video buttons">
-          <button type="button" class="glass act offer" data-media="skip" id="np-skip" hidden><svg class="ic s22" aria-hidden="true"><use href="#i-skip"/></svg><span id="np-skip-text">Skip</span></button>
           <button type="button" class="glass act" data-media="captions" id="np-captions" aria-pressed="false"><svg class="ic s22" aria-hidden="true"><use href="#i-cc"/></svg>Captions</button>
           <button type="button" class="glass act" data-media="next" id="np-next"><svg class="ic s22" aria-hidden="true"><use href="#i-next"/></svg>Next</button>
-          <button type="button" class="glass act" data-media="fullscreen" id="np-full"><svg class="ic s22" aria-hidden="true"><use href="#i-expand"/></svg>Full screen</button>
-          <button type="button" class="glass act" data-media="exit_fullscreen" id="np-window"><svg class="ic s22" aria-hidden="true"><use href="#i-shrink"/></svg>Exit full screen</button>
+          <button type="button" class="glass act" data-media="fullscreen" id="np-full" aria-label="Full screen"><svg class="ic s22" aria-hidden="true"><use href="#i-expand"/></svg><span id="np-full-text" aria-hidden="true">Full screen</span></button>
           <!-- YouTube's comments, in its own panel beside the video. -->
           <button type="button" class="glass act" data-comments id="np-comments" aria-pressed="false" hidden><svg class="ic s22" aria-hidden="true"><use href="#i-bubble"/></svg>Comments</button>
         </div>
@@ -250,16 +270,19 @@
 
       <!-- YouTube: the phone is the YouTube app. Search, and the videos the
            TV's own YouTube shows (its picks on Home, Up next beside a video).
-           A tap plays it on the TV. The same block sits under the video's
-           buttons while one plays. The pad is the dock's Pointer key. -->
+           A tap plays it on the TV. It stays while a video plays, with the
+           small player under it. The pad is the key beside the search. -->
       <div class="face face-tube" data-face="tube" hidden>
         <div class="tube" id="tube">
-          <form class="search glass" id="tube-form" role="search">
-            <svg class="ic s18" aria-hidden="true"><use href="#i-search"/></svg>
-            <label class="sr-only" for="tube-search">Search YouTube</label>
-            <input id="tube-search" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search YouTube">
-            <button type="button" class="paste" id="tube-cancel" aria-label="Cancel search" hidden><svg class="ic s18" aria-hidden="true"><use href="#i-x"/></svg></button>
-          </form>
+          <div class="tube-top">
+            <form class="search glass" id="tube-form" role="search">
+              <svg class="ic s18" aria-hidden="true"><use href="#i-search"/></svg>
+              <label class="sr-only" for="tube-search">Search YouTube</label>
+              <input id="tube-search" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search YouTube">
+              <button type="button" class="paste" id="tube-cancel" aria-label="Cancel search" hidden><svg class="ic s18" aria-hidden="true"><use href="#i-x"/></svg></button>
+            </form>
+            <button type="button" class="glass round pad-open" data-pad-open aria-label="Touchpad"><svg class="ic s20" aria-hidden="true"><use href="#i-pointer"/></svg></button>
+          </div>
           <div class="tube-found" id="tube-found" hidden></div>
           <div class="tube-feed" id="tube-feed">
             <div class="row-head"><h3 id="tube-head">YouTube</h3></div>
@@ -283,6 +306,7 @@
         <div class="acts two" role="group" aria-label="Song buttons">
           <button type="button" class="glass act" data-media="like" id="song-like" aria-pressed="false"><svg class="ic s22" aria-hidden="true"><use href="#i-heart"/></svg>Like</button>
           <button type="button" class="glass act" data-media="shuffle" id="song-shuffle" aria-pressed="false"><svg class="ic s22" aria-hidden="true"><use href="#i-shuffle"/></svg>Shuffle</button>
+          <button type="button" class="glass act wide-act" data-pad-open><svg class="ic s22" aria-hidden="true"><use href="#i-pointer"/></svg>Pointer</button>
         </div>
       </div>
 
@@ -372,6 +396,16 @@
       </div>
     </div>
 
+    <!-- Offers over the player: Skip when the site shows one (an intro, an
+         ad), and the Movie look once a film plays after dark (bedroom). -->
+    <div class="offers" id="offers" hidden>
+      <div class="chips wrap" id="movie-offer" role="group" aria-label="Movie look" hidden>
+        <button type="button" data-movie="yes"><svg class="ic s18" aria-hidden="true"><use href="#i-bulb"/></svg>Movie look</button>
+        <button type="button" data-movie="no">Not now</button>
+      </div>
+      <button type="button" class="offer" data-media="skip" id="np-skip" hidden><svg class="ic s18" aria-hidden="true"><use href="#i-skip"/></svg><span id="np-skip-text">Skip</span></button>
+    </div>
+
     <!-- Comments open on the TV (YouTube, TikTok, Reels): these scroll them,
          whatever the TV's pointer sits on, and close them. -->
     <div class="glass comments-bar" id="comments-bar" role="group" aria-label="Comments" hidden>
@@ -381,12 +415,25 @@
       <button type="button" class="pill" data-comments>Close</button>
     </div>
 
-    <!-- The dock: the same keys on every face, where the thumb rests. -->
-    <div class="glass dock" id="dock" role="group" aria-label="Remote keys">
-      <button type="button" class="dk" data-key="back" data-press aria-label="Back"><svg class="ic s24" aria-hidden="true"><use href="#i-back"/></svg></button>
-      <button type="button" class="dk" id="pad-key" aria-pressed="false" aria-label="Pointer"><svg class="ic s22" aria-hidden="true"><use href="#i-pointer"/></svg></button>
-      <button type="button" class="dk" data-home data-press aria-label="Home"><svg class="ic s24" aria-hidden="true"><use href="#i-home"/></svg></button>
-      <button type="button" class="dk vol-key" id="vol-key" data-needs="volume" aria-label="Volume" aria-haspopup="true" aria-expanded="false"><svg class="ic s22" aria-hidden="true"><use href="#i-speaker"/></svg></button>
+    <!-- The small player: what plays, and the keys used most while it
+         plays (the log, 2026-10-04 to 10-25: back 10 s, Next, Pause, Full
+         screen). It sits under the pad or the list, so nothing swaps under
+         the thumb when a video starts. A tap on its name opens the player. -->
+    <div class="glass player" id="player" role="group" aria-label="Now playing" hidden>
+      <div class="pl-top">
+        <button type="button" class="pl-open" id="player-open" aria-label="Open the player">
+          <span class="pl-lines"><span class="pl-title" id="pl-title"></span><span class="pl-sub" id="pl-sub"></span></span>
+          <svg class="ic s16 bold" aria-hidden="true"><use href="#i-up"/></svg>
+        </button>
+        <button type="button" class="pl-key" data-media="fullscreen" id="pl-full" aria-label="Full screen"><svg class="ic s20" aria-hidden="true"><use href="#i-expand"/></svg></button>
+      </div>
+      <div class="pl-keys">
+        <button type="button" class="pl-key" data-media-press="back" aria-label="Back 10 seconds"><svg class="ic s24" aria-hidden="true"><use href="#i-rew"/></svg></button>
+        <button type="button" class="pl-key pl-play" data-media-press="toggle" id="pl-play" aria-label="Pause"><svg class="ic s24" aria-hidden="true"><use href="#i-pause"/></svg></button>
+        <button type="button" class="pl-key" data-media-press="forward" aria-label="Forward 10 seconds"><svg class="ic s24" aria-hidden="true"><use href="#i-fwd"/></svg></button>
+        <button type="button" class="pl-key" data-media="next" id="pl-next" aria-label="Next"><svg class="ic s22" aria-hidden="true"><use href="#i-next"/></svg></button>
+      </div>
+      <i class="pl-bar" id="pl-bar" aria-hidden="true"></i>
     </div>
   </section>
 
@@ -547,17 +594,35 @@
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden><span class="glass"><svg class="ic s16 heavy accent" aria-hidden="true"><use href="#i-check"/></svg><span id="toast-text"></span></span></div>
 
-<!-- The foot of the screen: the tabs, then the room key at the right. One
-     tap on the key goes to the next room (Chris, 2026-10-12: "dont make it
-     a popup, make it cycle rooms when i hit it"). -->
-<div class="foot">
-<nav id="bar" class="bar glass" aria-label="Remote">
+<!-- The foot of the screen: one bar (Chris, 2026-10-26: "it's clunky with
+     two at the bottom, maybe one that expands out and lets you select the
+     mode"). At the left the screen key, which opens the screens (TV,
+     Lights, TJ, Settings), and Back beside it, which says where it goes.
+     Home on its own in the middle: set apart, not bigger ("it should be
+     prominent like separated out"). At the right the volume and the room
+     key. One tap on the room key goes to the next room (2026-10-12: "dont
+     make it a popup"). The keys work the TV on every screen. -->
+<div class="menu-veil" id="menu-veil" aria-hidden="true" hidden></div>
+<div class="foot" id="foot">
+<div class="glass keys keys-left">
+  <button type="button" class="dk mode-key" id="mode-key" aria-expanded="false" aria-controls="bar" aria-label="Screens. On TV"><svg class="ic s22" aria-hidden="true"><use id="mode-icon" href="#i-tv"/></svg><svg class="ic s12 heavy mode-caret" aria-hidden="true"><use href="#i-up"/></svg></button>
+  <i class="split" aria-hidden="true"></i>
+  <button type="button" class="dk back-key" id="back-key" data-key="back" data-press aria-label="Back"><svg class="ic s22" aria-hidden="true"><use href="#i-back"/></svg><span class="back-lines" aria-hidden="true"><span class="back-to" id="back-to"></span><span class="back-name" id="back-name">Back</span></span></button>
+</div>
+<button type="button" class="glass home-key" id="home-key" data-home data-press aria-label="Home"><svg class="ic s24" aria-hidden="true"><use href="#i-home"/></svg></button>
+<div class="glass keys keys-right" id="keys-right">
+  <button type="button" class="dk vol-key" id="vol-key" data-needs="volume" aria-label="Volume" aria-haspopup="true" aria-expanded="false"><svg class="ic s22" aria-hidden="true"><use href="#i-speaker"/></svg></button>
+  <i class="split" aria-hidden="true"></i>
+  <button type="button" id="room-button" class="dk room-key" aria-label="Bedroom. Change room"><i class="alive" aria-hidden="true"></i><svg class="ic s22" aria-hidden="true"><use id="room-icon" href="#i-bed"/></svg><span class="name" id="room-key-name" aria-hidden="true">Bedroom</span></button>
+</div>
+<!-- The screens. On a phone they open over the screen key and close when
+     one is picked. On a laptop they sit over the right-hand column. -->
+<nav id="bar" class="bar glass" aria-label="Screens">
   <button type="button" data-tab="tv" aria-label="TV" aria-expanded="true"><svg class="ic s20" aria-hidden="true"><use href="#i-tv"/></svg><span>TV</span></button>
   <button type="button" data-tab="lights" aria-label="Lights" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-bulb"/></svg><span>Lights</span></button>
   <button type="button" data-tab="tj" aria-label="TJ" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-paw"/></svg><span>TJ</span></button>
   <button type="button" data-tab="settings" aria-label="Settings" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-sliders"/></svg><span>Settings</span></button>
 </nav>
-<button type="button" id="room-button" class="glass room-key" aria-label="Bedroom. Change room"><i class="alive" aria-hidden="true"></i><svg class="ic s24" aria-hidden="true"><use id="room-icon" href="#i-bed"/></svg><span class="name" id="room-key-name" aria-hidden="true">Bedroom</span></button>
 </div>
 
 <!-- Themes: every screensaver, big. Favorite one, delete one, use one.

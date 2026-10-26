@@ -1132,6 +1132,13 @@ class Remote:
                "game": self._game(p)}
         if out["game"] and not p.get("title"):
             out["title"] = OPENS.get(out["game"], "Games")
+        # Where Back goes, for the phone's Back key to say. Only a TV app
+        # that reports the page behind (BrowserPanel.backReport, 2026-10-26)
+        # gives `back`; without it the key says a plain "Back".
+        if p.get("open") and "back" in p and not out["ultra"] and not out["game"]:
+            goes = self._back_goes(p)
+            if goes:
+                out["back"] = goes
         # The screensaver sits under an open app, so it only counts with none.
         saver = self.hands.standby() if self.hands.standby and not p.get("open") else None
         if saver is not None:
@@ -1416,8 +1423,10 @@ class Remote:
         An app opens on the page it was left on (a video), or on a search.
         Back from there used to show an empty white page, with the app still
         "open" and nothing to press (the bedroom TV, 2026-10-04). Now it goes
-        to the app's own front page. On the front page already, Back is what
-        it is on any page that does not move: Escape, which closes a menu."""
+        to the app's own front page. From the front page it goes to the TV's
+        home, as the living room's does: one rule for both TVs, and what the
+        phone's Back key says ("Back to TV home", 2026-10-26). A page that
+        is no app's gets Escape, which closes a menu."""
         h = self.hands
         src = h.panel().get("src") or ""
         app = _app_at(src)
@@ -1429,7 +1438,38 @@ class Remote:
             # the page it had is asked for again.
             self._woke = None
             return self._said(h.show_page(src), "Back")
+        if app:
+            return self.run({"type": "home"})
         return self._said(h.keys("escape"), "Back")
+
+    @staticmethod
+    def _back_goes(p: dict) -> dict | None:
+        """Where Back goes from the page on the panel, by the same rule as
+        Back itself (run, _back_at_the_start): the page behind it, or with
+        none the app's front page, or from the front page the TV's home.
+        None when it cannot be said: a page that is no app's gets Escape,
+        and what that does is the page's own business.
+
+        The page behind is named as a person would say it: "Recommended",
+        not "Recommended - YouTube". A page whose name is only the app's,
+        or "Home", is named by its app, so "Back to Home" never sounds like
+        the TV's home."""
+        behind = p.get("back") or {}
+        if behind.get("url"):
+            app = _app_at(behind["url"])
+            name = clean_title(str(behind.get("title") or ""))
+            if app and (not name or name.lower() in ("home", app["name"].lower())):
+                name = app["name"]
+            if not name:
+                return None
+            return {"to": name[:80]}
+        src = p.get("src") or ""
+        app = _app_at(src)
+        if not app:
+            return None
+        if not _same_page(src, app["url"]):
+            return {"to": app["name"]}
+        return {"to": "TV home"}
 
     def _wake_highlight(self) -> None:
         """After an arrow key in an app that moves its own highlight: if the

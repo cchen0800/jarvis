@@ -231,8 +231,9 @@ class ThePhoneHasTheControls(unittest.TestCase):
         page = (Path(server.config.APP_DIR) / "web" / "remote.html").read_text()
         self.assertIn('id="ultra-map"', page)
         self.assertIn('data-face="ultra"', page)
-        css = (Path(server.config.APP_DIR) / "web" / "remote.css").read_text()
-        self.assertIn('body[data-face="ultra"] #pad-key', css)
+        face = page[page.index('data-face="ultra"'):page.index('data-face="island"')]
+        self.assertNotIn("data-pad-open", face)
+        self.assertNotIn('id="pad-key"', page)
         js = (Path(server.config.APP_DIR) / "web" / "remote.js").read_text()
         self.assertIn("ULTRA_PAGE = [608, 1080]", js)
         swift = (Path(server.config.APP_DIR) / "BurseStage" / "Sources" / "BurseStage"

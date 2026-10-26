@@ -116,13 +116,25 @@ body[data-open="none"] .scrim { opacity: 0; }
 }
 
 /* ----------------------------------------------------------------- header */
-.top { position: fixed; top: calc(var(--top) + 2px); left: 16px; right: 16px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
+.top { position: fixed; top: calc(var(--top) + 2px); left: 16px; right: 16px; display: flex; align-items: center; gap: 10px; pointer-events: none; }
 .top > * { pointer-events: auto; }
-/* The room's name, where the room button used to be. It is not a key:
-   the key that changes room is at the bottom right (.room-key). */
-#power { margin-left: auto; }
-.room-title { height: 44px; display: flex; align-items: center; gap: 9px; padding: 0 4px; font-size: 20px; font-weight: 800; letter-spacing: -.01em; text-shadow: 0 1px 12px rgba(0, 0, 0, .45); pointer-events: none; }
+#power { flex: none; margin-left: auto; }
+/* Now: no card, one row (Chris, 2026-10-26). The app's logo, a small line
+   with the room and anything to know, and the app's name with a caret that
+   turns over while the apps are up. Plain words over the picture, with a
+   shade behind the letters so they read on any wallpaper. */
+.now { flex: 1 1 auto; min-width: 0; height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 0; border-radius: 16px; text-align: left; color: var(--ink); text-shadow: 0 1px 12px rgba(0, 0, 0, .45); --press: .98; }
+.now-lines { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.now-top { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.now-top > * { flex: none; }
+.now-sub { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.now-sub:not(:empty)::before { content: "·"; margin-right: 6px; }
+.now-title { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 19px; font-weight: 800; letter-spacing: -.01em; line-height: 1.2; }
+.now-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-go { color: var(--ink-3); transition: transform .26s var(--ease-out); }
+.now[aria-expanded="true"] .now-go { transform: rotate(180deg); }
 .alive { width: 8px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .4); transition: background .3s, box-shadow .3s; }
+.now-top .alive { width: 7px; height: 7px; }
 .alive.up { background: #7ef0a8; box-shadow: 0 0 8px rgba(126, 240, 168, .9); }
 .alive.bad { background: #ff8f7a; box-shadow: 0 0 8px rgba(255, 143, 122, .7); }
 .round { width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: var(--ink-2); transition: transform var(--t-press) var(--ease-out), color .25s ease, background-color .2s ease; }
@@ -130,7 +142,7 @@ body[data-open="none"] .scrim { opacity: 0; }
 #power.on { color: var(--accent); }
 
 /* ------------------------------------------------------------- the panels */
-.stage { position: fixed; top: calc(var(--top) + 56px); left: 16px; right: 16px; bottom: calc(var(--bottom) + 66px); }
+.stage { position: fixed; top: calc(var(--top) + 58px); left: 16px; right: 16px; bottom: calc(var(--bottom) + 66px); }
 .panel { max-height: 100%; }
 /* A card's whole length scrolls inside it, so its first line is never cut
    in half under the header. */
@@ -183,32 +195,20 @@ body[data-open="none"] .scrim { opacity: 0; }
 /* ----------------------------------------------------------------- TV tab */
 .panel.tv { height: 100%; display: flex; flex-direction: column; gap: 10px; }
 
-/* Now: what is on the TV. The badge wears the app's own colours. */
-.now { position: relative; flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) 36px; align-items: center; gap: 12px; min-height: 68px; padding: 11px 12px; border-radius: 26px; text-align: left; overflow: hidden; }
-.badge { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; background: var(--app-bg, rgba(255, 255, 255, .14)); color: var(--app-ink, #fff); font-size: 20px; font-weight: 800; letter-spacing: -.02em; line-height: 1; text-align: center; overflow: hidden; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .22); transition: background-color .3s ease, color .3s ease; }
-.badge .ic { width: 22px; height: 22px; }
+/* The badge in the top row wears the app's own colours. */
+.badge { position: relative; flex: none; width: 40px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--app-bg, rgba(255, 255, 255, .14)); color: var(--app-ink, #fff); font-size: 15px; font-weight: 800; letter-spacing: -.02em; line-height: 1; text-align: center; text-shadow: none; overflow: hidden; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .22); transition: background-color .3s ease, color .3s ease; }
+.badge .ic { width: 18px; height: 18px; }
 /* An app wears its logo: the same 16:9 tile the TV's home screen shows.
    The letter stays under it, for a logo that does not load. */
-.badge { position: relative; }
-.badge.has-logo { width: 78px; }
+.badge.has-logo { width: 53px; }
 .badge .logo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.now-lines { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.now-top { font-size: 12px; font-weight: 600; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.now-title { font-size: 17px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.now-sub { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.now-sub:empty { display: none; }
-.now-go { width: 36px; height: 36px; border-radius: 18px; display: grid; place-items: center; background: var(--fill); color: var(--ink-2); transition: background-color .2s ease, color .2s ease, transform .26s var(--ease-out); }
-body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); }
-/* A playing video's place, along the card's bottom edge. */
-.now-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); transform-origin: left center; transform: scaleX(0); opacity: 0; transition: opacity .3s ease, transform .25s linear; }
-.now-bar.on { opacity: .9; }
 
 /* The faces share one box; only the one in use is shown. */
 .faces { position: relative; flex: 1 1 auto; min-height: 0; }
 .face { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; }
 /* A face that came up by itself takes no press for a moment (remote.js,
    paintFace). The pad still takes a slide at once; only its taps wait. */
-.face.settling:not(.face-browse), .face-browse.settling :is(.dpad, .shot, .tools) { pointer-events: none; }
+.face.settling:not(.face-browse), .face-browse.settling :is(.dpad, .shot, .tools), .player.settling { pointer-events: none; }
 /* Home moves up and down only. Its rows (scenes, recent, more) run to the
    screen's edges, 16 px past the stage on each side. The face runs there
    too and keeps the 16 px as padding, so nothing inside is wider than the
@@ -222,15 +222,17 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 .face-home .chips { margin: 0 -16px; }
 
 /* YouTube on the phone: search, then the TV's own list (remote.js, "YouTube
-   on the phone"). It scrolls like Home, and so does the Video face while it
-   carries the same block under its buttons. */
-.face-tube, .face-video.with-tube { inset: 0 -16px; padding: 0 16px 6px; overflow-x: hidden; overflow-y: auto; touch-action: pan-y pinch-zoom; -webkit-overflow-scrolling: touch; scrollbar-width: none; overscroll-behavior: contain; }
-.face-tube::-webkit-scrollbar, .face-video.with-tube::-webkit-scrollbar { display: none; }
-.face-tube > *, .face-video.with-tube > * { flex-shrink: 0; }
+   on the phone"). It scrolls like Home, and stays while a video plays. */
+.face-tube { inset: 0 -16px; padding: 0 16px 6px; overflow-x: hidden; overflow-y: auto; touch-action: pan-y pinch-zoom; -webkit-overflow-scrolling: touch; scrollbar-width: none; overscroll-behavior: contain; }
+.face-tube::-webkit-scrollbar { display: none; }
+.face-tube > * { flex-shrink: 0; }
 .tube { display: flex; flex-direction: column; gap: 10px; }
 .tube > *, .tube-feed > *, .tube-found > * { flex-shrink: 0; }
 .tube-feed, .tube-found { display: flex; flex-direction: column; gap: 8px; }
-.face-video.with-tube .tube { margin-top: 4px; }
+/* The search and, beside it, the key that opens the pad. */
+.tube-top { display: flex; align-items: center; gap: 8px; }
+.tube-top .search { flex: 1 1 auto; min-width: 0; }
+.round.pad-open { flex: none; width: 48px; height: 48px; border-radius: 24px; color: var(--ink); }
 /* The TV's picks on Home: the picture across the whole width, as YouTube's
    own Home shows them. Up next and search keep the small rows. */
 .yt-list.big { gap: 8px; padding: 8px; }
@@ -240,7 +242,7 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 .yt-list.big .yt-text { padding: 0 4px; }
 .yt-list.big .yt-title { font-size: 15px; -webkit-line-clamp: 2; }
 
-/* Comments open on the TV: up, down and close, above the dock. */
+/* Comments open on the TV: up, down and close, above the bar. */
 .comments-bar { flex: none; display: flex; align-items: center; gap: 6px; height: 56px; padding: 0 6px 0 16px; border-radius: 28px; }
 .comments-word { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--ink); }
 .comments-bar .round { background: var(--fill); color: var(--ink); }
@@ -329,7 +331,12 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
   .pad-hint { top: 52px; padding-bottom: 0; }
   .pad-hint .h2 { display: none; }
 }
-.pad-mode { position: absolute; top: 10px; left: 10px; grid-auto-columns: auto; z-index: 1; }
+/* The top of the pad: the mode, and the X when the pad opened over another
+   face. One row of flowing boxes: the X is never a button placed by hand. */
+.pad-top { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 1; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; pointer-events: none; }
+.pad-top > * { pointer-events: auto; }
+.pad-mode { grid-auto-columns: auto; }
+.pad-close { flex: none; width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: var(--ink); background: rgba(0, 0, 0, .3); border: .5px solid rgba(255, 255, 255, .18); --press: .9; }
 .pad-hint { position: absolute; top: 56px; bottom: 0; left: 0; right: 80px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 0 12px 44px; text-align: center; pointer-events: none; }
 .pad-hint .h1 { font-size: 15px; font-weight: 600; color: rgba(255, 255, 255, .92); }
 .pad-hint .h2 { font-size: 13px; color: var(--ink-2); }
@@ -401,8 +408,54 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
    other key on the remote. */
 .act, .tool { transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease, border-color .2s ease; }
 .act[aria-pressed="true"], .tool[aria-pressed="true"] { background: var(--white); color: var(--dark); border-color: transparent; }
-.act.offer { grid-column: 1 / -1; background: var(--accent); color: var(--dark); border-color: transparent; font-weight: 700; }
-.act.offer span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act.wide-act { grid-column: 1 / -1; }
+/* The open player: its name and Done, then the card and the buttons. It
+   scrolls on a short phone rather than squeeze a key. */
+.face-video { overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; }
+.face-video::-webkit-scrollbar { display: none; }
+.face-video > * { flex-shrink: 0; }
+.player-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 2px 2px 0; }
+.np-title { min-width: 0; font-size: 17px; font-weight: 700; line-height: 1.3; letter-spacing: -.01em; text-shadow: 0 1px 12px rgba(0, 0, 0, .45);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Offers over the player: Skip, in the accent, at the thumb's side, and the
+   Movie look. */
+.offers { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.offers .chips { flex: 1 1 auto; }
+.offer { flex: none; max-width: 100%; height: 44px; padding: 0 16px; border-radius: 22px; display: flex; align-items: center; gap: 8px; background: var(--accent); color: var(--dark); font-size: 15px; font-weight: 700; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+.offer span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The small player, under the pad or the list while a video plays. Its
+   name opens the whole player; its keys are the ones used most. The line
+   along its foot is the video's place. */
+.player { flex: none; position: relative; display: flex; flex-direction: column; gap: 4px; padding: 6px 8px 10px; border-radius: 26px; overflow: hidden; }
+.pl-top { display: flex; align-items: center; gap: 4px; }
+.pl-open { flex: 1 1 auto; min-width: 0; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 8px; border-radius: 16px; text-align: left; color: var(--ink-2); --press: .98; }
+.pl-lines { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pl-title { font-size: 15px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-sub { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-keys { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.pl-key { height: 48px; border-radius: 24px; display: flex; align-items: center; justify-content: center; color: var(--ink); background: var(--fill); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease; }
+.pl-top .pl-key { flex: none; width: 44px; height: 44px; border-radius: 22px; background: transparent; }
+.pl-key[aria-pressed="true"] { background: var(--white); color: var(--dark); }
+.pl-key.pl-play { background: var(--white); color: var(--dark); }
+.pl-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); transform-origin: left center; transform: scaleX(0); transition: transform .25s linear; pointer-events: none; }
+
+/* TikTok and Reels: one card to swipe, the site's buttons down its side. */
+.feed-card { position: relative; flex: 1 1 auto; min-height: 180px; border-radius: 30px; overflow: hidden; touch-action: none; cursor: ns-resize; }
+.feed-hint { position: absolute; top: 0; bottom: 0; left: 0; right: 80px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; text-align: center; pointer-events: none; }
+.feed-hint .ic { color: rgba(255, 255, 255, .55); }
+.feed-hint .h1 { font-size: 18px; font-weight: 700; color: rgba(255, 255, 255, .94); }
+.feed-hint .h2 { font-size: 13px; color: var(--ink-2); }
+.feed-hint .h3 { height: 20px; font-size: 14px; font-weight: 600; color: var(--accent); }
+.feed-card.next .feed-hint { animation: feed-up .34s var(--ease-out); }
+.feed-card.prev .feed-hint { animation: feed-down .34s var(--ease-out); }
+@keyframes feed-up { 40% { translate: 0 -14px; } }
+@keyframes feed-down { 40% { translate: 0 14px; } }
+.feed-rail { position: absolute; top: 0; bottom: 0; right: 10px; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
+.feed-rail button { width: 60px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: rgba(255, 255, 255, .88); --press: .9; }
+.feed-rail .dot { width: 52px; height: 52px; border-radius: 26px; display: flex; align-items: center; justify-content: center; background: var(--fill); transition: background-color .2s ease, color .2s ease; }
+.feed-rail button[aria-pressed="true"] .dot { background: var(--white); color: var(--dark); }
 
 /* Ultra scroll: the TV in small, the feed buttons, the swipe area. */
 /* The game pad: the ring of arrows from the Arrows pad, as large as the
@@ -477,11 +530,37 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 .saver-name { font-size: 24px; font-weight: 700; letter-spacing: -.01em; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .saver-card .transport { margin-top: 16px; }
 
-/* The dock: Back, Pointer, Home and the volume, on every face. */
-.dock { flex: none; display: flex; gap: 2px; height: 60px; padding: 4px; border-radius: 30px; }
-.dk { flex: 1 1 0; min-width: 0; height: 52px; border-radius: 26px; display: flex; align-items: center; justify-content: center; color: var(--ink); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .16s ease, color .2s ease; }
+/* The keys in the bar: round, in two glass groups, with a thin line
+   between the two keys of a group. */
+.keys { height: 56px; display: flex; align-items: center; padding: 4px; border-radius: 28px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 10px 30px rgba(0, 0, 0, .25); }
+.keys-left { flex: 1 1 auto; min-width: 0; }
+.keys-right { flex: none; }
+/* The volume and the room key give Back's words a little more room. */
+.keys-right .dk { width: 44px; }
+.split { flex: none; width: 1px; height: 26px; margin: 0 2px; background: var(--line); }
+/* No line beside a key that is away: no volume on this TV, or a page fixed
+   to one room, which has no room key. */
+.keys > [hidden] + .split, .keys > .split:has(+ [hidden]), .one-room .keys-right .split { display: none; }
+.dk { flex: none; width: 48px; height: 48px; border-radius: 24px; display: flex; align-items: center; justify-content: center; color: var(--ink); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .16s ease, color .2s ease; }
 .dk:active, .dk.is-pressed { background: var(--fill-2); }
-#pad-key[aria-pressed="true"] { background: var(--white); color: var(--dark); }
+/* The screen key wears the screen it is on, and a small caret: it opens. */
+.mode-key { position: relative; background: var(--fill); }
+.mode-caret { position: absolute; top: 7px; right: 7px; color: var(--ink-3); transition: transform .26s var(--ease-out), color .2s ease; }
+.mode-key[aria-expanded="true"] { background: var(--white); color: var(--dark); }
+.mode-key[aria-expanded="true"] .mode-caret { transform: rotate(180deg); color: rgba(11, 13, 18, .5); }
+/* Back says where it goes: a small "Back to" over the place. With nothing
+   to name it says only "Back". */
+.back-key { flex: 1 1 auto; min-width: 0; width: auto; justify-content: flex-start; gap: 4px; padding: 0 8px 0 6px; text-align: left; }
+.back-key .ic { flex: none; }
+.back-lines { min-width: 0; display: flex; flex-direction: column; gap: 0; line-height: 1.15; }
+.back-to { font-size: 10px; font-weight: 600; color: var(--ink-3); white-space: nowrap; }
+.back-to:empty { display: none; }
+.back-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.back-to:empty + .back-name { font-size: 15px; font-weight: 600; }
+/* Home on its own between the two groups: the same size as every key, set
+   apart, with a brighter rim. */
+.home-key { flex: none; width: 56px; height: 56px; border-radius: 28px; display: flex; align-items: center; justify-content: center; color: var(--ink); border-color: rgba(255, 255, 255, .42); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .16s ease; }
+.home-key:active, .home-key.is-pressed { background: var(--fill-2); }
 /* The volume key. Touching it opens the slider; the same touch slides it,
    so the key takes no scroll or zoom from the browser. */
 .vol-key { touch-action: none; }
@@ -511,10 +590,6 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 .vol-step:active, .vol-step.is-pressed { background: rgba(255, 255, 255, .26); }
 .vol-mute { width: 52px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: var(--ink); background: rgba(255, 255, 255, .1); transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease, border-color .2s ease; }
 .vol-mute[aria-pressed="true"] { background: var(--white); color: var(--dark); }
-
-/* Faces: each kind of thing on the TV keeps only the buttons that work on
-   it. Ultra scroll moves with swipes, so the Pointer key steps aside. */
-body[data-face="ultra"] #pad-key, body[data-face="game"] #pad-key, body[data-face="island"] #pad-key, body[data-face="off"] #pad-key, body[data-face="screensaver"] #pad-key { opacity: .35; pointer-events: none; }
 
 /* ---------------------------------------------------------------- Lights */
 /* Looks and shows slide sideways (Chris, 2026-10-11, picked this over two
@@ -802,8 +877,8 @@ textarea::placeholder, .sheet input::placeholder, .look-dialog input::placeholde
 .keys3.small .pill { height: 48px; border-radius: 24px; }
 /* The header's buttons fade one by one, not the header as a whole: glass
    inside a see-through box stops blurring until the fade ends. */
-.top > * { transition: opacity .24s var(--ease-out), visibility 0s, transform var(--t-press) var(--ease-out), color .25s ease; }
-body[data-open="typing"] .bar, body[data-open="typing"] .room-key, body[data-open="typing"] .top > * { opacity: 0; visibility: hidden; transition: opacity .16s ease, visibility 0s .16s; }
+.top > *, .foot { transition: opacity .24s var(--ease-out), visibility 0s, transform var(--t-press) var(--ease-out), color .25s ease; }
+body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; visibility: hidden; transition: opacity .16s ease, visibility 0s .16s; }
 
 /* ------------------------------------------------------- picture, toast, bar */
 .credit { position: fixed; left: 24px; right: 24px; bottom: calc(var(--bottom) + 74px); display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; text-shadow: 0 1px 12px rgba(0, 0, 0, .55); pointer-events: none; }
@@ -812,29 +887,36 @@ body[data-open="typing"] .bar, body[data-open="typing"] .room-key, body[data-ope
 .credit .tv-line { font-size: 12px; color: var(--accent); font-weight: 600; }
 /* The toast sits over the top of the screen, clear of the dock and of a
    thumb that is still on a button. */
+/* The note sits on the top row, over the app's name: solid enough that
+   the name does not read through it. */
 .toast { position: fixed; left: 16px; right: 16px; top: calc(var(--top) + 2px); display: flex; justify-content: center; pointer-events: none; }
-.toast > span { max-width: 100%; min-height: 44px; padding: 10px 16px; border-radius: 22px; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; background: rgba(16, 18, 26, .62); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 8px 24px rgba(0, 0, 0, .25); }
+.toast > span { max-width: 100%; min-height: 44px; padding: 10px 16px; border-radius: 22px; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; background: rgba(16, 18, 26, .9); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 8px 24px rgba(0, 0, 0, .25); }
 .toast > span > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast.bad .ic { color: var(--bad); }
 
-/* The foot of the screen: the tabs in the middle of the room that is left,
-   then the room key at the bottom right (Chris, 2026-10-12: "put it on the
-   right side not left"). One tap on the key goes to the
-   next room; it opens nothing. */
+/* The foot of the screen: one bar. The screen key and Back, Home on its
+   own, then the volume and the room key at the bottom right (Chris,
+   2026-10-12: "put it on the right side not left"). One tap on the room
+   key goes to the next room; it opens nothing. */
 .foot { position: fixed; left: 16px; right: 16px; bottom: var(--bottom); display: flex; align-items: center; gap: 8px; pointer-events: none; }
 .foot > * { pointer-events: auto; }
-.room-key { position: relative; flex: none; width: 54px; height: 54px; border-radius: 27px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--ink); font-size: 16px; font-weight: 700; --press: .9; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 10px 30px rgba(0, 0, 0, .25); transition: transform var(--t-press) var(--ease-out), opacity .24s var(--ease-out), visibility 0s; }
+.room-key { position: relative; gap: 8px; font-size: 16px; font-weight: 700; }
 /* On a phone the name is at the top of the page, and so is its dot. */
 .room-key .name, .room-key .alive { display: none; }
 /* A page fixed to one room has no other room to go to. */
 .one-room .room-key { display: none; }
-.bar { margin: 0 auto; display: flex; gap: 2px; padding: 4px; border-radius: 28px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 10px 30px rgba(0, 0, 0, .25); transition: opacity .24s var(--ease-out), visibility 0s; }
-/* The bar's white pill is one thumb that slides between tabs (remote.js),
-   and the icons slide over to make room for the open tab's name. */
-.bar button { position: relative; height: 44px; min-width: 52px; padding: 0; border-radius: 22px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; font-weight: 700; color: rgba(255, 255, 255, .86); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .26s ease; }
-.bar button span { display: none; }
-.bar button[aria-expanded="true"] { padding: 0 16px; background: var(--white); color: var(--dark); }
-.bar button[aria-expanded="true"] span { display: inline; }
+/* The screens: a menu that rises out of the screen key. Picking one opens
+   it and puts the menu away. The open screen wears the white pill, one
+   thumb that slides to the next pick (remote.js). */
+.bar { position: absolute; left: 0; bottom: calc(100% + 10px); width: 208px; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 26px; transform-origin: 24px 100%; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 18px 44px rgba(0, 0, 0, .45);
+  transition: opacity .2s ease, transform .3s var(--ease-out), visibility 0s; }
+.foot:not(.menu-open) .bar { opacity: 0; transform: translateY(10px) scale(.94); visibility: hidden; pointer-events: none; transition: opacity .14s ease, transform .2s var(--ease-out), visibility 0s .2s; }
+.bar button { position: relative; height: 50px; padding: 0 16px; border-radius: 20px; display: flex; align-items: center; justify-content: flex-start; gap: 14px; font-size: 16px; font-weight: 600; color: rgba(255, 255, 255, .9); --press: .97; transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .26s ease; }
+.bar button[aria-expanded="true"] { background: var(--white); color: var(--dark); }
+/* Under the menu the rest of the page goes quiet, and a tap there puts the
+   menu away. */
+.menu-veil { position: fixed; inset: 0; z-index: 19; background: rgba(4, 6, 10, .35); animation: fade .2s ease; }
+.foot.menu-open { z-index: 20; }
 
 /* ------------------------------------------------------------ the sheets */
 .sheet { width: min(440px, calc(100vw - 24px)); max-height: calc(100% - var(--top) - 24px); margin: auto auto calc(var(--bottom) + 8px); padding: 16px; border-radius: 30px; color: var(--ink); overflow-y: auto; }
@@ -869,11 +951,8 @@ body[data-open="typing"] .bar, body[data-open="typing"] .room-key, body[data-ope
 ::view-transition { pointer-events: none; }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .24s; animation-timing-function: cubic-bezier(.23, 1, .32, 1); }
 
-/* A short phone (an SE): the Now card loses its third line and the faces
-   their spare air. */
+/* A short phone (an SE): the faces lose their spare air. */
 @media (max-height: 700px) {
-  .now { min-height: 60px; padding: 8px 12px; }
-  .now-sub { display: none; }
   .media-card { padding: 10px; gap: 10px; }
   .round.big { width: 54px; height: 54px; }
   .play { width: 68px; height: 68px; }
@@ -883,7 +962,8 @@ body[data-open="typing"] .bar, body[data-open="typing"] .room-key, body[data-ope
 /* Less motion: things still fade, quickly, and nothing slides or grows. */
 @media (prefers-reduced-motion: reduce) {
   .look-dialog[open], .sheet[open] { animation: fade .15s ease; }
-  .thumb, .swatch::after, .wall-pick::before, .bar-light .fill { transition-property: opacity; transition-duration: .15s; }
+  .thumb, .swatch::after, .wall-pick::before, .bar-light .fill, .bar { transition-property: opacity; transition-duration: .15s; }
+  .foot:not(.menu-open) .bar { transform: none; }
   .swatch::after, .wall-pick::before { transform: none; }
   .touch-mark { scale: 1; }
   .drawn-switches .switch::after { transition: none; }
@@ -891,11 +971,13 @@ body[data-open="typing"] .bar, body[data-open="typing"] .room-key, body[data-ope
   .seg button.busy { opacity: .55; }
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .15s; }
 }
-/* A narrow phone: the tabs draw in a little, so the key and the widest
-   tab name (Settings) still fit side by side. */
-@media (max-width: 389px) {
-  .bar button { min-width: 46px; }
-  .bar button[aria-expanded="true"] { padding: 0 12px; }
+/* A narrow phone (an SE, 320 wide) has room for Back's arrow and no word:
+   the arrow alone, in the middle of its key. A phone 375 wide keeps the
+   place, cut short when it is long. */
+@media (max-width: 359px) {
+  .foot { gap: 6px; }
+  .back-lines { display: none; }
+  .back-key { justify-content: center; padding: 0; }
 }
 @media (min-width: 560px) {
   .stage, .top, .foot { max-width: 440px; margin: 0 auto; }
@@ -918,25 +1000,21 @@ body[data-open="typing"] .bar, body[data-open="typing"] .room-key, body[data-ope
     --air: max(16px, calc(50vh - 390px));
     --top: var(--air); --bottom: var(--air);
   }
-  .stage { max-width: calc(var(--col) * 2 + var(--gap)); bottom: var(--bottom); display: grid; grid-template-columns: var(--col) var(--col); grid-template-rows: minmax(0, 1fr); gap: var(--gap); }
+  .stage { max-width: calc(var(--col) * 2 + var(--gap)); display: grid; grid-template-columns: var(--col) var(--col); grid-template-rows: minmax(0, 1fr); gap: var(--gap); }
   .panel.tv { grid-area: 1 / 1; }
   .panel:not(.tv) { grid-area: 1 / 2; align-self: start; }
   .panel.leaving:not(.typing) { left: calc(var(--col) + var(--gap)); }
   .panel.typing { position: static; max-height: 100%; }
-  .top { right: calc(var(--col) + var(--gap)); }
-  /* The tabs: over the right column, every name shown, and no TV tab. */
-  /* The room key goes back to the top left, with its dot and the room's
-     name on it, and the plain name steps out. */
-  .foot { display: contents; }
-  .room-title { display: none; }
-  .one-room .room-title { display: flex; }
-  .room-key { position: fixed; top: calc(var(--top) + 2px); left: calc(50% - var(--col) - var(--gap) / 2); width: auto; height: 44px; padding: 0 14px; border-radius: 22px; --press: .97; }
-  .room-key .name, .room-key .alive { display: inline-block; }
-  .bar { position: fixed; top: calc(var(--top) - 2px); left: calc(50% + (var(--col) + var(--gap)) / 2); transform: translateX(-50%); margin: 0; }
+  .top, .foot { right: calc(var(--col) + var(--gap)); }
+  /* The bar stays under the left column. The screens sit open over the
+     right column, every name shown, and no TV: it never leaves. So the
+     screen key steps out. */
+  .panel:not(.tv) { max-height: calc(100% + 66px); }
+  .mode-key, .mode-key + .split, .menu-veil { display: none; }
+  .bar, .foot:not(.menu-open) .bar { position: fixed; top: calc(var(--top) - 2px); bottom: auto; left: calc(50% + (var(--col) + var(--gap)) / 2); width: auto; flex-direction: row; padding: 4px; border-radius: 28px; opacity: 1; visibility: visible; pointer-events: auto; transform: translateX(-50%); transition: none; }
   .bar [data-tab="tv"] { display: none; }
-  .bar button { padding: 0 16px; }
-  .bar button span { display: inline; }
-  body[data-open="typing"] .bar, body[data-open="typing"] .room-key, body[data-open="typing"] .top > * { opacity: 1; visibility: visible; }
+  .bar button { height: 44px; border-radius: 22px; gap: 6px; font-size: 14px; font-weight: 700; --press: .9; }
+  body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 1; visibility: visible; }
   .sheet { margin: auto; }
 }
 
@@ -1052,4 +1130,7 @@ button:disabled > .buzz { display: none; }
 }
 /* A meal that did not drop: the line under TJ turns red, and the tab wears a dot (2026-10-25). */
 #tj-line.bad { color: #ff8f7a; font-weight: 700; }
-[data-tab="tj"].alert::after { content: ""; position: absolute; top: 6px; right: calc(50% - 16px); width: 8px; height: 8px; border-radius: 50%; background: #ff5a4a; box-shadow: 0 0 0 2px rgba(0, 0, 0, .5); }
+/* The dot sits on TJ's icon in the screens, and on the screen key while
+   they are shut. */
+[data-tab="tj"].alert::after, .mode-key.alert::after { content: ""; position: absolute; top: 9px; left: 30px; width: 8px; height: 8px; border-radius: 50%; background: #ff5a4a; box-shadow: 0 0 0 2px rgba(0, 0, 0, .5); }
+.mode-key.alert::after { top: 7px; left: 9px; }

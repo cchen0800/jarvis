@@ -236,6 +236,12 @@ export class Browser {
     const session = await this.session(page);
     const result = await session.send('Page.navigate',{url});
     if (result.errorText) throw new Error(result.errorText);
+    // The tab goes from app to app, so its history holds the apps before
+    // this one. Those pages are not behind this app's first page (behind).
+    try {
+      const h=await session.send('Page.getNavigationHistory');
+      this.before=new Set(h.entries.slice(0,h.currentIndex).map(e=>e.id));
+    } catch {this.before=new Set();}
     await session.send('Page.bringToFront');this.activeId=page.id;this.lastFocus=0;
     await this.fill(session,page.id);
     this.cursor={x:400,y:300};
@@ -338,12 +344,21 @@ export class Browser {
     this.cursor={x:400,y:300};
     return {message:'Back',url:page.url};
   }
+  // The page Back would go to in the open tab: its title and address, or
+  // {} when this is the first page of the app (server.mjs backPlan).
+  async behind(session) {
+    const h=await session.send('Page.getNavigationHistory');
+    const prev=h.currentIndex>0 ? h.entries[h.currentIndex-1] : null;
+    if(!prev || this.before?.has(prev.id) || !/^https?:/i.test(prev.url || '')) return {};
+    return {title:prev.title || '',url:prev.url};
+  }
   async status() {
     try {
       const {page}=await this.active();
       const home=(await this.pages()).find(p=>p.id===this.homeId);
       const read=await (await this.session(home)).send('Runtime.evaluate',{expression:'window.jarvisStage?.status()',returnByValue:true});
-      return {connected:true,title:page.title,url:page.url,ambient:read.result?.value || null};
+      const behind=page.id===this.homeId ? null : await this.behind(await this.session(page)).catch(()=>null);
+      return {connected:true,title:page.title,url:page.url,ambient:read.result?.value || null,...(behind?{behind}:{})};
     }
     catch {return {connected:false,title:'Start Jarvis on the P3 desktop',url:null};}
   }

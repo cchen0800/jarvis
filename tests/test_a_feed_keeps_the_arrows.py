@@ -141,9 +141,13 @@ class ThePhoneOpensAFeedOnArrowsTests(unittest.TestCase):
         self.assertIs(apps["instagram"].get("feed"), True)
         self.assertNotIn("feed", apps["youtube"])
 
-    def test_a_feed_starts_on_arrows_only_where_ok_can_pause(self) -> None:
+    def test_a_feed_has_its_own_card_and_its_pad_starts_on_the_pointer(self) -> None:
+        # Since 2026-10-26 a feed is one card to swipe (tests/
+        # test_a_feed_has_its_own_buttons.py). Its pad is for a sign-in
+        # sheet, so it starts on the pointer like any other app.
         js = (ROOT / "web" / "remote.js").read_text()
-        self.assertIn("(a.feed && features().has('feed'))", js)
+        self.assertIn("const first = a && a.arrows && features().has('arrows') ? 'arrows' : 'pointer';", js)
+        self.assertNotIn("(a.feed && features().has('feed'))", js)
 
 
 class ThePhoneKeepsItsPadTests(unittest.TestCase):

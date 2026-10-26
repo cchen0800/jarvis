@@ -226,6 +226,10 @@ class PretendP3:
                    "app": self.app, "url": self.url, "recent": self.recent[:6], "resume": {},
                    "ultra": self.ultra, "game": self.game,
                    "volume": {"level": self.level, "max": 100, "muted": self.muted, "age": 0}}
+            # Where Back goes, the way the P3 says it (server.mjs backPlan):
+            # from a video, the app's menus; from the menus, the TV's home.
+            if self.app and self.title != "Home" and not self.ultra and not self.game:
+                out["back"] = {"to": tvos.BY_ID[self.app]["name"] if self.video else "TV home"}
         elif tail == "/api/volume":
             out = {"ok": True, "level": self.level, "max": 100, "muted": self.muted}
         elif tail == "/api/shot":
@@ -366,6 +370,10 @@ class PretendP3:
                     self.video = pretend_video(self.app)
                 elif self.video and key == "back":
                     self.video = None
+                elif key == "back":
+                    # Back on the app's menus: the TV's home (backPlan).
+                    self.title, self.app, self.url, self.ultra = "Home", None, None, None
+                    message = "TV home"
             elif kind == "standby":
                 scene = a.get("scene") or "auto"
                 self.ambient.update(sleeping=True, rotating=scene == "auto",
@@ -440,9 +448,23 @@ class PretendHands:
             return pick() if key == "enter" else {"ok": True}
 
         def nav(how):
+            # Back from a video goes to the menus. On the menus, the first
+            # page the app opened on, there is nothing behind (the real TV
+            # app says `first`), and the room goes to the TV's home.
             if how == "back":
+                if not self.playing:
+                    return {"ok": False, "why": "there is nothing behind this page", "first": True}
                 self.playing = None
             return {"ok": True, "moved": True}
+
+        def panel():
+            # The page behind, the way the TV app reports it since 2026-10-26
+            # (BrowserPanel.pageBehind): the app's menus behind a video.
+            p = dict(self.state)
+            if p.get("open") and not p.get("ultra"):
+                a = tvos.BY_ID.get(app() or "")
+                p["back"] = {"title": a["name"], "url": a["url"]} if self.playing and a else {}
+            return p
 
         def game(which):
             # A game is the TV's own page, the way server._tvos_game opens it.
@@ -492,7 +514,7 @@ class PretendHands:
             spot["at"], t = ring_step(spot["at"], 0 if not self.saver["on"] else act["step"])
             self.set_saver(True, t["scene"])
             return {"ok": True, "theme": t}
-        return tvos.Hands(show_page=show, home=home, launcher=launcher, panel=lambda: dict(self.state),
+        return tvos.Hands(show_page=show, home=home, launcher=launcher, panel=panel,
                           keys=keys, type_text=ok, click_at=pick, pointer=lambda *a: None,
                           scroll=lambda *a: None, media=media, nav=nav, fill=ok,
                           # The dev profile's pretend Fire TV keeps the level,

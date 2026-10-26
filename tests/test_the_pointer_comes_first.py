@@ -77,11 +77,11 @@ class ThePhoneOpensOnThePointer(unittest.TestCase):
         # Every app but two kinds. One that moves its own highlight with the
         # arrow keys (HBO Max) starts on Arrows, in a room that can wake the
         # highlight (tests/test_the_arrows_wake_the_apps_own_highlight.py).
-        # So does a feed of short videos, where OK can pause
-        # (tests/test_a_feed_keeps_the_arrows.py).
-        self.assertIn("const first = a && ((a.feed && features().has('feed')) || (a.arrows && features().has('arrows'))) ? 'arrows' : 'pointer';", PAGE)
+        # A feed of short videos has its own card since 2026-10-26, and its
+        # pad starts on the pointer (tests/test_a_feed_keeps_the_arrows.py).
+        self.assertIn("const first = a && a.arrows && features().has('arrows') ? 'arrows' : 'pointer';", PAGE)
         self.assertIn("if (pad !== first) setPad(first);", PAGE)
-        self.assertRegex(PAGE, r"face = next;\s*\}\s*padForApp\(\);")
+        self.assertRegex(PAGE, r"face = next;\s*\}[^}]{0,160}padForApp\(\);")
 
     def test_the_phone_looks_again_soon_after_a_click_ok_or_back(self) -> None:
         # Four presses can start or leave a video: a tap on the pad, a tap

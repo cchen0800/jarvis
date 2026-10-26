@@ -236,6 +236,37 @@ export function appFor(url) {
   let host='';try {host=new URL(url).hostname.replace(/^www\./,'');} catch {return null;}
   return catalog.find(s=>{try {const h=new URL(s.url).hostname.replace(/^www\./,'');return host===h || host.endsWith('.'+h);} catch {return false;}})?.id || null;
 }
+// The app an address is the front door of: its own site first, so
+// tv.youtube.com is YouTube TV though it ends in youtube.com.
+function appAt(url) {
+  let host='';try {host=new URL(url).hostname.replace(/^www\./,'');} catch {return null;}
+  return catalog.find(s=>{try {return new URL(s.url).hostname.replace(/^www\./,'')===host;} catch {return false;}})
+    || catalog.find(s=>s.id===appFor(url)) || null;
+}
+// Two addresses for one page: `www.` and a last slash do not count.
+function samePage(a,b) {
+  const key=u=>{try {const x=new URL(u);return [x.hostname.replace(/^www\./,''),x.pathname.replace(/\/+$/,''),x.search].join(' ');} catch {return String(u);}};
+  return key(a)===key(b);
+}
+// Back by one rule on both TVs (2026-10-26; homectl/tvos.py has the same):
+// the page behind, when it is the same app's; with none, the app's front
+// page; from the front page, the TV's home. `to` is what the phone's Back
+// key says. A page that is no app's keeps the browser's own Back (`go` is
+// 'page'), and with nothing behind it there is nothing to say.
+export function backPlan(state) {
+  const behind=state?.behind;
+  if(!state?.connected || !behind || !state.url) return null;
+  const app=appAt(state.url);
+  const named=(title,url)=> {
+    const was=appAt(url);let name=cleanTitle(title);
+    if(was && (!name || name.toLowerCase()==='home' || name.toLowerCase()===was.name.toLowerCase())) name=was.name;
+    return name.slice(0,80);
+  };
+  if(!app) return behind.url ? {go:'page',to:named(behind.title,behind.url) || null} : null;
+  if(behind.url && appAt(behind.url)?.id===app.id) return {go:'page',to:named(behind.title,behind.url)};
+  if(!samePage(state.url,app.url)) return {go:'front',to:app.name,url:app.url};
+  return {go:'home',to:'TV home'};
+}
 const SESSION_AGE=30*24*3600*1000;
 export const MEDIA_VERBS=['status','toggle','pause','seek','back','forward','next','previous','skip','captions','fullscreen','exit_fullscreen','like','shuffle','comments','save','speed',
   // The videos a YouTube page shows, for the phone's own list, and a scroll
@@ -584,6 +615,14 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       await browser.input({type:'key',key:'escape'});
       return {message:'Control sent'};
     }
+    // Back on an app's first page: its front page, then the TV's home
+    // (backPlan). Before 2026-10-26 it pressed Escape there, or went back
+    // into the app opened before this one, which shared the tab.
+    if(action.type==='key' && action.key==='back' && !browser.ultraState?.()) {
+      const plan=backPlan(await browser.status().catch(()=>null));
+      if(plan?.go==='front') return {...await browser.navigate(plan.url),message:'Back to '+plan.to};
+      if(plan?.go==='home') {await leaving('remote');return {...await browser.homePage({park:true}),message:'TV home'};}
+    }
     if(action.type==='ultra') {
       if(!browser.ultra) throw new Error('This TV has no ultra scroll.');
       if(!browser.ultraState()) await leaving();
@@ -864,7 +903,9 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         const game=state.connected && state.url?gameAt(state.url,server.address().port):null;
         const atHome=state.connected && browser.home && state.url===browser.home;
         const volume=browser.volumeKnown?.();
-        return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids,resume:recent.resume(),ultra:browser.ultraState?.() || null,game,...(volume?{volume}:{})});
+        // Where Back goes, for the phone's Back key to say (backPlan).
+        const {behind,...seen}=state,plan=app && !game && !browser.ultraState?.() ? backPlan(state) : null;
+        return respond(200,{...seen,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids,resume:recent.resume(),ultra:browser.ultraState?.() || null,game,...(volume?{volume}:{}),...(plan?.to?{back:{to:plan.to}}:{})});
       }
       // The volume asked of Windows now, for the moment the slider opens.
       if(req.method==='GET' && path==='/api/volume') {

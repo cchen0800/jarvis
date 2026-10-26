@@ -74,8 +74,12 @@ class ThePhoneHasTheGames(unittest.TestCase):
         self.assertIn("if (x.game) return 'game';", js)
         # A game is played with taps: an arrow held down repeats, OK does not.
         self.assertIn("key !== 'enter' && key !== 'back'", js)
-        # The pointer does nothing in a game, so its key is put away.
-        self.assertIn('body[data-face="game"] #pad-key', css)
+        # The pointer does nothing in a game, so the game pad has no key
+        # for it. Since 2026-10-26 the Pointer key lives inside the faces
+        # that use it, not in the bar.
+        game = html[html.index('data-face="game"'):html.index("<!-- Screensaver:")]
+        self.assertNotIn("data-pad-open", game)
+        self.assertNotIn('id="pad-key"', html)
         # The phone stops asking the page for a video while a game is up.
         self.assertIn("!x.ultra && !x.game", js)
 

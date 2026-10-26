@@ -84,7 +84,7 @@ class WhereItIsUsed(unittest.TestCase):
 
     def test_the_keys_the_tv_decides(self) -> None:
         for line in ("appear(skip, m.skip, 'rise');", "appear($('#np-next'), m.next);",
-                     "appear($('#feed-speed'), on);", "appear(b, search);",
+                     "appear($('#feed-speed'), on);", "appear(b, search);", "appear($('#pl-next'), m.next);",
                      "appear($('#apps'), !appsShut); appear($('#all-apps'), !appsShut);",
                      "appear($('#shows-block'), list.length);", "appear($('#scene-resume-row'), app);"):
             self.assertIn(line, self.js)
@@ -95,8 +95,8 @@ class WhereItIsUsed(unittest.TestCase):
     def test_play_turns_into_pause_with_a_pop(self) -> None:
         self.assertIn("setIcon(use, paused ? 'play' : 'pause');", self.js)
 
-    def test_the_card_at_the_top_changes_softly(self) -> None:
-        for node in ("now-top", "now-title", "now-sub"):
+    def test_the_top_row_and_the_player_change_softly(self) -> None:
+        for node in ("now-title", "now-sub", "pl-title", "np-title"):
             self.assertIn(f"setText($('#{node}'),", self.js)
 
     def test_a_bar_moves_between_its_readings(self) -> None:

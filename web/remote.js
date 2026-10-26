@@ -1,8 +1,10 @@
-// The phone remote, for both rooms (web/remote.html). The TV tab has three
-// zones: Now (what is on the TV), the face (the buttons for what is on) and
-// the dock (Back, Pointer, Home and the volume slider). The bar opens Lights, Talk
-// (the intercom and the effects), TJ and Settings. Design review, 2026-10-02:
-// https://claude.ai/artifact/MV2nQKWTpAm3qxzLtrPrjB
+// The phone remote, for both rooms (web/remote.html). The top row says what
+// is on the TV, and a tap on it shows the apps. The TV screen is the face
+// (the buttons for what is on), with the small player under it while a
+// video plays. One bar at the bottom works the TV from every screen: the
+// screen key (it opens TV, Lights, TJ and Settings) and Back, Home on its
+// own, the volume and the room key. Design, 2026-10-26:
+// https://claude.ai/artifact/AuWje9c4apn5KfRSWCqxZF
 //
 // The two rooms speak to different machines, so each has a short entry in
 // ROOMS and the rest of the file asks that entry instead of naming a room:
@@ -138,8 +140,11 @@
   const here = () => st[room.key];
   let panel = 'tv', pad = 'pointer', editing = false, typeTo = 'tv';
   // A face the phone shows over the TV's own for a moment: 'apps' (Now was
-  // tapped) or 'pad' (the dock's Pointer). A change on the TV puts it away.
-  let shown = '';
+  // tapped), 'pad' (a Pointer key) or 'player' (the whole player, from the
+  // small one). A change on the TV puts it away. `under` is what the whole
+  // player was opened over ('' or 'pad'): Done goes back to it, so a pad
+  // opened on YouTube is still there after a look at the player.
+  let shown = '', under = '';
   let walls = [], choices = {}, source = null, themes = [], layouts = {};
   // The favourite and deleted themes (the Themes page, /wallpapers/themes).
   let prefs = {favorites: [], deleted: []};
@@ -814,8 +819,8 @@
   }
 
   // ------------------------------------------------------------ the faces
-  // The TV tab wears the face for what is on the TV: Off, Home, Browse (an
-  // app with nothing playing), Video, Music, Ultra or Screensaver. Each one
+  // The TV tab wears the face for what is on the TV: Off, Home, an app
+  // (Browse, YouTube or a feed), Music, Ultra or Screensaver. Each one
   // keeps only the buttons that work there (Chris, 2026-10-02: "a custom
   // remote page for each app so it is tailored and not cluttered").
   function tvOff() {
@@ -843,19 +848,35 @@
     const s = here(), x = s.status;
     return Boolean(x && x.connected && !x.ultra && !x.game && !(x.ambient && x.ambient.sleeping) && (s.opening || !atHome(x)));
   }
+  // An open app's face. YouTube is the YouTube app on the phone ("YouTube
+  // on the phone"), a feed of short videos is one card to swipe, and any
+  // other app is the pad. A video that starts keeps the face, and the
+  // small player comes up under it: the face used to swap whole under the
+  // thumb (2026-10-26).
+  // A feed needs a TV that reads the video on its page (`feed_buttons`):
+  // the card's tap is the video's own pause.
+  function feedApp() {
+    const s = here(), a = BY_ID[(s.opening && s.opening.app) || s.status?.app];
+    return Boolean(a && a.feed && features().has('feed_buttons'));
+  }
+  function appFace() { return tubeApp() ? 'tube' : feedApp() ? 'feed' : 'browse'; }
+  // A video (not a song) is playing in the open app.
+  function videoOn() {
+    const m = here().media;
+    return Boolean(m && m.kind !== 'music');
+  }
   function faceNow() {
     const s = here(), x = s.status;
     if (!x) return s.err ? 'off' : '';
     if (!x.connected || tvOff()) return 'off';
     if (x.ultra) return 'ultra';
     if (x.ambient && x.ambient.sleeping) return 'screensaver';
-    // YouTube is the YouTube app on the phone ("YouTube on the phone").
-    if (s.opening) return tubeApp() ? 'tube' : 'browse';
+    if (s.opening) return appFace();
     if (x.game === 'island') return 'island';
     if (x.game) return 'game';
     if (atHome(x)) return 'home';
-    if (s.media) return s.media.kind === 'music' ? 'music' : 'video';
-    return tubeApp() ? 'tube' : 'browse';
+    if (s.media && s.media.kind === 'music') return 'music';
+    return appFace();
   }
   const tvAt = () => {
     const f = faceNow();
@@ -899,21 +920,20 @@
   // or Picture, once picked, stay until the TV goes home or to another app.
   // An app that moves its own highlight with the arrow keys (HBO Max,
   // `arrows` in tvos/apps.json) starts on Arrows instead, in a room that
-  // can wake that highlight (the "arrows" feature). So does a feed of short
-  // videos (TikTok, Instagram Reels, `feed`): Up and Down are the site's
-  // own previous and next, and OK plays or pauses in a room that has the
-  // "feed" feature.
+  // can wake that highlight (the "arrows" feature). A feed of short videos
+  // (TikTok, Instagram Reels) has its own card to swipe, so its pad is on
+  // the pointer, for a sign-in sheet.
   const hostOf = u => { try { return new URL(u).host; } catch { return ''; } };
   let padFor = store.get('padFor', '');
   function padForApp() {
     const s = here(), x = s.status || {};
     if (face === 'home') { if (padFor) { padFor = ''; store.set('padFor', ''); } return; }
-    if (face !== 'browse' && face !== 'video' && face !== 'music' && face !== 'tube') return;
+    if (!['browse', 'tube', 'feed', 'music'].includes(face)) return;
     const app = (s.opening && s.opening.app) || x.app || hostOf(x.url || '');
     if (!app || room.key + ' ' + app === padFor) return;
     padFor = room.key + ' ' + app; store.set('padFor', padFor);
     const a = BY_ID[app];
-    const first = a && ((a.feed && features().has('feed')) || (a.arrows && features().has('arrows'))) ? 'arrows' : 'pointer';
+    const first = a && a.arrows && features().has('arrows') ? 'arrows' : 'pointer';
     if (pad !== first) setPad(first);
   }
   // A face that takes the place of another by itself (a video started or
@@ -929,19 +949,22 @@
   function paintFace() {
     const next = faceNow();
     if (next !== face) {
-      // Something new on the TV puts away the apps or the pad the phone had
-      // up over the old face.
+      // Something new on the TV puts away the apps, the pad or the player
+      // the phone had up over the old face.
       if (face && shown) shown = '';
-      if (next !== 'browse') speedOff();
+      if (next !== 'feed') speedOff();
       // Comments belong to the page they were opened on.
-      if (!['video', 'browse', 'tube'].includes(next)) here().comments = null;
+      if (!['browse', 'tube', 'feed'].includes(next)) here().comments = null;
       face = next;
     }
+    // The open player goes when its video does.
+    if (shown === 'player' && !videoOn()) shown = under;
     padForApp();
-    const want = shown === 'apps' ? 'home' : shown === 'pad' ? 'browse' : face;
+    const want = shown === 'apps' ? 'home' : shown === 'pad' ? 'browse' : shown === 'player' ? 'video' : face;
     body.dataset.face = face;
     body.dataset.shown = shown;
-    $('#pad-key').setAttribute('aria-pressed', String(want === 'browse'));
+    // The pad's X, when the pad is up over another face.
+    $('#pad-close').hidden = shown !== 'pad';
     const swap = !byHand && [...facesBox.children].some(n => !n.hidden);
     for (const n of facesBox.children) {
       const on = n.dataset.face === want;
@@ -957,17 +980,39 @@
     if (want === 'home') paintHome();
     else if (want === 'off') paintOff();
     else if (want === 'browse') paintBrowse();
-    else if (want === 'video' || want === 'music') paintMedia();
+    else if (want === 'feed') paintFeed();
+    else if (want === 'tube') paintTube();
     else if (want === 'ultra') paintUltra();
     else if (want === 'screensaver') paintSaver();
-    mountTube(want);
+    // The small player, under the pad or the YouTube list while a video
+    // plays, and under the apps when they are up over one of those.
+    const small = videoOn() && want !== 'video' && (face === 'browse' || face === 'tube');
+    const player = $('#player'), was = !player.hidden && !player._leaving;
+    appear(player, small);
+    // Like a face, the player that comes or goes by itself moves things
+    // under the thumb, so for 350 ms neither it nor the face takes a press.
+    // A tap on its way to the pad must not land on Next, one on its way to
+    // Search must not land on the player, and one on its way to Pause must
+    // not click the TV. A slide on the pad still moves the pointer.
+    const calmFor = n => { if (!n) return; n.classList.add('settling'); setTimeout(() => n.classList.remove('settling'), 350); };
+    if (!byHand && small !== was) { calmFor(player); calmFor(facesBox.querySelector('[data-face="' + want + '"]')); }
+    if (want === 'video' || want === 'music' || small) paintMedia();
+    paintOffers();
     paintComments();
     islandOnFace(want === 'island');
   }
+  // Skip (an intro, an ad) and the Movie look, over the player. Gone with
+  // the video.
+  function paintOffers() {
+    if (!videoOn() || face === 'off') { appear($('#np-skip'), false); appear($('#movie-offer'), false); }
+    appear($('#offers'), Boolean($('#np-skip')._shown) || Boolean($('#movie-offer')._shown));
+  }
 
-  // ------------------------------------------------------------- the Now card
-  // What is on the TV, in the app's own colours. A tap shows the apps over
-  // whatever face is up; a second tap puts them away.
+  // ------------------------------------------------------------- Now
+  // What is on the TV, in the top row: the app's logo and name, and a small
+  // line with the room and anything to know (Chris, 2026-10-26: no card,
+  // "a waste of space"). A tap shows the apps over whatever face is up; a
+  // second tap puts them away. What plays is in the small player.
   const badgeText = name => name.charAt(0).toUpperCase() + (/\+$/.test(name) ? '+' : '');
   // An app's logo: the 16:9 tile the TV's home screen shows (/tvos/logos,
   // open like the icons). It lies over the app's colours and its name or
@@ -1018,58 +1063,53 @@
   }
   function paintNow() {
     const s = here(), x = s.status, m = s.media;
-    let top = 'On the TV', title, sub = '', a = null, ic = 'tv';
+    let title, sub = '', a = null, ic = 'tv';
     const sleep = sleepText();
     const tv = s.tv;
     const elsewhere = elsewhereText();
     if (!x) {
-      title = s.err ? (room.key === 'living' ? 'The P3 is not answering' : 'Not connected') : 'Connecting…';
+      title = s.err ? (room.key === 'living' ? 'P3 not answering' : 'Not connected') : 'Connecting…';
       sub = room.key === 'living' ? '' : s.err;
     } else if (s.pending) {
       ic = 'power'; title = s.pending.on ? 'Waking the TV…' : 'Turning the TV off…';
     } else if (face === 'off') {
       ic = 'power';
-      title = !x.connected ? (room.key === 'living' ? 'The P3 is not answering' : 'Not connected') : 'TV is off';
+      title = !x.connected ? (room.key === 'living' ? 'P3 not answering' : 'Not connected') : 'TV is off';
       sub = !x.connected ? (x.why || '') : tv && tv.reachable === false && tv.on !== false ? 'The TV is not answering' : '';
     } else if (face === 'ultra') {
       a = BY_ID[x.ultra.service === 'reels' ? 'instagram' : 'tiktok'] || null;
-      top = 'Ultra scroll';
-      title = x.ultra.count + ' ' + (ULTRA_NAMES[x.ultra.service] || '') + (x.ultra.count === 1 ? ' feed' : ' feeds');
-      sub = sleep;
+      title = 'Ultra scroll';
+      sub = [x.ultra.count + (x.ultra.count === 1 ? ' feed' : ' feeds'), sleep].filter(Boolean).join(' · ');
     } else if (face === 'game') {
-      ic = 'gamepad'; top = 'Games'; title = GAME_NAMES[x.game] || 'Pick a game on the TV'; sub = sleep;
+      ic = 'gamepad'; title = GAME_NAMES[x.game] || 'Games'; sub = sleep;
     } else if (face === 'screensaver') {
       ic = 'moon'; title = 'Screensaver'; sub = saverName();
     } else if (face === 'home') {
       ic = 'home'; title = 'Home'; sub = elsewhere || sleep;
     } else {
       a = BY_ID[(s.opening && s.opening.app) || x.app] || null;
-      top = a ? a.name : 'On the TV';
-      if (s.opening) title = s.opening.title || (s.opening.link ? 'Opening the link…' : 'Opening…');
-      else if (m) {
-        title = m.title || x.title || (a ? a.name : 'Playing');
-        // An ad keeps the real title and says how long it has left.
-        const ad = m.ad ? 'Ad' + (Number.isFinite(m.ad_left) ? ' · ' + clockOf(m.ad_left) + ' left' : '') : '';
-        sub = [ad, m.kind === 'music' ? m.artist : '', m.paused ? 'Paused' : '', elsewhere || sleep].filter(Boolean).join(' · ');
-      } else { title = x.title || (a ? a.name : 'A web page'); sub = elsewhere || sleep; }
+      title = a ? a.name : x.title || 'A web page';
+      // An ad says how long it has left.
+      const ad = m && m.ad ? 'Ad' + (Number.isFinite(m.ad_left) ? ' · ' + clockOf(m.ad_left) + ' left' : '') : '';
+      sub = s.opening ? (s.opening.link ? 'Opening the link…' : 'Opening…') : [ad, elsewhere || sleep].filter(Boolean).join(' · ');
     }
-    setText($('#now-top'), top);
     setText($('#now-title'), title);
     setText($('#now-sub'), sub || '');
     paintBadge($('#now-badge'), a, ic);
-    paintNowBar();
-  }
-  function paintNowBar() {
-    const m = here().media, bar = $('#now-bar');
-    const on = Boolean(m && m.length && (face === 'video' || face === 'music'));
-    bar.classList.toggle('on', on);
-    if (on) bar.style.transform = `scaleX(${Math.min(1, mediaNow() / m.length)})`;
+    $('#now').setAttribute('aria-expanded', String(shown === 'apps'));
+    $('#now').setAttribute('aria-label', (a ? a.name : title) + '. ' + (shown === 'apps' ? 'Hide the apps' : 'Show the apps'));
   }
   $('#now').addEventListener('click', () => {
+    // From another screen the tap brings the TV back, with the apps up.
+    if (!tvOpen()) {
+      if (face !== 'home') shown = 'apps';
+      show('tv'); paintFace(); paintNow();
+      return;
+    }
     // At home the apps are already up: the tap goes to the search box.
     if (face === 'home' && !shown) { $('#search').focus(); return; }
     shown = shown === 'apps' ? '' : 'apps';
-    paintFace();
+    paintFace(); paintNow();
   });
 
   // ---------------------------------------------------- sending, in order
@@ -1246,6 +1286,8 @@
     segue(prev, next);
     for (const b of $$('[data-tab]')) b.setAttribute('aria-expanded', String(b.dataset.tab === next));
     glideBar(before, prev);
+    paintModeKey();
+    if (next === 'typing') setMenu(false);
     const box = $('#type-text');
     if (next === 'typing') {
       // The TV's box is a new one each time, so the phone's starts empty too.
@@ -1268,10 +1310,9 @@
     boxes.forEach(arrive);
   }
 
-  // The bar's white pill is one thumb, clipped to the open tab, that slides
-  // to the next tab. The icons slide too, since the open tab grows to show
-  // its name and pushes them over. Measured by centre, which a press does
-  // not move.
+  // The screens' white pill is one thumb, clipped to the open one, that
+  // slides to the next pick, down the menu on a phone and across the row
+  // on a laptop. Measured by the box, which a press does not move.
   const bar = $('#bar'), tabs = $$('[data-tab]');
   const barThumb = el('i', {class: 'thumb still', 'aria-hidden': 'true', style: {transition: 'opacity .2s ease'}});
   bar.prepend(barThumb); bar.classList.add('glides');
@@ -1300,9 +1341,6 @@
       const from = inset(on.offsetLeft + 8, on.offsetTop + 4, Math.max(0, on.offsetWidth - 16), Math.max(0, on.offsetHeight - 8), W, H, 16);
       play(barThumb, [{opacity: 0, clipPath: from}, {opacity: 1, clipPath: to}], {duration: 260});
     }
-    // The open tab's name fades in as the pill arrives.
-    const name = on.querySelector('span');
-    if (name && on !== old) play(name, [{opacity: 0}, {opacity: 1}], {duration: 220, delay: 80, fill: 'backwards'});
   }
 
   // Every segmented control (Pointer or Arrows, the TV inputs, the sleep
@@ -1340,14 +1378,57 @@
   sized?.observe(bar);
   addEventListener('resize', () => { glideBar(null, null, true); for (const seg of $$('.seg')) glideSeg(seg, true); paintWall(); });
 
+  // ------------------------------------------------------ the screens menu
+  // The screen key opens the screens over itself (Chris, 2026-10-26: "maybe
+  // one that expands out and lets you select the mode"). A pick opens that
+  // screen, the pill slides to it, and the menu goes away a moment later.
+  // A tap anywhere else, or Escape, puts it away. A laptop has no menu:
+  // the screens sit open over the right-hand column.
+  const foot = $('#foot'), modeKey = $('#mode-key'), menuVeil = $('#menu-veil');
+  const TAB_ICONS = {tv: 'tv', lights: 'bulb', tj: 'paw', settings: 'sliders'};
+  const screensOpen = () => foot.classList.contains('menu-open');
+  let menuTimer = 0;
+  function setMenu(open, byKeys = false) {
+    clearTimeout(menuTimer);
+    open = Boolean(open) && !wide;
+    if (open === screensOpen()) return;
+    foot.classList.toggle('menu-open', open);
+    modeKey.setAttribute('aria-expanded', String(open));
+    menuVeil.hidden = !open;
+    if (open) {
+      volClose();
+      glideBar(null, null, true);
+      if (byKeys) (tabs.find(b => b.dataset.tab === panel) || tabs[0]).focus();
+    } else if (bar.contains(document.activeElement)) modeKey.focus({preventScroll: true});
+  }
+  function paintModeKey() {
+    const on = TABS.includes(panel) ? panel : 'tv';
+    setIcon($('#mode-icon'), TAB_ICONS[on]);
+    modeKey.setAttribute('aria-label', 'Screens. On ' + tabs.find(b => b.dataset.tab === on).getAttribute('aria-label'));
+  }
+  modeKey.addEventListener('click', e => { haptic(); setMenu(!screensOpen(), e.detail === 0); });
+  // A finger down anywhere but the menu and its key puts the menu away.
+  // Back, Home and the volume still take that same touch.
+  document.addEventListener('pointerdown', e => {
+    if (screensOpen() && !e.target.closest('#bar, #mode-key')) setMenu(false);
+  }, true);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && screensOpen()) { e.preventDefault(); e.stopImmediatePropagation(); setMenu(false); modeKey.focus(); }
+  }, true);
   for (const b of tabs) b.addEventListener('click', () => {
     haptic();
-    show(panel === b.dataset.tab ? null : b.dataset.tab);
+    const tab = b.dataset.tab;
+    if (panel !== tab) show(tab);
+    if (wide) return;
+    // The page is live at once: only the menu waits, to show the pill go.
+    menuVeil.hidden = true;
+    menuTimer = setTimeout(() => setMenu(false), calm.matches ? 0 : 160);
   });
   // The window crossed the two-column width. Going wide, the TV remote
   // comes back beside the open tab. Going narrow, the open tab keeps the
   // screen and the TV remote goes back behind its own tab.
   wideQ.addEventListener('change', () => {
+    setMenu(false);
     wide = wideQ.matches;
     if (!wide) { if (panel !== 'tv') settle(tvPanel, true); return; }
     if (panel === 'tv' || panel === null) show(side);
@@ -1483,10 +1564,13 @@
     b.addEventListener('contextmenu', e => e.preventDefault());
   }
 
-  // ---------------------------------------------------------------- the dock
-  // Back, Pointer, Home and the volume, the same on every face.
+  // ---------------------------------------------------------------- the bar
+  // Back, Home and the volume, the same on every screen.
   const KEY_SAYS = new Set(['mute', 'fullscreen']);
   function keyPress(key) {
+    // Back with the comments open closes them, as its words say. The page's
+    // own Back would leave the video behind them (the bedroom TV).
+    if (key === 'back' && commentsOn()) { commentsToggle(); return; }
     if (key === 'backspace' && panel === 'typing' && typeTo === 'tv') {
       // Delete on the TV, and the same letter off the box here.
       const t = $('#type-text'), after = t.value.slice(0, -1);
@@ -1514,14 +1598,31 @@
     pollSoon(300, 1500);
   }
   for (const b of $$('[data-home]')) onPress(b, goHome);
-  $('#pad-key').addEventListener('click', () => {
-    if (face === 'browse' && !shown) return;
-    shown = shown === 'pad' ? '' : 'pad';
-    paintFace();
-  });
+  // Back says where it goes (Chris, 2026-10-26: "back button is confusing
+  // and is hard to expect what it will go back to"): "Back to Recommended",
+  // "Back to TV home", "Close comments". The page behind comes from the TV
+  // (`back` in its status, homectl/tvos.py). A TV that does not say gets
+  // a plain "Back": the key never names a place it cannot be sure of.
+  function paintBack() {
+    const x = here().status, b = x && x.back;
+    let to = '', name = 'Back';
+    if (commentsOn()) { to = 'Close'; name = 'Comments'; }
+    else if (b && b.to && appOpen() && ['browse', 'tube', 'feed', 'music'].includes(face)) { to = 'Back to'; name = String(b.to); }
+    const t = $('#back-to'), n = $('#back-name'), k = $('#back-key');
+    if (t.textContent !== to) t.textContent = to;
+    if (n.textContent !== name) n.textContent = name;
+    k.setAttribute('aria-label', to === 'Close' ? 'Close the comments' : to ? to + ' ' + name : name);
+  }
+  // The pad over another face (YouTube, a feed, the music): its Pointer key
+  // opens it, and its X puts it away.
+  for (const b of $$('[data-pad-open]')) b.addEventListener('click', () => { shown = 'pad'; paintFace(); paintNow(); });
+  $('#pad-close').addEventListener('click', () => { shown = ''; paintFace(); paintNow(); });
+  // The whole player, from the small one, until Done.
+  $('#player-open').addEventListener('click', () => { under = shown === 'pad' ? 'pad' : ''; shown = 'player'; paintFace(); paintNow(); });
+  $('#player-done').addEventListener('click', () => { shown = under; paintFace(); paintNow(); });
 
   // -------------------------------------------------------------- the volume
-  // One key on the dock. Touching it opens a slider over it at once, and the
+  // One key on the bar. Touching it opens a slider over it at once, and the
   // same touch slides it: finger down on the key, slide up, lift. A slide
   // moves the level by how far the finger travels, the way Control Center's
   // does, so a thumb that lands high never jumps the TV to full.
@@ -2122,8 +2223,7 @@
   }
 
   // ---------------------------------------------------------- Browse face
-  // The pad, Type, a search inside the app when it has a search page, and
-  // full screen.
+  // The pad, Type, and a search inside the app when it has a search page.
   // An app that opens, opens at the site's own speed: another app, the same
   // one opened again, or the TV back from Home. The lit key goes dark then.
   let speedFor = '';
@@ -2134,13 +2234,62 @@
     const search = Boolean(a && a.search && features().has('search'));
     appear(b, search);
     if (search) b.setAttribute('aria-label', 'Search ' + a.name);
-    // A feed of short videos gets the site's own buttons under the pad, in
-    // a room whose TV can press them.
-    appear($('#feed-tools'), a && a.feed && features().has('feed_buttons'));
-    // 2x for the feed. The key is lit while the TV plays at 2x.
-    const on = a && a.feed && features().has('feed_speed') ? room.key + ' ' + a.id : '';
+  }
+  // ------------------------------------------------------------ the feed
+  // TikTok and Reels: one card. A swipe up is the next video, a swipe down
+  // the one before, and a tap plays or pauses (the log, 2026-10-04 to
+  // 10-25: Down 288 presses). Up and Down go as the TV's own keys, so with
+  // the comments open they scroll the comments (send). Like, Comments and
+  // Save sit down its side, and 2x under it where the TV can play at 2x.
+  function paintFeed() {
+    const x = here().status, a = x && BY_ID[here().opening?.app || x.app], f = features();
+    const b = $('#feed-search'), search = Boolean(a && a.search && f.has('search'));
+    appear(b, search);
+    if (search) b.setAttribute('aria-label', 'Search ' + a.name);
+    const on = a && f.has('feed_speed') ? room.key + ' ' + a.id : '';
     appear($('#feed-speed'), on);
     if (on !== speedFor) { speedFor = on; speedOff(); }
+  }
+  {
+    const card = $('#feed-card'), say1 = $('#feed-word');
+    let id = null, y0 = 0, x0 = 0, t0 = 0, wordTimer = 0;
+    const tell = text => { say1.textContent = text; clearTimeout(wordTimer); wordTimer = setTimeout(() => { say1.textContent = ''; }, 1400); };
+    const nudge = way => {
+      card.classList.remove('next', 'prev'); void card.offsetWidth; card.classList.add(way);
+      setTimeout(() => card.classList.remove(way), 360);
+    };
+    card.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || e.target.closest('button') || id !== null) return;
+      id = e.pointerId; y0 = e.clientY; x0 = e.clientX; t0 = performance.now();
+      card.setPointerCapture?.(id);
+    });
+    const end = (e, cancel) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      if (cancel) return;
+      const dy = e.clientY - y0, dx = e.clientX - x0;
+      if (Math.abs(dy) >= 36 && Math.abs(dy) > Math.abs(dx)) {
+        // Up is the next video, the way the app itself scrolls.
+        const next = dy < 0;
+        haptic();
+        send({type: 'key', key: next ? 'down' : 'up'});
+        nudge(next ? 'next' : 'prev');
+        tell(commentsOn() ? 'Comments' : next ? 'Next' : 'Back one');
+      } else if (Math.abs(dy) < 10 && Math.abs(dx) < 10 && performance.now() - t0 < 500) {
+        haptic();
+        tell('Play / pause');
+        tvAction({type: 'media', verb: 'toggle'}).catch(err => say(err.message, true));
+      }
+    };
+    card.addEventListener('pointerup', e => end(e, false));
+    card.addEventListener('pointercancel', e => end(e, true));
+    card.addEventListener('keydown', e => {
+      const way = {ArrowUp: 'up', ArrowDown: 'down'}[e.key];
+      if (!way) return;
+      e.preventDefault(); e.stopPropagation();
+      send({type: 'key', key: way});
+      nudge(way === 'down' ? 'next' : 'prev');
+    });
   }
   // Like, Comments, Save and Pause on TikTok and Reels (tvos/media.js). They
   // act on the clip on screen, and Comments pressed again closes them. The
@@ -2154,15 +2303,17 @@
       if (verb !== 'toggle' && out.message && !PLAIN.has(out.message)) say(out.message);
     } catch (e) { say(e.message, true); }
   });
-  $('#app-search').addEventListener('click', () => {
-    shown = 'apps'; paintFace();
+  function searchInApp() {
+    shown = 'apps'; paintFace(); paintNow();
     const s = $('#search');
     // The app first: the focus paints the search sheet, and with no app
     // named it drew YouTube's recent searches under "Search Netflix".
     const a = BY_ID[here().status?.app];
     if (a) { s.placeholder = 'Search ' + a.name; searchFor = a.id; }
     s.focus();
-  });
+  }
+  $('#app-search').addEventListener('click', searchInApp);
+  $('#feed-search').addEventListener('click', searchInApp);
   $('#open-typing').addEventListener('click', () => show('typing'));
 
   // ------------------------------------------------- the video and the song
@@ -2241,8 +2392,11 @@
       scrub.setAttribute('aria-valuemax', String(len));
       scrub.setAttribute('aria-valuenow', String(Math.round(at)));
       scrub.setAttribute('aria-valuetext', clockOf(at) + (len ? ' of ' + clockOf(len) : ''));
+      // The small player: its line fills, and its small words say where.
+      $('#pl-bar').style.transform = `scaleX(${len ? Math.min(1, at / len) : 0})`;
+      const ad = m.ad ? 'Ad' + (Number.isFinite(m.ad_left) ? ' · ' + clockOf(m.ad_left) + ' left' : '') : '';
+      put($('#pl-sub'), ad || [m.paused ? 'Paused' : '', len ? clockOf(at) + ' of ' + clockOf(len) : 'Live'].filter(Boolean).join(' · '));
     }
-    paintNowBar();
   }
   const playIcon = (b, paused) => {
     b.setAttribute('aria-label', paused ? 'Play' : 'Pause');
@@ -2287,6 +2441,7 @@
     const yes = b.dataset.movie === 'yes';
     movieOffer.answered = movieOffer.key;
     appear($('#movie-offer'), false);
+    paintOffers();
     try {
       const out = await call(ROOMS.bedroom.api + '/movie-look', {answer: yes ? 'yes' : 'no'}, {timeout: 20000});
       if (out.ok === false) throw new Error(failed(out, 'The lights did not change.'));
@@ -2311,6 +2466,10 @@
     } else {
       movieOffer(m);
       playIcon($('#np-play'), m.paused);
+      playIcon($('#pl-play'), m.paused);
+      const name = m.title || here().status?.title || 'Playing';
+      setText($('#pl-title'), name);
+      setText($('#np-title'), name);
       const skip = $('#np-skip');
       appear(skip, m.skip, 'rise');
       if (m.skip) $('#np-skip-text').textContent = m.skip.length < 24 ? m.skip : 'Skip';
@@ -2318,9 +2477,15 @@
       appear(cc, m.captions !== null && m.captions !== undefined);
       cc.setAttribute('aria-pressed', String(Boolean(m.captions)));
       appear($('#np-next'), m.next);
-      // Two buttons, not one that flips: the one that is true now is lit.
-      $('#np-full').setAttribute('aria-pressed', String(Boolean(m.fullscreen)));
-      $('#np-window').setAttribute('aria-pressed', 'false');
+      appear($('#pl-next'), m.next);
+      // One key for full screen, which says what a press does: two keys,
+      // Full screen and Exit full screen, were up at once before.
+      const full = Boolean(m.fullscreen), word = full ? 'Exit full screen' : 'Full screen';
+      for (const b of [$('#np-full'), $('#pl-full')]) {
+        b.setAttribute('aria-label', word);
+        setIcon(b.querySelector('use'), full ? 'shrink' : 'expand');
+      }
+      put($('#np-full-text'), word);
       $('#np-scrub').style.cursor = m.length ? '' : 'default';
     }
     if (!scrubbing) drawBar(mediaNow());
@@ -2347,12 +2512,15 @@
     } catch (e) { say(e.message, true); readMediaSoon(); }
   }
   for (const b of $$('[data-media-press]')) onPress(b, () => mediaPress(b.dataset.mediaPress));
-  for (const b of $$('[data-media]')) b.addEventListener('click', () => mediaPress(b.dataset.media));
+  for (const b of $$('[data-media]')) b.addEventListener('click', () => {
+    const verb = b.dataset.media;
+    mediaPress(verb === 'fullscreen' && here().media?.fullscreen ? 'exit_fullscreen' : verb);
+  });
   // The clock between reads: four times a second while something plays,
   // so the bar moves smoothly, and nothing at all otherwise.
   setInterval(() => {
     const m = here().media;
-    if (m && !m.paused && !scrubbing && !document.hidden && tvOpen() && (face === 'video' || face === 'music')) drawBar(mediaNow());
+    if (m && !m.paused && !scrubbing && !document.hidden && tvOpen() && ['browse', 'tube', 'music'].includes(face)) drawBar(mediaNow());
   }, 250);
 
   // The bar: slide from where it is, the whole width is the whole video.
@@ -3013,11 +3181,12 @@
   // recommended videos on the screen when I open the YouTube"), Up next
   // beside a video, or the results it shows. They are read off the TV's
   // page (tvos/media.js, list), so a TV signed in to YouTube gives its own
-  // picks. A tap plays one on the TV. While a video plays, the same block
-  // sits under its buttons ("while watching, there should be a better way
-  // to search up the next video"). The pad is the dock's Pointer key.
+  // picks. A tap plays one on the TV. While a video plays, the block stays,
+  // over the small player ("while watching, there should be a better way
+  // to search up the next video"). The pad is the Pointer key beside the
+  // search.
   const tubeBox = $('#tube'), tubeInput = $('#tube-search'), tubeFound = $('#tube-found'), tubeFeed = $('#tube-feed');
-  const faceTube = $('.face-tube'), faceVideo = $('.face-video');
+  const faceTube = $('.face-tube');
   // A TV that can open a link and read its page.
   const tubeOk = () => features().has('links') && features().has('media') && Boolean(BY_ID.youtube);
   function tubeApp() {
@@ -3034,14 +3203,6 @@
     return u.pathname === '/' ? 'home' : 'page:' + u.pathname + u.search;
   }
   const tubePlaying = key => (/^(?:watch|shorts):([\w-]{11})$/.exec(key || '') || [])[1] || '';
-  // The block sits on its own face, or under the video's buttons.
-  function mountTube(want) {
-    const onVideo = want === 'video' && tubeApp() && here().media?.kind !== 'music';
-    const home = onVideo ? faceVideo : faceTube;
-    if (tubeBox.parentElement !== home) home.append(tubeBox);
-    faceVideo.classList.toggle('with-tube', onVideo);
-    if (onVideo || want === 'tube') paintTube();
-  }
   function paintTube() {
     const r = room, s = here(), key = tubeKey(s.status?.url || '');
     const t = s.tube || (s.tube = {key: null, list: null, videos: [], head: '', note: '', tries: 0, timer: 0, n: 0});
@@ -3163,11 +3324,6 @@
   }
   tubeInput.addEventListener('focus', () => {
     tubeTakesYt(); ytPrime(); paintTubeSearch();
-    // Under a video's buttons the box goes to the top of the face, so its
-    // list shows above the keyboard.
-    if (tubeBox.parentElement === faceVideo) {
-      faceVideo.scrollTo({top: Math.max(0, tubeBox.offsetTop - 4), behavior: calm.matches ? 'auto' : 'smooth'});
-    }
   });
   tubeInput.addEventListener('input', () => { tubeTakesYt(); paintTubeSearch(); });
   tubeInput.addEventListener('keydown', e => { if (e.key === 'Escape') clearTube(); });
@@ -3191,14 +3347,14 @@
   // Reels' own (Chris, 2026-10-25: "I want to be able to scroll comments in
   // YouTube, TikTok, whatever the heck"). The pad's scroll lands where the
   // TV's pointer sits, which is over the video, and on TikTok Up and Down
-  // are the next clip. So while comments are open, a bar above the dock
+  // are the next clip. So while comments are open, a bar over the player
   // scrolls them, and the pad's scroll and Up and Down do too (send).
   // The phone believes its own press for three seconds: TikTok draws its
   // comments a moment after the press, and a read in that moment says shut.
   const COMMENT_APPS = new Set(['youtube', 'tiktok', 'instagram']);
   function commentsOn() {
     const s = here();
-    return Boolean(s.comments?.open) && COMMENT_APPS.has(s.status?.app) && ['video', 'browse', 'tube'].includes(face);
+    return Boolean(s.comments?.open) && COMMENT_APPS.has(s.status?.app) && ['browse', 'tube', 'feed'].includes(face);
   }
   function setComments(open, r = room, hold = 0) {
     st[r.key].comments = {open: Boolean(open), until: hold ? Date.now() + hold : 0};
@@ -3213,9 +3369,10 @@
     const on = commentsOn();
     appear($('#comments-bar'), on);
     const b = $('#np-comments');
-    appear(b, face === 'video' && here().media?.app === 'youtube');
+    appear(b, here().status?.app === 'youtube' && videoOn());
     b.setAttribute('aria-pressed', String(on));
     $('[data-feed-do="comments"]')?.setAttribute('aria-pressed', String(on));
+    paintBack();
   }
   async function commentsToggle() {
     const r = room;
@@ -4795,7 +4952,10 @@
   }
   // A red dot on the TJ tab while a meal is missing, seen from any face.
   // Function declarations, so paintStatus may call them before this line runs.
-  function tjAlert(on) { document.querySelector('[data-tab="tj"]')?.classList.toggle('alert', on); }
+  function tjAlert(on) {
+    document.querySelector('[data-tab="tj"]')?.classList.toggle('alert', on);
+    $('#mode-key').classList.toggle('alert', on);
+  }
   function tjMissedNow() { return Boolean(st.bedroom?.status?.tj_missed); }
   function paintTj() {
     const s = tj.status;
@@ -6178,7 +6338,7 @@
   // ===================================================== the iPhone app
   // Inside the iPhone app (JarvisRemote/) the phone's own volume buttons
   // work the TV. The app asks the page to send each press, so it takes the
-  // same door to the same room as the volume keys on the dock. The app also
+  // same door to the same room as the volume key on the bar. The app also
   // keeps the room the remote is on: Siri and the Control Center buttons
   // mean that TV when Chris does not name one.
   let appVolume = null;
@@ -6195,7 +6355,7 @@
       // Up and down move the slider, which comes up to show the level. A
       // room with no number for its volume gets the key, as before.
       if (k === 'mute' || !volBump(k === 'volume_up' ? VOL_NUDGE : -VOL_NUDGE)) send({type: 'key', key: k});
-      // The dock's key sinks for a moment, so the phone shows it heard.
+      // The bar's key sinks for a moment, so the phone shows it heard.
       volKey.classList.add('is-pressed'); setTimeout(() => volKey.classList.remove('is-pressed'), 120);
     },
   };

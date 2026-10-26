@@ -331,7 +331,7 @@ class ThePhoneOpensItOnArrowsTests(unittest.TestCase):
 
     def test_such_an_app_starts_on_arrows_only_where_the_room_can_wake_it(self) -> None:
         js = (ROOT / "web" / "remote.js").read_text()
-        self.assertRegex(js, r"\(a\.arrows && features\(\)\.has\('arrows'\)\)\) \? 'arrows' : 'pointer'")
+        self.assertIn("a && a.arrows && features().has('arrows') ? 'arrows' : 'pointer'", js)
 
 
 class TheLivingRoomHasTheSameRuleTests(unittest.TestCase):

@@ -1,0 +1,151 @@
+"""The phone remote's app screens, built 2026-10-26.
+
+Chris, 2026-10-25: "a lot of it is not intuitive. Youtube prime video etc".
+Then, on the drawings (https://claude.ai/artifact/AuWje9c4apn5KfRSWCqxZF):
+"home button shouldn't be bigger, but it should be prominent like separated
+out", "back button is confusing and is hard to expect what it will go back
+to", "condense the sliders at the bottom ... maybe one that expands out and
+lets you select the mode", and of the Now card "a waste of space".
+
+What these hold:
+- One bar: the screen key opens the screens, a pick closes them.
+- Back says where it goes, and only what the TV said.
+- A video keeps the face it starts on; the small player sits under it.
+- Full screen is one key that says what a press does.
+- No card at the top: the app's name sits in the top row.
+"""
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+WEB = Path(__file__).resolve().parent.parent / "web"
+JS = (WEB / "remote.js").read_text()
+HTML = (WEB / "remote.html").read_text()
+CSS = (WEB / "remote.css").read_text()
+
+
+class TheOneBar(unittest.TestCase):
+    def test_the_screen_key_opens_the_screens_and_a_pick_puts_them_away(self) -> None:
+        self.assertIn("modeKey.addEventListener('click', e => { haptic(); setMenu(!screensOpen(), e.detail === 0); });", JS)
+        self.assertIn("if (panel !== tab) show(tab);", JS)
+        self.assertIn("menuTimer = setTimeout(() => setMenu(false), calm.matches ? 0 : 160);", JS)
+        self.assertIn(".foot:not(.menu-open) .bar { opacity: 0;", CSS)
+        self.assertIn("visibility: hidden; pointer-events: none;", CSS)
+
+    def test_a_tap_anywhere_else_or_escape_puts_them_away(self) -> None:
+        self.assertIn("if (screensOpen() && !e.target.closest('#bar, #mode-key')) setMenu(false);", JS)
+        self.assertIn("if (e.key === 'Escape' && screensOpen())", JS)
+
+    def test_the_screen_key_wears_the_open_screen(self) -> None:
+        self.assertIn("const TAB_ICONS = {tv: 'tv', lights: 'bulb', tj: 'paw', settings: 'sliders'};", JS)
+        self.assertIn("setIcon($('#mode-icon'), TAB_ICONS[on]);", JS)
+        # A meal TJ missed shows on the key while the screens are shut.
+        self.assertIn("$('#mode-key').classList.toggle('alert', on);", JS)
+
+    def test_a_laptop_keeps_the_screens_open_over_the_right_column(self) -> None:
+        wide = CSS[CSS.index("@media (min-width: 960px) {\n  :root {"):]
+        wide = wide[:wide.index("\n}\n")]
+        self.assertIn(".mode-key, .mode-key + .split, .menu-veil { display: none; }", wide)
+        self.assertIn("flex-direction: row;", wide)
+        self.assertIn("open = Boolean(open) && !wide;", JS)
+
+    def test_back_home_and_the_volume_work_the_tv_from_every_screen(self) -> None:
+        # They are in the bar, outside every panel.
+        main = HTML[HTML.index("<main"):HTML.index("</main>")]
+        for key in ('id="back-key"', 'id="home-key"', 'id="vol-key"'):
+            self.assertNotIn(key, main)
+            self.assertIn(key, HTML)
+
+
+class BackSaysWhereItGoes(unittest.TestCase):
+    def test_the_words_come_from_the_tv_or_back_says_only_back(self) -> None:
+        body = JS[JS.index("function paintBack()"):]
+        body = body[:body.index("\n  }\n")]
+        self.assertIn("let to = '', name = 'Back';", body)
+        self.assertIn("b && b.to && appOpen()", body)
+        self.assertIn("to = 'Back to'; name = String(b.to);", body)
+
+    def test_with_the_comments_open_back_closes_them(self) -> None:
+        self.assertIn("if (commentsOn()) { to = 'Close'; name = 'Comments'; }", JS)
+        self.assertIn("if (key === 'back' && commentsOn()) { commentsToggle(); return; }", JS)
+        # The words change the moment the comments open or close.
+        paint = JS[JS.index("function paintComments()"):]
+        self.assertIn("paintBack();", paint[:paint.index("\n  }\n")])
+
+    def test_the_key_has_a_small_line_over_the_place(self) -> None:
+        key = HTML[HTML.index('id="back-key"'):]
+        key = key[:key.index("</button>")]
+        self.assertLess(key.index('id="back-to"'), key.index('id="back-name"'))
+        self.assertIn(".back-to:empty { display: none; }", CSS)
+
+
+class AVideoKeepsItsFace(unittest.TestCase):
+    def test_no_face_swaps_when_a_video_starts(self) -> None:
+        now = JS[JS.index("function faceNow()"):]
+        now = now[:now.index("\n  }\n")]
+        self.assertNotIn("'video'", now)
+        self.assertIn("if (s.media && s.media.kind === 'music') return 'music';", now)
+
+    def test_the_small_player_holds_the_keys_used_most(self) -> None:
+        # The log, 2026-10-04 to 10-25: back 10 s (Netflix 44), Next
+        # (YouTube 73), Pause and Full screen (YouTube 61).
+        player = HTML[HTML.index('id="player"'):]
+        player = player[:player.index('id="pl-bar"')]
+        for key in ('data-media-press="back"', 'data-media-press="toggle"', 'data-media-press="forward"',
+                    'data-media="next"', 'data-media="fullscreen"', 'id="player-open"'):
+            self.assertIn(key, player)
+        # It sits outside the faces, so it stays while the pad or the list does.
+        faces = HTML[HTML.index('id="faces"'):HTML.index('id="offers"')]
+        self.assertNotIn('id="player"', faces)
+
+    def test_the_whole_player_opens_from_the_small_one_and_goes_with_the_video(self) -> None:
+        self.assertIn("$('#player-open').addEventListener('click', () => { under = shown === 'pad' ? 'pad' : ''; shown = 'player';", JS)
+        self.assertIn("if (shown === 'player' && !videoOn()) shown = under;", JS)
+        self.assertIn("shown === 'player' ? 'video' : face", JS)
+
+    def test_done_goes_back_to_the_pad_the_player_was_opened_over(self) -> None:
+        # The real chain, 2026-10-26: a pad opened on YouTube, a look at the
+        # whole player, and Done dropped the pad for the list.
+        self.assertIn("$('#player-done').addEventListener('click', () => { shown = under;", JS)
+
+    def test_the_pad_opens_over_another_face_and_its_x_puts_it_away(self) -> None:
+        self.assertNotIn('id="pad-key"', HTML)
+        self.assertEqual(HTML.count("data-pad-open"), 3)   # YouTube, a feed, the music
+        self.assertIn("$('#pad-close').hidden = shown !== 'pad';", JS)
+
+
+class FullScreenIsOneKey(unittest.TestCase):
+    def test_one_key_that_says_what_a_press_does(self) -> None:
+        self.assertNotIn('data-media="exit_fullscreen"', HTML)
+        self.assertIn("mediaPress(verb === 'fullscreen' && here().media?.fullscreen ? 'exit_fullscreen' : verb);", JS)
+        self.assertIn("word = full ? 'Exit full screen' : 'Full screen'", JS)
+        self.assertIn("setIcon(b.querySelector('use'), full ? 'shrink' : 'expand');", JS)
+
+
+class NoCardAtTheTop(unittest.TestCase):
+    def test_the_app_sits_in_the_top_row(self) -> None:
+        top = HTML[HTML.index('<header class="top">'):HTML.index("</header>")]
+        for part in ('id="now-badge"', 'id="room-name"', 'id="now-sub"', 'id="now-title"', 'id="power"'):
+            self.assertIn(part, top)
+        self.assertNotIn("now-bar", HTML + CSS + JS)
+        self.assertNotIn('class="glass now"', HTML)
+
+    def test_from_another_screen_the_name_brings_the_tv_back(self) -> None:
+        click = JS[JS.index("$('#now').addEventListener('click'"):]
+        click = click[:click.index("\n  });")]
+        self.assertIn("if (!tvOpen()) {", click)
+        self.assertIn("show('tv');", click)
+
+
+class TheFeedIsACard(unittest.TestCase):
+    def test_a_swipe_up_is_the_next_video_and_a_tap_pauses(self) -> None:
+        self.assertIn("if (Math.abs(dy) >= 36 && Math.abs(dy) > Math.abs(dx)) {", JS)
+        self.assertIn("const next = dy < 0;", JS)
+        self.assertIn('id="feed-card" tabindex="0" role="application"', HTML)
+        self.assertRegex(CSS, re.compile(r"\.feed-card \{[^}]*touch-action: none;"))
+
+
+if __name__ == "__main__":
+    unittest.main()
