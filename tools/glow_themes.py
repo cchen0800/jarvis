@@ -125,8 +125,8 @@ THEMES = [
     ("07-skyspace", "Skyspace", "Skyspace", "Super", "super / sky",
      "The TV is an opening to the sky, one calm colour, and the lamps light the room a colour that sets it off, like a James Turrell sky room.",
      ("Instrument Serif", 400), "light", ["ff9a48", "ff6b8c", "ffb87a", "ff7057", "db52c7"], 1.0),
-    ("99-puff-flower", "Puff flower", "Puff flower", "Shapes", "shape / soft 3D",
-     "A soft 3D flower of round, puffy petals nods on its stem, and bands of red, pink, cream, green and blue rise up the stem and spread out to the petal tips.",
+    ("99-puff-flower", "Puff flower", "Puff flower", "Shapes", "shape / soft",
+     "A soft flower of wide, rounded petals nods on its stem, and bands of red, pink, cream, green and blue rise up the stem and run out to the petal tips.",
      ("Fredoka", 500), "dark", ["ee3d5c", "ff9eb3", "f7eed1", "80c060", "4066f5"], 1.0),
 ]
 
