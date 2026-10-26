@@ -44,6 +44,15 @@ a painted room with an opening, which was the same idea without the real
 room. The six pairs are data/skyspace.json, written into the shader where
 it says #SKYSPACE and read by homectl/themebeats.py for the bulbs.
 
+Chris, 2026-10-26, from an Instagram reel he liked ("Eternal Bloom" by
+teknosis_sis, made in Cinema 4D): "get this style locked down and embedded
+in code so we can recreate this". tools/bloom_look.glsl is that look,
+measured from two frames of the reel. Wide bands of six strong colours sit
+on the object and move; the light only makes a colour brighter or dimmer;
+tops that face up go pale lavender. A shader that says #BLOOM gets it, and
+lights a point with bloomLight(bloomBand(x), p, n). Puff flower (99) is the
+first to use it.
+
     python3 tools/glow_themes.py            write the pages
     python3 tools/glow_themes.py --entries  also print their themes.js rows
 
@@ -59,6 +68,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "design" / "screensavers"
 SHADERS = json.loads((Path(__file__).with_suffix(".json")).read_text())
+BLOOM = (ROOT / "tools" / "bloom_look.glsl").read_text()
 LONG_DASH = chr(0x2014)     # Chris never wants it in anything written for him
 
 # id, name, the shader's name, group, family, pitch, font (Google Fonts
@@ -126,8 +136,8 @@ THEMES = [
      "The TV is an opening to the sky, one calm colour, and the lamps light the room a colour that sets it off, like a James Turrell sky room.",
      ("Instrument Serif", 400), "light", ["ff9a48", "ff6b8c", "ffb87a", "ff7057", "db52c7"], 1.0),
     ("99-puff-flower", "Puff flower", "Puff flower", "Shapes", "shape / soft",
-     "A soft flower of wide, rounded petals nods on its stem, and bands of red, pink, cream, green and blue rise up the stem and run out to the petal tips.",
-     ("Fredoka", 500), "dark", ["ee3d5c", "ff9eb3", "f7eed1", "80c060", "4066f5"], 1.0),
+     "A soft flower of puffy petals nods on its stem, and wide bands of red, pink, cream, green and blue rise up the stem and run out to the petal tips.",
+     ("Fredoka", 500), "dark", ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"], 1.0),
 ]
 
 # The super themes keep time with their lamps: the picture is drawn at the
@@ -261,6 +271,8 @@ def shader(name: str) -> str:
         src = src.replace("\n#CLOUDS\n", "\n" + cloud_glsl() + "\n", 1)
     if "\n#SKYSPACE\n" in src:
         src = src.replace("\n#SKYSPACE\n", "\n" + sky_glsl() + "\n", 1)
+    if "\n#BLOOM\n" in src:
+        src = src.replace("\n#BLOOM\n", "\n" + BLOOM + "\n", 1)
     assert "void scene(){" in src, name
     body = SHADERS["common"] + src + "\nvoid main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;scene();}\n"
     assert "`" not in body
