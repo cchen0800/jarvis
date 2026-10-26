@@ -45,54 +45,63 @@ vec3 lab(vec3 c){c=pow(c,vec3(2.2));vec3 l=vec3(.4122*c.r+.5363*c.g+.0514*c.b,.2
 return vec3(.2105*l.x+.7936*l.y-.0041*l.z,1.978*l.x-2.4286*l.y+.4506*l.z,.0259*l.x+.7828*l.y-.8087*l.z);}
 vec3 rgb(vec3 c){vec3 l=vec3(c.x+.3963*c.y+.2158*c.z,c.x-.1056*c.y-.0639*c.z,c.x-.0895*c.y-1.2915*c.z);l=l*l*l;
 vec3 o=vec3(4.0767*l.x-3.3077*l.y+.2310*l.z,-1.2684*l.x+2.6098*l.y-.3413*l.z,-.0042*l.x-.7034*l.y+1.7076*l.z);return pow(clamp(o,0.,1.),vec3(1./2.2));}
-vec3 stop(int i){if(i==0)return vec3(.93,.24,.36);if(i==1)return vec3(1.,.62,.70);if(i==2)return vec3(.97,.93,.82);
-if(i==3)return vec3(.50,.75,.38);if(i==4)return vec3(.25,.40,.96);return vec3(.12,.13,.46);}
-vec3 band(float x){x=fract(x)*6.;float f=fract(x);f=f*f*(3.-2.*f);int i=int(floor(x));
+vec3 stop(int i){if(i==0)return vec3(.91,.22,.34);if(i==1)return vec3(.98,.55,.64);if(i==2)return vec3(.93,.90,.74);
+if(i==3)return vec3(.42,.70,.30);if(i==4)return vec3(.22,.38,.95);return vec3(.30,.20,.62);}
+vec3 band(float x){x=fract(x)*6.;float f=ss(.15,.85,fract(x));int i=int(floor(x));
 vec3 a=stop(0),b=stop(1);
 if(i==1){a=stop(1);b=stop(2);}else if(i==2){a=stop(2);b=stop(3);}else if(i==3){a=stop(3);b=stop(4);}else if(i==4){a=stop(4);b=stop(5);}else if(i==5){a=stop(5);b=stop(0);}
 return rgb(mix(lab(a),lab(b),f));}
 float sway(){return .2+.07*sin(t*.13);}
 vec2 stemAt(float d){return vec2(HEAD.x+sway()*sin(d*1.25)-.06*d,.1*(sin(d*1.1+t*.09)-sin(t*.09)));}
-float ring(vec3 q,float N,float R,float lift,float up,vec3 rad,float off){
+float ring(vec3 q,float N,float R,float lift,float up,vec3 rad,float off,float k){
 float rho=length(q.xz),a=atan(q.z,q.x)+SPIN+off,sec=6.2831853/N,id=floor(a/sec+.5),d=1e3;
-for(int k=-1;k<=1;k++){float an=(id+float(k))*sec;vec3 p=vec3(rho*cos(a-an)-R,q.y-lift,rho*sin(a-an));
+for(int j=-1;j<=1;j++){float an=(id+float(j))*sec;vec3 p=vec3(rho*cos(a-an)-R,q.y-lift,rho*sin(a-an));
 float c=cos(up),s=sin(up);p.xy=vec2(c*p.x+s*p.y,-s*p.x+c*p.y);
-float e=ell(p,rad*(1.+.04*sin(t*.31+mod(id+float(k),N)*1.7)));d=min(d,e);}
+float e=ell(p,rad*(1.+.035*sin(t*.31+mod(id+float(j),N)*1.7)));d=smin(d,e,k);}
 return d;}
 vec3 MAT;
 float map(vec3 p){
-vec3 q=HR*(p-HEAD)/.9;
-float o=ring(q,13.,.43,-.02,.32,vec3(.21,.12,.15),0.)*.9;
-float i=ring(q,9.,.22,.09,.55,vec3(.14,.09,.11),.35)*.9;
-float c=(length(q-vec3(0.,.04,0.))-.13)*.9;
-float dd=max(HEAD.y-p.y,0.);vec2 sc=stemAt(dd);
-float st=(length(vec3(p.x-sc.x,max(p.y-HEAD.y,0.),p.z-sc.y))-(.085+.012*dd))*.75;
-float head=min(o,i);head=min(head,c);
+vec3 q=HR*(p-HEAD)/1.05;
+float o=ring(q,14.,.39,-.04,.22,vec3(.2,.19,.165),0.,.035)*1.05;
+float i=ring(q,10.,.19,.08,.55,vec3(.115,.11,.095),.31,.02)*1.05;
+float c=(length(q-vec3(0.,-.03,0.))-.11)*1.05;
+float top=HEAD.y-.14,dd=max(top-p.y,0.);vec2 sc=stemAt(dd);
+float st=(length(vec3(p.x-sc.x,max(p.y-top,0.),p.z-sc.y))-(.085+.012*dd))*.75;
+float head=smin(o,i,.08);head=smin(head,c,.06);
 float rho=length(q.xz);
-if(st<head){MAT=vec3(-dd*.8,1.,0.);return st;}
-MAT=vec3(rho*1.9,0.,c<min(o,i)?1.:0.);
+if(st<head){MAT=vec3(-dd*.45+.15,1.,0.);return st;}
+MAT=vec3(rho*.55-q.y*1.1,0.,ss(.06,0.,c-min(o,i)));
 return head;}
-vec3 nrm(vec3 p){vec2 e=vec2(.0015,-.0015);return normalize(e.xyy*map(p+e.xyy)+e.yyx*map(p+e.yyx)+e.yxy*map(p+e.yxy)+e.xxx*map(p+e.xxx));}
+vec3 nrm(vec3 p){vec2 e=vec2(.002,-.002);return normalize(e.xyy*map(p+e.xyy)+e.yyx*map(p+e.yyx)+e.yxy*map(p+e.yxy)+e.xxx*map(p+e.xxx));}
+vec3 look(vec3 p,vec3 rd,vec3 m){
+vec3 n=nrm(p);
+vec3 base=band(m.x-t*.03);
+base=mix(base,vec3(.14,.2,.7),m.z);
+vec3 L=normalize(vec3(-.3,.8,.55));
+float df=clamp(dot(n,L)*.62+.38,0.,1.);
+float ao=0.;for(int k=1;k<=4;k++){float h=.045*float(k);ao+=(h-map(p+n*h))/h;}
+ao=ss(0.,1.,clamp(1.-ao*.4,0.,1.));
+float lit=df*ao*(1.-.75*m.z);
+float edge=pow(1.-clamp(dot(n,-rd),0.,1.),2.2);
+vec3 deep=vec3(.03,.03,.17);
+vec3 col=mix(deep,base*.9,ss(.05,.5,lit));
+col=mix(col,base,ss(.45,.72,lit));
+col=mix(col,mix(base,vec3(.98,.97,.96),.5),ss(.74,1.,lit));
+col=mix(col,deep,edge*.7*(1.-ss(.75,1.,lit)));
+return col;}
 void scene(){
 float AS=r.x/r.y;vec2 u=(v-.5)*vec2(AS,1.);
-HEAD=vec3(.58,.2+.025*sin(t*.23),0.);SPIN=t*.045;
-HR=rx(-.93+.1*sin(t*.11))*ry(.22*sin(t*.07));
-vec3 bg=mix(vec3(.80,.83,.91),vec3(.90,.91,.95),ss(-.5,.5,u.y));
-bg-=.05*ss(.2,1.3,length(u-vec2(.25,0.)));
+HEAD=vec3(.6,.22+.025*sin(t*.23),0.);SPIN=t*.045;
+HR=rx(-.72+.16*sin(t*.11))*ry(.22*sin(t*.07));
+vec3 bg=mix(vec3(.84,.86,.92),vec3(.88,.89,.94),ss(-.5,.5,u.y));
 vec3 ro=vec3(0.,0.,4.),rd=normalize(vec3(u*2.42,-4.));
-vec3 col=bg;float d=0.,h=0.;vec3 m=vec3(0.);bool got=false;
-for(int i=0;i<90;i++){vec3 p=ro+rd*d;h=map(p);if(h<.001){got=true;m=MAT;break;}d+=h;if(d>7.)break;}
-if(got){vec3 p=ro+rd*d,n=nrm(p);
-vec3 base=band(m.x-t*.035);
-if(m.z>.5)base=mix(vec3(.08,.12,.55),vec3(.35,.55,1.),.5+.5*sin(t*.2));
-vec3 L=normalize(vec3(-.45,.75,.65));
-float df=clamp(dot(n,L)*.55+.45,0.,1.);
-float ao=clamp(.35+map(p+n*.08)/.08*.65,0.,1.);
-vec3 shade=mix(vec3(.10,.10,.38)*.55+base*.12,base*1.06,ss(.05,.95,df))*mix(.55,1.,ao);
-float sp=pow(max(dot(reflect(-L,n),-rd),0.),18.);
-float fr=pow(1.-max(dot(n,-rd),0.),3.);
-col=shade+vec3(1.)*sp*.22+bg*fr*.18;}
-col+=grain()*.25;
+float px=2.42/r.y*1.6;
+vec3 col=bg;float d=0.,h=0.,best=1e3,bd=0.;vec3 m=vec3(0.),bm=vec3(0.);bool got=false;
+for(int i=0;i<96;i++){vec3 p=ro+rd*d;h=map(p);float q=h/(px*d*.25);if(q<best){best=q;bd=d;bm=MAT;}
+if(h<.0008){got=true;m=MAT;break;}d+=h;if(d>7.)break;}
+if(got)col=look(ro+rd*d,rd,m);
+else if(best<1.)col=mix(look(ro+rd*bd,rd,bm),bg,ss(0.,1.,best));
+col+=grain()*.12;
 gl_FragColor=vec4(clamp(col,0.,1.),1.);}
 
 void main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;scene();}
