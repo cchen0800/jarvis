@@ -43,13 +43,6 @@ window.THEMES = [
   "pitch": "One red sun, a lot of empty paper, and the time written top to bottom."
  },
  {
-  "id": "07-skyspace",
-  "name": "Skyspace",
-  "group": "Light",
-  "family": "light art",
-  "pitch": "You sit on the bench of a Turrell room and look up through a knife-edged opening in a glowing ceiling at a sky that keeps changing colour."
- },
- {
   "id": "08-test-pattern",
   "name": "Test pattern",
   "group": "Data",
@@ -706,5 +699,13 @@ window.THEMES = [
   "family": "shape / bokeh",
   "pitch": "Soft dots of blue, violet and lemon drift out of focus over paper white, and blur the clock like a lens as they pass over it.",
   "lights": ["8fc4ea", "7c8cff", "a07cff", "e0a0d0", "ffe14d"]
+ },
+ {
+  "id": "07-skyspace",
+  "name": "Skyspace",
+  "group": "Super",
+  "family": "super / sky",
+  "pitch": "The TV is an opening to the sky, one calm colour, and the lamps light the room a colour that sets it off, like a James Turrell sky room.",
+  "lights": ["ff9a48", "ff6b8c", "ffb87a", "ff7057", "db52c7"]
  }
 ];

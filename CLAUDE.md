@@ -282,6 +282,13 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
   its lamp, and the right lamp plays the left lamp's round late. No flash.
   The rows live in `data/clouds.json` only: the shader and the bulbs both
   read them (`design/LAMPS.md`, "Clouds").
+- **Skyspace (07) is the sky on the TV and the room on the lamps, his
+  pick.** 2026-10-26: "sky space is fine". The TV shows one calm sky
+  colour, all six bulbs wear a room colour that sets it off, a new pair
+  every 100 s. It replaced the old painted Skyspace under the same number.
+  The pairs live in `data/skyspace.json` only. Its round is ten minutes,
+  so a bulb joins it where the clock is (`lampble.JOIN_WALL_S`), not at
+  its next start (`design/LAMPS.md`, "Skyspace").
 - **Four shows go their own way, because he asked for each one.**
   2026-10-13: "a lava lamp version where colors go up and maybe alternate
   on both lights", and later that day "i want to make stunning shows",

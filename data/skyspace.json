@@ -1,0 +1,13 @@
+{
+  "_note": "Skyspace (07), after James Turrell's sky rooms. Chris picked it on 2026-10-26 from a page of moving previews (claude.ai/artifact/6pAm3DzR2F9dn85jfDApvh): \"sky space is fine\". The TV is an opening to the sky and shows one calm colour (`sky`). The six lamp bulbs light the room a colour that sets it off (`room`). A new pair begins every `change` seconds, so all of them take change x 6 = 600 seconds, which divides an hour. A pair glides into the next one over the whole `change`. `lift` mixes white into a lamp's room colour at each bulb height (top, middle, bottom), so a lamp is a touch lighter at the top. tools/glow_themes.py writes this into the shader where it says #SKYSPACE, and homectl/themebeats.py reads it for the bulbs, so the sky and the room cannot fall out of step.",
+  "change": 100,
+  "pairs": [
+    {"name": "blue hour", "sky": "4d85e6", "room": "ff9a48"},
+    {"name": "indigo", "sky": "333d94", "room": "ff6b8c"},
+    {"name": "violet", "sky": "8f66cc", "room": "ffb87a"},
+    {"name": "teal", "sky": "1f7085", "room": "ff7057"},
+    {"name": "night", "sky": "121a4d", "room": "db52c7"},
+    {"name": "afterglow", "sky": "e09980", "room": "4d75ff"}
+  ],
+  "lift": [0.14, 0.07, 0.0]
+}

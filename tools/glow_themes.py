@@ -35,6 +35,15 @@ this tool writes into the shader where it says #CLOUDS, and which
 homectl/themebeats.py reads for the bulbs. The strip's top run looks a
 third of the way down the picture (TOP below), so the clouds cross it too.
 
+Chris, 2026-10-26, from a third page of moving previews
+(claude.ai/artifact/6pAm3DzR2F9dn85jfDApvh): "sky space is fine".
+Skyspace, after James Turrell's sky rooms: the TV is an opening to the sky
+and shows one calm colour, and the lamp bulbs light the room a colour that
+sets it off. It takes the place and the number of the first Skyspace (07),
+a painted room with an opening, which was the same idea without the real
+room. The six pairs are data/skyspace.json, written into the shader where
+it says #SKYSPACE and read by homectl/themebeats.py for the bulbs.
+
     python3 tools/glow_themes.py            write the pages
     python3 tools/glow_themes.py --entries  also print their themes.js rows
 
@@ -113,12 +122,15 @@ THEMES = [
     ("69-clouds", "Clouds", "Clouds", "Super", "super / clouds",
      "Pastel clouds drift from one lamp, over the TV, to the other, and each lamp bulb wears the cloud passing it.",
      ("Quicksand", 600), "dark", ["5a88ea", "94e0f6", "ffc840", "ff9a8a", "c4b8ff"], 1.0),
+    ("07-skyspace", "Skyspace", "Skyspace", "Super", "super / sky",
+     "The TV is an opening to the sky, one calm colour, and the lamps light the room a colour that sets it off, like a James Turrell sky room.",
+     ("Instrument Serif", 400), "light", ["ff9a48", "ff6b8c", "ffb87a", "ff7057", "db52c7"], 1.0),
 ]
 
 # The super themes keep time with their lamps: the picture is drawn at the
 # second of the hour on this PC's clock, as homectl/themebeats.py starts the
 # lamp bulbs' rounds. ?at= still sets a moment, for a picture of one.
-HOUR = {"64-bounce", "65-laser-spin", "66-orbit", "69-clouds"}
+HOUR = {"64-bounce", "65-laser-spin", "66-orbit", "69-clouds", "07-skyspace"}
 CLOCK = "Frame.loop(t => s.draw(t * {speed} + {offset} + at));"
 HOUR_CLOCK = ("// The lamps flash on this PC's clock (homectl/themebeats.py), so the picture counts it too.\n"
               "const hour = () => (Date.now() % 3600000) / 1000, fixed = new URLSearchParams(location.search).has('at');\n"
@@ -135,6 +147,8 @@ TOP = {"69-clouds": 0.32}
 
 # Clouds: the rows and clouds of data/clouds.json, shared with the lamp bulbs.
 CLOUDS = json.loads((ROOT / "data" / "clouds.json").read_text())
+# Skyspace: the pairs of sky and room of data/skyspace.json, shared with the lamp bulbs.
+SKYSPACE = json.loads((ROOT / "data" / "skyspace.json").read_text())
 
 INK = {
     "dark": {"ink": "#1b1a24", "muted": "rgb(27 26 36 / .62)", "shadow": "0 1px 18px rgb(255 255 255 / .35)",
@@ -225,11 +239,21 @@ def cloud_glsl() -> str:
             f"vec3 sky(vec2 p){{float k=ss(.02,.9,p.y+(.5-p.x/AS)*.22);return mix({_v3(top)},{_v3(low)},k);}}")
 
 
+def sky_glsl() -> str:
+    """The shader's part of data/skyspace.json: CHANGE and sky()."""
+    pairs = SKYSPACE["pairs"]
+    skies = "".join(f"if(i<{k}.5)return {_v3(p['sky'])};" for k, p in enumerate(pairs[:-1]))
+    return (f"const float CHANGE={SKYSPACE['change']}.;\n"
+            f"vec3 sky(float i){{i=mod(i,{len(pairs)}.);{skies}return {_v3(pairs[-1]['sky'])};}}")
+
+
 def shader(name: str) -> str:
     row = SHADERS["shaders"][name]
     src = row["src"].replace("void main(){", "void scene(){", 1)
     if "\n#CLOUDS\n" in src:
         src = src.replace("\n#CLOUDS\n", "\n" + cloud_glsl() + "\n", 1)
+    if "\n#SKYSPACE\n" in src:
+        src = src.replace("\n#SKYSPACE\n", "\n" + sky_glsl() + "\n", 1)
     assert "void scene(){" in src, name
     body = SHADERS["common"] + src + "\nvoid main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;scene();}\n"
     assert "`" not in body

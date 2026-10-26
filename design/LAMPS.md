@@ -1197,6 +1197,42 @@ preview (claude.ai/artifact/5yoCCA2PPpmycdQp5zQVQn).
   hold four clouds at most, and each bulb's round must stay within 12
   steps: the tests say when it does not.
 
+### Skyspace: the TV is the sky, the lamps are the room
+
+Chris, 2026-10-26, from a page of eight moving previews of the wall
+(claude.ai/artifact/6pAm3DzR2F9dn85jfDApvh): "sky space is fine". It
+follows James Turrell's sky rooms, where hidden lights colour a room around
+an opening to the sky, and the sky seems to change more than it does.
+
+- **The TV shows one calm sky colour** (Skyspace, 07). A little lighter
+  low down, a haze too faint to name, film grain. Nothing else moves.
+- **All six bulbs wear the room colour**, a colour that sets the sky off:
+  amber round a blue sky, rose round indigo, peach round violet, coral
+  round teal, magenta round night, blue round a salmon afterglow. The top
+  bulb is a touch lighter. Both lamps alike.
+- **A new pair every 100 s**, gliding the whole way into the next, ten
+  minutes in all. The longest way (blue to amber) goes round the colour
+  wheel through pink, on the TV and on the bulbs, because a straight mix
+  is grey in the middle.
+- **The strip wears the sky,** as it wears every theme's edge. So the wall
+  right round the TV glows sky, and the lamps glow room.
+- **It took the place and the number of the first Skyspace** (07, a
+  painted pink room with an opening, and a clock bigger than he wants).
+  Same idea, done with the real room. Every theme number up to 98 was
+  taken, and 99 is the one `tools/board.py` keeps for a picture theme.
+- **One list:** `data/skyspace.json`. `tools/glow_themes.py` writes the
+  skies into the shader (where it says `#SKYSPACE`), and
+  `homectl/themebeats.py` reads the rooms for the bulbs.
+- **A bulb joins the round where the clock is.** A super theme's bulb
+  waits for its round's next start, which is fine for a 24 s round and
+  wrong for a ten minute one. A beat round longer than five minutes
+  (`lampble.JOIN_WALL_S`) is joined the way a show's bulb joins its loop:
+  it starts at once on the colour of that moment, and from its first start
+  on it keeps the PC's beat, less than one level early.
+- **Checks:** `tests/test_skyspace_lights_the_room.py`, and `node
+  tools/super_theme_check.mjs` looks at the middle of the screen as each
+  pair begins (proven to fail when the TV's pace is off).
+
 ## The phone's Lights tab is one screen
 
 He called the tab "way too crowded" (2026-10-11) and picked layout A from
@@ -1292,6 +1328,8 @@ The simulated room has the six bulbs whether or not the Govee account does.
   `tests/test_the_lamps_keep_themes.py`,
   `tests/test_a_lamp_bulb_plays_the_show_by_itself.py`,
   `tests/test_the_lamps_flash_with_the_screen.py`,
+  `tests/test_the_lamps_wear_the_clouds.py`,
+  `tests/test_skyspace_lights_the_room.py`,
   `livingroom/test/lampble.test.mjs`, `tools/super_theme_check.mjs`.
 
 ## Not built

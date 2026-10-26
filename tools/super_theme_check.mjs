@@ -18,7 +18,9 @@
 // Clouds has no flash: its bulbs wear the cloud passing their lamp
 // (data/clouds.json). For each cloud it looks at the middle of the screen
 // as the cloud's middle passes there, near the cloud's top, and wants the
-// cloud's colour there.
+// cloud's colour there. Skyspace has no flash either: the room wears a new
+// colour every 100 s (data/skyspace.json), and as each pair begins the
+// middle of the screen must be that pair's sky.
 //
 //   node tools/super_theme_check.mjs
 //
@@ -123,14 +125,15 @@ function where(id, f) {
 let failed = 0;
 for (const [id, list] of Object.entries(flashes)) {
   const bad = [];
-  if (id === '69-clouds') {
+  if (id === '69-clouds' || id === '07-skyspace') {
+    const what = id === '69-clouds' ? 'cloud' : 'sky';
     for (const f of list) {
       const [got] = await look(id, f.t, [[f.x, f.y]]);
       const off = got.error ? 999 : apart(got.mean, rgb(f.colour));
-      if (off > 30) bad.push(`${f.height} cloud at ${f.t.toFixed(2)}: ${got.error || got.mean.map(Math.round) + ' (hue off ' + Math.round(off) + '°, wanted ' + f.colour + ')'}`);
+      if (off > 30) bad.push(`${f.height} ${what} at ${f.t.toFixed(2)}: ${got.error || got.mean.map(Math.round) + ' (hue off ' + Math.round(off) + '°, wanted ' + f.colour + ')'}`);
     }
     if (bad.length) failed++;
-    console.log((bad.length ? 'FAIL' : 'ok  ') + ' ' + id.padEnd(15) + `${list.length - bad.length} of ${list.length} clouds on the screen in their colour`);
+    console.log((bad.length ? 'FAIL' : 'ok  ') + ' ' + id.padEnd(15) + `${list.length - bad.length} of ${list.length} ${what === 'sky' ? 'skies' : 'clouds'} on the screen in their colour`);
     for (const line of bad) console.log('       ' + line);
     continue;
   }

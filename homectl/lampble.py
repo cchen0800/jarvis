@@ -43,6 +43,7 @@ LOAD_WAIT_S = 6.0       # the bulb says it has the program within a second, five
 POLL_S = 1.5            # how often the bulbs' lines are read while a show plays
 RETRIES = 2             # a bulb whose sender ended is linked again this many times
 NO_SENDER_S = 600.0     # after the P3 says it has no sender, it is not asked again for this long
+JOIN_WALL_S = 300.0     # a beat round longer than this is joined where the PC's clock is, not at its next start
 _no_sender_until = 0.0
 
 
@@ -157,7 +158,8 @@ class Player:
         screen does (homectl/themebeats.py). wall[name] is the second of
         the round at which that bulb's round starts, counted on that clock
         in whole rounds from 1970. Such a bulb plays its own program from
-        `each`, of any length."""
+        `each`, of any length. A round longer than JOIN_WALL_S (Skyspace's
+        ten minutes) is joined where that clock is, not at its next start."""
         with self.lock:
             if self.closed:
                 return
@@ -468,7 +470,17 @@ class Player:
                     if bulb["state"] not in ("up", "loaded", "playing") or name not in moments or name in told:
                         continue
                     mine = each.get(name, program)
-                    if name in wall:
+                    if name in wall and mine.loop_s > JOIN_WALL_S and len(mine.points) < lampprog.MOST_STEPS:
+                        # A long round with no flash (Skyspace, ten minutes):
+                        # waiting for its next start would leave the bulb on
+                        # the wrong colour for minutes. It joins the round
+                        # where the PC's clock is, as a show's bulb joins its
+                        # loop (one step more, so the round has a step to
+                        # spare), and its start then lands on the PC's beat,
+                        # less than one level early.
+                        pc = at + skew
+                        lines = self._lines(mine, (pc - wall[name]) % mine.loop_s, pc, self.until + skew)
+                    elif name in wall:
                         lines = self._wall_lines(mine, wall[name], at + skew, self.until + skew,
                                                  fresh=bulb["state"] != "playing")
                     else:

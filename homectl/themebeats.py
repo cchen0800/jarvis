@@ -289,7 +289,93 @@ def cloud_passes() -> list[dict]:
     return out
 
 
-THEMES = {"64-bounce": _bounce, "65-laser-spin": _laser, "66-orbit": _orbit, "69-clouds": _clouds}
+# -- Skyspace
+# Chris, 2026-10-26, from a page of moving previews (claude.ai/artifact/
+# 6pAm3DzR2F9dn85jfDApvh): "sky space is fine". After James Turrell's sky
+# rooms: the TV is an opening to the sky and shows one calm colour, and the
+# lamps light the room a colour that sets it off, so the sky seems to change
+# more than it does. Six pairs of sky and room, a new one every 100 s, each
+# gliding into the next (data/skyspace.json). All six bulbs wear the room;
+# the top bulb is a touch lighter. Both lamps alike, no flash.
+SKYSPACE = json.loads((Path(__file__).resolve().parent.parent / "data" / "skyspace.json").read_text())
+SKY_MIDS = 3        # the farthest changes get a point halfway, so the bulb's own way does not pass through grey
+
+
+def _lab(rgb) -> tuple[float, float, float]:
+    """A plain colour as OKLab, the space the shader mixes in."""
+    lin = [((c / 255 + 0.055) / 1.055) ** 2.4 if c / 255 > 0.04045 else c / 255 / 12.92 for c in rgb]
+    l = (0.4122214708 * lin[0] + 0.5363325363 * lin[1] + 0.0514459929 * lin[2]) ** (1 / 3)
+    m = (0.2119034982 * lin[0] + 0.6806995451 * lin[1] + 0.1073969566 * lin[2]) ** (1 / 3)
+    s = (0.0883024619 * lin[0] + 0.2817188376 * lin[1] + 0.6299787005 * lin[2]) ** (1 / 3)
+    return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+
+
+def _okmix(a, b, f: float) -> tuple[int, int, int]:
+    """Two plain colours mixed round the colour wheel, the short way, as
+    the shader mixes (OKLCh). A straight mix of blue and amber is grey in
+    the middle; this one passes through pink."""
+    (La, Aa, Ba), (Lb, Ab, Bb) = _lab(a), _lab(b)
+    ha, hb = math.atan2(Ba, Aa), math.atan2(Bb, Ab)
+    turn = (hb - ha + math.pi) % (2 * math.pi) - math.pi
+    hue, chroma = ha + turn * f, math.hypot(Aa, Ba) + (math.hypot(Ab, Bb) - math.hypot(Aa, Ba)) * f
+    L, A_, B = La + (Lb - La) * f, chroma * math.cos(hue), chroma * math.sin(hue)
+    l, m, s = ((L + 0.3963377774 * A_ + 0.2158037573 * B) ** 3, (L - 0.1055613458 * A_ - 0.0638541728 * B) ** 3,
+               (L - 0.0894841775 * A_ - 1.2914855480 * B) ** 3)
+    lin = (4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+           -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+           -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)
+    out = [1.055 * max(0.0, c) ** (1 / 2.4) - 0.055 if c > 0.0031308 else 12.92 * max(0.0, c) for c in lin]
+    return tuple(max(0, min(255, round(c * 255))) for c in out)  # type: ignore
+
+
+def sky_rooms(height: int) -> list[tuple[int, int, int]]:
+    """The room colour of each pair, as the bulb at this height wears it."""
+    lift = SKYSPACE["lift"][height]
+    return [_mix(_rgb(p["room"]), (255, 255, 255), lift) for p in SKYSPACE["pairs"]]
+
+
+def sky_loop() -> float:
+    return float(SKYSPACE["change"] * len(SKYSPACE["pairs"]))
+
+
+def sky_keys(height: int) -> tuple:
+    """One bulb's round: each pair's room colour at the moment that pair
+    begins, gliding to the next. The farthest changes get a point halfway,
+    mixed as the shader mixes. The round ends on its first colour, so the
+    PC's start of the next round is not seen."""
+    rooms, change = sky_rooms(height), SKYSPACE["change"]
+    far = sorted(range(len(rooms)), key=lambda k: -lampprog._far(lampprog.levels(rooms[k]),
+                                                                   lampprog.levels(rooms[(k + 1) % len(rooms)])))
+    keys = []
+    for k, here in enumerate(rooms):
+        keys.append((float(k * change), here))
+        if k in far[:SKY_MIDS]:
+            keys.append((k * change + change / 2, _okmix(here, rooms[(k + 1) % len(rooms)], 0.5)))
+    keys.append((sky_loop() - 0.4, rooms[0]))
+    return tuple(keys)
+
+
+def _skyspace() -> dict[tuple[int, int], Bulb]:
+    out = {}
+    for height in range(3):
+        keys = sky_keys(height)
+        program = lampprog.compile_keys(keys, sky_loop())
+        for side in range(2):
+            out[(side, height)] = Bulb(program, 0.0, keys)
+    return out
+
+
+def sky_passes() -> list[dict]:
+    """The moment each pair begins, and its sky: the middle of the screen
+    must be that colour then. For the check that looks at the screen."""
+    return [{"t": float(k * SKYSPACE["change"]), "x": ASPECT / 2, "y": 0.5, "height": "middle",
+             "period": sky_loop(), "colour": p["sky"]} for k, p in enumerate(SKYSPACE["pairs"])]
+
+
+THEMES = {"64-bounce": _bounce, "65-laser-spin": _laser, "66-orbit": _orbit, "69-clouds": _clouds,
+          "07-skyspace": _skyspace}
 _made: dict[str, dict] = {}
 
 
@@ -329,7 +415,8 @@ def colour(bulb: Bulb, now_ms: float) -> tuple[int, int, int]:
 def flashes() -> dict[str, list[dict]]:
     """Every moment a bulb is brightest, by theme, for the check that looks
     at the screen at those moments (tools/super_theme_check.mjs)."""
-    out = {"64-bounce": [], "65-laser-spin": laser_passes(), "66-orbit": moon_peaks(), "69-clouds": cloud_passes()}
+    out = {"64-bounce": [], "65-laser-spin": laser_passes(), "66-orbit": moon_peaks(), "69-clouds": cloud_passes(),
+           "07-skyspace": sky_passes()}
     for h in bounce_hits():
         if h["side"]:
             out["64-bounce"].append({"t": h["t"], "side": h["side"], "height": HEIGHTS[_height(h["y"])],
