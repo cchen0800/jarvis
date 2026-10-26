@@ -115,6 +115,15 @@ final class BrowserPanel: NSView {
     let chrome = PanelChrome(frame: .zero)
     private(set) var place = PanelPlace()
     private(set) var isShowing = false
+    /// When the closed app was parked behind Home: its page kept, its sound
+    /// held back, so the same app comes back as it was (2026-10-25). Nil
+    /// once the page is blank. A blank set for an older park does nothing.
+    private var parkedAt: Date?
+    /// How long a closed app's page is kept before it is blanked.
+    private static let parkFor: TimeInterval = 15 * 60
+    /// Blanks a parked page when the Mac runs short of memory: the TV page
+    /// already uses about a gigabyte.
+    private var memoryWatch: DispatchSourceMemoryPressure?
     /// Where the next click is going, in window coordinates, so the stage can
     /// put a dot there a beat before it lands. Set by the window, which owns
     /// the drawing layer; nil on a stage with none.
@@ -275,6 +284,56 @@ final class BrowserPanel: NSView {
         isHidden = true
         alphaValue = 0
         blank()
+
+        let memory = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        memory.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.parkedAt != nil, !self.isShowing else { return }
+                Log.say("panel: memory is short; the parked app is let go")
+                self.unpark(blank: true)
+            }
+        }
+        memory.resume()
+        memoryWatch = memory
+    }
+
+    /// The address without its start time (YouTube's `t`), so a resumed
+    /// place matches the page that is parked.
+    private static func samePlace(_ current: URL?, _ want: URL) -> Bool {
+        guard let current else { return false }
+        let plain = { (u: URL) -> String in
+            guard var c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return u.absoluteString }
+            c.queryItems = c.queryItems?.filter { $0.name != "t" && $0.name != "start" }
+            if c.queryItems?.isEmpty == true { c.queryItems = nil }
+            c.fragment = nil
+            var s = c.string ?? u.absoluteString
+            while s.hasSuffix("/") { s.removeLast() }
+            return s
+        }
+        return plain(current) == plain(want)
+    }
+
+    /// Keep the closed app's page, with its sound held back, for a while.
+    private func park() {
+        let at = Date()
+        parkedAt = at
+        web.setAllMediaPlaybackSuspended(true) {}
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.parkFor) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.isShowing, self.parkedAt == at else { return }
+                self.unpark(blank: true)
+            }
+        }
+    }
+
+    /// End the park. `blank` empties the page first, so nothing it held
+    /// can play when the sound comes back.
+    private func unpark(blank wipe: Bool) {
+        parkedAt = nil
+        if wipe {
+            blank()
+            web.setAllMediaPlaybackSuspended(false) {}
+        }
     }
 
     /// The empty page a closed panel holds. It is black, not white: the next
@@ -351,6 +410,28 @@ final class BrowserPanel: NSView {
             let list = web.backForwardList
             before = list.backList + (list.currentItem.map { [$0] } ?? [])
         }
+        if parkedAt != nil {
+            // The parked app asked for again: it comes back as it was, at its
+            // second, with no load. Another page: the parked one is paused
+            // first, so its sound cannot come back while the new one loads.
+            parkedAt = nil
+            if let url, Self.samePlace(web.url, url) {
+                web.setAllMediaPlaybackSuspended(false) {}
+                Log.say("panel: the parked app is back")
+                let target = want.rect(in: container)
+                if firstTime {
+                    frame = target.insetBy(dx: target.width * 0.06, dy: target.height * 0.06)
+                    isHidden = false
+                    alphaValue = 0
+                }
+                isShowing = true
+                animate(to: target, alpha: 1)
+                return
+            }
+            web.evaluateJavaScript("document.querySelectorAll('video,audio').forEach(function(m){m.pause()})") { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.web.setAllMediaPlaybackSuspended(false) {} }
+            }
+        }
         if let url, Self.differs(web.url, url) {
             wheelStop(read: false)
             web.load(URLRequest(url: url))
@@ -418,10 +499,11 @@ final class BrowserPanel: NSView {
                 guard let self, !self.isShowing else { return }
                 self.isHidden = true
                 self.publish()
-                // Stop whatever was playing. A hidden panel still runs its
-                // page, and a live video behind a hidden view is a real audio
-                // and battery problem.
-                self.blank()
+                // Stop whatever was playing: a live video behind a hidden view
+                // is a real audio and battery problem. Since 2026-10-25 the
+                // page stays, silent, for 15 minutes (park), so Home and back
+                // finds the video where it was. Before, it was blanked here.
+                self.park()
             }
         }
     }
@@ -662,17 +744,27 @@ final class BrowserPanel: NSView {
         // its own history inside one page can answer goBack() by doing
         // nothing at all, and "back" reported as done while the screen sat
         // on the same video is the kind of lie that makes Burse look broken.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-            MainActor.assumeIsolated {
-                let after = self?.web.url?.absoluteString ?? ""
-                let moved = after != before
-                Log.say("panel went \(how): "
-                        + (moved ? after : "the page did not move"))
-                Home.post("/stage/act-result",
-                          ["id": id, "ok": true, "went": how, "moved": moved,
-                           "url": after])
-                self?.report(by: how)
+        // The address is looked at every 50 ms and the answer goes as soon
+        // as it changes, 1.2 s at most. A fixed 1.2 s wait made every Back
+        // take 1.27 s (the audit, 2026-10-25); the living room takes 32 ms.
+        // A reload never changes the address, so it waits the whole time.
+        let started = Date()
+        func look() {
+            let after = web.url?.absoluteString ?? ""
+            let moved = after != before
+            if !moved && Date().timeIntervalSince(started) < 1.2 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                    MainActor.assumeIsolated { if self != nil { look() } }
+                }
+                return
             }
+            Log.say("panel went \(how): " + (moved ? after : "the page did not move"))
+            Home.post("/stage/act-result",
+                      ["id": id, "ok": true, "went": how, "moved": moved, "url": after])
+            report(by: how)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            MainActor.assumeIsolated { if self != nil { look() } }
         }
     }
 
