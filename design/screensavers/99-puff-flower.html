@@ -47,30 +47,35 @@ vec3 rgb(vec3 c){vec3 l=vec3(c.x+.3963*c.y+.2158*c.z,c.x-.1056*c.y-.0639*c.z,c.x
 vec3 o=vec3(4.0767*l.x-3.3077*l.y+.2310*l.z,-1.2684*l.x+2.6098*l.y-.3413*l.z,-.0042*l.x-.7034*l.y+1.7076*l.z);return pow(clamp(o,0.,1.),vec3(1./2.2));}
 vec3 stop(int i){if(i==0)return vec3(.91,.22,.34);if(i==1)return vec3(.98,.55,.64);if(i==2)return vec3(.93,.90,.74);
 if(i==3)return vec3(.42,.70,.30);if(i==4)return vec3(.22,.38,.95);return vec3(.30,.20,.62);}
-vec3 band(float x){x=fract(x)*6.;float f=ss(.15,.85,fract(x));int i=int(floor(x));
+vec3 band(float x){x=fract(x)*6.;float f=ss(0.,1.,fract(x));int i=int(floor(x));
 vec3 a=stop(0),b=stop(1);
 if(i==1){a=stop(1);b=stop(2);}else if(i==2){a=stop(2);b=stop(3);}else if(i==3){a=stop(3);b=stop(4);}else if(i==4){a=stop(4);b=stop(5);}else if(i==5){a=stop(5);b=stop(0);}
 return rgb(mix(lab(a),lab(b),f));}
 float sway(){return .2+.07*sin(t*.13);}
 vec2 stemAt(float d){return vec2(HEAD.x+sway()*sin(d*1.25)-.06*d,.1*(sin(d*1.1+t*.09)-sin(t*.09)));}
+float RID;
 float ring(vec3 q,float N,float R,float lift,float up,vec3 rad,float off,float k){
-float rho=length(q.xz),a=atan(q.z,q.x)+SPIN+off,sec=6.2831853/N,id=floor(a/sec+.5),d=1e3;
+float rho=length(q.xz),a=atan(q.z,q.x)+SPIN+off,sec=6.2831853/N,id=floor(a/sec+.5),d=1e3,best=1e3;RID=0.;
 for(int j=-1;j<=1;j++){float an=(id+float(j))*sec;vec3 p=vec3(rho*cos(a-an)-R,q.y-lift,rho*sin(a-an));
 float c=cos(up),s=sin(up);p.xy=vec2(c*p.x+s*p.y,-s*p.x+c*p.y);
-float e=ell(p,rad*(1.+.035*sin(t*.31+mod(id+float(j),N)*1.7)));d=smin(d,e,k);}
+float e=ell(p,rad*(1.+.035*sin(t*.31+mod(id+float(j),N)*1.7)));d=smin(d,e,k);
+if(e<best){best=e;RID=mod(id+float(j),N)/N;}}
 return d;}
 vec3 MAT;
 float map(vec3 p){
 vec3 q=HR*(p-HEAD)/1.05;
-float o=ring(q,14.,.39,-.04,.22,vec3(.2,.19,.165),0.,.035)*1.05;
-float i=ring(q,10.,.19,.08,.55,vec3(.115,.11,.095),.31,.02)*1.05;
+float o=ring(q,14.,.39,-.04,.22,vec3(.2,.19,.165),0.,.035)*1.05;float oid=RID;
+float i=ring(q,10.,.19,.08,.55,vec3(.115,.11,.095),.31,.02)*1.05;float iid=RID;
 float c=(length(q-vec3(0.,-.03,0.))-.11)*1.05;
 float top=HEAD.y-.14,dd=max(top-p.y,0.);vec2 sc=stemAt(dd);
 float st=(length(vec3(p.x-sc.x,max(p.y-top,0.),p.z-sc.y))-(.085+.012*dd))*.75;
 float head=smin(o,i,.08);head=smin(head,c,.06);
 float rho=length(q.xz);
-if(st<head){MAT=vec3(-dd*.45+.15,1.,0.);return st;}
-MAT=vec3(rho*.55-q.y*1.1,0.,ss(.06,0.,c-min(o,i)));
+if(st<head){MAT=vec3(-dd*.5+.1,1.,0.);return st;}
+// Each petal wears one colour; the colours go round the ring and out from
+// the middle, and a petal's underside already shows the next one.
+float pc=o<i?.14+.13*sin(oid*6.2831853):.13*sin(iid*6.2831853+1.);
+MAT=vec3(pc-q.y*.45,0.,ss(.06,0.,c-min(o,i)));
 return head;}
 vec3 nrm(vec3 p){vec2 e=vec2(.002,-.002);return normalize(e.xyy*map(p+e.xyy)+e.yyx*map(p+e.yyx)+e.yxy*map(p+e.yxy)+e.xxx*map(p+e.xxx));}
 vec3 look(vec3 p,vec3 rd,vec3 m){
@@ -78,16 +83,17 @@ vec3 n=nrm(p);
 vec3 base=band(m.x-t*.03);
 base=mix(base,vec3(.14,.2,.7),m.z);
 vec3 L=normalize(vec3(-.3,.8,.55));
+if(m.y>.5)L=normalize(vec3(-.55,.25,.8));
 float df=clamp(dot(n,L)*.62+.38,0.,1.);
 float ao=0.;for(int k=1;k<=4;k++){float h=.045*float(k);ao+=(h-map(p+n*h))/h;}
-ao=ss(0.,1.,clamp(1.-ao*.4,0.,1.));
+ao=ss(0.,1.,clamp(1.-ao*.45,0.,1.));
 float lit=df*ao*(1.-.75*m.z);
 float edge=pow(1.-clamp(dot(n,-rd),0.,1.),2.2);
 vec3 deep=vec3(.03,.03,.17);
-vec3 col=mix(deep,base*.9,ss(.05,.5,lit));
-col=mix(col,base,ss(.45,.72,lit));
-col=mix(col,mix(base,vec3(.98,.97,.96),.5),ss(.74,1.,lit));
-col=mix(col,deep,edge*.7*(1.-ss(.75,1.,lit)));
+vec3 col=mix(deep,base*.85,ss(.14,.55,lit));
+col=mix(col,base,ss(.5,.74,lit));
+col=mix(col,mix(base,vec3(.98,.97,.95),.55),ss(.76,1.,lit));
+col=mix(col,deep,edge*(m.y>.5?.6:.85)*(1.-ss(.78,1.,lit)));
 return col;}
 void scene(){
 float AS=r.x/r.y;vec2 u=(v-.5)*vec2(AS,1.);
