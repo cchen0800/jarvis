@@ -163,3 +163,12 @@ class AMovingFingerIsNoHold(unittest.TestCase):
         tile = JS[JS.index("function appTile("):JS.index("function appTile(") + 1600]
         self.assertIn("b.addEventListener('pointermove', e => { if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 10) clearTimeout(hold); });", tile)
         self.assertIn("Math.hypot(e.clientX - from.x, e.clientY - from.y) > 10) clearTimeout(holdTimer); });", JS)
+
+
+class TheOffFaceIsOneButton(unittest.TestCase):
+    def test_no_apps_to_open_with_turn_on(self) -> None:
+        # Chris, 2026-10-26: "remove the apps suggestions to open at launch".
+        self.assertNotIn('id="wake-apps"', HTML)
+        self.assertNotIn("Turn on and open", HTML)
+        self.assertNotIn("$('#wake-apps')", JS)
+        self.assertIn('id="turn-on"', HTML)

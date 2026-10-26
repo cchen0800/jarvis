@@ -369,7 +369,7 @@
     if (t0 == null) return;
     const since = performance.now() - t0;
     if (since > 520) { arrivals.delete(box); return; }
-    const across = ['walls', 'recent', 'wake-apps'].includes(box.id);
+    const across = ['walls', 'recent'].includes(box.id);
     [...box.children].forEach((kid, i) => {
       if (kid._arrived === t0 || kid.hidden || kid.classList.contains('thumb')) return;
       kid._arrived = t0;
@@ -1449,7 +1449,7 @@
     forget(); editing = false;
     // The other room's faces start fresh: nothing shown over them, nothing
     // picked, and every list drawn again for this room.
-    shown = ''; ultraPick = 'all'; homeKey = offKey = saverKey = sceneKey = '';
+    shown = ''; ultraPick = 'all'; homeKey = saverKey = sceneKey = '';
     clearSearch();
     body.dataset.room = room.key;
     if (APP) try { APP.postMessage({room: room.key}); } catch { /* the app went away */ }
@@ -3712,8 +3712,8 @@
 
   // ------------------------------------------------------------- Off face
   // The TV is dark, or the living room's P3 does not answer. One big
-  // button, and the apps he used last, which wake the TV and open.
-  let offKey = '';
+  // button. (The apps that woke the TV and opened went on 2026-10-26:
+  // Chris, "remove the apps suggestions to open at launch".)
   const noP3 = () => room.key === 'living' && !here().status?.connected;
   function paintOff() {
     const s = here(), living = room.key === 'living', lost = noP3();
@@ -3723,14 +3723,6 @@
     $('#off-note').textContent = lost ? (s.err || s.status?.why || 'The living room P3 is not answering. Start Jarvis on its desktop.')
       : waking ? '' : s.tv?.wake === 'failed' ? 'The TV did not turn on. Try its own remote once.'
       : !living && s.tv?.reachable === false && !s.tv?.can_wake ? 'The TV is not answering. It may be unplugged.' : '';
-    const ids = lost ? [] : (recentIds().length ? recentIds() : FIRST_APPS.slice(0, 4)).slice(0, 6);
-    const resume = s.status?.resume || {};
-    const key = JSON.stringify([room.key, ids, resume]);
-    $('#wake-head').hidden = !ids.length;
-    if (key === offKey) return;
-    offKey = key;
-    refill($('#wake-apps'), ids.map(id => appTile(BY_ID[id], () => { tvPower(true); openApp(id, {resume: Boolean(resume[id])}); },
-      {resume: resume[id] || null})));
   }
   $('#turn-on').addEventListener('click', () => {
     if (noP3()) { say('Asking the P3 again'); poll(); return; }

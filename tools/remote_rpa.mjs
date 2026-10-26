@@ -1379,11 +1379,18 @@ async function livingTv(browser) {
 
   await tv({wakes: true, delay: 1});
   await sleep(450);
-  await tap('#wake-apps button');
+  // The Off face has one button since 2026-10-26: no apps to open with it.
+  ok(!(await page.locator('.face-off .app').count()), 'the Off face offers no apps to open');
+  await tap('#turn-on');
   s = await until(x => x.now === 'Waking the TV…', 3000);
-  ok(s.now === 'Waking the TV…', 'an app on the Off face wakes the TV', s.now);
+  ok(s.now === 'Waking the TV…', 'Turn on wakes the TV', s.now);
   s = await until(x => x.key === 'Living room TV, on' && x.face !== 'off' && x.now !== 'Waking the TV…', 12000);
-  ok(s.key === 'Living room TV, on' && s.face !== 'off', 'and opens on it', `${s.key}, ${s.face}, ${s.now}`);
+  ok(s.key === 'Living room TV, on' && s.face !== 'off', 'and the phone follows it on', `${s.key}, ${s.face}, ${s.now}`);
+  // An app on the TV, for the check below (the Off face opened one itself
+  // until 2026-10-26).
+  await sleep(450);
+  await tap('#apps [data-app="netflix"]');
+  s = await until(x => x.face !== 'home' && x.face !== 'off', 6000);
 
   // The LG is silent when it is off, and when it fell off the Wi-Fi. With
   // an app open the phone must keep that app's buttons.
@@ -2053,6 +2060,7 @@ async function phonePart() {
     if (ONLY === 'games') { await gamesPad(browser, 390, 844); await gamesPad(browser, 375, 812); await gamesPad(browser, 320, 568); return; }
     if (ONLY === 'slips') { await phoneSlips(browser); return; }
     if (ONLY === 'dark') { await phoneRoom(browser, 'bedroom', '/remote', true); return; }
+    if (ONLY === 'living') { await livingTv(browser); return; }
     if (ONLY !== 'saver') {
       await phoneRoom(browser, 'bedroom', '/remote');
       await phoneRoom(browser, 'living', '/living-room/');
@@ -2077,7 +2085,7 @@ if (REAL) {
     await saverFaces(browser, 'bedroom, the real TV app', REAL);
   } finally { await browser.close(); }
 } else {
-  if (!['phone', 'saver', 'games', 'slips', 'dark'].includes(ONLY)) { await tvPart(); if (LIVE) await livePart(); }
+  if (!['phone', 'saver', 'games', 'slips', 'dark', 'living'].includes(ONLY)) { await tvPart(); if (LIVE) await livePart(); }
   if (ONLY !== 'tv') await phonePart();
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nevery check passed');
