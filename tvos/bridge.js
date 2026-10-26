@@ -86,6 +86,12 @@
   let FEED='';
   fetch(new URL('feed.js',document.currentScript?.src || location.origin+'/tvos/'),{cache:'no-store'})
     .then(r=>r.ok?r.text():'').then(t=>{FEED=t.trim();}).catch(()=>{});
+  // Ultra scroll's eye in each feed (tvos/ultra.js): where the video sits,
+  // which video it is, a sheet over it. It rides with the grid, so a change
+  // to it needs a push and no new build of the app.
+  let ULTRA='';
+  const ultraJs=fetch(new URL('ultra.js',document.currentScript?.src || location.origin+'/tvos/'),{cache:'no-store'})
+    .then(r=>r.ok?r.text():'').then(t=>{ULTRA=t.trim();}).catch(()=>{});
   // The intercom and the effects (tvos/fx.js). This page always makes the
   // sound: it is ours, and it is there whatever app is open. With an app
   // over it, the app's page gets the same script to draw the picture, the
@@ -152,7 +158,14 @@
     if(!ultra && ultraUp) {native({action:'ultraHide'});ultraUp=false;}
     if(s.kind!=='panel') {if(panelUp) {native({action:'panelHide'});panelUp=false;}lastSig='';return;}
     const sig=JSON.stringify(p)+'|'+s.at;if(sig===lastSig) return;lastSig=sig;
-    if(ultra) {native({action:'ultra',src:p.src || '',count:ultra.count || 1});ultraUp=true;panelUp=false;return;}
+    if(ultra) {
+      const go=()=>native({action:'ultra',src:p.src || '',count:ultra.count || 1,script:ULTRA});
+      go();
+      // A grid asked for before ultra.js arrived is told again with it. The
+      // same count twice changes nothing on screen.
+      if(!ULTRA) ultraJs.then(()=>{if(ULTRA && ultraUp && lastSig===sig) go();});
+      ultraUp=true;panelUp=false;return;
+    }
     const src=p.src || p.url || '',ask=src+'|'+s.at;
     const place={size:p.size || 'card',at:p.at,x:p.x,y:p.y,w:p.w,h:p.h};
     native(panelUp && ask===lastAsk?{action:'panelMove',...place}:{action:'panel',src,...place});

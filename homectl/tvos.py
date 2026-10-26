@@ -1120,6 +1120,14 @@ class Remote:
             if kind == "key" and action["key"] in ("up", "down"):
                 h.ultra_key("prev" if action["key"] == "up" else "next", None)
                 return {"ok": True}
+            if kind == "key" and action["key"] == "back":
+                # Back closes a feed's open comments, and with nothing open
+                # it leaves for Home. There is no page behind the grid to go
+                # back to: on 2026-10-25 Back said "no panel is open".
+                got = h.ultra_do("back", None) if h.ultra_do else None
+                if (got or {}).get("ok"):
+                    return self._said(got, got.get("say") or "Back")
+                return self.run({"type": "home"})
             if kind == "scroll":
                 return {"ok": True}
 

@@ -164,6 +164,57 @@ class TheStageCarriesTheGrid(unittest.TestCase):
         self.assertEqual(len(stage.state().get("acts") or []), acts_before)
 
 
+class OnlyTheVideoAtOnceAndNoRepeats(unittest.TestCase):
+    """Chris, 2026-10-25: "the whole entire thing is not cropped properly, i
+    just want to see the video only", "when i add reels or toks it takes too
+    long", "when i add multiple they all lag and start on the same one". The
+    real sites are tools/ultra_qa.py; livingroom/test/ultra.test.mjs runs
+    tvos/ultra.js on a page built like TikTok's."""
+
+    root = Path(server.config.APP_DIR)
+
+    def test_one_eye_in_every_feed_for_both_rooms(self) -> None:
+        js = (self.root / "tvos" / "ultra.js").read_text()
+        for word in ("verb === 'go'", "rect:", "id:", "open:"):
+            self.assertIn(word, js)
+        self.assertIn("/tvos/ultra.js", server.TVOS_ASSETS)
+        bridge = (self.root / "tvos" / "bridge.js").read_text()
+        self.assertIn("action:'ultra',src:p.src || '',count:ultra.count || 1,script:ULTRA", bridge)
+        swift = (self.root / "BurseStage" / "Sources" / "BurseStage" / "StageWindow.swift").read_text()
+        self.assertIn('script: (body["script"] as? String) ?? ""', swift)
+        self.assertIn("join(HERE,'..','tvos','ultra.js')", (self.root / "livingroom" / "browser.mjs").read_text())
+
+    def test_the_bedroom_shows_the_video_box_and_keeps_spares_silent(self) -> None:
+        swift = (self.root / "BurseStage" / "Sources" / "BurseStage" / "UltraGrid.swift").read_text()
+        self.assertIn("holder.clipsToBounds = true", swift)
+        self.assertIn("holder.bounds = inside", swift)
+        self.assertIn("setAllMediaPlaybackSuspended(true)", swift)
+        self.assertIn("private static let spareMost = 3", swift)
+        self.assertIn('key(feed.web, "next")', swift, "a repeat moves on")
+        # The test switch never reaches the Mini by itself.
+        self.assertIn('flag("BURSE_ALWAYS_VISIBLE") ?? false',
+                      (self.root / "BurseStage" / "Sources" / "BurseStage" / "Config.swift").read_text())
+
+    def test_back_closes_open_comments_and_otherwise_goes_home(self) -> None:
+        # 2026-10-25 in the bedroom: Back over the grid said "no panel is open".
+        fake = FakeHands()
+        comments = {"open": True}
+
+        def ultra_do(verb, feed):
+            fake.calls.append(("ultra_do", verb, feed))
+            return {"ok": True, "say": "Comments closed"} if comments["open"] else {"ok": False, "why": "nothing is open"}
+        hands = fake.hands()
+        hands.ultra_do = ultra_do
+        r = tvos.Remote(hands, tvos.Recent(Path(tempfile.mkdtemp()) / "recent.json"))
+        r.run_all([{"type": "ultra", "service": "reels", "count": 2}])
+        self.assertEqual(r.run_all([{"type": "key", "key": "back"}])["message"], "Comments closed")
+        comments["open"] = False
+        self.assertEqual(r.run_all([{"type": "key", "key": "back"}])["message"], "Home")
+        self.assertEqual(fake.calls[1:], [("ultra_do", "back", None), ("ultra_do", "back", None), ("home",)])
+        js = (self.root / "tvos" / "feed.js").read_text()
+        self.assertIn("verb === 'back'", js)
+
+
 class ThePhoneHasTheControls(unittest.TestCase):
     def test_ultra_is_offered_only_where_the_tv_has_it(self) -> None:
         # Since 2026-10-02 it starts from a chip on the Home face.

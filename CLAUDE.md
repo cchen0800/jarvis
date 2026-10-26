@@ -137,6 +137,12 @@ there is signed in, so TikTok and Instagram put a sign-in sheet over the feed
 after a clip or two, and those checks are counted as "not run". A small
 window stays on top in the corner of this Mac while it runs.
 
+`tools/ultra_qa.py` (the bedroom's TV app) and `node tools/ultra_living_qa.mjs`
+(the living room's code in a hidden Chrome) press Ultra scroll on the real
+TikTok and Reels, up to ten feeds, and read what each feed shows: its video,
+the box of the page on screen, its clock and its dropped frames. Both run
+with this Mac's screen locked.
+
 `tools/phone_sim/sim.sh` opens the phone remote from the Home Screen of a
 simulated iPhone, the way Chris opens it, and taps it. Use it when a fault
 shows only on his iPhone: iOS shows a Home Screen page in its own way (a

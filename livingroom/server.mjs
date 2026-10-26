@@ -527,6 +527,13 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     // the wheel sends one every 100 ms, which would skip a video each time.
     if(browser.ultraState?.()) {
       if(action.type==='key' && ['up','down'].includes(action.key)) return browser.ultraNext(action.key==='up'?'prev':'next','all');
+      // Back closes a feed's open comments, and with nothing open it leaves
+      // for Home: there is no page behind the grid to go back to.
+      if(action.type==='key' && action.key==='back') {
+        const got=await browser.ultraDo?.('back','all').catch(()=>null);
+        if(got) return got;
+        await leaving();return browser.homePage();
+      }
       if(action.type==='scroll') return {message:'Control sent'};
     }
     if(action.type==='open') {

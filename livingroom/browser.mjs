@@ -33,6 +33,28 @@ export function feedScript() {
   throw new Error('The feed buttons are missing on this P3. Copy tvos/feed.js to public/.');
 }
 const UNMUTE_NOW=`for(const v of document.querySelectorAll('video')) if(!v.paused) v.muted=false;`;
+// A spare feed waits silent, minimized, until it comes on screen. Chrome
+// has no way to mute one page, so this refuses the page's own play() while
+// the hold is on, and pauses and mutes anything that starts anyway. It runs
+// in the page's own world (where the site calls play), before the site does.
+const HOLD=`(()=>{window.__jarvisUltraHold=true;if(window.__jarvisUltraHeld)return;window.__jarvisUltraHeld=true;
+const play=HTMLMediaElement.prototype.play;
+HTMLMediaElement.prototype.play=function(){if(window.__jarvisUltraHold){this.muted=true;return Promise.reject(new DOMException('Held by the TV','NotAllowedError'));}return play.apply(this,arguments);};
+const still=()=>{if(window.__jarvisUltraHold)for(const m of document.querySelectorAll('video,audio')){m.muted=true;if(!m.paused)m.pause();}};
+new MutationObserver(still).observe(document,{childList:true,subtree:true});setInterval(still,200);})();`;
+// Three spares, because he taps + three or four times in a row; never more
+// than eleven feed windows in all.
+const ULTRA_SPARES=3, ULTRA_WINDOWS=11;
+// Ultra scroll's eye in each feed (tvos/ultra.js), shared with the bedroom.
+// In the repo it is read from tvos/; the P3's copy keeps it in public/. Read
+// again after a few seconds, so a copied file works without a restart.
+let ultraFile={at:0,text:''};
+export function ultraScript() {
+  if(Date.now()-ultraFile.at<5000 && ultraFile.text) return ultraFile.text;
+  for(const file of [join(HERE,'public','ultra.js'),join(HERE,'..','tvos','ultra.js')])
+    if(existsSync(file)) {ultraFile={at:Date.now(),text:readFileSync(file,'utf8').trim()};return ultraFile.text;}
+  throw new Error('Ultra scroll is missing a file on this P3. Copy tvos/ultra.js to public/.');
+}
 
 // The phone's video controls, shared with the bedroom (tvos/media.js). In
 // the repo it is read from tvos/; the P3's copy keeps it in public/. Read on
@@ -256,14 +278,14 @@ export class Browser {
     return {message:'Screensaver saved.'};
   }
   async homePage() {
+    if (this.ultraFeeds) await this.ultraClose();
     const pages = await this.pages();
     const home=pages.find(p=>p.id===this.homeId);
     if (!home) throw new Error('Start the Jarvis browser first.');
     // This profile belongs to the living-room screen. Home stops its media,
     // including a player opened in a new tab, while preserving login cookies.
-    for (const page of pages.filter(p=>p.id!==home.id)) {
-      await this.http('/json/close/'+page.id); this.sessions.get(page.id)?.close();this.sessions.delete(page.id);
-    }
+    // A window that closed a moment ago may still be listed.
+    for (const page of pages.filter(p=>p.id!==home.id)) await this.closePage(page.id);
     const homeSession=await this.session(home);
     await homeSession.send('Page.bringToFront');this.activeId=home.id;this.mediaId=null;this.lastFocus=0;this.ultraFeeds=null;
     await this.fill(homeSession,home.id);
@@ -589,44 +611,59 @@ export class Browser {
   // One to ten TikTok or Reels feeds side by side (Chris, 2026-10-02). Both
   // sites refuse to load inside another page, so each feed is a window of its
   // own, tiled over the TV. They share this profile's sign-ins. Feeds already
-  // up keep playing; only new ones load. Every feed plays its sound.
+  // up keep playing; only new ones come on. Every feed plays its sound.
+  //
+  // Since 2026-10-25, the bedroom's three rules (UltraGrid.swift), from
+  // tvos/ultra.js read in each feed twice a second, in a script world of its
+  // own: only the video shows (Emulation's viewport is the video's box of the
+  // page), an added feed is a spare already loaded (minimized, and held
+  // silent by HOLD), and no two feeds play the same video. Each feed is a
+  // popup window, which may be any width: a normal window is never narrower
+  // than 500 pixels, so five across the TV overlapped, and with only the
+  // video showing, the overlap would show the page beside it.
   ultraState() {return this.ultraFeeds?.ids.length ? {service:this.ultraFeeds.service,count:this.ultraFeeds.ids.length} : null;}
-  async ultra(url,count,service) {
+  // One change to the grid at a time: a tap on + while the last one is
+  // still placing windows, and a spare being made, wait their turn.
+  ultraSerial(job) {
+    const run=(this.ultraQueue || Promise.resolve()).then(job,job);
+    this.ultraQueue=run.catch(()=>{});
+    return run;
+  }
+  ultra(url,count,service) {return this.ultraSerial(()=>this.ultraNow(url,count,service));}
+  async ultraNow(url,count,service) {
     const pages=await this.pages();
     const home=pages.find(p=>p.id===this.homeId);
     if(!home) throw new Error('Start the Jarvis browser first.');
-    if(this.ultraFeeds && this.ultraFeeds.service!==service) await this.ultraClose();
+    if(this.ultraFeeds && this.ultraFeeds.service!==service) await this.ultraCloseNow();
+    let fresh=false;
     if(!this.ultraFeeds) {
       // The app that was open goes, the way opening another app replaces it.
       for(const page of pages.filter(p=>p.id!==home.id)) await this.closePage(page.id);
-      this.mediaId=null;this.ultraFeeds={service,ids:[],placed:new Map()};
+      this.mediaId=null;fresh=true;
+      this.ultraFeeds={service,url,ids:[],spares:[],feed:new Map(),owner:new Map(),placed:new Map()};
     }
-    const feeds=this.ultraFeeds;
-    feeds.ids=feeds.ids.filter(id=>pages.some(p=>p.id===id));   // closed by hand
-    while(feeds.ids.length>count) await this.closePage(feeds.ids.pop());
+    const grid=this.ultraFeeds;
+    const alive=new Set((await this.pages()).map(p=>p.id));
+    grid.ids=grid.ids.filter(id=>alive.has(id));   // closed by hand
+    grid.spares=grid.spares.filter(id=>alive.has(id));
     const homeSession=await this.session(home);
-    while(feeds.ids.length<count) {
-      // A blank window first, so the page is set up before the site loads:
-      // its size, and the script that keeps its sound on.
-      const {targetId}=await homeSession.send('Target.createTarget',{url:'about:blank',newWindow:true});
-      feeds.ids.push(targetId);
-      const session=await this.session(this.feedPage(targetId));
-      if(!this.ultraEdge) {
-        // The window's frame: its bar on top and its thin edges. Every feed
-        // window has the same one, so it is read once, before any shrinking.
-        const m=(await session.send('Runtime.evaluate',{expression:'({ow:outerWidth,oh:outerHeight,iw:innerWidth,ih:innerHeight})',returnByValue:true})).result?.value;
-        const side=m && m.ow>=m.iw ? Math.round((m.ow-m.iw)/2) : 0;
-        this.ultraEdge={side,bar:m && m.oh>=m.ih ? Math.max(0,m.oh-m.ih-side) : 0};
-      }
-      // Sites mute a video that starts without a tap; this unmutes it again
-      // once the page has had a press (see ultraWake).
-      await session.send('Page.addScriptToEvaluateOnNewDocument',{source:UNMUTE}).catch(()=>{});
-      await this.ultraSize(session,1);
-      await session.send('Page.navigate',{url});
-      for(const ms of [4000,10000]) setTimeout(()=>this.ultraWake(targetId).catch(()=>{}),ms);
+    while(grid.ids.length>count) await this.ultraRetire(grid.ids.pop());
+    const coming=[];
+    while(grid.ids.length<count) {
+      const spare=grid.spares.find(id=>grid.feed.get(id)?.crop) ?? grid.spares[0];
+      if(spare) {grid.spares=grid.spares.filter(id=>id!==spare);grid.ids.push(spare);coming.push(spare);}
+      else grid.ids.push(await this.ultraOpen(homeSession,url,false));
     }
     await this.ultraPlace(homeSession);
-    this.activeId=feeds.ids[0];this.lastFocus=0;
+    for(const id of coming) await this.ultraBringOn(id);
+    this.activeId=grid.ids[0];this.lastFocus=0;
+    if(!grid.ticker) {
+      grid.ticker=setInterval(()=>{
+        if(this.ultraFeeds!==grid) return clearInterval(grid.ticker);   // Home closed it
+        for(const id of [...grid.ids,...grid.spares]) this.ultraCall(id,'tick');
+      },500);
+    }
+    this.ultraSpareSoon(fresh?1200:500);
     return {message:'Ultra scroll on the TV',ultra:this.ultraState()};
   }
   feedPage(id) {return {id,webSocketDebuggerUrl:`ws://127.0.0.1:${this.port}/devtools/page/${id}`};}
@@ -634,9 +671,155 @@ export class Browser {
     try {await this.http('/json/close/'+id);} catch {}
     this.sessions.get(id)?.close();this.sessions.delete(id);
   }
-  async ultraClose() {
-    for(const id of this.ultraFeeds?.ids || []) await this.closePage(id);
+  // Home and every app close the grid, after a spare that is still being
+  // made: it would be left behind, a window nobody asked for.
+  ultraClose() {return this.ultraSerial(()=>this.ultraCloseNow());}
+  async ultraCloseNow() {
+    const grid=this.ultraFeeds;
+    if(!grid) return;
+    clearInterval(grid.ticker);clearTimeout(grid.sparing);
+    for(const id of [...grid.ids,...grid.spares]) await this.closePage(id);
     this.ultraFeeds=null;
+  }
+  // A popup window for one feed. A browser that will not open one gets a
+  // normal window, as before 2026-10-25.
+  async ultraWindow(homeSession) {
+    const before=new Set((await this.pages()).map(p=>p.id));
+    await homeSession.send('Runtime.evaluate',{expression:`window.open('about:blank','_blank','popup,noopener,left=0,top=0,width=320,height=560'),true`,userGesture:true}).catch(()=>{});
+    for(let i=0;i<30;i++) {
+      const page=(await this.pages()).find(p=>!before.has(p.id));
+      if(page) return page.id;
+      await sleep(50);
+    }
+    return (await homeSession.send('Target.createTarget',{url:'about:blank',newWindow:true})).targetId;
+  }
+  // A new feed. A spare is minimized and held silent before its page loads.
+  async ultraOpen(homeSession,url,spare) {
+    const grid=this.ultraFeeds;
+    const id=await this.ultraWindow(homeSession);
+    const session=await this.session(this.feedPage(id));
+    const feed={born:Date.now(),spare,crop:null,lastRead:null,open:false,video:'',skips:0,skippedAt:0,backAt:0,
+      reading:false,at:null,playing:false,hold:null,edge:{side:0,bar:0},world:null,fit:''};
+    grid.feed.set(id,feed);
+    // The window's frame: its bar on top and its thin edges, read before any
+    // shrinking. A popup's is not a normal window's.
+    const m=(await session.send('Runtime.evaluate',{expression:'({ow:outerWidth,oh:outerHeight,iw:innerWidth,ih:innerHeight})',returnByValue:true})).result?.value;
+    const side=m && m.ow>=m.iw ? Math.round((m.ow-m.iw)/2) : 0;
+    feed.edge={side,bar:m && m.oh>=m.ih ? Math.max(0,m.oh-m.ih-side) : 0};
+    if(spare) {
+      feed.hold=(await session.send('Page.addScriptToEvaluateOnNewDocument',{source:HOLD}).catch(()=>({}))).identifier || null;
+      const {windowId}=await session.send('Browser.getWindowForTarget',{targetId:id});
+      await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'minimized'}}).catch(()=>{});
+    }
+    // Sites mute a video that starts without a tap; this unmutes it again
+    // once the page has had a press (the reading is sent as one).
+    await session.send('Page.addScriptToEvaluateOnNewDocument',{source:UNMUTE}).catch(()=>{});
+    await this.ultraFit(session,feed,ULTRA_PAGE.w,ULTRA_PAGE.h);
+    await session.send('Page.navigate',{url});
+    return id;
+  }
+  // A spare comes on screen (ultraPlace has put its window there): its
+  // hold is lifted and its video plays.
+  async ultraBringOn(id) {
+    const feed=this.ultraFeeds?.feed.get(id);
+    if(!feed) return;
+    feed.spare=false;
+    const session=await this.session(this.feedPage(id));
+    if(feed.hold) await session.send('Page.removeScriptToEvaluateOnNewDocument',{identifier:feed.hold}).catch(()=>{});
+    feed.hold=null;
+    await session.send('Runtime.evaluate',{expression:'window.__jarvisUltraHold=false',userGesture:true}).catch(()=>{});
+    await this.ultraCall(id,'go',true);
+  }
+  // A feed taken away waits as a spare while there is room, so + brings it
+  // back at once, on the video it was showing.
+  async ultraRetire(id) {
+    const grid=this.ultraFeeds, feed=grid.feed.get(id);
+    grid.placed.delete(id);
+    if(!feed || grid.spares.length>=ULTRA_SPARES) {grid.feed.delete(id);return this.closePage(id);}
+    feed.spare=true;
+    try {
+      const session=await this.session(this.feedPage(id));
+      await session.send('Runtime.evaluate',{expression:HOLD,userGesture:true});
+      feed.hold=(await session.send('Page.addScriptToEvaluateOnNewDocument',{source:HOLD})).identifier || null;
+      const {windowId}=await session.send('Browser.getWindowForTarget',{targetId:id});
+      await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'minimized'}});
+      grid.spares.unshift(id);
+    } catch {grid.feed.delete(id);await this.closePage(id);}
+  }
+  // Keep three spares loaded, one new page at a time.
+  ultraSpareSoon(ms) {
+    const grid=this.ultraFeeds;
+    if(!grid) return;
+    clearTimeout(grid.sparing);
+    grid.sparing=setTimeout(()=>this.ultraSerial(async()=>{
+      if(this.ultraFeeds!==grid || !grid.ids.length) return;
+      const want=Math.max(0,Math.min(ULTRA_SPARES,ULTRA_WINDOWS-grid.ids.length));
+      while(grid.spares.length>want) {const id=grid.spares.pop();grid.feed.delete(id);await this.closePage(id);}
+      if(grid.spares.length>=want) return;
+      const home=(await this.pages()).find(p=>p.id===this.homeId);
+      if(!home) return;
+      const id=await this.ultraOpen(await this.session(home),grid.url,true);
+      if(this.ultraFeeds!==grid) return this.closePage(id);
+      grid.spares.push(id);
+      this.ultraSpareSoon(1000);
+    }).catch(()=>{}),ms);
+  }
+  // tvos/ultra.js in one feed, in its own script world, sent as a press so
+  // the page may play sound. A page that loaded anew has lost its world, and
+  // the next reading makes another.
+  async ultraCall(id,verb,always=false) {
+    const grid=this.ultraFeeds, feed=grid?.feed.get(id);
+    if(!feed || (feed.reading && !always)) return;
+    feed.reading=true;
+    try {
+      const session=await this.session(this.feedPage(id));
+      if(!feed.world) {
+        const tree=await session.send('Page.getFrameTree');
+        feed.world=(await session.send('Page.createIsolatedWorld',{frameId:tree.frameTree.frame.id,worldName:'jarvis-ultra'})).executionContextId;
+      }
+      const read=await session.send('Runtime.evaluate',{expression:`(\n${ultraScript()}\n)(${JSON.stringify(verb)},${this.ultraQuiet?'true':'false'})`,
+        contextId:feed.world,returnByValue:true,userGesture:true});
+      if(read.exceptionDetails) {feed.world=null;return;}
+      await this.ultraRead(id,feed,read.result?.value);
+    } catch {feed.world=null;} finally {feed.reading=false;}
+  }
+  async ultraRead(id,feed,d) {
+    const grid=this.ultraFeeds;
+    if(!d || typeof d!=='object' || !grid?.feed.has(id)) return;
+    let moved=false;
+    if(Boolean(d.open)!==feed.open) {feed.open=Boolean(d.open);moved=true;}
+    const r=d.rect;
+    if(Array.isArray(r) && r.length===4) {
+      const same=(a,b)=>a && b && a.every((v,i)=>Math.abs(v-b[i])<3);
+      const inPage=r[2]>100 && r[3]>100 && r[0]>=-1 && r[1]>=-1 && r[0]+r[2]<=ULTRA_PAGE.w+1 && r[1]+r[3]<=ULTRA_PAGE.h+1;
+      if(inPage && same(feed.lastRead,r) && !same(feed.crop,r)) {feed.crop=r;moved=true;}
+      feed.lastRead=r;
+    }
+    feed.at=typeof d.t==='number' ? d.t : null;feed.playing=Boolean(d.playing);
+    feed.dropped=d.dropped || 0;feed.frames=d.frames || 0;
+    this.ultraFollow(id,feed,typeof d.id==='string' ? d.id : '');
+    if(moved && !feed.spare && feed.tile) await this.ultraFit(await this.session(this.feedPage(id)),feed,...feed.tile);
+  }
+  // No two feeds on the same video: a feed on a video that another feed
+  // showed first moves on. Not straight after a press of "previous" on it
+  // (that video is wanted), and six times at most in a row.
+  ultraFollow(id,feed,video) {
+    if(!video) return;
+    const owner=this.ultraFeeds.owner;
+    if(video!==feed.video) {feed.video=video;if(!owner.has(video) || owner.get(video)===id) feed.skips=0;}
+    const first=owner.get(video);
+    if(first===undefined || first===id) {owner.set(video,id);return;}
+    const now=Date.now();
+    if(now-feed.backAt<4000 || feed.skips>=6 || now-feed.skippedAt<1200) return;
+    feed.skips++;feed.skippedAt=now;
+    this.ultraKey(id,'next').catch(()=>{});
+  }
+  async ultraKey(id,way) {
+    const [key,code,windowsVirtualKeyCode]=keys[way==='prev'?'up':'down'];
+    const params={key,code,windowsVirtualKeyCode,...(process.platform==='win32'?{nativeVirtualKeyCode:windowsVirtualKeyCode}:{})};
+    const session=await this.session(this.feedPage(id));
+    await session.send('Input.dispatchKeyEvent',{type:'rawKeyDown',...params});
+    await session.send('Input.dispatchKeyEvent',{type:'keyUp',...params});
   }
   // The grid that makes each 9:16 video the widest: ten feeds are two rows
   // of five. The same rule as the bedroom's UltraGrid.swift.
@@ -650,13 +833,24 @@ export class Browser {
     }
     return best;
   }
-  // The page stays ULTRA_PAGE; only the shrink changes. A small window
-  // would otherwise get the phone page, which asks for the app.
-  async ultraSize(session,scale) {
-    await session.send('Emulation.setDeviceMetricsOverride',{width:ULTRA_PAGE.w,height:ULTRA_PAGE.h,deviceScaleFactor:0,mobile:false,scale});
+  // The page stays ULTRA_PAGE; only the shrink changes, so no page lays out
+  // again. A small window would otherwise get the phone page, which asks for
+  // the app. With the video's box known, the window shows that box alone,
+  // filled edge to edge; with a sheet over the page, the whole page.
+  async ultraFit(session,feed,pw,ph) {
+    const s=Math.min(pw/ULTRA_PAGE.w,ph/ULTRA_PAGE.h), c=!feed.open && feed.crop;
+    let viewport;
+    if(c) {
+      const k=Math.max(pw/c[2],ph/c[3]),w=pw/k,h=ph/k;
+      viewport={x:c[0]+(c[2]-w)/2,y:c[1]+(c[3]-h)/2,width:w,height:h,scale:k/s};
+    }
+    const fit=JSON.stringify([s,viewport || null]);
+    if(feed.fit===fit) return;
+    feed.fit=fit;
+    await session.send('Emulation.setDeviceMetricsOverride',{width:ULTRA_PAGE.w,height:ULTRA_PAGE.h,deviceScaleFactor:0,mobile:false,scale:s,...(viewport?{viewport}:{})});
   }
   async ultraPlace(homeSession) {
-    const {ids,placed}=this.ultraFeeds;
+    const {ids,placed,feed}=this.ultraFeeds;
     const read=await homeSession.send('Runtime.evaluate',{expression:'({x:screen.availLeft||0,y:screen.availTop||0,w:screen.availWidth,h:screen.availHeight})',returnByValue:true});
     const screen=read.result?.value || {x:0,y:0,w:1920,h:1080};
     const {rows,cols}=Browser.ultraGrid(ids.length,screen.w,screen.h);
@@ -670,20 +864,20 @@ export class Browser {
       const x=screen.x+(screen.w-inRow*w)/2+col*w,y=screen.y+row*h;
       return {id,row,left:Math.round(x+(w-pw)/2),top:Math.round(y+(h-ph)/2)};
     });
-    const {side,bar}=this.ultraEdge || {side:0,bar:0};
     // Bottom row first, so each row above is drawn over the window bar of
     // the row below it. The top row's bar sits above the screen. A window
     // that stays put is only raised, never resized.
     for(const tile of [...tiles].sort((a,b)=>b.row-a.row)) {
-      const session=await this.session(this.feedPage(tile.id));
+      const session=await this.session(this.feedPage(tile.id)), f=feed.get(tile.id);
       const spot=[tile.left,tile.top,pw,ph].join();
       if(placed.get(tile.id)!==spot) {
         const {windowId}=await session.send('Browser.getWindowForTarget',{targetId:tile.id});
         if(!placed.has(tile.id)) await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});
+        const {side,bar}=f?.edge || {side:0,bar:0};
         await session.send('Browser.setWindowBounds',{windowId,bounds:{left:tile.left-side,top:tile.top-bar,width:pw+2*side,height:ph+bar+side}});
-        await this.ultraSize(session,scale);
         placed.set(tile.id,spot);
       }
+      if(f) {f.tile=[pw,ph];await this.ultraFit(session,f,pw,ph);}
       await session.send('Target.activateTarget',{targetId:tile.id}).catch(()=>{});
     }
     for(const id of placed.keys()) if(!ids.includes(id)) placed.delete(id);
@@ -694,21 +888,19 @@ export class Browser {
     await session.send('Runtime.evaluate',{expression:UNMUTE_NOW,userGesture:true});
   }
   async ultraNext(way,feed) {
-    const ids=this.ultraFeeds?.ids || [];
+    const grid=this.ultraFeeds, ids=grid?.ids || [];
     if(!ids.length) throw new Error('Ultra scroll is not on.');
     const targets=feed==='all'?ids:ids.slice(feed-1,feed);
     if(!targets.length) throw new Error('There is no feed '+feed+'.');
-    const [key,code,windowsVirtualKeyCode]=keys[way==='prev'?'up':'down'];
-    const params={key,code,windowsVirtualKeyCode,...(process.platform==='win32'?{nativeVirtualKeyCode:windowsVirtualKeyCode}:{})};
     await Promise.all(targets.map(async id=>{
-      const session=await this.session(this.feedPage(id));
-      await session.send('Input.dispatchKeyEvent',{type:'rawKeyDown',...params});
-      await session.send('Input.dispatchKeyEvent',{type:'keyUp',...params});
-      await session.send('Runtime.evaluate',{expression:UNMUTE_NOW,userGesture:true}).catch(()=>{});
+      const f=grid.feed.get(id);
+      if(f) {f.skips=0;if(way==='prev') f.backAt=Date.now();}
+      await this.ultraKey(id,way);
+      await this.ultraWake(id).catch(()=>{});
     }));
     return {message:'Control sent'};
   }
-  // Like, comments, save or pause on one feed or all, with the first
+  // Like, comments, save, pause or back on one feed or all, with the first
   // feed's own words back, and "on 3 feeds" when there were more.
   async ultraDo(verb,feed) {
     const ids=this.ultraFeeds?.ids || [];
@@ -724,6 +916,13 @@ export class Browser {
     const good=said.filter(x=>x.ok);
     if(!good.length) {const why=said[0].why || 'the page did not answer';throw new Error(why[0].toUpperCase()+why.slice(1)+'.');}
     return {message:(good[0].say || 'Done')+(targets.length>1?` on ${good.length} feeds`:'')};
+  }
+  // What each feed shows, as last read: for a test, and for the record.
+  ultraReport() {
+    const grid=this.ultraFeeds;
+    if(!grid) return null;
+    const row=id=>{const f=grid.feed.get(id) || {};return {video:f.video || '',crop:f.crop || null,open:Boolean(f.open),t:f.at ?? null,playing:Boolean(f.playing),dropped:f.dropped || 0,frames:f.frames || 0,skips:f.skips || 0,shown:!f.spare && Boolean(f.crop || f.open)};};
+    return {feeds:grid.ids.map(row),spares:grid.spares.map(row)};
   }
   async close() {for(const session of this.sessions.values()) session.close();this.sessions.clear();this.process?.kill();}
 }

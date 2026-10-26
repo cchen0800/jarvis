@@ -848,6 +848,39 @@ async function phoneRoom(browser, room, path, dark = false) {
     if (await page.locator('#all-apps[aria-expanded="true"]').count()) { await tap('#dock [data-home]'); await waitFace('home', 4000); await tap('#all-apps'); }
   }
 
+  // 13d. Ultra scroll. Chris, 2026-10-25: "when i add reels or toks it
+  // takes too long". Each tap on + goes out at once, one after another, the
+  // phone draws the TV's grid as it grows, and a feed picked on the phone
+  // gets the button alone.
+  await tap('#dock [data-home]');
+  await waitFace('home', 4000);
+  if (await page.locator('[data-go="ultra"]:not([hidden])').count()) {
+    await page.locator('[data-go="ultra"]').scrollIntoViewIfNeeded();
+    await tap('[data-go="ultra"]');
+    await look();
+    posts.length = 0;
+    await tap('#ultra-start [data-ultra-site="tiktok"]');
+    t = await waitFace('ultra', 3000);
+    ok(t >= 0 && posts.some(p => /"type":"ultra","service":"tiktok","count":1/.test(p)),
+      'Ultra scroll starts one TikTok feed, and the phone becomes its remote', `face ${(await state()).up}, ${t} ms`);
+    await look();
+    posts.length = 0;
+    for (let i = 0; i < 3; i++) await tap('[data-ultra-step="1"]');
+    await sleep(800);
+    const counts = posts.map(p => (/"type":"ultra","service":"tiktok","count":(\d+)/.exec(p) || [])[1]).filter(Boolean).join(',');
+    ok(counts === '2,3,4', 'three quick taps on + ask for 2, 3 and 4 feeds, one after another', counts);
+    ok(await page.evaluate(() => document.querySelector('#ultra-count').textContent === '4'
+      && document.querySelectorAll('#ultra-map [data-feed]').length === 4), 'and the phone draws four feeds');
+    await shot('9b-ultra');
+    await tap('#ultra-map [data-feed="2"]');
+    posts.length = 0;
+    await tap('[data-ultra-do="like"]');
+    await sleep(500);
+    ok(posts.some(p => /"type":"ultra_do","do":"like","feed":2/.test(p)), 'a tap on feed 2 picks it: Like goes to that feed alone', posts.join(' ').slice(0, 120));
+    await tap('#dock [data-home]');
+    ok(await waitFace('home', 4000) >= 0, 'Home closes the grid');
+  }
+
   // 14. Music is not a video app: the song's buttons come up as before.
   await tap('#dock [data-home]');
   await waitFace('home', 4000);

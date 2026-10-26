@@ -121,10 +121,12 @@ test('Ultra scroll: one to ten feeds of a named site, moved one at a time or all
   assert.deepEqual(Browser.ultraGrid(10,1920,1080),{rows:2,cols:5});
   assert.deepEqual(Browser.ultraGrid(4,1920,1080),{rows:1,cols:4});
   assert.deepEqual(Browser.ultraGrid(1,1920,1080),{rows:1,cols:1});
-  const seen=[];let up=null;
+  const seen=[];let up=null,comments=false;
   const browser={status:async()=>({connected:true,title:'Test browser'}),
     ultra:async(url,count,service)=> {seen.push(['ultra',url,count]);up={service,count};return {};},
     ultraNext:async(way,feed)=> {seen.push(['next',way,feed]);return {};},
+    ultraDo:async(verb,feed)=> {seen.push(['do',verb,feed]);if(comments) return {message:'Comments closed'};throw new Error('Nothing is open.');},
+    homePage:async()=> {seen.push(['home']);up=null;return {message:'Home'};},
     ultraState:()=>up,input:async a=> {seen.push(['input',a.type]);}};
   const app=createApp({browser});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
   t.after(()=> {app.server.closeAllConnections();app.server.close();});
@@ -138,6 +140,16 @@ test('Ultra scroll: one to ten feeds of a named site, moved one at a time or all
   await post('/api/actions',{actions:[{type:'ultra_next',feed:2},{type:'key',key:'up'},{type:'scroll',dx:0,dy:300}]},cookie);
   assert.deepEqual(seen,[['ultra','https://www.instagram.com/reels/',3],['next','next',2],['next','prev','all']],
     'the address is the TV\'s own, Up moves every feed, and a wheel scroll skips nothing');
+  // Back over the grid: open comments close; with nothing open, Home. On
+  // 2026-10-25 it said "no panel is open" in the bedroom and did nothing.
+  seen.length=0;comments=true;
+  const closed=await (await post('/api/actions',{actions:[{type:'key',key:'back'}]},cookie)).json();
+  assert.equal(closed.message,'Comments closed');
+  comments=false;
+  const left=await (await post('/api/actions',{actions:[{type:'key',key:'back'}]},cookie)).json();
+  assert.equal(left.message,'Home');
+  assert.deepEqual(seen,[['do','back','all'],['do','back','all'],['home']]);
+  assert.equal(up,null,'the grid is gone');
 });
 
 test('The fifty screensaver themes are served for the screensaver frame, and nothing else',async t=> {

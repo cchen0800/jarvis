@@ -270,6 +270,44 @@ Since 2026-10-25 (Chris: "the audio can be higher in one TikTok and lower in ano
 - **Web Audio was tried first and dropped.** TikTok already sends its first clip through a Web Audio chain of its own, so a second one cannot attach ("Media element is already associated with an audio source node", WebKit), and the clips after it play straight from the video.
 - **Not on Reels or Ultra scroll.** Reels sends no such number, and Ultra scroll's feeds run their own script (`tvos/feed.js`).
 
+## Ultra scroll: only the video, at once, never twice
+
+Ultra scroll puts 1 to 10 TikTok or Reels feeds side by side. Chris,
+2026-10-25: "i just want to see the video only", "when i add reels or toks
+it takes too long, i want to make it instant", and "when i add multiple they
+all lag and start on the same one". Both TVs follow the same three rules,
+read off each feed twice a second by `tvos/ultra.js`:
+
+- **Only the video shows.** The script says where the video sits in the
+  page (TikTok 88,158, 430 by 765 of the 608 by 1080 page; Reels 33,76,
+  about 455 by 810). The bedroom's holder shows that box alone
+  (`UltraGrid.swift`), the living room's window shows it through Chrome's
+  viewport (`browser.mjs`, `ultraFit`). What the site draws on the video
+  (name, caption, song, progress line) is hidden. A sheet over the page
+  (comments, a sign-in) shows the whole page, so it can be read.
+- **An added feed is there at once.** Three spare feeds wait loaded and
+  silent: the bedroom holds their sound back with
+  `setAllMediaPlaybackSuspended`, the living room minimizes them and
+  refuses their `play()`. A tap on + brings one on screen in about half a
+  second; it took 2 to 5 seconds before. A feed taken away waits as a spare.
+- **No two feeds play the same video.** Each feed names its video
+  (TikTok's player id, Reels' address). A feed on a video another feed
+  showed first moves on, six times at most in a row, and not after a press
+  of "previous". Fresh TikTok feeds all opened on the same video at the
+  same second before.
+
+The living room's feeds are popup windows: a normal Chrome window is never
+narrower than 500 pixels, so tiles overlapped. Back over the grid closes a
+feed's open comments, and with nothing open goes Home (it used to say "no
+panel is open").
+
+Checked on the real sites on 2026-10-25, signed out: `tools/ultra_qa.py`
+(the bedroom's app) and `tools/ultra_living_qa.mjs` (the living room's
+code, hidden Chrome). Ten feeds, ten different videos, 0 of 1156 frames
+dropped in the bedroom and 2 of 1778 in the living room. A photo of the
+stage every second froze three of four feeds in the test, so the Mini keeps
+its photos off (`BURSE_SHOT_S=0`).
+
 ## Not built yet
 
 - **Search pages not yet checked on a TV:** HBO Max, Disney+, Prime Video, Apple TV, Crunchyroll, Tubi, ESPN, PBS and Apple Music have `search` templates written from memory on 2026-10-01. A wrong one lands on the app's front door, nothing worse. Netflix, YouTube, Hulu, Spotify and Twitch are known good.

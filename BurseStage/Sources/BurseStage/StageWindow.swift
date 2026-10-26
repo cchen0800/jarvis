@@ -270,7 +270,8 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             case "ultra":
                 guard let url = Self.safeURL(body["src"] as? String) else { break }
                 if window.panel.isShowing { window.panel.hide() }
-                window.ultra.show(url: url, count: (body["count"] as? Int) ?? 1)
+                window.ultra.show(url: url, count: (body["count"] as? Int) ?? 1,
+                                  script: (body["script"] as? String) ?? "")
             case "ultraHide":
                 if window.ultra.isShowing { Log.say("ultra: closed") }
                 window.ultra.hide()

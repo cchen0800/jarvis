@@ -107,6 +107,11 @@ enum Config {
         max(0.25, min(3.0, Double(env("BURSE_ZOOM") ?? "") ?? 1.0))
     }
     static var windowFloats: Bool { flag("BURSE_FRONT") ?? false }
+    /// Ultra scroll's feeds play even when nobody can see the window. For a
+    /// test on a laptop whose screen is locked (tools/ultra_qa.py): macOS
+    /// counts the window as covered, and WebKit pauses every video in it.
+    /// Never on the Mini, where the TV is the window and is always seen.
+    static var alwaysVisible: Bool { flag("BURSE_ALWAYS_VISIBLE") ?? false }
 
     /// Every page in the browser panel is muted, and stays muted.
     ///

@@ -10,6 +10,8 @@
 //   comments   open the comments, or close them when they are open
 //   save       save the video (TikTok calls it Favorites), or take it out
 //   pause      pause the video on screen, or play it again
+//   back       close the comments when they are open, and nothing else:
+//              the remote's Back over the grid (no answer means Home)
 //
 // It acts on the video in the middle of the page, the one being watched,
 // and presses the site's own button, so the site counts the like as a
@@ -112,6 +114,16 @@
     if (!talk) return no('no comments button on screen');
     press(talk);
     return {ok: true, say: 'Comments open'};
+  }
+  if (verb === 'back') {
+    if (tiktok) {
+      var out = document.querySelector('aside button[aria-label="exit"]');
+      if (shown(out)) { press(out); return {ok: true, say: 'Comments closed'}; }
+      return no('nothing is open');
+    }
+    var shut = nearest('[role="dialog"] svg[aria-label="Close"]');
+    if (shut) { press(shut); return {ok: true, say: 'Comments closed'}; }
+    return no('nothing is open');
   }
   return no('unknown button');
 })
