@@ -12,6 +12,12 @@ Sign into Windows, turn on the connected TV, and double-click **Start Jarvis.cmd
 The browser opens full screen with Netflix, Hulu, YouTube, HBO Max, Disney+,
 Prime Video, Apple TV, Paramount+ and Peacock, plus more services.
 
+**No page on the TV shows a scroll bar** (Chris, 2026-10-25). The server
+opens Chrome with `--hide-scrollbars`. A Chrome that was already open (the
+server reattaches to it after a restart) gets the same setting on each page
+it touches, from that page's next load (`Emulation.setScrollbarsHidden` in
+`browser.mjs`). The page still scrolls by wheel, keys and the phone.
+
 **One public entry point:** open `https://jarvis.leveragedxlabs.com`, sign in
 with the existing owner Google account, and pick **Living room** from the room
 button at the top. Since 2026-10-01 the Mini serves one phone remote for both

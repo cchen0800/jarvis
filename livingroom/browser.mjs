@@ -135,7 +135,14 @@ export class Browser {
     const url = new URL(page.webSocketDebuggerUrl);
     if (!['127.0.0.1','localhost'].includes(url.hostname) || Number(url.port) !== this.port)
       throw new Error('Refusing a browser connection outside this P3.');
-    const session = new CDP(url.href); await session.ready; this.sessions.set(page.id,session); return session;
+    const session = new CDP(url.href); await session.ready; this.sessions.set(page.id,session);
+    // No scroll bars on the TV (Chris, 2026-10-25). --hide-scrollbars does it
+    // for a Chrome this server launches. A Chrome that was already running
+    // gets it here instead, from the page's next load, while this server is up.
+    // Wait for its answer: a navigation sent before it carried no setting to
+    // the new page one time in ten. Never more than a second.
+    await Promise.race([session.send('Emulation.setScrollbarsHidden',{hidden:true}).catch(()=>{}),sleep(1000)]);
+    return session;
   }
   // Opens the TV's browser. start() calls this one time only: a second
   // start() after a slow launch looks for that browser again and never opens
@@ -145,9 +152,11 @@ export class Browser {
     mkdirSync(this.profile,{recursive:true});
     // Chrome dropped --disable-session-crashed-bubble; --hide-crash-restore-bubble
     // is what keeps "Restore pages?" off the TV after a real crash now.
+    // --hide-scrollbars: no page on the TV shows a scroll bar (Chris,
+    // 2026-10-25, over Prime Video). A wheel, the keys and the phone still scroll.
     const args = ['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+this.port,
       '--user-data-dir='+resolve(this.profile),'--no-first-run','--disable-session-crashed-bubble',
-      '--hide-crash-restore-bubble',
+      '--hide-crash-restore-bubble','--hide-scrollbars',
       '--new-window',...(this.headless ? ['--headless=new','--window-size=1280,800'] : ['--start-fullscreen']),this.home];
     // Detached, because on Windows node puts a child in a job that dies
     // with node. Every server restart killed the TV's browser: the app on
