@@ -683,8 +683,16 @@
   }
 
   // ------------------------------------------------------------------ video
+  // YouTube marks its player while an ad plays. The video element is then
+  // the ad, and the media session's title is the ad's file name
+  // ("01_200826_v_w_05_cy_tcF_topMix..."), so the page's own title is read.
+  function adOn() {
+    var mp = app === 'youtube' && $('#movie_player');
+    return !!(mp && mp.classList && mp.classList.contains('ad-showing'));
+  }
   function title(v) {
     var t = '';
+    if (adOn()) return text($('h1.ytd-watch-metadata')) || text($('#title h1')) || (document.title || '').replace(/\s*-\s*YouTube\s*$/i, '');
     try {
       var m = navigator.mediaSession && navigator.mediaSession.metadata;
       if (m && m.title) t = m.title + (m.artist ? ' · ' + m.artist : '');
@@ -744,9 +752,11 @@
         paused = p.isPaused();
       } catch (e) { /* the element's own numbers stand */ }
     }
-    var skip = skipButton();
+    var skip = skipButton(), ad = adOn();
     return {
       ok: true, found: !!v, app: app, kind: v && v.tagName === 'AUDIO' ? 'music' : 'video', title: title(v),
+      // An ad, and its seconds left (the element is the ad while it plays).
+      ad: ad, ad_left: ad && v && isFinite(v.duration) ? Math.max(0, Math.round(v.duration - v.currentTime)) : null,
       // The page's own address: autoplay and Next change the video and load
       // no page, so the room's last read of the address is often the video
       // before. A close saves this one (Remote._leaving).
@@ -816,10 +826,29 @@
     say = text(s) || 'Skipped';
     press(s);
   }
+  // Where the Skip button is, for a real click by the room. YouTube ignores
+  // a script's click: 23 of 27 Skip presses on 22 Oct left the ad playing.
+  // During an ad with no Skip button yet, it says when the ad ends.
+  else if (verb === 'skip_at') {
+    var sb = skipButton();
+    if (!sb) {
+      var left = adOn() && isFinite(v.duration) ? Math.max(0, Math.round(v.duration - v.currentTime)) : null;
+      return {ok: false, ad: adOn(), why: left !== null ? 'The ad ends in ' + left + ' s' : 'Nothing to skip right now'};
+    }
+    var br = sb.getBoundingClientRect();
+    return {ok: true, verb: verb, say: text(sb) || 'Skip',
+      click: {x: (br.left + br.width / 2) / innerWidth, y: (br.top + br.height / 2) / innerHeight}};
+  }
   // Shorts keep the big player hidden, and its nextVideo() answered "Next
   // video" and changed nothing on the screen (the real YouTube, 2026-10-04).
   // The real Down and Up keys are what moved a Short, and a page cannot
   // press a real key, so it asks the room to.
+  // Next during an ad jumped to another video, often with another ad (13 of
+  // 71 living room Nexts). The room presses Skip instead when it is offered.
+  else if (verb === 'next' && adOn()) {
+    var ab = skipButton(), al = isFinite(v.duration) ? Math.max(0, Math.round(v.duration - v.currentTime)) : 0;
+    return {ok: false, ad: true, skippable: !!ab, why: ab ? 'Skip the ad first' : 'The ad ends in ' + al + ' s'};
+  }
   else if (shorts() && (verb === 'next' || verb === 'previous')) {
     return {ok: true, verb: verb, key: verb === 'next' ? 'down' : 'up', say: verb === 'next' ? 'Next video' : 'Previous video'};
   }

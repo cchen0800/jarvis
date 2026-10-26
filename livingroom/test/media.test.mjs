@@ -76,7 +76,7 @@ test('The video card through the P3 API: checked, read without waking, refused i
   const browser = {status: async () => ({connected: true, title: 'Netflix'}), wake: async () => { woke++; return false; },
     media: async (verb, arg = {}) => {
       calls.push([verb, arg]);
-      if (verb === 'skip') throw Object.assign(new Error('Nothing to skip right now.'), {status: 409});
+      if (verb === 'skip' || verb === 'skip_at') throw Object.assign(new Error('Nothing to skip right now.'), {status: 409});
       return {ok: true, app: 'netflix', title: 'Severance', at: arg.to ?? 5, length: 3000, paused: false, say: verb === 'seek' ? '' : 'Next episode'};
     }};
   const app = createApp({browser});

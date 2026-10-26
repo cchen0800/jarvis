@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from . import config, devmode
 
@@ -551,10 +551,66 @@ def _today_from_history() -> dict:
         return {}
     today = [d for d in drops if d.get("day") == _today()]
     last = drops[-1] if drops else None
+    late = missed(schedule()["meals"], drops)
     return {"dropped_today": sum(d["portions"] for d in today),
             "last_drop": ({"at": _minute(last["at"]),
                            "portions": last["portions"], "by": last["by"]}
-                          if last else None)}
+                          if last else None),
+            # A meal that did not drop, for the red line on the TJ tab.
+            "missed": ({"time": late["time"], "at": _minute(late["due"])} if late else None)}
+
+
+# A meal that should have dropped and did not (the audit of 2026-10-25: no
+# meal on record from 21 Oct 18:49 for four days, and nothing said so).
+MISSED_AFTER_S = 15 * 60          # a meal this late counts as missed
+DROP_WINDOW_S = (-5 * 60, 60 * 60)  # a drop this near the meal time is that meal
+
+
+def missed(meals: list[dict], drops: list[dict], now: float | None = None) -> dict | None:
+    """The newest meal of the last day that did not drop, with no drop at
+    all since: {"time": "06:30", "due": epoch, "portions": n}. None when
+    every meal that was due dropped, or a later one did (TJ ate).
+    `meals` are the plan's (bit 0 of `days` is Monday); `drops` the record."""
+    now = time.time() if now is None else now
+    found = None
+    today = datetime.fromtimestamp(now)
+    for m in meals:
+        if not m.get("on"):
+            continue
+        try:
+            hour, minute = (int(x) for x in str(m["time"]).split(":"))
+        except (KeyError, ValueError):
+            continue
+        for back in (0, 1):
+            day = today - timedelta(days=back)
+            if not int(m.get("days") or 0) & (1 << day.weekday()):
+                continue
+            due = day.replace(hour=hour, minute=minute, second=0, microsecond=0).timestamp()
+            if due + MISSED_AFTER_S > now or now - due > 86400:
+                continue
+            if any(d.get("at", 0) - due >= DROP_WINDOW_S[0] for d in drops):
+                continue        # that meal, or a later one, dropped
+            if found is None or due > found["due"]:
+                found = {"time": f"{hour:02d}:{minute:02d}", "due": due,
+                         "portions": m.get("portions")}
+    return found
+
+
+def watch() -> dict:
+    """Copy the drop record from the cloud now, and say whether a meal was
+    missed. The server runs it on a clock (server.py _feeder_watch), so the
+    record and the warning do not wait for someone to open the TJ tab."""
+    out: dict = {"at": time.time()}
+    try:
+        synced = _sync_history(force=True)
+    except Exception as e:
+        synced, out["error"] = False, str(e)[:200]
+    drops = _stored()
+    out["synced"] = bool(synced)
+    out["last_drop"] = drops[-1]["at"] if drops else None
+    # Only a record just copied can say a meal is missing.
+    out["missed"] = missed(schedule()["meals"], drops) if synced else None
+    return out
 
 
 def status() -> dict:

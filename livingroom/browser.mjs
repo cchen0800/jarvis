@@ -373,10 +373,10 @@ export class Browser {
     // `all` also hands back a feed's read, which says whether its comments
     // are open; without it a page with no film reads as nothing.
     if(verb==='status') return got.ok && (got.found || arg.all) ? got : null;
-    if(!got.ok) throw Object.assign(new Error(got.why ? got.why[0].toUpperCase()+got.why.slice(1)+'.' : 'The video did not answer.'),{status:409});
+    if(!got.ok) throw Object.assign(new Error(got.why ? got.why[0].toUpperCase()+got.why.slice(1)+'.' : 'The video did not answer.'),{status:409,got});
     // A read of the list and a scroll of the comments change nothing a look
-    // after them would see.
-    if(['list','comments_up','comments_down'].includes(verb)) return got;
+    // after them would see, nor does finding the Skip button (skip_at).
+    if(['list','comments_up','comments_down','skip_at'].includes(verb)) return got;
     // The page asked for a real key: YouTube Shorts step with the arrow
     // keys, and a script cannot press one. The first Down after a Short
     // opens from a link is lost (the bedroom TV, 2026-10-04), so the room

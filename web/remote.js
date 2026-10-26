@@ -863,6 +863,7 @@
   };
   function paintStatus() {
     const s = here(), ok = Boolean(s.status && s.status.connected);
+    if (st.bedroom.status) tjAlert(tjMissedNow());
     for (const dot of $$('.alive')) {
       dot.classList.toggle('up', ok);
       dot.classList.toggle('bad', !ok && Boolean(s.err || s.status));
@@ -1047,7 +1048,9 @@
       if (s.opening) title = s.opening.title || (s.opening.link ? 'Opening the link…' : 'Opening…');
       else if (m) {
         title = m.title || x.title || (a ? a.name : 'Playing');
-        sub = [m.kind === 'music' ? m.artist : '', m.paused ? 'Paused' : '', elsewhere || sleep].filter(Boolean).join(' · ');
+        // An ad keeps the real title and says how long it has left.
+        const ad = m.ad ? 'Ad' + (Number.isFinite(m.ad_left) ? ' · ' + clockOf(m.ad_left) + ' left' : '') : '';
+        sub = [ad, m.kind === 'music' ? m.artist : '', m.paused ? 'Paused' : '', elsewhere || sleep].filter(Boolean).join(' · ');
       } else { title = x.title || (a ? a.name : 'A web page'); sub = elsewhere || sleep; }
     }
     setText($('#now-top'), top);
@@ -4737,14 +4740,33 @@
     if (text) { setText(n, text); n.classList.toggle('bad', bad); }
     reveal(n, Boolean(text), 'fade');
   }
+  // "Last ate 18:49", "Last ate yesterday 18:49", "Last ate 18:49 Wed · 4 days ago".
+  function lastAte(iso) {
+    const d = new Date(iso), now = new Date(), when = clock(iso.slice(11, 16));
+    const days = Math.round((new Date(dayOf(now)) - new Date(dayOf(d))) / 864e5);
+    if (days <= 0) return 'Last ate ' + when;
+    if (days === 1) return 'Last ate yesterday ' + when;
+    return `Last ate ${when} ${d.toLocaleDateString('en-US', {weekday: 'short'})} · ${days} days ago`;
+  }
+  // A red dot on the TJ tab while a meal is missing, seen from any face.
+  // Function declarations, so paintStatus may call them before this line runs.
+  function tjAlert(on) { document.querySelector('[data-tab="tj"]')?.classList.toggle('alert', on); }
+  function tjMissedNow() { return Boolean(st.bedroom?.status?.tj_missed); }
   function paintTj() {
     const s = tj.status;
     const chip = $('#tj-chip');
     chip.classList.toggle('up', s?.online === true);
     chip.classList.toggle('bad', Boolean(s && (s.online === false || s.error)));
     $('#tj-chip-text').textContent = !s ? 'Checking' : s.error ? 'No answer' : s.online === false ? 'Feeder not answering' : 'Feeder online';
-    setText($('#tj-line'), !s ? 'Asking the feeder…' : s.error ? s.error
-      : `${s.today ?? 0} of ${s.cap ?? 6} extra portions today`);
+    // When TJ last ate, from the feeder's own record, and a red line when a
+    // meal did not drop (the audit of 2026-10-25: four days with no meal on
+    // record, and the tab said "Feeder online").
+    const ate = s?.last_drop?.at ? lastAte(s.last_drop.at) : '';
+    const extras = `${s?.today ?? 0} of ${s?.cap ?? 6} extras today`;
+    setText($('#tj-line'), !s ? 'Asking the feeder…' : s.missed ? `The ${clock(s.missed.time)} meal did not drop`
+      : s.error ? s.error : [ate, extras].filter(Boolean).join(' · '));
+    $('#tj-line').classList.toggle('bad', Boolean(s?.missed));
+    tjAlert(Boolean(s?.missed) || tjMissedNow());
     let lastLine = 'No button feed yet';
     if (s?.last_fed) {
       const day = s.last_fed.slice(0, 10), now = new Date(), yday = new Date(now - 864e5);

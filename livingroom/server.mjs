@@ -245,7 +245,8 @@ export const MEDIA_VERBS=['status','toggle','pause','seek','back','forward','nex
 // (homectl/tvos.py _media_row is the same shape).
 const mediaRow=got=>got?{app:got.app || null,kind:got.kind==='music'?'music':'video',title:got.title || '',artist:got.artist || '',
   at:got.at || 0,length:got.length || 0,paused:Boolean(got.paused),skip:got.skip || null,next:Boolean(got.next),
-  previous:Boolean(got.previous),captions:got.captions ?? null,fullscreen:Boolean(got.fullscreen),liked:got.liked ?? null,shuffle:got.shuffle ?? null}:null;
+  previous:Boolean(got.previous),captions:got.captions ?? null,fullscreen:Boolean(got.fullscreen),liked:got.liked ?? null,shuffle:got.shuffle ?? null,
+  ad:Boolean(got.ad),ad_left:Number.isFinite(got.ad_left)?got.ad_left:null}:null;
 // The videos a YouTube page shows (tvos/media.js, list), each checked, since
 // a page wrote them (homectl/tvos.py _list_row and server.py _video_row).
 const short=(v,n)=>String(v ?? '').slice(0,n);
@@ -547,7 +548,14 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     else if(await browser.wake?.())return {woke:true,message:'Living room is awake.'};
     if(action.type==='media') {
       if(!browser.media) throw new Error('This P3 has no video controls yet.');
-      const got=await browser.media(action.verb,{seconds:10,...(action.verb==='seek'?{to:action.to}:{})});
+      if(action.verb==='skip') return skip();
+      let got;
+      try {got=await browser.media(action.verb,{seconds:10,...(action.verb==='seek'?{to:action.to}:{})});}
+      catch(error) {
+        // Next during an ad presses Skip when the ad offers it.
+        if(action.verb==='next' && error.got?.ad && error.got.skippable) return skip();
+        throw error;
+      }
       if(!got) throw new Error('Open an app first.');
       if(action.verb==='comments_up' || action.verb==='comments_down') return {comments:true};
       return {message:got.say || 'Sent',media:mediaRow(got),...(typeof got.comments==='boolean'?{comments:got.comments}:{})};
@@ -709,6 +717,29 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       recent.place(id,state.url,(read?.found!==false && read?.title) || state.title || '',{at:read?.at,length:read?.length,video});
       if(!recent.fresh(id)) console.log(`leaving (${why}): ${id} kept no place, it was not a video page`);
     } catch(e) {console.log(`leaving (${why}): nothing saved: ${e.message}`);}
+  }
+  // Skip, as a real click on the site's own button, then a look, the same
+  // as the bedroom (homectl/tvos.py Remote._skip). YouTube ignores a
+  // script's click: 23 of 27 Skip presses on 22 Oct left the ad playing.
+  async function skip() {
+    let at;
+    try {at=await browser.media('skip_at',{});}
+    catch(error) {
+      // An older media.js on this P3 does not know skip_at: the old press.
+      if(/skip_at/.test(error.message)) {const got=await browser.media('skip',{});return {message:got.say || 'Skipped',media:mediaRow(got)};}
+      throw error;
+    }
+    const x=Number(at?.click?.x),y=Number(at?.click?.y);
+    if(!(x>=0 && x<=1 && y>=0 && y<=1)) throw Object.assign(new Error('The page did not say where its Skip button is.'),{status:409});
+    await browser.input({type:'click',button:'left',x,y});
+    let now=null;
+    for(const end=Date.now()+2000;Date.now()<end;) {
+      await sleep(300);
+      now=await browser.media('status',{}).catch(()=>null);
+      if(now && !now.ad) return {message:'Skipped',media:mediaRow(now)};
+    }
+    if(now?.ad) throw Object.assign(new Error('The ad would not skip.'),{status:409});
+    return {message:'Skipped',media:mediaRow(now)};
   }
   // Jump to `pos` once the resumed video plays again, for an app whose
   // address cannot carry a second. It waits for the same title, so an ad in

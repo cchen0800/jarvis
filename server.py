@@ -1700,6 +1700,87 @@ def _feeder_action(b: dict | None = None) -> dict:
     return feeder.feed(b.get("portions", 1), by=b.get("by") or "voice")
 
 
+# TJ's feeder on a clock (the audit of 2026-10-25): the drop record used to
+# be copied only when someone opened the TJ tab, so no warning could come in
+# time. Every few minutes this decides whether a copy is due (about ten
+# minutes after a meal, and at least every three hours), looks at the feeder
+# over the Wi-Fi every fifteen minutes, and writes what it found to
+# var/feeder_watch.json. watchdog.py reads that file and tells Chris on
+# Telegram, so the warning goes out even if this server is the thing broken.
+FEEDER_WATCH_FILE = config.APP_DIR / "var" / "feeder_watch.json"
+FEEDER_TICK_S = 300
+FEEDER_SYNC_EVERY_S = 3 * 3600
+FEEDER_AFTER_MEAL_S = 10 * 60
+FEEDER_LOOK_EVERY_S = 15 * 60
+
+
+def _feeder_sync_due(meals: list[dict], synced_at: float, now: float) -> bool:
+    """A copy is due when the last one is three hours old, or a meal time
+    plus ten minutes has passed since it."""
+    if now - synced_at >= FEEDER_SYNC_EVERY_S:
+        return True
+    for m in meals:
+        if not m.get("on"):
+            continue
+        try:
+            hour, minute = (int(x) for x in str(m["time"]).split(":"))
+        except (KeyError, ValueError):
+            continue
+        for back in (0, 1):
+            day = datetime.fromtimestamp(now) - timedelta(days=back)
+            due = day.replace(hour=hour, minute=minute, second=0, microsecond=0).timestamp()
+            if synced_at < due + FEEDER_AFTER_MEAL_S <= now:
+                return True
+    return False
+
+
+def _tj_missed() -> dict:
+    """{"tj_missed": "06:30"} while the feeder watch says a meal did not
+    drop, for the red dot on the phone's TJ tab; {} otherwise. A file read,
+    no call to the feeder."""
+    try:
+        row = json.loads(FEEDER_WATCH_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+    late = row.get("missed")
+    if time.time() - float(row.get("at") or 0) > 3600 or not isinstance(late, dict):
+        return {}
+    return {"tj_missed": str(late.get("time") or "")[:5]}
+
+
+def _feeder_watch() -> None:
+    synced_at = looked_at = 0.0
+    seen: dict = {"online": None, "offline_since": None}
+    while True:
+        now = time.time()
+        try:
+            row: dict = {}
+            if _feeder_sync_due(feeder.schedule()["meals"], synced_at, now):
+                row = feeder.watch()
+                synced_at = now
+            if now - looked_at >= FEEDER_LOOK_EVERY_S:
+                looked_at = now
+                try:
+                    feeder._read(feeder._device())
+                    seen.update(online=True, offline_since=None)
+                except Exception:
+                    feeder._forget_ip()
+                    seen["online"] = False
+                    seen["offline_since"] = seen["offline_since"] or now
+            if row or seen["online"] is not None:
+                try:
+                    old = json.loads(FEEDER_WATCH_FILE.read_text())
+                except (OSError, ValueError):
+                    old = {}
+                old.update({k: v for k, v in row.items()})
+                old.update(seen, at=now)
+                FEEDER_WATCH_FILE.parent.mkdir(parents=True, exist_ok=True)
+                FEEDER_WATCH_FILE.write_text(json.dumps(old))
+        except Exception as e:
+            print(f"feeder watch: {e}", file=sys.stderr)
+        time.sleep(FEEDER_TICK_S)
+
+
 # The living room TV's sleep timer. Kept here and not on the P3: the P3 can
 # close its app, but only this machine can turn the TV off.
 _LIVING_SLEEP: dict = {"at": None, "timer": None}
@@ -4511,7 +4592,8 @@ def _act_result(body: dict) -> dict:
            "why": str(body.get("why") or "")[:120],
            "now": str(body.get("now") or "")[:70]}
     for key in ("paused", "muted", "moved", "running", "stopped", "secret",
-                "silent", "next", "previous", "fullscreen", "retry", "comments", "signed"):
+                "silent", "next", "previous", "fullscreen", "retry", "comments", "signed",
+                "ad", "skippable"):
         if key in body:
             got[key] = bool(body.get(key))
     for key in ("url", "clicked", "chose", "label", "tag", "href"):
@@ -4547,7 +4629,7 @@ def _act_result(body: dict) -> dict:
         # Three answers: on, off, and "this video has none" (null).
         if key in body:
             got[key] = None if body[key] is None else bool(body[key])
-    for key in ("at", "length", "w", "h", "ms", "waited", "of", "pressed"):
+    for key in ("at", "length", "w", "h", "ms", "waited", "of", "pressed", "ad_left"):
         try:
             if body.get(key) is not None:
                 got[key] = int(body[key])
@@ -4558,6 +4640,13 @@ def _act_result(body: dict) -> dict:
             got["zoom"] = round(float(body["zoom"]), 2)
     except (TypeError, ValueError):
         pass
+    # Where to click, as a share of the screen (tvos/media.js skip_at).
+    spot = body.get("click")
+    if isinstance(spot, dict):
+        try:
+            got["click"] = {k: max(0.0, min(1.0, float(spot[k]))) for k in ("x", "y")}
+        except (KeyError, TypeError, ValueError):
+            pass
     if isinstance(body.get("options"), list):
         got["options"] = [str(o)[:60] for o in body["options"][:20]]
     # The videos a YouTube page shows (tvos/media.js, list): the phone draws
@@ -4620,6 +4709,9 @@ MEDIA_VERBS = ("play", "pause", "toggle", "forward", "back", "restart",
                # screen buttons, plus the music player's heart and shuffle.
                "status", "seek", "next", "previous", "skip", "captions", "fullscreen",
                "exit_fullscreen", "like", "shuffle",
+               # Where the Skip button is, for a real click (homectl/tvos.py
+               # Remote._skip). The room's own, never sent by the phone.
+               "skip_at",
                # TikTok's and Reels' own comments and save buttons, and 2x.
                # Comments open on YouTube too.
                "comments", "save", "speed",
@@ -4798,8 +4890,13 @@ def _panel_media(body: dict) -> dict:
         # The player's controls were asleep and the page has just woken them.
         time.sleep(0.4)
         got = _act(dict(act, again=True))
-    if verb in ("status", "list"):
+    # A read, and where the Skip button is: the caller wants the page's whole
+    # answer (an ad, its seconds left, the spot to click).
+    if verb in ("status", "list", "skip_at"):
         return got
+    if not got.get("ok") and got.get("ad"):
+        return {"ok": False, "verb": verb, "why": got.get("why", "it failed"), "ad": True,
+                "skippable": bool(got.get("skippable"))}
     if got.get("ok") and got.get("key") in ("up", "down"):
         # The page asked for a real key: YouTube Shorts step with the arrow
         # keys, and a script cannot press one. Then a look at what is on,
@@ -7838,7 +7935,7 @@ ROUTES = {
         "/stage/where": lambda q, b: _panel_where(),
         "/tvos/api/catalog": lambda q, b: tvos_mod.catalog(),
         "/remote/scenes": lambda q, b: {"ok": True, "scenes": remote_scenes.load()},
-        "/tvos/api/status": lambda q, b: _tvos().status(),
+        "/tvos/api/status": lambda q, b: dict(_tvos().status(), **_tj_missed()),
         "/tvos/api/volume": lambda q, b: _tvos_volume_read(),
         "/tvos/api/weather": lambda q, b: _tvos_weather(),
         "/tvos/api/standby": lambda q, b: _tvos_standby(),
@@ -9370,6 +9467,8 @@ def main() -> int:
     threading.Thread(target=echo_mod.prewarm, daemon=True).start()
     threading.Thread(target=_lease_sweeper, daemon=True).start()
     threading.Thread(target=_airmusic_boot, daemon=True).start()
+    if not devmode.faking("feeder"):
+        threading.Thread(target=_feeder_watch, daemon=True).start()
     # A light show the last server was playing when it stopped: put the
     # living room back the way it was before the show.
     wallshow.recover_in_background()

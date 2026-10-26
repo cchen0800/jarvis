@@ -69,6 +69,13 @@ video{width:100%;height:100%;background:#000}</style>
 <track kind="captions" srclang="en" label="English" src="captions.vtt"></video></div>
 <script>try{navigator.mediaSession.metadata=new MediaMetadata({title:'The test film',artist:'Jarvis'})}catch(e){}</script>
 """
+# The film with an ad's Skip button that takes only a real click, the way
+# YouTube's does (2026-10-25: a script's click left the ad playing in 23 of
+# 27 Skip presses). A script click leaves it; a trusted one takes it away.
+ADFILM = FILM.replace("</div>", """</div>
+<button id="skipad" style="position:absolute;right:40px;bottom:120px;font:20px system-ui;padding:10px 18px">Skip ad</button>
+<script>document.getElementById('skipad').addEventListener('click',function(e){
+if(e.isTrusted)this.remove();else document.title='script click ignored';});</script>""", 1)
 # A page that moves its own highlight with the arrow keys, the way HBO Max
 # does (seen on the bedroom TV, 2026-10-03). With nothing selected the arrows
 # do nothing. The first thing Tab selects is a "Skip to Main Content" link.
@@ -159,6 +166,7 @@ def make_site(folder: Path) -> None:
     clip("trailer.mp4", 20, "hue=s=0")
     (folder / "menu.html").write_text(MENU)
     (folder / "film.html").write_text(FILM)
+    (folder / "adfilm.html").write_text(ADFILM)
     (folder / "tiles.html").write_text(TILES)
     (folder / "long.html").write_text(LONG)
     (folder / "captions.vtt").write_text(CAPTIONS)
@@ -537,6 +545,19 @@ def main() -> int:
         row = until(lambda: ((video() or {}).get("at") or 0) >= 200 and video(), 10) or (video() or {})
         ok((got.get("message") or "").startswith("Back to") and (row.get("at") or 0) >= 200,
            "a press after Night brings the film back where it was", f"{got.get('message')}, at {row.get('at')} s")
+        press({"type": "home"})
+
+        # --- Skip is a real click (2026-10-25). The test ad's button takes
+        # only a trusted click, as YouTube's does.
+        until(lambda: call("/tvos/api/status").get("app") is None, 6)
+        server._tvos_show(site_url + "/adfilm.html")
+        row = until(lambda: (video() or {}).get("skip") and video(), 10) or {}
+        ok(row.get("skip") == "Skip ad", "the ad's Skip button reaches the phone", row.get("skip"))
+        got = press({"type": "media", "verb": "skip"})
+        gone = until(lambda: not server._act({"do": "dom", "selector": "#skipad"}).get("dom"), 4)
+        ok(got.get("ok") is not False and gone is not None,
+           "Skip is a real click: the button that ignores a script's click goes",
+           f"{got.get('message') or got.get('error')}; page title {call('/tvos/api/status').get('title')!r}")
         press({"type": "home"})
 
         # --- Back on the page an app opened on (2026-10-04: "stuck at

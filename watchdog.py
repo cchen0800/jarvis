@@ -215,6 +215,38 @@ def check_hook() -> list[str]:
     return []
 
 
+FEEDER_FILE = VAR / "feeder_watch.json"
+FEEDER_STALE_S = 3600          # older than this, the server is down: said above
+FEEDER_OFFLINE_S = 2 * 3600    # the feeder off the Wi-Fi this long is a fault
+
+
+def check_feeder(now: float | None = None) -> list[str]:
+    """TJ's meals (the audit of 2026-10-25: no meal on record for four days,
+    and nobody was told). homectl's feeder watch writes what it found to
+    var/feeder_watch.json; this reads only that file. A meal that did not
+    drop, and a feeder off the Wi-Fi for two hours, are faults. A missing
+    or stale file says nothing: a dead server is its own fault."""
+    now = time.time() if now is None else now
+    try:
+        row = json.loads(FEEDER_FILE.read_text())
+    except (OSError, ValueError):
+        return []
+    if now - float(row.get("at") or 0) > FEEDER_STALE_S:
+        return []
+    out = []
+    late = row.get("missed")
+    if isinstance(late, dict) and late.get("time"):
+        when = datetime.fromtimestamp(float(late.get("due") or now)).strftime("%a %H:%M")
+        out.append(f"TJ's meal did not drop: the {late['time']} meal ({when}) is not on the "
+                   "feeder's record. Look at his bowl, the feeder's plug and its Wi-Fi light.")
+    since = row.get("offline_since")
+    if since and now - float(since) >= FEEDER_OFFLINE_S:
+        when = datetime.fromtimestamp(float(since)).strftime("%a %H:%M")
+        out.append(f"TJ's feeder is off the Wi-Fi: since {when}. Meals still drop if it has "
+                   "power, but nothing can read it or feed him.")
+    return out
+
+
 def rotate_logs() -> None:
     for logfile in APP_DIR.glob("*.log"):
         try:
@@ -319,7 +351,8 @@ def plan(faults: list[str], sent: dict, now: float,
 
 def tick() -> None:
     faults = (check_agents() + check_server() + check_ports()
-              + check_stage_report() + check_stage_binary() + check_hook())
+              + check_stage_report() + check_stage_binary() + check_hook()
+              + check_feeder())
     rotate_logs()
 
     state = _state()

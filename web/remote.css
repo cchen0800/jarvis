@@ -1050,3 +1050,6 @@ button:disabled > .buzz { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .gallery[open], .g-detail { animation: fade .15s ease; }
 }
+/* A meal that did not drop: the line under TJ turns red, and the tab wears a dot (2026-10-25). */
+#tj-line.bad { color: #ff8f7a; font-weight: 700; }
+[data-tab="tj"].alert::after { content: ""; position: absolute; top: 6px; right: calc(50% - 16px); width: 8px; height: 8px; border-radius: 50%; background: #ff5a4a; box-shadow: 0 0 0 2px rgba(0, 0, 0, .5); }

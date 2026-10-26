@@ -50,6 +50,7 @@ PANEL_KEYS = {
 SPECIAL_KEYS = ("back", "play_pause", "rewind", "forward", "fullscreen",
                 "volume_up", "volume_down", "mute")
 SEEK_S = 10            # one press of rewind or forward, in seconds
+SKIP_LOOK_S = 2.0      # how long after Skip the room looks for the ad to end
 WHEEL_SCREEN = 600     # the phone's scroll units in one screenful
 # The phone's video card (tvos/media.js, the same in both rooms): a read of
 # what is playing, a jump to a time, and the site's own buttons.
@@ -342,7 +343,10 @@ def _media_row(got: dict) -> dict | None:
             "paused": bool(got.get("paused")), "skip": got.get("skip"),
             "next": bool(got.get("next")), "previous": bool(got.get("previous")),
             "captions": got.get("captions"), "fullscreen": bool(got.get("fullscreen")),
-            "liked": got.get("liked"), "shuffle": got.get("shuffle")}
+            "liked": got.get("liked"), "shuffle": got.get("shuffle"),
+            # An ad on YouTube, and its seconds left: the phone keeps the
+            # real title and says "Ad · 0:12 left".
+            "ad": bool(got.get("ad")), "ad_left": got.get("ad_left")}
 
 
 def _list_row(got: dict) -> dict:
@@ -1523,7 +1527,11 @@ class Remote:
         it. The answer always carries the newest read, so the phone's bar
         moves to where the video really is."""
         verb = action["verb"]
+        if verb == "skip":
+            return self._skip()
         got = self.hands.media(verb, SEEK_S, action.get("to")) or {}
+        if verb == "next" and got.get("ad") and got.get("skippable"):
+            return self._skip()
         if verb == "status":
             if got.get("ok") is False:
                 # No panel, an old app, or a page with nothing on it: no card.
@@ -1541,6 +1549,38 @@ class Remote:
         if isinstance(got.get("comments"), bool):
             out["comments"] = got["comments"]
         return out
+
+    def _skip(self) -> dict:
+        """Skip, as a real click on the site's own button, then a look: the
+        phone says so when the ad plays on. A script's click left the ad
+        playing in 23 of 27 Skip presses on 22 Oct. A page that cannot say
+        where its button is (an older media.js) gets the old press."""
+        h = self.hands
+        at = h.media("skip_at") or {}
+        if at.get("ok") is False:
+            if "skip_at" in str(at.get("why") or ""):
+                at = h.media("skip") or {}
+                return self._said(at, at.get("say") or "Skipped")
+            return {"ok": False, "error": _sentence(at.get("why") or "Nothing to skip right now")}
+        spot = at.get("click") or {}
+        try:
+            x, y = float(spot["x"]), float(spot["y"])
+        except (KeyError, TypeError, ValueError):
+            return {"ok": False, "error": "The page did not say where its Skip button is."}
+        if not (0 <= x <= 1 and 0 <= y <= 1):
+            return {"ok": False, "error": "The Skip button is off the screen."}
+        h.click_at(x, y)
+        end = time.time() + SKIP_LOOK_S
+        while True:                          # at least one look
+            time.sleep(0.3)
+            now = h.media("status") or {}
+            if now.get("ok") is not False and not now.get("ad"):
+                return {"ok": True, "message": "Skipped", "media": _media_row(now)}
+            if time.time() >= end:
+                break
+        if now.get("ad"):
+            return {"ok": False, "error": "The ad would not skip.", "media": _media_row(now)}
+        return {"ok": True, "message": "Skipped", "media": _media_row(now) if now.get("ok") else None}
 
     def _on_launcher(self, action: dict) -> dict:
         """A press with no app open. The launcher page does it itself."""
