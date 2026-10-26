@@ -22,6 +22,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var speaker: Speaker?
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        // Before any web view: Netflix's saved keys come from a file, not the
+        // keychain, so no rebuild puts a password dialog on the TV.
+        WebCryptoKey.install()
         let target = NSScreen.burseTarget()
         log("screen \(target.localizedName) \(Int(target.frame.width))x\(Int(target.frame.height))")
         Reporter.shared.set("screen", ["name": target.localizedName,
