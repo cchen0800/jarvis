@@ -822,7 +822,11 @@
         dark=s.kind==='black';
         if(dark && standbyOn) {standbyOn=false;saverMovedAt=Date.now();saver?.hide();sayStandby(true);}
         fade($('#blackout'),dark,600,260,0);
-        if(panelUp!==(s.kind==='panel')) {panelUp=s.kind==='panel';rest();}
+        // An app that opens or closes is a person at the remote, so the idle
+        // clock starts again. Presses inside an app never reach this page:
+        // 121 times the screensaver covered Home a median 56 s after an app
+        // closed (audit 2026-10-25).
+        if(panelUp!==(s.kind==='panel')) {panelUp=s.kind==='panel';lastActive=Date.now();rest();}
         // An app opened over the screensaver ends it, so closing the app
         // lands on the apps, not on a screensaver nobody asked for.
         if(panelUp && standbyOn) activity();

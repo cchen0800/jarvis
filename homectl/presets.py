@@ -487,6 +487,50 @@ def _settings_for(light_name: str, spec: dict) -> dict | None:
     return spec.get("*")
 
 
+def _set(where: str, plan: list) -> tuple[list, bool]:
+    """Send each light its settings and claim it. Returns the results and
+    whether the floor lamps' power had to come on first."""
+    woke = (any(light.get("group") and settings.get("on") is not False
+                for light, settings in plan) and lights.power_lamps(where))
+    # Side by side: the living room has nine lights, and one after another
+    # the slowest (a cloud light, a second or more each) sets the pace.
+    results = []
+    if plan:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(plan)) as pool:
+            results = list(pool.map(lambda pair: lights.apply(pair[0], **pair[1]), plan))
+    for light, settings in plan:
+        # apply() is the animation path and does not claim. A scene IS a look
+        # Chris chose, so claim it here: otherwise "make it night" said during
+        # a conversation gets undone when the voice lights hand back.
+        lights.claim([light["name"]], look=settings)
+    if woke:
+        lights.again_soon([pair for pair in plan if pair[0].get("group")])
+    return results, woke
+
+
+def put_back(body: dict, room: str | None = None, scene: str | None = None) -> dict:
+    """Put a room's lights back to a snapshot() of them, light by light, by
+    exact name. `scene` is the look the room wore then, so the phone shows
+    it again. A light the snapshot left out (it did not answer) is left as
+    it is."""
+    where = config.resolve_room(room)
+    plan = [(light, body[light["name"]]) for light in lights.inventory(room=where)
+            if isinstance(body.get(light["name"]), dict)
+            and not (body[light["name"]].get("on") is False and lights.feeds_lamps(light))]
+    results, _ = _set(where, plan)
+    wearing = dict(config.read_state().get("room_scenes") or {})
+    if scene:
+        wearing[where] = scene
+    else:
+        wearing.pop(where, None)
+    fields = {"room_scenes": wearing}
+    if where == config.DEFAULT_ROOM:
+        fields["scene"] = scene
+    config.update_state(**fields)
+    return {"ok": all(r["ok"] for r in results), "lights": len(plan)}
+
+
 def _stage(kind: str, wake: bool = True, chosen: bool = True) -> dict:
     """Push a stage kind to the running server, which owns the stage state.
     wake=False repaints without waking a sleeping TV, which is what a preset
@@ -610,22 +654,7 @@ def apply(name: str, chosen: bool = True, room: str | None = None) -> dict:
     from . import wallshow
     if where in wallshow.rooms():
         wallshow.stop(where, leave=[light["name"] for light, _ in plan])
-    woke = (any(light.get("group") and settings.get("on") is not False
-                for light, settings in plan) and lights.power_lamps(where))
-    # Side by side: the living room has nine lights, and one after another
-    # the slowest (a cloud light, a second or more each) sets the pace.
-    results = []
-    if plan:
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=len(plan)) as pool:
-            results = list(pool.map(lambda pair: lights.apply(pair[0], **pair[1]), plan))
-    for light, settings in plan:
-        # apply() is the animation path and does not claim. A scene IS a look
-        # Chris chose, so claim it here: otherwise "make it night" said during
-        # a conversation gets undone when the voice lights hand back.
-        lights.claim([light["name"]], look=settings)
-    if woke:
-        lights.again_soon([pair for pair in plan if pair[0].get("group")])
+    results, woke = _set(where, plan)
     # Read the preset we are leaving before publishing the new one. The TV
     # half is the bedroom's screen and stage, so a living room look never
     # reaches it.

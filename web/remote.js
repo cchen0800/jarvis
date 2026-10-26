@@ -2249,6 +2249,50 @@
     const use = b.querySelector('use');
     setIcon(use, paused ? 'play' : 'pause');
   };
+  // The Movie look (homectl/movielook.py), bedroom only: offered once a film
+  // app, or a video of 20 minutes or more, has played 90 s after dark. An
+  // offer, never by itself (Chris, 2026-10-25). Not now holds for that video.
+  // Function declarations, so their state is there before this line runs.
+  function movieOffer(m) {
+    const MOVIE_LONG_S = 20 * 60, MOVIE_AFTER_S = 90;
+    const FILM_APPS = ['netflix', 'prime', 'hbomax', 'disney', 'hulu', 'appletv', 'peacock', 'paramount'];
+    const x = st.bedroom.status, s = movieOffer;
+    const key = (x?.app || '') + '|' + (m.title || x?.title || '');
+    if (key !== s.key) { s.key = key; s.since = 0; }
+    const film = m.kind !== 'music' && (FILM_APPS.includes(x?.app) || m.length >= MOVIE_LONG_S);
+    const playing = film && !m.paused && !m.ad;
+    if (playing && !s.since) s.since = Date.now();
+    const show = room.key === 'bedroom' && playing && s.since && Date.now() - s.since >= MOVIE_AFTER_S * 1000
+      && s.answered !== key && !x?.movie_look?.on && st.bedroom.scene !== 'movie' && afterDark();
+    appear($('#movie-offer'), show, 'rise');
+  }
+  // Sunrise and sunset in West LA today (the sunrise equation, to a minute
+  // or two), so "after dark" moves with the year.
+  function afterDark(now = Date.now()) {
+    const rad = Math.PI / 180, lat = 34.05, lon = -118.44;
+    // The day whose solar noon is nearest: the day it is here, not in London.
+    const n = Math.floor(now / 864e5 + 2440587.5 - 2451545 + 0.5 + lon / 360);
+    const j = n - lon / 360, M = (357.5291 + 0.98560028 * j) % 360;
+    const C = 1.9148 * Math.sin(M * rad) + 0.02 * Math.sin(2 * M * rad) + 0.0003 * Math.sin(3 * M * rad);
+    const L = (M + C + 282.9372) % 360;
+    const noon = 2451545 + j + 0.0053 * Math.sin(M * rad) - 0.0069 * Math.sin(2 * L * rad);
+    const dec = Math.asin(Math.sin(L * rad) * Math.sin(23.4397 * rad));
+    const w = Math.acos((Math.sin(-0.833 * rad) - Math.sin(lat * rad) * Math.sin(dec)) / (Math.cos(lat * rad) * Math.cos(dec))) / rad;
+    const ms = jd => (jd - 2440587.5) * 864e5;
+    return now >= ms(noon + w / 360) || now < ms(noon - w / 360);
+  }
+  $('#movie-offer').addEventListener('click', async event => {
+    const b = event.target.closest('[data-movie]');
+    if (!b) return;
+    const yes = b.dataset.movie === 'yes';
+    movieOffer.answered = movieOffer.key;
+    appear($('#movie-offer'), false);
+    try {
+      const out = await call(ROOMS.bedroom.api + '/movie-look', {answer: yes ? 'yes' : 'no'}, {timeout: 20000});
+      if (out.ok === false) throw new Error(failed(out, 'The lights did not change.'));
+      if (yes) { say('Movie look'); st.bedroom.scene = 'movie'; }
+    } catch (e) { say(e.message, true); }
+  });
   function paintMedia() {
     const m = here().media;
     if (!m) return;
@@ -2265,6 +2309,7 @@
       appear(shuffle, m.shuffle !== null && m.shuffle !== undefined);
       shuffle.setAttribute('aria-pressed', String(Boolean(m.shuffle)));
     } else {
+      movieOffer(m);
       playIcon($('#np-play'), m.paused);
       const skip = $('#np-skip');
       appear(skip, m.skip, 'rise');

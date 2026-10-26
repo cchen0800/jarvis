@@ -220,6 +220,11 @@
 
       <!-- Video: a time bar, the transport, and the site's own buttons. -->
       <div class="face face-video" data-face="video" hidden>
+        <!-- The Movie look, offered once a film plays after dark (bedroom). -->
+        <div class="chips wrap" id="movie-offer" role="group" aria-label="Movie look" hidden>
+          <button type="button" data-movie="yes"><svg class="ic s18" aria-hidden="true"><use href="#i-bulb"/></svg>Movie look</button>
+          <button type="button" data-movie="no">Not now</button>
+        </div>
         <div class="glass media-card">
           <div class="scrub" id="np-scrub" role="slider" tabindex="0" aria-label="Video position" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
             <span class="fill" id="np-fill"></span>

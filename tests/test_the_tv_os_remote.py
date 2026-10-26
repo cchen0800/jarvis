@@ -314,9 +314,12 @@ class TheRoomsRulesTests(unittest.TestCase):
             server._tvos_show("https://www.hulu.com/")
             self.assertTrue(show.call_args.args[0]["asked"])
             self.assertEqual(hold.call_count, 1)
-        with patch.object(server, "_stage_home", return_value={"kind": "cards", "tv_held": True, "tv": "locked"}) as home:
+        # Home paints "idle" and asks for the TV as a person (since
+        # 2026-10-25 it skips the card deck the launcher never draws).
+        with patch.object(server, "_ensure_stage_soon", return_value={"took_tv": False, "why": "locked"}) as wake:
             self.assertEqual(server._tvos_home(), {"ok": True, "tv_held": True, "tv": "locked"})
-            self.assertEqual(home.call_args.kwargs, {"wake": True, "asked": True})
+            self.assertEqual(wake.call_args.kwargs, {"asked": True})
+        server.stage.show("idle")
 
 
 class ThePointerIsStateTests(unittest.TestCase):

@@ -57,6 +57,7 @@ from homectl import tvos as tvos_mod
 from homectl import activity as activity_mod
 from homectl import strip as strip_mod
 from homectl import feeder
+from homectl import movielook
 from homectl import livingtv
 from homectl import devices
 from homectl import rtc
@@ -3460,10 +3461,18 @@ def _ensure_stage(asked: bool = False) -> dict:
     Burse he did not get the screen. A confirmation that the TV moved, when it
     did not, is the failure this room keeps paying for.
     """
-    try:
-        sw = firetv.switch_input("mini", asked=asked)
-    except Exception:
-        sw = {}
+    # The TV watcher read the panel a moment ago. When that read says it is
+    # lit and on the Mini, there is nothing to move, and the two adb reads
+    # that would say so again cost 0.2 s of every press (audit 2026-10-25).
+    seen = TVWATCH["bedroom"].seen()
+    if (seen.get("reachable") and seen.get("awake") and seen.get("hw") == firetv.MINI_HW
+            and seen.get("age") is not None and seen["age"] < TV_READ_TRUST_S):
+        sw = {"ok": True, "via": "the watcher's read"}
+    else:
+        try:
+            sw = firetv.switch_input("mini", asked=asked)
+        except Exception:
+            sw = {}
     if sw.get("held") is True or sw.get("locked") is True:
         return {"took_tv": False, "why": sw.get("why", "the TV is not free")}
     try:
@@ -3473,6 +3482,39 @@ def _ensure_stage(asked: bool = False) -> dict:
         pass
     _tv_acted()
     return {"took_tv": True, "why": ""}
+
+
+# A read of the panel younger than this stands in for a new one.
+TV_READ_TRUST_S = 2.0
+# How long a press waits for the TV to come to the Mini before it answers.
+# The wake goes on after the answer. On 20 Oct, with the TV off the Wi-Fi,
+# one Home waited 76 s for it.
+WAKE_ANSWER_S = 1.0
+_WAKING = threading.Lock()
+
+
+def _ensure_stage_soon(asked: bool = False, cap: float = WAKE_ANSWER_S) -> dict:
+    """_ensure_stage for a press on the remote: the answer waits `cap`
+    seconds at most, and the wake finishes on its own. One wake at a time:
+    two input-picker walks trade keys and land on the wrong socket, and a
+    press that finds a wake on its way needs nothing more. An answer that
+    came too late says nothing about the TV, so it holds no note."""
+    if not _WAKING.acquire(blocking=False):
+        return {"took_tv": True, "why": "", "later": True}
+    box: dict = {}
+
+    def run() -> None:
+        try:
+            box["got"] = _ensure_stage(asked=asked)
+        except Exception as e:
+            print(f"tv wake: {e}", file=sys.stderr)
+        finally:
+            _WAKING.release()
+
+    t = threading.Thread(target=run, daemon=True, name="tv-wake")
+    t.start()
+    t.join(cap)
+    return box.get("got") or {"took_tv": True, "why": "", "later": True}
 
 
 # --- the active screen ---
@@ -5755,6 +5797,9 @@ def _before_close() -> None:
     # A press saved its own close a moment ago; then there is nothing to say.
     if _tvos()._leaving(why) and why.startswith("other: "):
         print(f"tvos: the app closed with no reason given ({why})", file=sys.stderr)
+    # The film is over: the lights from before the Movie look come back.
+    if _MOVIE.on:
+        threading.Thread(target=_MOVIE.end, args=("the app closed",), daemon=True).start()
 
 
 def _video_is_playing() -> bool:
@@ -6249,7 +6294,9 @@ def _stage_paint(body: dict, held: dict) -> dict:
     def settle() -> None:
         if not wake:
             return
-        got = _ensure_stage(asked=asked)
+        # A press on the remote answers within a second, and the TV wake
+        # finishes after it (_ensure_stage_soon).
+        got = _ensure_stage_soon(asked=asked) if body.get("press") else _ensure_stage(asked=asked)
         if not got["took_tv"]:
             held.update(tv_held=True, tv=got["why"], say=TV_HELD_SAY)
 
@@ -6567,7 +6614,7 @@ def _tvos_fill_body() -> dict:
 
 
 def _tvos_show(url: str) -> dict:
-    out = _stage_show(dict(_tvos_fill_body(), kind="panel", src=url, asked=True))
+    out = _stage_show(dict(_tvos_fill_body(), kind="panel", src=url, asked=True, press=True))
     # A film runs longer than the panel's one-minute idle clock.
     stage.hold()
     return dict(out, ok=True)
@@ -6867,8 +6914,10 @@ def _lightsync_show(body: dict) -> dict:
 
 def _tvos_home() -> dict:
     """Close any app. The launcher is the stage page itself, so home is
-    simply no panel, and a person asked, so the TV may turn to the Mini."""
-    out = _stage_home(wake=True, asked=True)
+    simply no panel, and a person asked, so the TV may turn to the Mini.
+    It paints "idle", not _stage_home's card deck: the launcher never draws
+    the deck, and building it cost 0.8 s of every Home (audit 2026-10-25)."""
+    out = _held_note(stage.show("idle"), _ensure_stage_soon(asked=True))
     held = {k: out[k] for k in ("tv_held", "tv") if k in out}
     return dict(held, ok=True)
 
@@ -7288,6 +7337,27 @@ def _tvos_shot() -> tuple[bytes | None, str]:
 # through this machine on their way to the P3, and _living_watch reads them
 # there.
 _ACTIVITY = activity_mod.Recorder()
+
+
+def _bedroom_tv_awake() -> bool | None:
+    seen = TVWATCH["bedroom"].seen()
+    return seen.get("awake") if seen.get("reachable") else None
+
+
+# The Movie look the phone offers when a film plays (homectl/movielook.py).
+_MOVIE = movielook.MovieLook(
+    presets, lights, read_media=_tvos_place_now, tv_awake=_bedroom_tv_awake,
+    app_open=lambda: (stage.state() or {}).get("kind") == "panel",
+    note=lambda kind, **more: _ACTIVITY.note(kind, room="bedroom", **more),
+    showing=lambda: wallshow.showing(config.DEFAULT_ROOM))
+
+
+def _movie_look(b: dict) -> dict:
+    """POST /tvos/api/movie-look {answer: "yes" | "no"}: the phone's answer
+    to "Movie look?". {action: "off"} puts the room back now."""
+    if (b or {}).get("action") == "off":
+        return _MOVIE.end("he asked")
+    return _MOVIE.answer((b or {}).get("answer") == "yes")
 
 
 def _living_watch(tail: str, body: bytes | None, via: str = "web"):
@@ -7935,7 +8005,7 @@ ROUTES = {
         "/stage/where": lambda q, b: _panel_where(),
         "/tvos/api/catalog": lambda q, b: tvos_mod.catalog(),
         "/remote/scenes": lambda q, b: {"ok": True, "scenes": remote_scenes.load()},
-        "/tvos/api/status": lambda q, b: dict(_tvos().status(), **_tj_missed()),
+        "/tvos/api/status": lambda q, b: dict(_tvos().status(), movie_look=_MOVIE.status(), **_tj_missed()),
         "/tvos/api/volume": lambda q, b: _tvos_volume_read(),
         "/tvos/api/weather": lambda q, b: _tvos_weather(),
         "/tvos/api/standby": lambda q, b: _tvos_standby(),
@@ -8129,6 +8199,7 @@ ROUTES = {
         "/stage/peek": lambda q, b: _panel_peek(b),
         "/stage/click-at": lambda q, b: _panel_click_at(b),
         "/tvos/api/actions": lambda q, b: _tvos().run_all(b.get("actions"), via="web"),
+        "/tvos/api/movie-look": lambda q, b: _movie_look(b),
         "/tvos/api/command": lambda q, b: _tvos_command(b.get("text")),
         "/tvos/api/standby/state": lambda q, b: _tvos_standby_state(b),
         "/tvos/api/standby/strip": lambda q, b: _tvos_standby_strip(b),

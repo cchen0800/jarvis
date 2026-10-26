@@ -1071,6 +1071,8 @@ class Hands:
 
 # Presses that put a screen of their own up, so they never bring back the
 # app Night closed (Remote.run_all).
+# How long a press waits behind another press before it answers "Busy".
+BUSY_S = 5.0
 OPENS_A_SCREEN = ("launch", "open", "home", "game", "ultra", "ambient", "theme",
                   "tv", "lightsync", "sleep")
 
@@ -1184,12 +1186,19 @@ class Remote:
                 reopened = self.hands.reopen_after_black()
             if reopened is None and self.hands.lift_black:
                 self.hands.lift_black()
-            with self.lock:
-                if reopened is not None:
-                    last = self._said(reopened, reopened.get("say") or "Back where you were")
-                else:
-                    for action in checked:
-                        last = self.run(action)
+            # A press that waits behind another one answers after BUSY_S
+            # instead. On 20 Oct a Home waited 31 s behind a stuck press.
+            if not self.lock.acquire(timeout=BUSY_S):
+                last = {"ok": False, "error": "Busy, try again", "busy": True}
+            else:
+                try:
+                    if reopened is not None:
+                        last = self._said(reopened, reopened.get("say") or "Back where you were")
+                    else:
+                        for action in checked:
+                            last = self.run(action)
+                finally:
+                    self.lock.release()
         except Exception as e:
             if press:
                 press.done({"ok": False, "error": str(e)})
