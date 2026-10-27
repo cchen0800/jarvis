@@ -121,6 +121,20 @@ final class BrowserPanel: NSView {
     private var parkedAt: Date?
     /// How long a closed app's page is kept before it is blanked.
     private static let parkFor: TimeInterval = 15 * 60
+    /// An app that is opening, held out of sight until its own page has
+    /// drawn. Before (to 2026-10-27), the panel came up at once and showed
+    /// the page it still held, the app parked behind Home, for a second
+    /// until the new site arrived. Chris: "it'll load the previous app for a
+    /// second and switch to a new one". Home stays on screen instead, and
+    /// the new app fades in over it.
+    private var reveal: (target: NSRect, id: Int)?
+    private var reveals = 0
+    /// The longest an opening app is held back: a site that is slow to
+    /// start still arrives, over its own black page.
+    private static let revealAtMost: TimeInterval = 1.8
+    /// A page has started to arrive (didCommit) a moment before it has
+    /// drawn anything. This is that moment.
+    private static let revealAfterStart: TimeInterval = 0.25
     /// Blanks a parked page when the Mac runs short of memory: the TV page
     /// already uses about a gigabyte.
     private var memoryWatch: DispatchSourceMemoryPressure?
@@ -432,13 +446,21 @@ final class BrowserPanel: NSView {
                 MainActor.assumeIsolated { self?.web.setAllMediaPlaybackSuspended(false) {} }
             }
         }
+        var loading = false
         if let url, Self.differs(web.url, url) {
             wheelStop(read: false)
             web.load(URLRequest(url: url))
             watch(url)
+            loading = true
         }
         let target = want.rect(in: container)
 
+        if firstTime && loading || reveal != nil {
+            // A new page: it loads at its full size out of sight, and comes
+            // in once it has drawn (didCommit, didFinish, or revealAtMost).
+            hold(target)
+            return
+        }
         if firstTime {
             // Arrive from slightly small, never from scale zero: something
             // that grows out of nothing reads as a glitch rather than an
@@ -451,11 +473,55 @@ final class BrowserPanel: NSView {
         animate(to: target, alpha: 1)
     }
 
+    /// Keep an opening app out of sight, at its full size so the page lays
+    /// itself out once, until its page has drawn.
+    private func hold(_ target: NSRect) {
+        isShowing = true
+        if var r = reveal {
+            r.target = target
+            reveal = r
+        } else {
+            reveals += 1
+            let id = reveals
+            reveal = (target, id)
+            alphaValue = 0
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.revealAtMost) { [weak self] in
+                MainActor.assumeIsolated { self?.revealNow(id) }
+            }
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        frame = target
+        isHidden = false
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        CATransaction.commit()
+    }
+
+    /// Bring the held app in. `id` names the hold a timer was set for, so a
+    /// timer from an earlier opening does nothing.
+    func revealNow(_ id: Int? = nil) {
+        guard let r = reveal, id == nil || r.id == id else { return }
+        reveal = nil
+        guard isShowing else { return }
+        animate(to: r.target, alpha: 1)
+    }
+
+    /// The page has started to arrive: it comes in once it has had a moment
+    /// to draw.
+    private func revealSoon() {
+        guard let r = reveal else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.revealAfterStart) { [weak self] in
+            MainActor.assumeIsolated { self?.revealNow(r.id) }
+        }
+    }
+
     /// Move or resize an open panel. Repeated calls make it drift around the
     /// screen, because each one animates from wherever it currently is.
     func move(to want: PanelPlace, in container: NSRect) {
         guard isShowing else { return }
         place = want
+        if reveal != nil { return hold(want.rect(in: container)) }
         animate(to: want.rect(in: container), alpha: 1)
     }
 
@@ -486,6 +552,7 @@ final class BrowserPanel: NSView {
     func hide() {
         guard isShowing else { return }
         isShowing = false
+        reveal = nil
         wanted = nil
         wheelStop(read: false)
         NSAnimationContext.runAnimationGroup { ctx in
@@ -1299,6 +1366,7 @@ extension BrowserPanel: WKNavigationDelegate {
     /// reaches minutes later or never.
     func webView(_ view: WKWebView, didCommit nav: WKNavigation!) {
         guard let host = view.url?.host else { return }   // the empty page on hide
+        revealSoon()
         if let w = wanted {
             Log.say("panel started \(host) in \(Int(Date().timeIntervalSince(w.at) * 1000)) ms"
                     + (w.again ? " (second try)" : ""))
@@ -1308,6 +1376,7 @@ extension BrowserPanel: WKNavigationDelegate {
 
     func webView(_ view: WKWebView, didFinish nav: WKNavigation!) {
         guard let host = view.url?.host else { return }   // the empty page on hide
+        revealNow()
         Log.say("panel loaded \(host)")
         publish(load: "ok")
         // The bar says where he is. Written from the page's own title, which
