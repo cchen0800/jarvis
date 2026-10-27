@@ -10,8 +10,9 @@ lets you select the mode", and of the Now card "a waste of space".
 Then, on three more drawings (https://claude.ai/artifact/523P5AiK4KX5z8aXGu6g9Y):
 "hub but make the home button part of it". One strip of glass, Home in the
 middle of it, and the screens rising out of their key. Then, 2026-10-27:
-"more slim option", icons only: the strip is slim, the keys have no names,
-and a small tag over Back names the place it goes.
+"more slim option", icons only: the keys have no names, and a small tag
+over Back names the place it goes. Then "a little too slim make it normal
+menu bar size": the strip is 56 px.
 
 What these hold:
 - One bar: the screen key opens the screens, a pick closes them.
@@ -110,20 +111,21 @@ class BackSaysWhereItGoes(unittest.TestCase):
 
 class TheStrip(unittest.TestCase):
     """Chris, 2026-10-26: "hub but make the home button part of it". Then,
-    2026-10-27: "more slim option", icons only."""
+    2026-10-27: "more slim option", icons only, then "normal menu bar
+    size"."""
 
     def foot(self) -> str:
         return HTML[HTML.index('<div class="foot" id="foot">'):HTML.index('<nav id="bar"')]
 
-    def test_the_strip_is_slim_with_icons_only_and_home_in_the_middle(self) -> None:
+    def test_the_strip_is_menu_bar_size_with_icons_only_and_home_in_the_middle(self) -> None:
         strip = self.foot()
         strip = strip[strip.index('id="key-strip"'):]
         self.assertNotIn("dk-name", strip)
         self.assertNotIn("dk-name", CSS)
-        self.assertIn(".strip { flex: 1 1 auto; min-width: 0; height: 44px;", CSS)
-        self.assertIn(".dk { flex: 1 1 0; min-width: 0; height: 40px;", CSS)
-        # The page above the strip keeps the same air over a slimmer bar.
-        self.assertIn("bottom: calc(var(--bottom) + 54px); }", CSS)
+        self.assertIn(".strip { flex: 1 1 auto; min-width: 0; height: 56px;", CSS)
+        self.assertIn(".dk { flex: 1 1 0; min-width: 0; height: 48px;", CSS)
+        # The page above the strip keeps the same air over the bar.
+        self.assertIn("bottom: calc(var(--bottom) + 66px); }", CSS)
         order = [strip.index(k) for k in ('class="keys keys-left"', 'id="home-key"', 'id="keys-right"')]
         self.assertEqual(order, sorted(order))
         # Home is part of the strip: no glass of its own, a ring in the room's colour.
@@ -146,7 +148,7 @@ class TheStrip(unittest.TestCase):
         phone = CSS[CSS.index("@media (max-width: 959px) {\n  .bar {"):]
         phone = phone[:phone.index("\n}\n")]
         self.assertIn("flex-direction: column-reverse;", phone)
-        self.assertIn("transform: translate(calc(0px - var(--lean)), calc(61px + var(--i) * 62px)) scale(.4);", phone)
+        self.assertIn("transform: translate(calc(0px - var(--lean)), calc(67px + var(--i) * 62px)) scale(.4);", phone)
         # Each glass disc fades on its own: a fade on a box that holds
         # glass turns the glass clear.
         self.assertIn(".foot:not(.menu-open) .bar :is(.tab-disc, .tab-name) { opacity: 0;", phone)

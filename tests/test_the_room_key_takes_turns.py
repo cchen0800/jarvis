@@ -13,7 +13,8 @@ the link to the old app is a row in Settings.
 Since 2026-10-26 the bar is one strip of glass ("it's clunky with two at
 the bottom", then "hub but make the home button part of it"): the screen
 key and Back, Home in the middle, then the volume and the room key. Since
-2026-10-27 it is slim and icons only ("more slim option"). The only menu
+2026-10-27 it is icons only, at a normal menu bar's height ("more slim
+option", then "a little too slim make it normal menu bar size"). The only menu
 on the page is the screens, from the screen key; the room key still opens
 nothing.
 """
@@ -64,8 +65,8 @@ class TheRoomKey(unittest.TestCase):
         # (Chris, 2026-10-26: "prominent like separated out", then "make the
         # home button part of it"), and is no bigger than the strip.
         self.assertIn('<button type="button" class="home-key" id="home-key" data-home data-press aria-label="Home">', self.page)
-        self.assertIn(".home-key { flex: none; width: 40px; height: 40px;", self.css)
-        self.assertIn(".strip { flex: 1 1 auto; min-width: 0; height: 44px;", self.css)
+        self.assertIn(".home-key { flex: none; width: 46px; height: 46px;", self.css)
+        self.assertIn(".strip { flex: 1 1 auto; min-width: 0; height: 56px;", self.css)
 
     def test_the_bar_fits_a_small_phone(self) -> None:
         """320 wide (an SE): Home sits closer, the screens still rise out of
@@ -73,7 +74,7 @@ class TheRoomKey(unittest.TestCase):
         narrow = self.css[self.css.index("@media (max-width: 359px) {"):]
         narrow = narrow[:narrow.index("\n}\n")]
         self.assertIn(".home-key { margin: 0 4px; }", narrow)
-        self.assertIn(".bar { left: calc((100% - 52px) / 8 - 25px); }", narrow)
+        self.assertIn(".bar { left: calc((100% - 62px) / 8 - 23px); }", narrow)
         self.assertIn(".back-tag { max-width: 130px; }", narrow)
 
     def test_back_is_no_bigger_than_any_key(self) -> None:
