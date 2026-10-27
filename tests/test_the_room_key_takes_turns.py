@@ -10,10 +10,11 @@ Jarvis app. Now the key sits at the right end of the bar and takes turns
 through the rooms. The room's name stays at the top as plain words, and
 the link to the old app is a row in Settings.
 
-Since 2026-10-26 the bar is one bar ("it's clunky with two at the
-bottom"): the screen key and Back, Home on its own, then the volume and
-the room key. The only menu on the page is the screens, from the screen
-key; the room key still opens nothing.
+Since 2026-10-26 the bar is one strip of glass ("it's clunky with two at
+the bottom", then "hub but make the home button part of it"): the screen
+key and Back, Home in the middle, then the volume and the room key, each
+with its name under it. The only menu on the page is the screens, from
+the screen key; the room key still opens nothing.
 """
 from __future__ import annotations
 
@@ -58,27 +59,25 @@ class TheRoomKey(unittest.TestCase):
         self.assertLess(foot.index('id="room-button"'), foot.index('<nav id="bar"'))
         line = next(l for l in self.css.splitlines() if l.startswith(".foot {"))
         self.assertIn("position: fixed; left: 16px; right: 16px; bottom: var(--bottom); display: flex", line)
-        # Home stands on its own between the two groups (Chris, 2026-10-26:
-        # "prominent like separated out"), and is no bigger than the bar.
-        self.assertIn('<button type="button" class="glass home-key" id="home-key" data-home data-press aria-label="Home">', self.page)
-        self.assertIn(".home-key { flex: none; width: 56px; height: 56px;", self.css)
-        self.assertIn(".keys { height: 56px;", self.css)
+        # Home sits in the middle of the strip, between the two groups
+        # (Chris, 2026-10-26: "prominent like separated out", then "make the
+        # home button part of it"), and is no bigger than the strip.
+        self.assertIn('<button type="button" class="home-key" id="home-key" data-home data-press aria-label="Home">', self.page)
+        self.assertIn(".home-key { flex: none; width: 50px; height: 50px;", self.css)
+        self.assertIn(".strip { flex: 1 1 auto; min-width: 0; height: 60px;", self.css)
 
     def test_the_bar_fits_a_small_phone(self) -> None:
-        """320 wide (an SE): Back keeps its arrow, and its words step out
-        ("B.." was all that fitted). From 375 wide the place shows, cut
-        short when long. Back is the one key that gives up room."""
+        """320 wide (an SE): every name shows, a little smaller, and a long
+        place is cut short with an ellipsis."""
         narrow = self.css[self.css.index("@media (max-width: 359px) {"):]
-        self.assertIn(".back-lines { display: none; }", narrow[:300])
-        self.assertIn(".back-key { flex: none; width: 48px;", narrow[:300])
-        self.assertIn(".back-key { flex: 0 1 auto; min-width: 0;", self.css)
-        self.assertIn(".back-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }", self.css)
+        self.assertIn(".dk-name { font-size: 10px;", narrow[:300])
+        self.assertIn("white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", self.css[self.css.index(".dk-name {"):][:300])
 
-    def test_back_is_as_wide_as_its_words(self) -> None:
-        # Chris, 2026-10-26: "the back button is too big". The left group
-        # fits its words; its auto margin keeps Home and the right group
-        # where they were, so nothing moves when the words change.
-        self.assertIn(".keys-left { flex: 0 1 auto; min-width: 0; margin-right: auto; }", self.css)
+    def test_back_is_no_bigger_than_any_key(self) -> None:
+        # Chris, 2026-10-26: "the back button is too big". Every key in a
+        # group takes the same share, so nothing moves when Back's name
+        # changes.
+        self.assertIn(".dk { flex: 1 1 0; min-width: 0;", self.css)
 
     def test_the_key_says_where_it_is_and_where_a_tap_goes(self) -> None:
         self.assertIn("setAttribute('aria-label', room.name + '. Change to ' + nextRoom().name + '. Hold for night');", self.js)

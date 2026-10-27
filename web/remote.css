@@ -142,7 +142,7 @@ body[data-open="none"] .scrim { opacity: 0; }
 #power.on { color: var(--accent); }
 
 /* ------------------------------------------------------------- the panels */
-.stage { position: fixed; top: calc(var(--top) + 58px); left: 16px; right: 16px; bottom: calc(var(--bottom) + 66px); }
+.stage { position: fixed; top: calc(var(--top) + 58px); left: 16px; right: 16px; bottom: calc(var(--bottom) + 70px); }
 .panel { max-height: 100%; }
 /* A card's whole length scrolls inside it, so its first line is never cut
    in half under the header. */
@@ -543,45 +543,31 @@ body[data-rest="off"] .rest-shade { opacity: .56; }
 .rest-note .word { white-space: nowrap; }
 .resting .wall { transform: scale(1.04); }
 
-/* The keys in the bar: round, in two glass groups, with a thin line
-   between the two keys of a group. */
-.keys { height: 56px; display: flex; align-items: center; padding: 4px; border-radius: 28px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 10px 30px rgba(0, 0, 0, .25); }
-/* The left group is as wide as its words (Chris, 2026-10-26: "the back
-   button is too big"), up to the room there is. Home and the right group
-   keep their place, so nothing moves when Back's words change. */
-.keys-left { flex: 0 1 auto; min-width: 0; margin-right: auto; }
-.keys-right { flex: none; }
-/* The volume and the room key give Back's words a little more room. */
-.keys-right .dk { width: 44px; }
-.split { flex: none; width: 1px; height: 26px; margin: 0 2px; background: var(--line); }
-/* No line beside a key that is away: no volume on this TV, or a page fixed
-   to one room, which has no room key. */
-.keys > [hidden] + .split, .keys > .split:has(+ [hidden]), .one-room .keys-right .split { display: none; }
-.dk { flex: none; width: 48px; height: 48px; border-radius: 24px; display: flex; align-items: center; justify-content: center; color: var(--ink); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .16s ease, color .2s ease; }
+/* The bar: one strip of glass, squarer than a pill, with a name under
+   every key (Chris, 2026-10-26: "hub but make the home button part of
+   it"). The two groups take half the strip each, so Home stays in the
+   middle whatever Back's name is. */
+.strip { flex: 1 1 auto; min-width: 0; height: 60px; padding: 4px; border-radius: 22px; display: flex; align-items: center; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 10px 30px rgba(0, 0, 0, .25); }
+.keys { flex: 1 1 0; min-width: 0; height: 52px; display: flex; }
+.dk { flex: 1 1 0; min-width: 0; height: 52px; border-radius: 17px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--ink); --press: .92; transition: transform var(--t-press) var(--ease-out), background-color .16s ease, color .2s ease; }
 .dk:active, .dk.is-pressed { background: var(--fill-2); }
-/* The screen key wears the screen it is on, and a small caret: it opens. */
-.mode-key { position: relative; background: var(--fill); }
-.mode-caret { position: absolute; top: 7px; right: 7px; color: var(--ink-3); transition: transform .26s var(--ease-out), color .2s ease; }
+.dk-name { max-width: 100%; padding: 0 4px; box-sizing: border-box; font-size: 11px; font-weight: 650; line-height: 13px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .2s ease; }
+/* The screen key wears the screen it is on. Open, it turns white. */
+.mode-key { position: relative; }
 .mode-key[aria-expanded="true"] { background: var(--white); color: var(--dark); }
-.mode-key[aria-expanded="true"] .mode-caret { transform: rotate(180deg); color: rgba(11, 13, 18, .5); }
-/* Back says where it goes: a small "Back to" over the place. With nothing
-   to name it says only "Back". */
-.back-key { flex: 0 1 auto; min-width: 0; width: auto; justify-content: flex-start; gap: 4px; padding: 0 10px 0 6px; text-align: left; }
-.back-key .ic { flex: none; }
-.back-lines { min-width: 0; display: flex; flex-direction: column; gap: 0; line-height: 1.15; }
-.back-to { font-size: 10px; font-weight: 600; color: var(--ink-3); white-space: nowrap; }
-.back-to:empty { display: none; }
-.back-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.back-to:empty + .back-name { font-size: 15px; font-weight: 600; }
-/* Home on its own between the two groups: the same size as every key, set
-   apart, with a brighter rim. */
-.home-key { flex: none; width: 56px; height: 56px; border-radius: 28px; display: flex; align-items: center; justify-content: center; color: var(--ink); border-color: rgba(255, 255, 255, .42); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .16s ease; }
+.mode-key[aria-expanded="true"] .dk-name { color: rgba(11, 13, 18, .6); }
+/* Back's name is the place it goes, so it reads brighter than the rest. */
+.back-key .dk-name { color: var(--ink); }
+/* Home in the middle of the strip, ringed in the room's colour: set apart,
+   not bigger. */
+.home-key { flex: none; width: 50px; height: 50px; margin: 0 6px; border-radius: 25px; display: flex; align-items: center; justify-content: center; color: var(--accent); border: 1.5px solid color-mix(in srgb, var(--accent) 75%, transparent); box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 24%, transparent); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .16s ease; }
 .home-key:active, .home-key.is-pressed { background: var(--fill-2); }
 /* The volume key. Touching it opens the slider; the same touch slides it,
    so the key takes no scroll or zoom from the browser. */
 .vol-key { touch-action: none; }
 .vol-key > .buzz { touch-action: none; }
 .vol-key[aria-expanded="true"] { background: var(--white); color: var(--dark); }
+.vol-key[aria-expanded="true"] .dk-name { color: rgba(11, 13, 18, .6); }
 /* The slider: liquid glass over the key, and a veil that blurs the rest of
    the page while it is up, so the slider is the one thing in focus (Chris,
    2026-10-12). The veil takes no touches: a tap on a key under it puts the
@@ -897,7 +883,7 @@ textarea::placeholder, .sheet input::placeholder, .look-dialog input::placeholde
 body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; visibility: hidden; transition: opacity .16s ease, visibility 0s .16s; }
 
 /* ------------------------------------------------------- picture, toast, bar */
-.credit { position: fixed; left: 24px; right: 24px; bottom: calc(var(--bottom) + 74px); display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; text-shadow: 0 1px 12px rgba(0, 0, 0, .55); pointer-events: none; }
+.credit { position: fixed; left: 24px; right: 24px; bottom: calc(var(--bottom) + 78px); display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; text-shadow: 0 1px 12px rgba(0, 0, 0, .55); pointer-events: none; }
 .credit strong { font-size: 17px; font-weight: 700; }
 .credit span { font-size: 13px; color: rgba(255, 255, 255, .85); }
 .credit .tv-line { font-size: 12px; color: var(--accent); font-weight: 600; }
@@ -910,25 +896,42 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
 .toast > span > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast.bad .ic { color: var(--bad); }
 
-/* The foot of the screen: one bar. The screen key and Back, Home on its
-   own, then the volume and the room key at the bottom right (Chris,
+/* The foot of the screen: one strip. The screen key and Back, Home in the
+   middle, then the volume and the room key at the bottom right (Chris,
    2026-10-12: "put it on the right side not left"). One tap on the room
    key goes to the next room; it opens nothing. */
 .foot { position: fixed; left: 16px; right: 16px; bottom: var(--bottom); display: flex; align-items: center; gap: 8px; pointer-events: none; }
 .foot > * { pointer-events: auto; }
-.room-key { position: relative; gap: 8px; font-size: 16px; font-weight: 700; }
+.room-key { position: relative; }
 /* On a phone the name is at the top of the page, and so is its dot. */
 .room-key .name, .room-key .alive { display: none; }
 /* A page fixed to one room has no other room to go to. */
 .one-room .room-key { display: none; }
-/* The screens: a menu that rises out of the screen key. Picking one opens
-   it and puts the menu away. The open screen wears the white pill, one
-   thumb that slides to the next pick (remote.js). */
-.bar { position: absolute; left: 0; bottom: calc(100% + 10px); width: 208px; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 26px; transform-origin: 24px 100%; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 18px 44px rgba(0, 0, 0, .45);
-  transition: opacity .2s ease, transform .3s var(--ease-out), visibility 0s; }
-.foot:not(.menu-open) .bar { opacity: 0; transform: translateY(10px) scale(.94); visibility: hidden; pointer-events: none; transition: opacity .14s ease, transform .2s var(--ease-out), visibility 0s .2s; }
-.bar button { position: relative; height: 50px; padding: 0 16px; border-radius: 20px; display: flex; align-items: center; justify-content: flex-start; gap: 14px; font-size: 16px; font-weight: 600; color: rgba(255, 255, 255, .9); --press: .97; transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .26s ease; }
-.bar button[aria-expanded="true"] { background: var(--white); color: var(--dark); }
+/* The screens. On a phone they rise out of the screen key as a column of
+   round keys, nearest first, the column leaning a little as it climbs.
+   Picking one opens it and puts them away. Shut, each key sits folded
+   into the screen key. Each glass disc fades on its own: a fade on a box
+   that holds glass turns the glass clear. */
+.bar { display: flex; gap: 2px; }
+.bar button { position: relative; display: flex; align-items: center; justify-content: flex-start; color: var(--ink); }
+@media (max-width: 959px) {
+  .bar { position: absolute; left: calc((100% - 70px) / 8 - 23px); bottom: calc(100% + 12px); flex-direction: column-reverse; align-items: flex-start; gap: 8px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
+  .bar .thumb { display: none; }
+  .bar [data-tab="tv"] { --i: 0; --lean: 0px; }
+  .bar [data-tab="lights"] { --i: 1; --lean: 6px; }
+  .bar [data-tab="tj"] { --i: 2; --lean: 16px; }
+  .bar [data-tab="settings"] { --i: 3; --lean: 30px; }
+  .bar button { height: 54px; margin-left: var(--lean); padding: 0 14px 0 0; gap: 12px; border-radius: 27px; font-size: 16px; font-weight: 650; text-shadow: 0 1px 8px rgba(0, 0, 0, .6); pointer-events: auto; transform-origin: 27px 50%; --press: .94;
+    transition: transform .36s var(--ease-out) calc(var(--i) * 30ms); }
+  .tab-disc { position: relative; flex: none; width: 54px; height: 54px; border-radius: 27px; display: flex; align-items: center; justify-content: center;
+    background: rgba(16, 18, 26, calc(var(--glass) + .1)); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%); border: .5px solid rgba(255, 255, 255, .24); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 10px 26px rgba(0, 0, 0, .3);
+    transition: opacity .2s ease calc(var(--i) * 30ms), background-color .2s ease, color .2s ease; }
+  .tab-name { transition: opacity .2s ease calc(var(--i) * 30ms); }
+  .bar button[aria-expanded="true"] .tab-disc { background: var(--white); color: var(--dark); }
+  .foot:not(.menu-open) .bar { visibility: hidden; transition: visibility 0s .22s; }
+  .foot:not(.menu-open) .bar button { pointer-events: none; transform: translate(calc(0px - var(--lean)), calc(69px + var(--i) * 62px)) scale(.4); transition-duration: .22s; transition-delay: 0s; }
+  .foot:not(.menu-open) .bar :is(.tab-disc, .tab-name) { opacity: 0; transition-duration: .14s; transition-delay: 0s; }
+}
 /* Under the menu the rest of the page goes quiet, and a tap there puts the
    menu away. */
 .menu-veil { position: fixed; inset: 0; z-index: 19; background: rgba(4, 6, 10, .35); animation: fade .2s ease; }
@@ -978,8 +981,8 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
 /* Less motion: things still fade, quickly, and nothing slides or grows. */
 @media (prefers-reduced-motion: reduce) {
   .look-dialog[open], .sheet[open] { animation: fade .15s ease; }
-  .thumb, .swatch::after, .wall-pick::before, .bar-light .fill, .bar { transition-property: opacity; transition-duration: .15s; }
-  .foot:not(.menu-open) .bar { transform: none; }
+  .thumb, .swatch::after, .wall-pick::before, .bar-light .fill, .bar button { transition-property: opacity; transition-duration: .15s; }
+  .foot:not(.menu-open) .bar button { transform: none; }
   .swatch::after, .wall-pick::before { transform: none; }
   .touch-mark { scale: 1; }
   .drawn-switches .switch::after { transition: none; }
@@ -987,13 +990,12 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
   .seg button.busy { opacity: .55; }
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .15s; }
 }
-/* A narrow phone (an SE, 320 wide) has room for Back's arrow and no word:
-   the arrow alone, in the middle of its key. A phone 375 wide keeps the
-   place, cut short when it is long. */
+/* A narrow phone (an SE, 320 wide): the names get smaller, and a long
+   place is cut short. */
 @media (max-width: 359px) {
   .foot { gap: 6px; }
-  .back-lines { display: none; }
-  .back-key { flex: none; width: 48px; justify-content: center; padding: 0; }
+  .dk-name { font-size: 10px; padding: 0 2px; }
+  .home-key { margin: 0 4px; }
 }
 @media (min-width: 560px) {
   .stage, .top, .foot { max-width: 440px; margin: 0 auto; }
@@ -1026,10 +1028,12 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
      right column, every name shown, and no TV: it never leaves. So the
      screen key steps out. */
   .panel:not(.tv) { max-height: calc(100% + 66px); }
-  .mode-key, .mode-key + .split, .menu-veil { display: none; }
+  .mode-key, .menu-veil { display: none; }
   .bar, .foot:not(.menu-open) .bar { position: fixed; top: calc(var(--top) - 2px); bottom: auto; left: calc(50% + (var(--col) + var(--gap)) / 2); width: auto; flex-direction: row; padding: 4px; border-radius: 28px; opacity: 1; visibility: visible; pointer-events: auto; transform: translateX(-50%); transition: none; }
   .bar [data-tab="tv"] { display: none; }
-  .bar button { height: 44px; border-radius: 22px; gap: 6px; font-size: 14px; font-weight: 700; --press: .9; }
+  .bar button { height: 44px; padding: 0 16px; border-radius: 22px; gap: 6px; font-size: 14px; font-weight: 700; --press: .9; transition: transform var(--t-press) var(--ease-out), color .26s ease; }
+  .bar button[aria-expanded="true"] { color: var(--dark); }
+  .tab-disc { display: contents; }
   body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 1; visibility: visible; }
   .sheet { margin: auto; }
 }
@@ -1148,4 +1152,4 @@ button:disabled > .buzz { display: none; }
 /* The dot sits on TJ's icon in the screens, and on the screen key while
    they are shut. */
 [data-tab="tj"].alert::after, .mode-key.alert::after { content: ""; position: absolute; top: 9px; left: 30px; width: 8px; height: 8px; border-radius: 50%; background: #ff5a4a; box-shadow: 0 0 0 2px rgba(0, 0, 0, .5); }
-.mode-key.alert::after { top: 7px; left: 9px; }
+.mode-key.alert::after { top: 6px; left: calc(50% + 8px); }

@@ -1419,9 +1419,10 @@
     } else if (bar.contains(document.activeElement)) modeKey.focus({preventScroll: true});
   }
   function paintModeKey() {
-    const on = TABS.includes(panel) ? panel : 'tv';
+    const on = TABS.includes(panel) ? panel : 'tv', name = tabs.find(b => b.dataset.tab === on).getAttribute('aria-label');
     setIcon($('#mode-icon'), TAB_ICONS[on]);
-    modeKey.setAttribute('aria-label', 'Screens. On ' + tabs.find(b => b.dataset.tab === on).getAttribute('aria-label'));
+    $('#mode-name').textContent = name;
+    modeKey.setAttribute('aria-label', 'Screens. On ' + name);
   }
   modeKey.addEventListener('click', e => { haptic(); setMenu(!screensOpen(), e.detail === 0); });
   // A finger down anywhere but the menu and its key puts the menu away.
@@ -1616,18 +1617,19 @@
   }
   for (const b of $$('[data-home]')) onPress(b, goHome);
   // Back says where it goes (Chris, 2026-10-26: "back button is confusing
-  // and is hard to expect what it will go back to"): "Back to Recommended",
-  // "Back to TV home", "Close comments". The page behind comes from the TV
+  // and is hard to expect what it will go back to"). The name under its
+  // arrow is the place: "Recommended", "TV home". With the comments open
+  // the arrow is a cross over "Close". The page behind comes from the TV
   // (`back` in its status, homectl/tvos.py). A TV that does not say gets
   // a plain "Back": the key never names a place it cannot be sure of.
   function paintBack() {
     const x = here().status, b = x && x.back;
     let to = '', name = 'Back';
-    if (commentsOn()) { to = 'Close'; name = 'Comments'; }
+    if (commentsOn()) { to = 'Close'; name = 'Close'; }
     else if (b && b.to && appOpen() && ['browse', 'tube', 'feed', 'music'].includes(face)) { to = 'Back to'; name = String(b.to); }
-    const t = $('#back-to'), n = $('#back-name'), k = $('#back-key');
-    if (t.textContent !== to) t.textContent = to;
+    const n = $('#back-name'), k = $('#back-key');
     if (n.textContent !== name) n.textContent = name;
+    setIcon($('#back-icon'), to === 'Close' ? 'x' : 'back');
     k.setAttribute('aria-label', to === 'Close' ? 'Close the comments' : to ? to + ' ' + name : name);
   }
   // The pad over another face (YouTube, a feed, the music): its Pointer key
@@ -3895,6 +3897,8 @@
   // and the volume hide.
   const toHome = n => { const h = middle($('#home-key')), m = middle(n); return {x: h.x - m.x, y: h.y - m.y}; };
   const sides = () => [$('.keys-left'), $('#keys-right')];
+  // The strip's glass fades on its own, around Home and the two groups.
+  const keyStrip = $('#key-strip');
   // Sleep: Back and the volume slide in behind Home, Home shrinks away,
   // the top row lifts off and the picture leans in. Then the words come
   // out of where Home was, the middle letters first.
@@ -3904,6 +3908,7 @@
     restAt(kind);
     sides().forEach((n, i) => fm([n], {transform: ['none', `translateX(${away[i].x}px) scale(.5)`], opacity: [1, 1, 0]}, {seen: true, visualDuration: .38}));
     fm([home], {transform: ['none', 'scale(.3)'], opacity: [1, 0]}, {seen: true, top: true, visualDuration: .36, delay: .12});
+    fm([keyStrip], {transform: ['none', 'scale(.96)'], opacity: [1, 0]}, {seen: true, visualDuration: .34, delay: .1});
     fm(topParts(), {transform: ['none', 'translateY(-16px)'], opacity: [1, 0]}, {seen: true, visualDuration: .36, delay: Fm.stagger(.03)});
     fm([$('.wall')], {transform: ['none', 'scale(1.04)']}, {visualDuration: 1.8});
     const out = Fm.stagger(.022, {from: 'center', startDelay: .34});
@@ -3924,6 +3929,7 @@
       opacity: [1, 1, 0], filter: ['blur(0px)', 'blur(3px)']}, {seen: true, visualDuration: .42, delay: gather(i, chars.length)}));
     if (!chars.length) fm([note], {transform: ['none', 'translateY(-8px)'], opacity: [1, 0]}, {seen: true, visualDuration: .35});
     fm([$('.wall')], {transform: ['scale(1.04)', 'none']}, {visualDuration: 1.2});
+    fm([keyStrip], {transform: ['scale(.96)', 'none'], opacity: [0, 1]}, {visualDuration: .45, delay: .14});
     fm([home], {transform: ['scale(.3)', 'none'], opacity: [0, 1]}, {top: true, visualDuration: .5, bounce: .28, delay: .2});
     sides().forEach((n, i) => fm([n], {transform: [`translateX(${away[i].x}px) scale(.5)`, 'none'], opacity: [0, 1]},
       {visualDuration: .55, bounce: .18, delay: .32}));

@@ -592,34 +592,36 @@
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden><span class="glass"><svg class="ic s16 heavy accent" aria-hidden="true"><use href="#i-check"/></svg><span id="toast-text"></span></span></div>
 
-<!-- The foot of the screen: one bar (Chris, 2026-10-26: "it's clunky with
-     two at the bottom, maybe one that expands out and lets you select the
-     mode"). At the left the screen key, which opens the screens (TV,
-     Lights, TJ, Settings), and Back beside it, which says where it goes.
-     Home on its own in the middle: set apart, not bigger ("it should be
+<!-- The foot of the screen: one strip of glass (Chris, 2026-10-26, from
+     three drawings: "hub but make the home button part of it"). Every key
+     has its name under it, like a real remote. At the left the screen key,
+     which opens the screens (TV, Lights, TJ, Settings) and wears the open
+     one's name, and Back, whose name is the place it goes. Home in the
+     middle, in the room's colour: set apart, not bigger ("it should be
      prominent like separated out"). At the right the volume and the room
      key. One tap on the room key goes to the next room (2026-10-12: "dont
      make it a popup"). The keys work the TV on every screen. -->
 <div class="menu-veil" id="menu-veil" aria-hidden="true" hidden></div>
 <div class="foot" id="foot">
-<div class="glass keys keys-left">
-  <button type="button" class="dk mode-key" id="mode-key" aria-expanded="false" aria-controls="bar" aria-label="Screens. On TV"><svg class="ic s22" aria-hidden="true"><use id="mode-icon" href="#i-tv"/></svg><svg class="ic s12 heavy mode-caret" aria-hidden="true"><use href="#i-up"/></svg></button>
-  <i class="split" aria-hidden="true"></i>
-  <button type="button" class="dk back-key" id="back-key" data-key="back" data-press aria-label="Back"><svg class="ic s22" aria-hidden="true"><use href="#i-back"/></svg><span class="back-lines" aria-hidden="true"><span class="back-to" id="back-to"></span><span class="back-name" id="back-name">Back</span></span></button>
+<div class="glass strip" id="key-strip">
+<div class="keys keys-left">
+  <button type="button" class="dk mode-key" id="mode-key" aria-expanded="false" aria-controls="bar" aria-label="Screens. On TV"><svg class="ic s22" aria-hidden="true"><use id="mode-icon" href="#i-tv"/></svg><span class="dk-name" id="mode-name" aria-hidden="true">TV</span></button>
+  <button type="button" class="dk back-key" id="back-key" data-key="back" data-press aria-label="Back"><svg class="ic s22" aria-hidden="true"><use id="back-icon" href="#i-back"/></svg><span class="dk-name" id="back-name" aria-hidden="true">Back</span></button>
 </div>
-<button type="button" class="glass home-key" id="home-key" data-home data-press aria-label="Home"><svg class="ic s24" aria-hidden="true"><use href="#i-home"/></svg></button>
-<div class="glass keys keys-right" id="keys-right">
-  <button type="button" class="dk vol-key" id="vol-key" data-needs="volume" aria-label="Volume" aria-haspopup="true" aria-expanded="false"><svg class="ic s22" aria-hidden="true"><use href="#i-speaker"/></svg></button>
-  <i class="split" aria-hidden="true"></i>
-  <button type="button" id="room-button" class="dk room-key" aria-label="Bedroom. Change room"><i class="alive" aria-hidden="true"></i><svg class="ic s22" aria-hidden="true"><use id="room-icon" href="#i-bed"/></svg><span class="name" id="room-key-name" aria-hidden="true">Bedroom</span></button>
+<button type="button" class="home-key" id="home-key" data-home data-press aria-label="Home"><svg class="ic s24" aria-hidden="true"><use href="#i-home"/></svg></button>
+<div class="keys keys-right" id="keys-right">
+  <button type="button" class="dk vol-key" id="vol-key" data-needs="volume" aria-label="Volume" aria-haspopup="true" aria-expanded="false"><svg class="ic s22" aria-hidden="true"><use href="#i-speaker"/></svg><span class="dk-name" aria-hidden="true">Volume</span></button>
+  <button type="button" id="room-button" class="dk room-key" aria-label="Bedroom. Change room"><i class="alive" aria-hidden="true"></i><svg class="ic s22" aria-hidden="true"><use id="room-icon" href="#i-bed"/></svg><span class="dk-name" id="room-key-name" aria-hidden="true">Bedroom</span></button>
 </div>
-<!-- The screens. On a phone they open over the screen key and close when
-     one is picked. On a laptop they sit over the right-hand column. -->
+</div>
+<!-- The screens. On a phone they rise out of the screen key as a column
+     of round keys and close when one is picked. On a laptop they sit over
+     the right-hand column as a row. -->
 <nav id="bar" class="bar glass" aria-label="Screens">
-  <button type="button" data-tab="tv" aria-label="TV" aria-expanded="true"><svg class="ic s20" aria-hidden="true"><use href="#i-tv"/></svg><span>TV</span></button>
-  <button type="button" data-tab="lights" aria-label="Lights" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-bulb"/></svg><span>Lights</span></button>
-  <button type="button" data-tab="tj" aria-label="TJ" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-paw"/></svg><span>TJ</span></button>
-  <button type="button" data-tab="settings" aria-label="Settings" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-sliders"/></svg><span>Settings</span></button>
+  <button type="button" data-tab="tv" aria-label="TV" aria-expanded="true"><span class="tab-disc"><svg class="ic s20" aria-hidden="true"><use href="#i-tv"/></svg></span><span class="tab-name">TV</span></button>
+  <button type="button" data-tab="lights" aria-label="Lights" aria-expanded="false"><span class="tab-disc"><svg class="ic s20" aria-hidden="true"><use href="#i-bulb"/></svg></span><span class="tab-name">Lights</span></button>
+  <button type="button" data-tab="tj" aria-label="TJ" aria-expanded="false"><span class="tab-disc"><svg class="ic s20" aria-hidden="true"><use href="#i-paw"/></svg></span><span class="tab-name">TJ</span></button>
+  <button type="button" data-tab="settings" aria-label="Settings" aria-expanded="false"><span class="tab-disc"><svg class="ic s20" aria-hidden="true"><use href="#i-sliders"/></svg></span><span class="tab-name">Settings</span></button>
 </nav>
 </div>
 

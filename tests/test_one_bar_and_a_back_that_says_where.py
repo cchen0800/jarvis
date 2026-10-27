@@ -7,6 +7,10 @@ out", "back button is confusing and is hard to expect what it will go back
 to", "condense the sliders at the bottom ... maybe one that expands out and
 lets you select the mode", and of the Now card "a waste of space".
 
+Then, on three more drawings (https://claude.ai/artifact/523P5AiK4KX5z8aXGu6g9Y):
+"hub but make the home button part of it". One strip of glass, a name under
+every key, Home in the middle of it, and the screens rising out of their key.
+
 What these hold:
 - One bar: the screen key opens the screens, a pick closes them.
 - Back says where it goes, and only what the TV said.
@@ -31,8 +35,8 @@ class TheOneBar(unittest.TestCase):
         self.assertIn("modeKey.addEventListener('click', e => { haptic(); setMenu(!screensOpen(), e.detail === 0); });", JS)
         self.assertIn("if (panel !== tab) show(tab);", JS)
         self.assertIn("menuTimer = setTimeout(() => setMenu(false), calm.matches ? 0 : 160);", JS)
-        self.assertIn(".foot:not(.menu-open) .bar { opacity: 0;", CSS)
-        self.assertIn("visibility: hidden; pointer-events: none;", CSS)
+        self.assertIn(".foot:not(.menu-open) .bar { visibility: hidden;", CSS)
+        self.assertIn(".foot:not(.menu-open) .bar button { pointer-events: none;", CSS)
 
     def test_a_tap_anywhere_else_or_escape_puts_them_away(self) -> None:
         self.assertIn("if (screensOpen() && !e.target.closest('#bar, #mode-key')) setMenu(false);", JS)
@@ -41,13 +45,15 @@ class TheOneBar(unittest.TestCase):
     def test_the_screen_key_wears_the_open_screen(self) -> None:
         self.assertIn("const TAB_ICONS = {tv: 'tv', lights: 'bulb', tj: 'paw', settings: 'sliders'};", JS)
         self.assertIn("setIcon($('#mode-icon'), TAB_ICONS[on]);", JS)
+        # Its name is the open screen's: "TV", "Lights".
+        self.assertIn("$('#mode-name').textContent = name;", JS)
         # A meal TJ missed shows on the key while the screens are shut.
         self.assertIn("$('#mode-key').classList.toggle('alert', on);", JS)
 
     def test_a_laptop_keeps_the_screens_open_over_the_right_column(self) -> None:
         wide = CSS[CSS.index("@media (min-width: 960px) {\n  :root {"):]
         wide = wide[:wide.index("\n}\n")]
-        self.assertIn(".mode-key, .mode-key + .split, .menu-veil { display: none; }", wide)
+        self.assertIn(".mode-key, .menu-veil { display: none; }", wide)
         self.assertIn("flex-direction: row;", wide)
         self.assertIn("open = Boolean(open) && !wide;", JS)
 
@@ -73,17 +79,65 @@ class BackSaysWhereItGoes(unittest.TestCase):
         self.assertIn("(a.key === 'enter' || a.key === 'back')))) pollSoon(700, 1600);", JS)
 
     def test_with_the_comments_open_back_closes_them(self) -> None:
-        self.assertIn("if (commentsOn()) { to = 'Close'; name = 'Comments'; }", JS)
+        self.assertIn("if (commentsOn()) { to = 'Close'; name = 'Close'; }", JS)
+        # The arrow turns into a cross.
+        self.assertIn("setIcon($('#back-icon'), to === 'Close' ? 'x' : 'back');", JS)
         self.assertIn("if (key === 'back' && commentsOn()) { commentsToggle(); return; }", JS)
         # The words change the moment the comments open or close.
         paint = JS[JS.index("function paintComments()"):]
         self.assertIn("paintBack();", paint[:paint.index("\n  }\n")])
 
-    def test_the_key_has_a_small_line_over_the_place(self) -> None:
+    def test_the_place_is_the_name_under_the_arrow(self) -> None:
         key = HTML[HTML.index('id="back-key"'):]
         key = key[:key.index("</button>")]
-        self.assertLess(key.index('id="back-to"'), key.index('id="back-name"'))
-        self.assertIn(".back-to:empty { display: none; }", CSS)
+        self.assertLess(key.index('id="back-icon"'), key.index('id="back-name"'))
+        self.assertIn('class="dk-name" id="back-name"', key)
+        # The place reads brighter than the other keys' names.
+        self.assertIn(".back-key .dk-name { color: var(--ink); }", CSS)
+
+
+class TheStrip(unittest.TestCase):
+    """Chris, 2026-10-26: "hub but make the home button part of it"."""
+
+    def foot(self) -> str:
+        return HTML[HTML.index('<div class="foot" id="foot">'):HTML.index('<nav id="bar"')]
+
+    def test_every_key_has_its_name_under_it_and_home_sits_in_the_middle(self) -> None:
+        strip = self.foot()
+        strip = strip[strip.index('id="key-strip"'):]
+        for key in ('id="mode-key"', 'id="back-key"', 'id="vol-key"', 'id="room-button"'):
+            button = strip[strip.index(key):]
+            self.assertIn('class="dk-name"', button[:button.index("</button>")])
+        order = [strip.index(k) for k in ('class="keys keys-left"', 'id="home-key"', 'id="keys-right"')]
+        self.assertEqual(order, sorted(order))
+        # Home is part of the strip: no glass of its own, a ring in the room's colour.
+        self.assertIn('<button type="button" class="home-key" id="home-key"', strip)
+        self.assertIn("color: var(--accent); border: 1.5px solid", CSS)
+
+    def test_a_wake_fades_the_strip_in_around_home(self) -> None:
+        # The glass fades on its own, so it never goes clear, and comes with
+        # Home and the two groups instead of popping in.
+        self.assertIn("fm([keyStrip], {transform: ['scale(.96)', 'none'], opacity: [0, 1]}", JS)
+        self.assertIn("fm([keyStrip], {transform: ['none', 'scale(.96)'], opacity: [1, 0]}, {seen: true,", JS)
+
+    def test_the_two_groups_take_half_the_strip_each(self) -> None:
+        # So Home stays in the middle whatever Back's name is, and Back is
+        # no bigger than any other key ("the back button is too big").
+        self.assertIn(".keys { flex: 1 1 0; min-width: 0;", CSS)
+        self.assertIn(".dk { flex: 1 1 0; min-width: 0;", CSS)
+
+    def test_the_screens_rise_out_of_their_key_as_a_column(self) -> None:
+        phone = CSS[CSS.index("@media (max-width: 959px) {\n  .bar {"):]
+        phone = phone[:phone.index("\n}\n")]
+        self.assertIn("flex-direction: column-reverse;", phone)
+        self.assertIn("transform: translate(calc(0px - var(--lean)), calc(69px + var(--i) * 62px)) scale(.4);", phone)
+        # Each glass disc fades on its own: a fade on a box that holds
+        # glass turns the glass clear.
+        self.assertIn(".foot:not(.menu-open) .bar :is(.tab-disc, .tab-name) { opacity: 0;", phone)
+        self.assertNotIn("opacity", phone[:phone.index(".bar .thumb")])
+        # A laptop keeps its row of pills: the disc steps aside.
+        wide = CSS[CSS.index("@media (min-width: 960px) {\n  :root {"):]
+        self.assertIn(".tab-disc { display: contents; }", wide[:wide.index("\n}\n")])
 
 
 class AVideoKeepsItsFace(unittest.TestCase):
