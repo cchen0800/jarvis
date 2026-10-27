@@ -738,7 +738,7 @@ window.THEMES = [
   "name": "Soft knots",
   "group": "Super",
   "family": "super / soft",
-  "pitch": "Three of the same soft knot, too big for the screen, turn slowly in Puff flower's look, its colours pouring along each tube, while every light in both rooms slides through the same colours from one lamp to the other.",
+  "pitch": "Three soft knots turn slowly on a night ground in Puff flower's colours, bulging and twisting as each colour pours along the tube, while every light in both rooms slides through the same colours from one lamp to the other.",
   "lights": ["e8183c", "f03c8c", "f0a020", "a0f014", "2a50ff"]
  }
 ];

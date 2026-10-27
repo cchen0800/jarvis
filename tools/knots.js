@@ -39,17 +39,33 @@
     hollow: 1.3,    // how far into the tube the hollow end can be seen
   };
   const ALONG = 560, AROUND = 72, CAP = 14, LIP = 8, INSIDE = 22;
+  // How the knots change shape. Chris, 2026-10-27: "have the knots kind of
+  // morph shape a little more ... bulging or twisting". Bulges travel down
+  // each tube from the rounded end; the tube's round is a little oval, and
+  // the oval turns along the tube and over time, so the tube looks twisted
+  // like a soft rope; and the whole knot wrings a little, its top turning
+  // one way while its bottom turns the other. A tube grows only as far as
+  // the room beside it allows, so two strands never pass through each
+  // other. Seconds per round; every one divides an hour.
+  const MORPH = {
+    bulge: .16, bulges: 2, bulgeEvery: 15,   // a share of the radius; along one knot; seconds
+    oval: .1, turns: 2, ovalEvery: 24,       // a share of the radius; along one knot; seconds
+    wring: .04, wringEvery: 40,              // radians per unit of height; seconds
+  };
+  const GROW = (1 + MORPH.bulge) * (1 + MORPH.oval) - 1;
   const CAM = 8;     // the camera's distance; the screen is 2 high where the knots stand
-  const FIT = .95;   // a knot's farthest point from its middle, in screen half heights
+  const FIT = .8;    // a knot's farthest point from its middle, in screen half heights
 
   // Where each knot stands and how it turns. Screen units: the screen is 2
-  // high and 3.56 wide, the middle at 0. The middle knot just fits; the left
-  // one runs off the left edge, low, and the right one off the right edge,
-  // high, so the clock at the bottom right stays clear.
+  // high and 3.56 wide, the middle at 0. The middle knot fits; the left one
+  // runs a little off the left edge, low, and the right one a little off the
+  // right edge, high, so the clock at the bottom right stays clear. Chris,
+  // 2026-10-27: "put more of the other knots in view". They come no closer
+  // than about a tenth of a screen height, bulges and all.
   const KNOTS = [
-    {x: -1.92, y: -.52, spin: 1.2, way: 1, tilt: .62, turn: .28, ph: 0, hue: .37},
-    {x: .1, y: .0, spin: 3.4, way: -1, tilt: .55, turn: -.22, ph: 2.1, hue: 0},
-    {x: 1.9, y: .62, spin: 5.3, way: 1, tilt: .68, turn: .3, ph: 4.2, hue: .71},
+    {x: -1.42, y: -.5, spin: 1.2, way: 1, tilt: .62, turn: .28, ph: 0, hue: .37},
+    {x: .02, y: -.04, spin: 3.4, way: -1, tilt: .55, turn: -.22, ph: 2.1, hue: 0},
+    {x: 1.45, y: .52, spin: 5.3, way: 1, tilt: .68, turn: .3, ph: 4.2, hue: .71},
   ];
   // Seconds per round of each motion; every one divides an hour.
   const SPIN = 900, TILT = 240, TURN = 300, DRIFT_X = 450, DRIFT_Y = 360;
@@ -119,12 +135,26 @@
     const {T, R, S} = frames(pts);
     const Rt = KNOT.tube, Rin = Rt * KNOT.wall, last = pts.length - 1;
     const pos = [], nrm = [], ao = [], idx = [];
-    const along = [], L = last * step;
+    const along = [], mid3 = [], tan = [], wave = [], free = [], L = last * step;
+    // How much each part of the tube may grow before it meets another
+    // strand: half the gap to the nearest strand that is not its own
+    // neighbour, as a share of the radius, smoothed along the tube.
+    const near = pts.map((p, i) => {
+      let best = 1e9;
+      for (let j = 0; j < pts.length; j++) if (Math.abs(i - j) * step > 3 * Rt) best = Math.min(best, Math.hypot(...sub(p, pts[j])));
+      return best;
+    });
+    const room = near.map((_, i) => {
+      let sum = 0, n = 0;
+      for (let j = Math.max(0, i - 6); j <= Math.min(last, i + 6); j++) { sum += Math.min(near[j], near[i] + .05); n++; }
+      return Math.max(0, Math.min(1, .9 * (sum / n / (2 * Rt) - 1) / GROW));
+    });
     let prev = -1;
     // A ring: a centre, the frame there, a radius, and its normal as so
     // much straight out from the line (nr) and so much along it (nt). s is
     // how far along the tube it stands, which picks its colour.
-    function ring(c, i, rad, nr, nt, {shade, join = true, s = i * step} = {}) {
+    // centre is the point a ring grows from as the tube bulges.
+    function ring(c, i, rad, nr, nt, {shade, join = true, s = i * step, centre = pts[i]} = {}) {
       const at = pos.length / 3;
       for (let k = 0; k < AROUND; k++) {
         const a = TAU * k / AROUND, d = add(mul(R[i], Math.cos(a)), mul(S[i], Math.sin(a)));
@@ -132,6 +162,11 @@
         nrm.push(...unit(add(mul(d, nr), mul(T[i], nt))));
         ao.push(shade === undefined ? -1 : shade);
         along.push(s / L);
+        mid3.push(...centre); tan.push(...T[i]); free.push(room[i]);
+        // Each point's part of the bulge and the oval, worked out once:
+        // the shader turns them with the time and needs no sine of its own.
+        const b = TAU * MORPH.bulges * s / L, o = 2 * (a - TAU * MORPH.turns * s / L);
+        wave.push(Math.sin(b), Math.cos(b), Math.sin(o), Math.cos(o));
       }
       if (join && prev >= 0) for (let k = 0; k < AROUND; k++) {
         const a0 = prev + k, a1 = prev + (k + 1) % AROUND, b0 = at + k, b1 = at + (k + 1) % AROUND;
@@ -142,7 +177,7 @@
     // The rounded end: a half ball, from its tip to the tube.
     for (let j = CAP; j >= 1; j--) {
       const f = j / CAP * Math.PI / 2;
-      ring(sub(pts[0], mul(T[0], Rt * Math.sin(f))), 0, Rt * Math.cos(f), Math.cos(f), -Math.sin(f), {s: -Rt * Math.sin(f)});
+      ring(sub(pts[0], mul(T[0], Rt * Math.sin(f))), 0, Rt * Math.cos(f), Math.cos(f), -Math.sin(f), {s: -Rt * Math.sin(f), centre: pts[0]});
     }
     // The tube.
     for (let i = 0; i <= last; i++) ring(pts[i], i, Rt, 1, 0);
@@ -150,7 +185,7 @@
     const m = (Rt + Rin) / 2, w = (Rt - Rin) / 2, end = pts[last];
     for (let j = 1; j <= LIP; j++) {
       const f = Math.PI * j / LIP;
-      ring(add(end, mul(T[last], w * Math.sin(f))), last, m + w * Math.cos(f), Math.cos(f), Math.sin(f), {shade: 1 - .25 * j / LIP, s: L + w * Math.sin(f)});
+      ring(add(end, mul(T[last], w * Math.sin(f))), last, m + w * Math.cos(f), Math.cos(f), Math.sin(f), {shade: 1 - .25 * j / LIP, s: L + w * Math.sin(f), centre: end});
     }
     // The inside of the hollow end, darker the deeper it goes, and the
     // bottom you can just see.
@@ -189,9 +224,15 @@
       }
       ao[v] = Math.max(0, Math.min(1, 1 - 1.15 * occ));
     }
+    // The farthest any point reaches, grown as far as it may.
     let far = 0;
-    for (let v = 0; v < pos.length; v += 3) far = Math.max(far, Math.hypot(pos[v], pos[v + 1], pos[v + 2]));
-    return {pos: new Float32Array(pos), nrm: new Float32Array(nrm), ao: new Float32Array(ao), s: new Float32Array(along), idx: new Uint16Array(idx), far, count: idx.length};
+    for (let v = 0; v < pos.length; v += 3) {
+      const c = mid3.slice(v, v + 3), o = sub(pos.slice(v, v + 3), c);
+      far = Math.max(far, Math.hypot(...add(c, mul(o, 1 + free[v / 3] * GROW))));
+    }
+    return {pos: new Float32Array(pos), nrm: new Float32Array(nrm), ao: new Float32Array(ao), s: new Float32Array(along),
+      c: new Float32Array(mid3), t: new Float32Array(tan), q: new Float32Array(wave), m: new Float32Array(free),
+      idx: new Uint16Array(idx), far, length: L, line: pts, tube: Rt, room, count: idx.length};
   }
 
   // Rotation matrices, column by column, as WebGL reads them.
@@ -204,11 +245,31 @@
     return o;
   };
 
+  const f3 = x => x.toFixed(4);
   const VERT = `attribute vec3 a_pos;attribute vec3 a_nrm;attribute float a_ao;attribute float a_s;
-uniform mat3 u_rot;uniform vec3 u_off;uniform float u_scale;uniform mat4 u_proj;
+attribute vec3 a_c;attribute vec3 a_t;attribute vec4 a_q;attribute float a_m;
+uniform mat3 u_rot;uniform vec3 u_off;uniform float u_scale;uniform mat4 u_proj;uniform float u_len;
+uniform vec4 u_q;uniform float u_wring;
 varying vec3 v_n;varying vec3 v_p;varying float v_ao;varying float v_s;
-void main(){vec3 w=u_rot*(a_pos*u_scale)+u_off;v_p=w;v_n=u_rot*a_nrm;v_ao=a_ao;v_s=a_s;
-gl_Position=u_proj*vec4(w-vec3(0.,0.,${CAM.toFixed(1)}),1.);}`;
+void main(){
+// A bulge travelling down the tube, and an oval round that turns along it:
+// the sine and cosine of (place - time), from the point's own (a_q) and the
+// frame's (u_q).
+float sb=a_q.x*u_q.y-a_q.y*u_q.x,cb=a_q.y*u_q.y+a_q.x*u_q.x;
+float so=a_q.z*u_q.w-a_q.w*u_q.z,co=a_q.w*u_q.w+a_q.z*u_q.z;
+float g=1.+${f3(MORPH.bulge)}*sb,dg=${f3(MORPH.bulge * TAU * MORPH.bulges)}*cb;
+float h=1.+${f3(MORPH.oval)}*co,dhth=${f3(-2 * MORPH.oval)}*so,dhs=${f3(2 * MORPH.oval * TAU * MORPH.turns)}*so;
+float k=1.+a_m*(g*h-1.);
+vec3 o=a_pos-a_c,p=a_c+o*k,n=a_nrm;float rb=length(o);
+// The surface leans where the radius changes, so the light follows it.
+if(rb>1e-4){vec3 d=o/rb;
+vec3 lean=-(rb*a_m*(dg*h+g*dhs)/u_len)*a_t-(a_m*g*dhth/k)*cross(a_t,d);
+n=normalize(n+(dot(n,d)<0.?-1.:1.)*lean);}
+// The whole knot wrings: each height turns by its own small angle.
+float w=u_wring*p.y,cw=1.-.5*w*w;
+p.xz=vec2(cw*p.x+w*p.z,-w*p.x+cw*p.z);n.xz=vec2(cw*n.x+w*n.z,-w*n.x+cw*n.z);
+vec3 q=u_rot*(p*u_scale)+u_off;v_p=q;v_n=u_rot*n;v_ao=a_ao;v_s=a_s;
+gl_Position=u_proj*vec4(q-vec3(0.,0.,${CAM.toFixed(1)}),1.);}`;
 
   // Puff flower's look (tools/bloom_look.glsl, in glsl): the flower's ten
   // colours run along the tube from the rounded end to the open one and
@@ -224,6 +285,13 @@ void main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;
 vec3 n=normalize(v_n),rd=normalize(v_p-vec3(0.,0.,${CAM.toFixed(1)}));
 vec3 c=bloomTone(v_s*${RUN.toFixed(3)}+u_hue-t*BLOOM_SPEED,n,rd,v_ao);
 gl_FragColor=vec4(bloomScreen(c)+grain()*.29,1.);}`;
+
+  // Where a knot stands and how it is turned at s seconds into the hour.
+  function pose(q, s) {
+    const rot = mm(ry(q.turn + .2 * Math.sin(TAU * s / TURN + q.ph)),
+      mm(rx(q.tilt + .14 * Math.sin(TAU * s / TILT + q.ph * 1.3)), rz(q.spin + q.way * TAU * s / SPIN)));
+    return {rot, off: [q.x + .035 * Math.sin(TAU * s / DRIFT_X + q.ph), q.y + .03 * Math.sin(TAU * s / DRIFT_Y + q.ph * 1.7), 0]};
+  }
 
   function start(glsl, clock) {
     const F = window.Frame;
@@ -259,11 +327,15 @@ gl_FragColor=vec4(bloomScreen(c)+grain()*.29,1.);}`;
     attr('a_nrm', mesh.nrm, 3);
     attr('a_ao', mesh.ao, 1);
     attr('a_s', mesh.s, 1);
+    attr('a_c', mesh.c, 3);
+    attr('a_t', mesh.t, 3);
+    attr('a_q', mesh.q, 4);
+    attr('a_m', mesh.m, 1);
     const ib = g.createBuffer();
     g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, ib);
     g.bufferData(g.ELEMENT_ARRAY_BUFFER, mesh.idx, g.STATIC_DRAW);
     const U = name => g.getUniformLocation(prog, name);
-    const uRot = U('u_rot'), uOff = U('u_off'), uScale = U('u_scale'), uProj = U('u_proj'), uT = U('u_time'), uR = U('u_res'), uHue = U('u_hue');
+    const uRot = U('u_rot'), uOff = U('u_off'), uScale = U('u_scale'), uProj = U('u_proj'), uT = U('u_time'), uR = U('u_res'), uHue = U('u_hue'), uLen = U('u_len'), uQ = U('u_q'), uWring = U('u_wring');
     const scale = FIT / mesh.far;
     g.enable(g.DEPTH_TEST);
 
@@ -295,12 +367,15 @@ gl_FragColor=vec4(bloomScreen(c)+grain()*.29,1.);}`;
       g.uniform1f(uT, s);
       g.uniform2f(uR, W, H);
       g.uniform1f(uScale, scale);
+      g.uniform1f(uLen, mesh.length);
+      const b = TAU * s / MORPH.bulgeEvery, o = 2 * TAU * s / MORPH.ovalEvery;
+      g.uniform4f(uQ, Math.sin(b), Math.cos(b), Math.sin(o), Math.cos(o));
+      g.uniform1f(uWring, MORPH.wring * Math.sin(TAU * s / MORPH.wringEvery));
       for (const q of KNOTS) {
-        const rot = mm(ry(q.turn + .2 * Math.sin(TAU * s / TURN + q.ph)),
-          mm(rx(q.tilt + .14 * Math.sin(TAU * s / TILT + q.ph * 1.3)), rz(q.spin + q.way * TAU * s / SPIN)));
+        const {rot, off} = pose(q, s);
         g.uniformMatrix3fv(uRot, false, rot);
         g.uniform1f(uHue, q.hue);
-        g.uniform3f(uOff, q.x + .035 * Math.sin(TAU * s / DRIFT_X + q.ph), q.y + .03 * Math.sin(TAU * s / DRIFT_Y + q.ph * 1.7), 0);
+        g.uniform3f(uOff, ...off);
         g.drawElements(g.TRIANGLES, mesh.count, g.UNSIGNED_SHORT, 0);
       }
     }
@@ -308,5 +383,5 @@ gl_FragColor=vec4(bloomScreen(c)+grain()*.29,1.);}`;
     return {mesh, draw};
   }
 
-  window.Knots = {start, build, KNOT, KNOTS};
+  window.Knots = {start, build, pose, KNOT, KNOTS, MORPH, FIT};
 })();

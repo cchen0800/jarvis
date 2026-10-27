@@ -314,6 +314,14 @@ can wear. Puff flower and Soft knots wear it now.
   grain at .29, dark words in Fredoka, and the time as round dots at the
   bottom right. In `tools/glow_themes.py` that is `BLOOM_HEAD`,
   `BLOOM_STYLE` and `DOT_CLOCK`.
+- **The night side:** Soft knots turns it over ("like a night mode type of
+  thing"): a deep ink blue ground just under the flower's darkest band,
+  light words, and pale dots (`NIGHT_INKS` sets `window.DOT_INKS`).
+- **A shape can move as well as colour.** Soft knots bulges and twists in
+  its vertex shader (`MORPH` in `tools/knots.js`). Each point carries the
+  sine and cosine of its own place, and the frame sends the time's, so the
+  shader does no sine of its own: that kept the bedroom's engine at 85
+  frames in 3 s instead of 31.
 
 To make a new variation:
 
