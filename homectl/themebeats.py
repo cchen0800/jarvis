@@ -384,46 +384,84 @@ def sky_passes() -> list[dict]:
 # -- Soft knots
 # Chris, 2026-10-26, with a picture of a pale blue clay knot: "another
 # chiller gradient in the background that works the living room p3 lights".
-# The screen is a calm gradient from the left lamp's colour to the right
-# lamp's (tools/knots_field.glsl), and each lamp wears its own side of the
-# screen, stronger, because a pale colour on a bulb reads as white. Six
-# pairs, a new one every 100 s, each gliding into the next
-# (data/knots.json). The top bulb is a touch lighter. No flash.
+# Then: "give it the color scheme of the flower but like a darker one, make
+# the background a smooth gradient that is moving and synced up to all the
+# lights for both rooms". The screen is a deep gradient of six stops, Puff
+# flower's colours, that slides from left to right (tools/knots_field.glsl):
+# a stop comes in at the left edge every 100 s and leaves at the right edge
+# 100 s later. Each lamp wears its own edge of the screen, in the same hue at
+# a bulb's full strength. All six bulbs play the one round, each started
+# when the stop reaches its edge at its height, so a colour leaves the left
+# lamp, crosses the TV and arrives at the right lamp. Every other light in
+# either room wears the colour of the screen beside it (knot_paint), on the
+# same clock. No flash.
 KNOTS = json.loads((Path(__file__).resolve().parent.parent / "data" / "knots.json").read_text())
+KNOT_WAVE_S = 300.0     # the bend in the middle of the front comes round this often
 
 
-def knot_lamps(side: int, height: int) -> list[tuple[int, int, int]]:
-    """The colour of each pair, as the bulb on this side at this height wears it."""
-    lift, key = KNOTS["lift"][height], ("lamp_left", "lamp_right")[side]
-    return [_mix(_rgb(p[key]), (255, 255, 255), lift) for p in KNOTS["pairs"]]
+def knot_phase(x: float, y: float, s: float) -> float:
+    """Which stop, counted from the hour's start, is at a place on the
+    screen (x 0..1 across, y 0..1 up) at s seconds into the hour. The same
+    sum as knotPhase() in tools/knots_field.glsl."""
+    k = KNOTS
+    bend = k["wave"] * math.sin(math.pi * min(max(x, 0.0), 1.0)) * math.sin(2 * math.pi * s / KNOT_WAVE_S + y * 2.6)
+    return s / k["change"] - (x - (y - 0.5) * k["lean"] + bend) * k["cross"]
+
+
+def knot_lamps() -> list[tuple[int, int, int]]:
+    """Each stop's colour on a bulb."""
+    return [_rgb(st["lamp"]) for st in KNOTS["stops"]]
 
 
 def knot_loop() -> float:
-    return float(KNOTS["change"] * len(KNOTS["pairs"]))
+    return float(KNOTS["change"] * len(KNOTS["stops"]))
 
 
-def knot_keys(side: int, height: int) -> tuple:
-    return _glide(knot_lamps(side, height), KNOTS["change"])
+def knot_keys() -> tuple:
+    """The round every lamp bulb plays: each stop, gliding to the next."""
+    return _glide(knot_lamps(), KNOTS["change"])
+
+
+def knot_offset(side: int, height: int) -> float:
+    """When a bulb's round starts, past a whole number of rounds: the moment
+    the first stop reaches its edge of the screen at its height. At the
+    edges the front does not bend, so this is exact."""
+    at = -knot_phase(float(side), 1.0 - SCREEN_Y[height], 0.0) * KNOTS["change"]
+    return round(at % knot_loop(), 3)
 
 
 def _knots() -> dict[tuple[int, int], Bulb]:
-    out = {}
-    for side in range(2):
-        for height in range(3):
-            keys = knot_keys(side, height)
-            out[(side, height)] = Bulb(lampprog.compile_keys(keys, knot_loop()), 0.0, keys)
-    return out
+    keys = knot_keys()
+    program = lampprog.compile_keys(keys, knot_loop())
+    return {(side, height): Bulb(program, knot_offset(side, height), keys)
+            for side in range(2) for height in range(3)}
+
+
+def _ease(f: float) -> float:
+    """How far one stop has glided into the next, as the shader eases it."""
+    return f + (f * f * (3 - 2 * f) - f) * KNOTS["ease"]
+
+
+def knot_paint(x: float, y: float, s: float) -> tuple[int, int, int]:
+    """The colour a light wears, as a bulb shows it, at a place on the wall
+    (the TV is the ruler: x 0..1 across, y 0..1 down) at s seconds into the
+    hour. A light beside the screen wears its nearest edge."""
+    ph = knot_phase(min(max(x, 0.0), 1.0), 1.0 - min(max(y, 0.0), 1.0), s)
+    i = math.floor(ph)
+    lamps = knot_lamps()
+    return _okmix(lamps[i % len(lamps)], lamps[(i + 1) % len(lamps)], _ease(ph - i))
 
 
 def knot_passes() -> list[dict]:
-    """The moment each pair begins, and its two colours: the screen's left
-    and right edges must wear them then. For the check that looks at the
-    screen."""
+    """The moment each stop reaches each edge of the screen, at the middle
+    height: the screen's edge must wear that stop then. For the check that
+    looks at the screen."""
     out = []
-    for k, p in enumerate(KNOTS["pairs"]):
+    for k, st in enumerate(KNOTS["stops"]):
         for side, x in (("left", 0.03), ("right", ASPECT - 0.03)):
-            out.append({"t": float(k * KNOTS["change"]), "x": x, "y": 0.5, "side": side, "height": "middle",
-                        "period": knot_loop(), "colour": p[side]})
+            at = k * KNOTS["change"] + knot_offset(SIDES.index(side), 1)
+            out.append({"t": at % knot_loop(), "x": x, "y": 0.5, "side": side, "height": "middle",
+                        "period": knot_loop(), "colour": st["screen"]})
     return out
 
 
@@ -521,10 +559,20 @@ def _picture(theme_id: str) -> dict[tuple[int, int], Bulb]:
 THEMES = {"64-bounce": _bounce, "65-laser-spin": _laser, "66-orbit": _orbit, "69-clouds": _clouds,
           "07-skyspace": _skyspace, "99-soft-knots": _knots, **{tid: (lambda tid=tid: _picture(tid)) for tid in PICTURES}}
 _made: dict[str, dict] = {}
+# A theme whose every light, not only the lamp bulbs, wears the screen beside
+# it on the same clock: fn(x, y, seconds into the hour) -> plain colour, with
+# the TV as the ruler (x 0..1 across, y 0..1 down).
+PAINT = {"99-soft-knots": knot_paint}
 
 
 def covers(theme_id: str | None) -> bool:
     return theme_id in THEMES
+
+
+def paint(theme_id: str | None):
+    """The picture every light of the room wears in this theme, or None
+    for a theme whose other lights wear its row of colours."""
+    return PAINT.get(theme_id or "")
 
 
 def bulbs(theme_id: str) -> dict[tuple[int, int], Bulb]:

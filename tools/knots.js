@@ -1,10 +1,12 @@
 /*
-  Soft knots (99-soft-knots): three of the same soft knot over a calm
-  gradient. Chris, 2026-10-26, with a picture of a pale blue clay knot:
+  Soft knots (99-soft-knots): three of the same soft knot over a deep
+  gradient that slides from one lamp to the other. Chris, 2026-10-26, with a picture of a pale blue clay knot:
   "lets make another theme like this with another chiller gradient in the
   background that works the living room p3 lights", then "three of these
   exact knots, one in frame two that look too big for the frame", and
-  "they are all the same size".
+  "they are all the same size". Then: "give it the color scheme of the
+  flower but like a darker one, make the background a smooth gradient that
+  is moving and synced up to all the lights for both rooms".
 
   The knots are real 3D models (a mesh), not a shader that searches every
   pixel for the shape the way Puff flower does. The living room PC drew Puff
@@ -212,7 +214,7 @@ ${glsl}
 varying vec3 v_n;varying vec3 v_p;varying float v_ao;
 void main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;
 vec3 n=normalize(v_n),V=normalize(vec3(0.,0.,${CAM.toFixed(1)})-v_p);
-vec3 bg=field(v,t),back=lin(bg),alb=lin(unlab(lab(bg)*vec3(1.,1.15,1.15)+vec3(.09,0.,0.)));
+vec3 bg=field(v,t),back=lin(bg),alb=lin(unlab(lab(bg)*vec3(1.,1.4,1.4)+vec3(.2,0.,0.)));
 vec3 L=normalize(vec3(-.42,.74,.52));
 float d=clamp((dot(n,L)+.45)/1.45,0.,1.);d=d*d*(3.-2.*d);
 float sky=.5+.5*n.y,ao=v_ao;

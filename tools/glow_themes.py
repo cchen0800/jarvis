@@ -57,8 +57,11 @@ Chris, 2026-10-26, with a picture of a pale blue clay knot: "lets make
 another theme like this with another chiller gradient in the background that
 works the living room p3 lights", then from a wireframe, "three of these
 exact knots, one in frame two that look too big for the frame" and "they are
-all the same size". Soft knots (99) is a calm gradient from one lamp's
-colour to the other's, and each lamp wears its side of the screen
+all the same size". Then: "give it the color scheme of the flower but like
+a darker one, make the background a smooth gradient that is moving and
+synced up to all the lights for both rooms". Soft knots (99) is a deep
+gradient in Puff flower's six colours that slides from the left lamp to the
+right one, and every light in both rooms wears the colour beside it
 (data/knots.json, written in where a shader says #KNOTS, and
 homectl/themebeats.py). The knots are real 3D models over it
 (tools/knots.js, written into the page), lit with the same gradient
@@ -150,8 +153,8 @@ THEMES = [
      "Three puffy flowers stand across the screen and bloom in turn, each colour climbing a stem and opening out through the petals, and the time is a grid of dark dots.",
      ("Fredoka", 500), "dark", ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"], 1.0),
     ("99-soft-knots", "Soft knots", "Soft knots", "Super", "super / soft",
-     "Three of the same soft knot, too big for the screen, turn slowly on a calm gradient, and each lamp wears the colour of its side of the screen.",
-     ("Nunito", 600), "dark", ["8a70e0", "4f8ed8", "38b0a6", "5cb050", "d86e98"], 1.0),
+     "Three of the same soft knot, too big for the screen, turn slowly on a deep gradient in Puff flower's colours that slides from one lamp to the other, and every light in the room wears the colour beside it.",
+     ("Nunito", 600), "light", ["e8183c", "f03c8c", "f0a020", "a0f014", "2a50ff"], 1.0),
 ]
 
 # The super themes keep time with their lamps: the picture is drawn at the
@@ -187,7 +190,7 @@ FPS60 = {"99-puff-flower", "99-soft-knots"}
 HEAD = {"99-soft-knots": "<script>\n" + (ROOT / "tools" / "knots.js").read_text() + "</script>\n",
         "99-puff-flower": '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@700&display=swap">\n'}
 STYLE = {"99-soft-knots": (
-    ":root{--ink:#24303a;--muted:rgb(36 48 58 / .64);--clock-size:92px}\n"
+    ":root{--ink:#f4eef6;--muted:rgb(244 238 246 / .66);--clock-size:92px}\n"
     ".fr-top{left:auto;top:auto;right:96px;bottom:72px;text-align:right}\n"
     ".fr-clock{justify-content:flex-end}\n"
     ".gw{top:80px;bottom:auto;max-width:640px;gap:14px}\n"
@@ -282,7 +285,7 @@ CLOUDS = json.loads((ROOT / "data" / "clouds.json").read_text())
 # Skyspace: the pairs of sky and room of data/skyspace.json, shared with the lamp bulbs.
 SKYSPACE = json.loads((ROOT / "data" / "skyspace.json").read_text())
 
-# Soft knots: the pairs of colours of data/knots.json, shared with the lamp bulbs.
+# Soft knots: the stops of data/knots.json, shared with every light in both rooms.
 KNOTS = json.loads((ROOT / "data" / "knots.json").read_text())
 KNOT_FIELD = (ROOT / "tools" / "knots_field.glsl").read_text()
 
@@ -384,13 +387,15 @@ def sky_glsl() -> str:
 
 
 def knots_glsl() -> str:
-    """The shader's part of data/knots.json (CHANGE, kl() and kr()) and
-    field() from tools/knots_field.glsl."""
-    pairs = KNOTS["pairs"]
-    side = lambda key: "".join(f"if(i<{k}.5)return {_v3(p[key])};" for k, p in enumerate(pairs[:-1])) + f"return {_v3(pairs[-1][key])};"
-    return (f"const float CHANGE={KNOTS['change']}.;\n"
-            f"vec3 kl(float i){{i=mod(i,{len(pairs)}.);{side('left')}}}\n"
-            f"vec3 kr(float i){{i=mod(i,{len(pairs)}.);{side('right')}}}\n" + KNOT_FIELD)
+    """The shader's part of data/knots.json (CHANGE, CROSS, LEAN, WAVE,
+    EASE and ks(), the screen colour of each stop) and field() from
+    tools/knots_field.glsl."""
+    stops = KNOTS["stops"]
+    each = "".join(f"if(i<{k}.5)return {_v3(st['screen'])};" for k, st in enumerate(stops[:-1]))
+    num = lambda key: f"{float(KNOTS[key])!r}"
+    return (f"const float CHANGE={KNOTS['change']}.,CROSS={num('cross')},LEAN={num('lean')},"
+            f"WAVE={num('wave')},EASE={num('ease')};\n"
+            f"vec3 ks(float i){{i=mod(i,{len(stops)}.);{each}return {_v3(stops[-1]['screen'])};}}\n" + KNOT_FIELD)
 
 
 def knots_script() -> str:

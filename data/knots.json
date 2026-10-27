@@ -1,13 +1,16 @@
 {
-  "_note": "Soft knots (99). Chris, 2026-10-26, with a picture of a pale blue clay knot: \"another chiller gradient in the background that works the living room p3 lights\", then \"three of these exact knots\", \"they are all the same size\". The screen is a calm gradient from `left` at the left edge to `right` at the right edge. The left lamp's bulbs wear `lamp_left` and the right lamp's wear `lamp_right`: the same hue as their edge of the screen, stronger, because a pale colour on a bulb reads as white. A new pair begins every `change` seconds, so all of them take change x 6 = 600 seconds, which divides an hour. A pair glides into the next one over the whole `change`. `lift` mixes white into a lamp colour at each bulb height (top, middle, bottom), so a lamp is a touch lighter at the top. tools/glow_themes.py writes this into the shader where it says #KNOTS, and homectl/themebeats.py reads it for the bulbs, so the screen and the lamps cannot fall out of step.",
+  "_note": "Soft knots (99). Chris, 2026-10-26, with a picture of a pale blue clay knot: \"another chiller gradient in the background that works the living room p3 lights\", then \"three of these exact knots\", \"they are all the same size\". Then: \"give it the color scheme of the flower but like a darker one, make the background a smooth gradient that is moving and synced up to all the lights for both rooms\". So the stops are Puff flower's six colours (red, pink, cream, green, blue, navy), deep. The screen is a gradient that slides from left to right: each stop comes in at the left edge, crosses the screen in `change` x `cross` seconds and leaves at the right edge. A new stop comes in every `change` seconds, so all six take 600 seconds, which divides an hour. The front between two stops leans by `lean` (the top of the screen is ahead of the bottom, so a colour runs down each lamp) and bends by `wave` in the middle of the screen only, so the edges stay exactly on time. `screen` is the stop on the TV; `lamp` is the same hue at a bulb's full strength, because a deep colour on a bulb is only a dim one. The left lamp wears the left edge and the right lamp the right edge, and a light that sits nowhere in particular (the bedroom's bulb and light bars) wears the middle of the screen. tools/glow_themes.py writes this into the shader where it says #KNOTS, and homectl/themebeats.py reads it for every light, so the screen and the lights cannot fall out of step.",
   "change": 100,
-  "pairs": [
-    {"name": "fog and lavender", "left": "aec4cc", "right": "c2bbd6", "lamp_left": "4f8ed8", "lamp_right": "8a70e0"},
-    {"name": "teal and sand", "left": "abc9c5", "right": "d6c5b8", "lamp_left": "38b0a6", "lamp_right": "e0925c"},
-    {"name": "sage and rose", "left": "bbc9b8", "right": "d0bac5", "lamp_left": "5cb050", "lamp_right": "d86e98"},
-    {"name": "sand and lavender", "left": "d4c4b8", "right": "c2bbd6", "lamp_left": "e0925c", "lamp_right": "8a70e0"},
-    {"name": "rose and fog", "left": "cfbac4", "right": "aec4cc", "lamp_left": "d86e98", "lamp_right": "4f8ed8"},
-    {"name": "lavender and teal", "left": "c1bad5", "right": "abc9c5", "lamp_left": "8a70e0", "lamp_right": "38b0a6"}
-  ],
-  "lift": [0.14, 0.07, 0.0]
+  "cross": 1.0,
+  "lean": 0.16,
+  "wave": 0.05,
+  "ease": 0.5,
+  "stops": [
+    {"name": "wine", "screen": "72101f", "lamp": "e8183c"},
+    {"name": "rose", "screen": "792f50", "lamp": "f03c8c"},
+    {"name": "gold", "screen": "704d1c", "lamp": "f0a020"},
+    {"name": "moss", "screen": "385107", "lamp": "a0f014"},
+    {"name": "cobalt", "screen": "18328a", "lamp": "2a50ff"},
+    {"name": "navy", "screen": "201253", "lamp": "7820f0"}
+  ]
 }

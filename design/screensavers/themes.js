@@ -738,7 +738,7 @@ window.THEMES = [
   "name": "Soft knots",
   "group": "Super",
   "family": "super / soft",
-  "pitch": "Three of the same soft knot, too big for the screen, turn slowly on a calm gradient, and each lamp wears the colour of its side of the screen.",
-  "lights": ["8a70e0", "4f8ed8", "38b0a6", "5cb050", "d86e98"]
+  "pitch": "Three of the same soft knot, too big for the screen, turn slowly on a deep gradient in Puff flower's colours that slides from one lamp to the other, and every light in the room wears the colour beside it.",
+  "lights": ["e8183c", "f03c8c", "f0a020", "a0f014", "2a50ff"]
  }
 ];

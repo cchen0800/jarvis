@@ -1,15 +1,16 @@
-// Soft knots: the calm gradient behind the knots, shared by the theme's
+// Soft knots: the moving gradient behind the knots, shared by the theme's
 // own shader (tools/glow_themes.json, "Soft knots") and the knots' shader
 // (tools/knots.js), so a knot is lit in the colour behind it.
 // tools/glow_themes.py writes it in where a shader says #KNOTS, after
-// CHANGE, kl() and kr() from data/knots.json.
+// CHANGE, CROSS, LEAN, WAVE, EASE and ks() from data/knots.json.
 //
 // field(q, s) is the colour at q (0..1 across, 0..1 up) at s seconds into
-// the hour on the living room PC's clock. The left edge wears the pair's
-// left colour and the right edge its right colour, as the lamps beside
-// them do (homectl/themebeats.py). A pair glides into the next over the
-// whole CHANGE, round the colour wheel the short way, as the bulbs' halfway
-// colours are mixed.
+// the hour on the TV's own clock. The six stops slide from left to right:
+// each comes in at the left edge, crosses the screen in CHANGE x CROSS
+// seconds and leaves at the right edge. The left lamp wears the left edge
+// and the right lamp the right edge (homectl/themebeats.py, which works out
+// the same knotPhase()). One stop glides into the next round the colour
+// wheel the short way, as the bulbs' halfway colours are mixed.
 vec3 lin(vec3 c){return pow(max(c,0.),vec3(2.2));}
 vec3 srgb(vec3 c){return pow(max(c,0.),vec3(1./2.2));}
 vec3 lab(vec3 c){c=lin(c);
@@ -24,16 +25,17 @@ return srgb(vec3(4.0767416621*l-3.3077115913*m+.2309699292*s,-1.2684380046*l+2.6
 vec3 wheelLab(vec3 A,vec3 B,float f){float ha=atan(A.z,A.y),hb=atan(B.z,B.y);
 float d=mod(hb-ha+3.14159265,6.2831853)-3.14159265,hu=ha+d*f,ch=mix(length(A.yz),length(B.yz),f);
 return vec3(mix(A.x,B.x,f),ch*cos(hu),ch*sin(hu));}
+// Which stop, counted from the start of the hour, is at q at s seconds.
+// The front between two stops leans (the top is ahead, so a colour runs
+// down each lamp) and bends in the middle of the screen only, so the two
+// edges keep exact time with the lamps.
+float knotPhase(vec2 q,float s){
+float x=q.x-(q.y-.5)*LEAN+WAVE*sin(3.14159265*clamp(q.x,0.,1.))*sin(6.2831853*s/300.+q.y*2.6);
+return s/CHANGE-x*CROSS;}
 vec3 field(vec2 q,float s){
-float ph=s/CHANGE,i=floor(ph),f=ph-i;
-f=mix(f,f*f*(3.-2.*f),.5);
-vec3 a=wheelLab(lab(kl(i)),lab(kl(i+1.)),f),b=wheelLab(lab(kr(i)),lab(kr(i+1.)),f);
-// Across from one lamp to the other, on a line that leans a little and
-// sways once in ten minutes, so the meeting of the two colours wanders.
-float w=6.2831853*s;
-float x=q.x+(q.y-.5)*(.12*sin(w/600.)+.05)+.035*sin(w/400.+q.y*2.4);
-float k=smoothstep(-.08,1.08,x);
-vec3 c=wheelLab(a,b,k);
-// A little lighter where the light falls, upper middle.
-c.x+=.022*(1.-length((q-vec2(.48,.62))*vec2(1.25,1.)));
+float ph=knotPhase(q,s),i=floor(ph),f=ph-i;
+f=mix(f,f*f*(3.-2.*f),EASE);
+vec3 c=wheelLab(lab(ks(i)),lab(ks(i+1.)),f);
+// Deeper toward the floor, and a soft light in the upper middle.
+c.x+=.05*(q.y-.5)+.03*max(0.,1.-length((q-vec2(.5,.68))*vec2(1.1,1.5)));
 return unlab(c);}

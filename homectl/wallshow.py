@@ -409,6 +409,10 @@ def theme_show(theme_id: str, label: str, codes) -> str:
         # A theme whose lamp bulbs flash when the screen does: the rest of
         # the room still wears the row, and the bulbs play their own rounds.
         spec["beats"] = theme_id if themebeats.covers(theme_id) else None
+        # A theme whose every light wears the screen beside it, on the TV's
+        # own clock (Soft knots): the room's other lights take that picture,
+        # not the row.
+        spec["paint"] = themebeats.paint(theme_id)
         SHOWS[name] = spec
     return name
 
@@ -1572,7 +1576,13 @@ class _Run:
     def _colour(self, x: float, y: float, t: float, now: float, key=None) -> RGB:
         """The picture at a place, t seconds into the show. `key` names the
         light: when the lamp bulbs play a program, every light takes the
-        program's colour, so the wall stays one picture."""
+        program's colour, so the wall stays one picture. In a theme that
+        paints every light, each light wears the screen beside it at that
+        moment of the hour, as the TV draws it: his speed does not move it."""
+        paint = SHOWS[self.name].get("paint")
+        if paint is not None:
+            got = paint(x, y, (self.began + t) % 3600.0)
+            return self._fade_in(_full(tuple(ch / 255 for ch in got)), t, key)     # type: ignore
         if key is not None and self.scores:
             scored = self._scored(key, self.began + t)
             if scored is not None:
