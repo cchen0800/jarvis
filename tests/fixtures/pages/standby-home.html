@@ -4,7 +4,9 @@
 <!-- A pretend home screen under the real screensaver (tvos/standby.js): a
      small clock at the top left, a date, a row of apps and a wallpaper, laid
      out as both TV pages lay theirs out. ?bare mounts the screensaver the
-     way a page that says nothing about its home screen does. -->
+     way a page that says nothing about its home screen does. ?rise names
+     the row of apps, as both TV pages do since 2026-10-26, so it rises on
+     a wake. -->
 <link rel="stylesheet" href="../../../tvos/standby.css">
 <style>
   html,body{margin:0;height:100%;background:#08080c;color:#fffce1;overflow:hidden}
@@ -39,7 +41,8 @@
   window.toggled=[];
   window.under=null;
   window.saver=JarvisStandby.mount({onWake() {window.woke++;},onToggleLight(key) {window.toggled.push(key);},onUnder(id) {window.under=id;},
-    ...(location.search.includes('bare')?{}:{home:()=>({clock:$('#time'),parts:$$('#ampm,#date'),whole:$('#home')})})});
+    ...(location.search.includes('bare')?{}:{home:()=>({clock:$('#time'),parts:$$('#ampm,#date'),whole:$('#home'),
+      ...(location.search.includes('rise')?{rise:$$('#row button')}:{})})})});
   for(const way of ['show','hide']) {const go=saver[way];saver[way]=(...a)=>{sync();return go(...a);};}
   saver.update({room:'Test',weather:{temp:61,sky:'clear',low:52}});
   // What a test reads: the boxes of the big digits and of the small ones,

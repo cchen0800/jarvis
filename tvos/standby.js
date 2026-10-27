@@ -142,6 +142,10 @@
   const SETTLE='cubic-bezier(.3,.1,.2,1)';
   // How long the screensaver takes to go on a wake, in milliseconds.
   const AWAY_MS=1000;
+  // The row of apps on a wake: when the first tile starts, how long each
+  // takes, the beat between two, and how many move (the rest are off the
+  // screen). The last lands about 1.6 s after the press.
+  const RISE_AT=220,RISE_MS=820,RISE_STEP=60,RISE_MAX=10;
   const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
   const able=n=>Boolean(n && n.animate && !document.hidden);
   const moves=n=>able(n) && !calm();
@@ -1230,6 +1234,15 @@
       for(const n of [...flights.home.keys()]) if(!named.has(n)) drop('home',n);
       const back=parts.map(n=>fly('home',n,GONE,true,{duration:450,delay:500,easing:FADE}));
       if(whole) back.push(fly('home',whole,GONE,true,{duration:900,easing:FADE}));
+      // The row of apps rises into place as the picture lets go of it,
+      // one tile a beat after the last (Chris, 2026-10-26: "beautiful frame
+      // motion animations when i hit wake on both the tv and the remote").
+      // Only on a wake: coming up, the home screen holds still. Tiles that
+      // sank one by one in 0.3 s read as a flicker on the bedroom TV
+      // (2026-10-05), so this rise is slow and starts soft, and each tile's
+      // wait is inside its own frames.
+      const row=(home.rise||[]).filter(laidOut).slice(0,RISE_MAX);
+      row.forEach((t,i)=>back.push(fly('home',t,{opacity:0,transform:'translateY(56px)'},true,{duration:RISE_MS,delay:RISE_AT+i*RISE_STEP,easing:SETTLE})));
       release(mine,()=>{gone=setTimeout(putAway,AWAY_MS);});
       // The home screen redraws once, when its last part is back.
       Promise.allSettled(back.map(a=>a.finished)).then(()=>{if(mine===run) land('home');});

@@ -1,0 +1,70 @@
+[
+ {
+  "until": "window.saver && document.fonts.status==='loaded' && window.look",
+  "timeout": 15,
+  "what": "the test page is ready (open it as standby-home.html?rise)"
+ },
+ {
+  "js": "(()=>{saver.show({scene:'aurora'});moves().forEach(a=>a.finish());return look().rowMoves})()",
+  "as": "up, at once: no move holds a tile"
+ },
+ {
+  "wait": 1
+ },
+ {
+  "js": "(()=>{window.__s=[];saver.hide();const t0=performance.now();const tiles=()=>[...document.querySelectorAll('#row button:not(#gone)')];\nconst tick=()=>{__s.push({ms:Math.round(performance.now()-t0),seen:tiles().map(n=>+(+getComputedStyle(n).opacity).toFixed(2)).join(' '),\ny:tiles().map(n=>Math.round(n.getBoundingClientRect().top)).join(' ')});if(performance.now()-t0<2000) setTimeout(tick,100);};tick();\nconst row=moves().filter(a=>a.effect.target?.closest?.('#row'));\nreturn {tiles:row.length,every_part:[...new Set(moves().map(a=>a.playState))].join(),with_a_delay:row.filter(a=>a.effect.getTiming().delay).length,\nwith_an_end_left_out:row.filter(a=>{const k=a.effect.getKeyframes();return k[0].computedOffset!==0||k[k.length-1].computedOffset!==1;}).length};})()",
+  "as": "a wake: the first frame"
+ },
+ {
+  "wait": 2.4
+ },
+ {
+  "js": "window.__s",
+  "as": "a wake: the row every 100 ms (seen is how solid each tile is, y its top)"
+ },
+ {
+  "js": "(()=>{const l=look();return {tiles:l.tiles.join(' '),lifted:l.lifted,still_moving:l.rowMoves};})()",
+  "as": "home: at rest"
+ },
+ {
+  "js": "(()=>{saver.show({scene:'aurora'});moves().forEach(a=>a.finish());return 1})()",
+  "as": "up again"
+ },
+ {
+  "wait": 0.5
+ },
+ {
+  "js": "(()=>{saver.hide();window.__held=moves();__held.forEach(a=>{a.pause();a.currentTime=450;});return __held.length})()",
+  "as": "a wake held at 450 ms"
+ },
+ {
+  "wait": 0.3
+ },
+ {
+  "shot": "rise-0450"
+ },
+ {
+  "js": "(()=>{__held.forEach(a=>{a.currentTime=750;});return 1})()",
+  "as": "held at 750 ms"
+ },
+ {
+  "wait": 0.3
+ },
+ {
+  "shot": "rise-0750"
+ },
+ {
+  "js": "(()=>{__held.forEach(a=>{a.currentTime=1100;});return 1})()",
+  "as": "held at 1100 ms"
+ },
+ {
+  "wait": 0.3
+ },
+ {
+  "shot": "rise-1100"
+ },
+ {
+  "js": "(()=>{__held.forEach(a=>a.finish());return 1})()",
+  "as": "let go"
+ }
+]

@@ -881,11 +881,13 @@
     renderWeather();loadWeather();setInterval(loadWeather,15*60*1000);
     // What the screensaver touches on the home screen as it comes and
     // goes: the clock its big clock grows out of, and the parts beside
-    // that clock, which fade out of the big clock's way. The apps, the
-    // lights and the wallpaper hold still under the picture. `whole` is
-    // the home screen as one thing, for a picture that is see-through.
+    // that clock, which fade out of the big clock's way. The lights and
+    // the wallpaper hold still under the picture. `rise` is the row of
+    // apps, which rises into place on a wake and holds still coming up.
+    // `whole` is the home screen as one thing, for a picture that is
+    // see-through.
     const homeParts=()=>screenNow()?.dataset.screen==='home'?{clock:$('#tv-time'),
-      parts:$$('#tv-ampm,.mn-top .date,#tv-now'),whole:$('#screen-home')}:{};
+      parts:$$('#tv-ampm,.mn-top .date,#tv-now'),rise:rowTiles(),whole:$('#screen-home')}:{};
     // Theme 78 draws the saved island; the screensaver reads it only while
     // that theme is on (tvos/standby.js islandFeed).
     saver=window.JarvisStandby?.mount({onWake:activity,home:homeParts,islandRead:()=>api('/island/tv'),onEdge:stripFrame,onToggleLight(name) {

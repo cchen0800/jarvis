@@ -21,7 +21,9 @@ What must hold, and what these tests check in a real browser engine:
   of two widths;
 - a home clock that is not the same picture as the big one (another font,
   another width) is not stood in for at all;
-- the home screen's apps are never touched: not moved, not faded;
+- coming up, the home screen's apps are never touched: not moved, not
+  faded; on a wake they rise into place, one a beat after the last, when
+  the page names them (`rise`, both TV pages since 2026-10-26);
 - under a picture that is see-through (a theme that runs under the page),
   the home screen fades as one thing, in its place;
 - the home screen is never left with a part switched off, under the picture
@@ -186,6 +188,36 @@ class TheClockIsTheHingeTests(unittest.TestCase):
         self.assertEqual(got["upHeld"]["tiles"], [1, 1, 1, 1])
         self.assertEqual(got["awayHeld"]["veil"], 1)
         self.assertEqual(got["awayHeld"]["tiles"], [1, 1, 1, 1])
+
+    def test_on_a_wake_the_row_rises_and_coming_up_it_holds_still(self):
+        """Chris, 2026-10-26: "beautiful frame motion animations when i hit
+        wake on both the tv and the remote". The row of apps rises into
+        place on a wake. Coming up it holds still, as it has since
+        2026-10-05 ("the tiles, they don't stay put")."""
+        self.open("?rise")
+        got = self.run_js("""saver.show({scene:'aurora'});const up=look();""" + FINISH + """
+          saver.hide();
+          const row=moves().filter(a=>a.effect.target?.closest?.('#row')),k=row.map(a=>a.effect.getKeyframes());
+          const out={upMoves:up.rowMoves,n:row.length,delays:row.filter(a=>a.effect.getTiming().delay).length,
+            first:k.map(f=>[f[0].opacity,f[0].transform]),last:k.map(f=>[f[f.length-1].opacity,f[f.length-1].transform]),
+            holds:k.map(f=>f.length===3?f[1].computedOffset:0),states:[...new Set(row.map(a=>a.playState))]};
+          """ + AWAY + """return {...out,after:look()};""")
+        self.assertEqual(got["upMoves"], 0, "coming up, no move has hold of a tile")
+        self.assertEqual(got["n"], 4, "every tile on the screen rises, and the hidden one does not")
+        self.assertEqual(got["delays"], 0, "each tile's wait is inside its frames")
+        self.assertEqual(got["states"], ["paused"], "the tiles start with the rest of the move")
+        for opacity, transform in got["first"]:
+            self.assertEqual(float(opacity), 0)
+            self.assertIn("translateY(56px)", transform)
+        # Each ends where it stands, the lifted tile at its own size.
+        self.assertEqual([float(o) for o, _ in got["last"]], [1, 1, 1, 1])
+        self.assertIn("1.08", got["last"][0][1])
+        self.assertEqual(got["holds"], sorted(got["holds"]))
+        self.assertLess(got["holds"][0], got["holds"][-1], "one tile a beat after the last")
+        after = got["after"]
+        self.assertEqual(after["tiles"], [1, 1, 1, 1])
+        self.assertEqual(after["rowMoves"], 0)
+        self.assertIn("1.08", after["lifted"])
 
     def test_both_ends_of_every_part_are_written_down(self):
         """A frame left for the browser to work out is wrong in the bedroom

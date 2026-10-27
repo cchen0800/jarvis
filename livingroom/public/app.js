@@ -2199,14 +2199,16 @@
     };
     // What the screensaver touches on Home as it comes and goes: the clock
     // its big clock grows out of, and the parts beside that clock, which
-    // fade out of the big clock's way. The apps, the lights and the
-    // wallpaper hold still under the picture. `whole` is Home as one thing,
-    // for a picture that is see-through. Nothing off Home.
+    // fade out of the big clock's way. The lights and the wallpaper hold
+    // still under the picture. `rise` is the row of apps, which rises into
+    // place on a wake and holds still coming up. `whole` is Home as one
+    // thing, for a picture that is see-through. Nothing off Home.
     const homeParts = () =>
       tab === "apps"
         ? {
             clock: $(".home-clock [data-clock]"),
             parts: $$(".home-clock small,.home-date"),
+            rise: $$(".app-row .app-track > button"),
             whole: $('[data-panel="apps"]'),
           }
         : {};
