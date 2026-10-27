@@ -147,10 +147,12 @@
     headline: {source: 'The New York Times', ago: '2 hr ago',
                title: 'Area Man Unsure Whether He Is Watching TV or the TV Is Watching Him'},
     // For you: what Jarvis would say unasked (homectl/suggest.py), for a
-    // theme that writes it itself (data-for-you="own").
-    forYou: [
+    // theme that writes it itself (data-for-you="own"). Sample lines only
+    // for a theme opened on its own: on a TV nothing shows until the TV
+    // sends real ones, so no made-up line reaches a shared screen.
+    forYou: window.parent !== window ? [] : [
       {kind: 'reminder', title: 'Knee session tonight', body: 'Slow reps, 3 seconds each way.'},
-      {kind: 'idea', title: 'Rent split is due Friday', body: 'Aaron has not sent his part yet.'},
+      {kind: 'idea', title: 'Bins go out tonight', body: 'Collection is early tomorrow.'},
     ],
   };
   // ?sky=rain (or snow, fog, storm, cloud) puts that weather in the sample,

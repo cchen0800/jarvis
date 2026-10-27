@@ -261,12 +261,13 @@ class ThePageIsTheFlowersLookTests(unittest.TestCase):
         self.assertIn('data-for-you="left,bottom"', self.page)
 
     def test_it_is_in_the_list_once_with_its_lights(self) -> None:
+        """It was the newest until Clay clock came after it (2026-10-27)."""
         text = (ROOT / "design" / "screensavers" / "themes.js").read_text()
         rows = json.loads(text[text.index("["):text.rindex("]") + 1])
         self.assertEqual([r["id"] for r in rows].count(ID), 1)
-        self.assertEqual(rows[-1]["id"], ID)
-        self.assertEqual(rows[-1]["group"], "Super")
-        self.assertEqual(rows[-1]["lights"], LIGHTS)
+        row = next(r for r in rows if r["id"] == ID)
+        self.assertEqual(row["group"], "Super")
+        self.assertEqual(row["lights"], LIGHTS)
 
 
 class TheKnotsTests(unittest.TestCase):
