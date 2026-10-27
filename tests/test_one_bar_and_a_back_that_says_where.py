@@ -47,7 +47,7 @@ class TheOneBar(unittest.TestCase):
     def test_a_laptop_keeps_the_screens_open_over_the_right_column(self) -> None:
         wide = CSS[CSS.index("@media (min-width: 960px) {\n  :root {"):]
         wide = wide[:wide.index("\n}\n")]
-        self.assertIn(".mode-key, .mode-key + .split, .menu-veil { display: none; }", wide)
+        self.assertIn(".mode-key, .mode-key + .split, .menu-veil, .foot-resting .keys-left { display: none; }", wide)
         self.assertIn("flex-direction: row;", wide)
         self.assertIn("open = Boolean(open) && !wide;", JS)
 

@@ -472,6 +472,49 @@
   // Either way the finger's pointer events reach the button as before. The
   // app buzzes natively and needs none of this.
   const BUZZ = !APP && NATIVE_SWITCH && matchMedia('(pointer: coarse)').matches;
+  // Springs, for the TV's wake and sleep (paintRest, below). A spring is
+  // named by how long it feels and how much it bounces (0 is none). Each
+  // move is written out as one frame per 1/60 s, with its wait inside the
+  // frames, so it starts and ends where its frames say on any engine. A
+  // value is {x, y, s, o}: a move, a size and how much it shows. A key cut
+  // down to a rounded box adds {l, r, t, k}: its left, right, top and
+  // bottom cut, and the corner. keep holds a node on screen while it
+  // leaves, when its CSS has already hidden it.
+  function spring(duration, bounce) {
+    const z = 1 - bounce, w = 2 * Math.PI / duration;
+    if (z >= 1) return t => 1 - Math.exp(-w * t) * (1 + w * t);
+    const wd = w * Math.sqrt(1 - z * z);
+    return t => 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + (z * w / wd) * Math.sin(wd * t));
+  }
+  const springLength = f => {
+    let last = 0;
+    for (let t = 0; t < 4; t += 1 / 120) if (Math.abs(1 - f(t)) > .002) last = t;
+    return last + 1 / 60;
+  };
+  const STILL = {x: 0, y: 0, s: 1, o: 1};
+  const cutPx = v => Math.max(0, v).toFixed(1) + 'px';
+  function springFrame(v, keep) {
+    const f = {transform: `translate(${v.x.toFixed(2)}px, ${v.y.toFixed(2)}px) scale(${v.s.toFixed(4)})`,
+      opacity: Math.max(0, Math.min(1, v.o)).toFixed(3)};
+    if (v.l != null) f.clipPath = `inset(${cutPx(v.t)} ${cutPx(v.r)} ${cutPx(v.t)} ${cutPx(v.l)} round ${cutPx(v.k)})`;
+    if (keep) f.visibility = 'visible';
+    return f;
+  }
+  function sprung(node, from, to, {duration = .5, bounce = 0, hold = 0, keep = false, fill = 'none'} = {}) {
+    if (!node || !node.animate) return null;
+    const a = {...STILL, ...from}, b = {...STILL, ...to};
+    for (const k of Object.keys(a)) if (!(k in b)) b[k] = a[k];
+    for (const k of Object.keys(b)) if (!(k in a)) a[k] = b[k];
+    const f = spring(duration, bounce), n = Math.max(2, Math.ceil((hold + springLength(f)) * 60));
+    const frames = [];
+    for (let i = 0; i <= n; i++) {
+      const t = i / 60 - hold, p = i === n ? 1 : t <= 0 ? 0 : f(t), v = {};
+      for (const k of Object.keys(b)) v[k] = a[k] + (b[k] - a[k]) * p;
+      frames.push({...springFrame(v, keep), offset: i / n});
+    }
+    return play(node, frames, {duration: n / 60 * 1000, easing: 'linear', fill});
+  }
+
   let handing = null;
   function handOn(b, from) {
     if (handing && handing.b === b) handing = null;
@@ -914,7 +957,7 @@
     if (pad === 'picture' && known && !f.has('picture')) setPad('pointer');
     tellApp();
   }
-  let face = '';
+  let face = '', faceWant = '';
   const facesBox = $('#faces');
   // Each app the TV opens starts on the pointer (Chris, 2026-10-02). Arrows
   // or Picture, once picked, stay until the TV goes home or to another app.
@@ -1000,6 +1043,8 @@
     paintOffers();
     paintComments();
     islandOnFace(want === 'island');
+    faceWant = want;
+    paintRest(want);
   }
   // Skip (an intro, an ad) and the Movie look, over the player. Gone with
   // the video.
@@ -1312,6 +1357,7 @@
     if (prev === 'settings' && next !== 'settings') talkLeave();
     if (next === 'tv') { poll(); readMediaSoon(0); takeShot(); }
     paintCredit();
+    paintRest(faceWant);
     boxes.forEach(arrive);
   }
 
@@ -3745,7 +3791,7 @@
   function paintSaver() {
     const t = lastTheme[room.key];
     setText($('#theme-name'), saverName() || 'Screensaver');
-    $('#theme-count').textContent = t ? t.n + ' of ' + t.of : '';
+    $('#theme-count').textContent = t ? t.n + ' of ' + t.of : 'All themes';
     if (room.key !== 'living') return;
     const a = here().status?.ambient, avail = new Set(a?.available || []);
     const key = JSON.stringify([a?.rotating, a?.scene, a?.available]);
@@ -3796,6 +3842,159 @@
     if (r.key === 'living') call(r.api + '/wake', {}).catch(e => say(e.message, true)).finally(() => pollSoon(200, 1200));
     else { send({type: 'key', key: 'escape'}); pollSoon(400, 1500); }
   });
+
+  // ------------------------------------------------------ the TV asleep
+  // While the TV shows its screensaver, or is off, the remote's TV screen
+  // is one page (#rest, remote.css): the room, the TV's own clock, the
+  // theme, and one wide key in the bar, Wake or Turn on (Chris,
+  // 2026-10-26: "kinda like waking up your iphone"). The bar keeps its
+  // two ends, so the screens and the other room stay one tap away. On
+  // wake the key draws in to become Home, Back and the volume come out
+  // from behind it, and Home's rows rise into place.
+  let rest = 'awake', restRoom = '', restOpen = false, restKnown = false, restTurn = 0;
+  const restKeyOf = kind => kind === 'off' ? $('#turn-on') : $('#wake');
+  const keyParts = key => [...key.querySelectorAll(':scope > svg, :scope > span')];
+  const lowParts = () => [...$('#rest-low').children].filter(n => !n.hidden && n.getClientRects().length);
+  const WHOLE = {l: 0, r: 0, t: 0, k: 28};
+  function paintRest(want) {
+    const open = tvOpen();
+    const next = !open ? 'awake' : want === 'off' ? 'off' : want === 'screensaver' ? 'saver' : 'awake';
+    if (next !== 'awake') $('#rest-room').textContent = room.name + ' · '
+      + (next === 'saver' ? 'Screensaver' : noP3() ? 'Not answering' : 'TV off');
+    paintClock(next !== 'awake');
+    // The page's first second and a half arrives whole: the face it opens
+    // with is a guess, and the TV's first answer can change it.
+    const was = rest, first = !restRoom || !restKnown || performance.now() < 1500, otherRoom = restRoom !== room.key, cameBack = open && !restOpen;
+    restRoom = room.key; restOpen = open; restKnown = Boolean(want);
+    if (next === was && !otherRoom) return;
+    rest = next;
+    // A new room, or the page coming up, arrives whole. So does the TV
+    // screen coming back on a phone, with a short fade.
+    if (first || otherRoom || cameBack || document.hidden) {
+      restAt(next);
+      if (cameBack && !first && next !== 'awake') restIn(next);
+      return;
+    }
+    if (was === 'awake') restSleep(next);
+    else if (next === 'awake') restWake(was);
+    else { restAt(next); restIn(next); }
+  }
+  function restMarks(kind, footToo) {
+    body.dataset.rest = kind;
+    body.classList.toggle('resting', kind !== 'awake');
+    body.classList.toggle('foot-resting', kind !== 'awake' && footToo);
+  }
+  function restHalt() {
+    restTurn++;
+    for (const n of [$('#wake'), $('#turn-on'), ...keyParts($('#wake')), ...keyParts($('#turn-on')),
+      $('#back-key'), $('#vol-key'), $('#home-key'), $('#now'), $('#rest-head'), ...$('#rest-low').children]) halt(n);
+  }
+  function restAt(kind) {
+    restHalt();
+    restMarks(kind, true);
+    if (kind !== 'awake') placeRestKey();
+  }
+  // The wide key runs from the screen key's group to the room key's,
+  // where those groups end while the page rests. That is the same in
+  // either layout: each key sits at the outside end of its group.
+  function placeRestKey() {
+    const foot = $('#foot'), F = foot.getBoundingClientRect();
+    const gap = parseFloat(getComputedStyle(foot).columnGap) || 8;
+    const shows = n => Boolean(n && n.getClientRects().length);
+    const mode = $('#mode-key'), end = $('#room-button');
+    let l = 0, r = 0;
+    if (shows(mode)) {
+      const m = mode.getBoundingClientRect(), L = mode.parentElement.getBoundingClientRect();
+      l = m.right + (m.left - L.left) - F.left + gap;
+    }
+    if (shows(end)) {
+      const e = end.getBoundingClientRect(), R = end.parentElement.getBoundingClientRect();
+      r = F.right - e.left + (R.right - e.right) + gap;
+    }
+    foot.style.setProperty('--rest-l', l.toFixed(1) + 'px');
+    foot.style.setProperty('--rest-r', r.toFixed(1) + 'px');
+  }
+  addEventListener('resize', () => { if (rest !== 'awake') placeRestKey(); });
+  // Where the Home key sits inside the wide key: the cut that turns one
+  // into the other.
+  function homeCut(key) {
+    const K = key.getBoundingClientRect(), H = $('#home-key').getBoundingClientRect();
+    return {l: H.left - K.left, r: K.right - H.right, t: Math.max(0, H.top - K.top), k: H.height / 2};
+  }
+  // Home's rows, top to bottom, and each tile of its grids.
+  function homeRows() {
+    const out = [], add = n => { if (n && !n.hidden && n.getClientRects().length) out.push(n); };
+    add($('#search-form'));
+    for (const n of $('#home-body').children) {
+      if (n.matches('.app-grid')) for (const t of [...n.children].slice(0, 18)) add(t);
+      else add(n);
+    }
+    return out.slice(0, 32);
+  }
+  // Sleep: the page comes in at once and the wide key opens out of Home
+  // over Back and the volume. Once it covers them, the bar drops them.
+  function restSleep(kind) {
+    restHalt();
+    const turn = restTurn, key = restKeyOf(kind);
+    placeRestKey();
+    restMarks(kind, false);
+    const grow = sprung(key, homeCut(key), WHOLE, {duration: .55, bounce: .12, hold: .04});
+    for (const n of keyParts(key)) sprung(n, {o: 0}, {}, {duration: .3, hold: .3});
+    sprung($('#back-key'), {}, {x: 16, o: 0}, {duration: .25, fill: 'forwards'});
+    sprung($('#vol-key'), {}, {x: -16, o: 0}, {duration: .25, fill: 'forwards'});
+    sprung($('#home-key'), {}, {s: .7, o: 0}, {duration: .3, fill: 'forwards'});
+    sprung($('#now'), {}, {y: -8, o: 0}, {duration: .3, keep: true});
+    sprung($('#rest-head'), {y: 24, o: 0}, {}, {duration: .6, bounce: .1, hold: .16});
+    lowParts().forEach((n, i) => sprung(n, {y: 24, o: 0}, {}, {duration: .6, bounce: .1, hold: .24 + i * .04}));
+    const done = () => {
+      if (turn !== restTurn) return;
+      body.classList.add('foot-resting');
+      halt($('#back-key')); halt($('#vol-key')); halt($('#home-key'));
+      placeRestKey();
+    };
+    if (grow) grow.finished.then(done, () => {}); else done();
+  }
+  // Wake: the bar has its keys back at once, under the wide key, and the
+  // key draws in to become Home. The clock and the theme step aside, and
+  // Home's rows rise in, the way the TV's row does.
+  function restWake(was) {
+    restHalt();
+    const turn = restTurn, key = restKeyOf(was), from = key.getBoundingClientRect(), low = lowParts();
+    restMarks('awake', false);
+    const H = $('#home-key').getBoundingClientRect();
+    const cut = {l: H.left - from.left, r: from.right - H.right, t: Math.max(0, H.top - from.top), k: H.height / 2};
+    const parts = keyParts(key);
+    const shrink = sprung(key, WHOLE, cut, {duration: .5, bounce: .1, keep: true});
+    for (const n of parts) sprung(n, {}, {o: 0}, {duration: .16, fill: 'forwards'});
+    const done = () => { if (turn === restTurn) parts.forEach(halt); };
+    if (shrink) shrink.finished.then(done, done); else done();
+    sprung($('#home-key'), {s: .6, o: 0}, {}, {duration: .45, bounce: .22, hold: .06});
+    sprung($('#back-key'), {x: 18, o: 0}, {}, {duration: .5, bounce: .16, hold: .1});
+    sprung($('#vol-key'), {x: -18, o: 0}, {}, {duration: .5, bounce: .16, hold: .12});
+    sprung($('#now'), {y: -10, o: 0}, {}, {duration: .5, bounce: .1, hold: .08});
+    sprung($('#rest-head'), {}, {y: -28, o: 0}, {duration: .4, keep: true});
+    for (const n of low) sprung(n, {}, {y: 20, o: 0}, {duration: .35, keep: true});
+    if (faceWant === 'home') homeRows().forEach((n, i) =>
+      sprung(n, {y: 26, o: 0}, {}, {duration: .55, bounce: .14, hold: Math.min(.5, .1 + i * .03)}));
+  }
+  // The page comes up whole, softly: the TV screen came back, or the TV
+  // went from off to its screensaver.
+  function restIn(kind) {
+    sprung($('#rest-head'), {y: 10, o: 0}, {}, {duration: .45});
+    lowParts().forEach((n, i) => sprung(n, {y: 16, o: 0}, {}, {duration: .5, bounce: .1, hold: i * .04}));
+    for (const n of keyParts(restKeyOf(kind))) sprung(n, {o: 0}, {}, {duration: .3});
+  }
+  // The TV's clock, to the minute. It ticks only while the page rests.
+  let clockTimer = 0;
+  function paintClock(on) {
+    clearTimeout(clockTimer);
+    if (!on) return;
+    const d = new Date(), h = d.getHours();
+    $('#rest-time').textContent = (h % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0');
+    $('#rest-ampm').textContent = h < 12 ? 'AM' : 'PM';
+    $('#rest-date').textContent = d.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'});
+    clockTimer = setTimeout(() => paintClock(rest !== 'awake'), 60050 - d.getSeconds() * 1000 - d.getMilliseconds());
+  }
 
   // ------------------------------------------------------------- scenes
   // One button for an evening (homectl/remote_scenes.py): a look, an app and

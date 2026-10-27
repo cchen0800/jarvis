@@ -61,7 +61,7 @@ class TheRoomKey(unittest.TestCase):
         # Home stands on its own between the two groups (Chris, 2026-10-26:
         # "prominent like separated out"), and is no bigger than the bar.
         self.assertIn('<button type="button" class="glass home-key" id="home-key" data-home data-press aria-label="Home">', self.page)
-        self.assertIn(".home-key { flex: none; width: 56px; height: 56px;", self.css)
+        self.assertIn(".home-key { position: relative; z-index: 1; flex: none; width: 56px; height: 56px;", self.css)
         self.assertIn(".keys { height: 56px;", self.css)
 
     def test_the_bar_fits_a_small_phone(self) -> None:
@@ -97,8 +97,9 @@ class TheRoomKey(unittest.TestCase):
         self.assertIn("if (LOCK) $('#app-link').hidden = true;", self.js)
 
     def test_both_dots_say_the_room_is_up(self) -> None:
-        """One by the name (a phone), one on the key (a laptop)."""
-        self.assertEqual(len(re.findall(r'<i class="alive"', self.page)), 2)
+        """One by the name (a phone), one on the key (a laptop), and one on
+        the page the screen shows while the TV sleeps (#rest)."""
+        self.assertEqual(len(re.findall(r'<i class="alive"', self.page)), 3)
         self.assertIn("for (const dot of $$('.alive')) {", self.js)
 
     def test_the_old_app_is_a_row_in_settings(self) -> None:

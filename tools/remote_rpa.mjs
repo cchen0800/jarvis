@@ -1477,9 +1477,13 @@ async function saverFaces(browser, room, url) {
   await sleep(1200);          // the face that came up by itself takes presses now
   // Every face the phone shows from here on, in order.
   await page.evaluate(() => {
+    // Only a change: the phone sets the same face again on every read of
+    // the TV, and with the real TV app one such read landed between two
+    // checks and read as the screensaver coming back (2026-10-26).
     window.__faces = [];
-    new MutationObserver(() => window.__faces.push(document.body.dataset.face))
-      .observe(document.body, {attributes: true, attributeFilter: ['data-face'], attributeOldValue: true});
+    let last = document.body.dataset.face;
+    new MutationObserver(() => { const f = document.body.dataset.face; if (f !== last) window.__faces.push(last = f); })
+      .observe(document.body, {attributes: true, attributeFilter: ['data-face']});
   });
   const seen = async () => {
     const all = await page.evaluate(() => window.__faces.splice(0));
@@ -1489,6 +1493,21 @@ async function saverFaces(browser, room, url) {
   await sleep(4500);          // past the reads at 0.5, 2 and 3 seconds
   let got = await seen();
   ok(got.join(' ') === 'screensaver', 'Screensaver puts up the Screensaver buttons once, and they stay', got.join(' > '));
+  // The screensaver is one page over the whole screen (Chris, 2026-10-26:
+  // "a full page thing in the app with the bottom bar hidden"): no name in
+  // the top row, and the bar has its two ends and the wide Wake key.
+  const page1 = await page.evaluate(() => {
+    const shows = q => { const n = document.querySelector(q); return Boolean(n && n.getClientRects().length && getComputedStyle(n).visibility === 'visible'); };
+    const w = document.querySelector('#wake').getBoundingClientRect();
+    return {resting: document.body.classList.contains('resting') && document.body.classList.contains('foot-resting'),
+      name: shows('#now'), back: shows('#back-key'), home: shows('#home-key'), vol: shows('#vol-key'),
+      ends: shows('#mode-key') && shows('#room-button'), wake: shows('#wake') ? Math.round(w.width) : 0,
+      clock: document.querySelector('#rest-time').textContent, card: shows('#rest-card')};
+  });
+  ok(page1.resting && !page1.name && !page1.back && !page1.home && !page1.vol && page1.ends,
+    'the screensaver is one page: the bar keeps its two ends and drops Back, Home and the volume', JSON.stringify(page1));
+  ok(page1.wake > 150 && /^\d{1,2}:\d\d$/.test(page1.clock) && page1.card,
+    'the page has the clock, the theme and a wide Wake key', `${page1.clock}, Wake ${page1.wake} px`);
   // Wake acts when the finger goes down, and Home's buttons are then under
   // the finger. An iPhone drops the click of a tap whose button went away;
   // this browser gives it to the button that came, and an app would open.
@@ -1497,10 +1516,22 @@ async function saverFaces(browser, room, url) {
   const b = await page.locator('#wake').boundingBox();
   await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: b.x + b.width / 2, y: b.y + b.height / 2}]});
   await sleep(120);
+  // On its way: the key is cut down toward Home, and Home shows inside it.
+  const mid = await page.evaluate(() => ({clip: getComputedStyle(document.querySelector('#wake')).clipPath,
+    home: getComputedStyle(document.querySelector('#home-key')).display !== 'none'}));
   await touch.send('Input.dispatchTouchEvent', {type: 'touchCancel', touchPoints: []});
   await sleep(4500);
   got = await seen();
   ok(got.join(' ') === 'home', 'Wake puts Home back once, and it stays', got.join(' > '));
+  const after = await page.evaluate(() => {
+    const h = document.querySelector('#home-key').getBoundingClientRect();
+    return {wake: getComputedStyle(document.querySelector('#wake')).visibility, resting: document.body.className.includes('resting'),
+      x: h.left + h.width / 2, y: h.top + h.height / 2, back: getComputedStyle(document.querySelector('#back-key')).display};
+  });
+  const inKey = after.x > b.x && after.x < b.x + b.width && after.y > b.y && after.y < b.y + b.height;
+  ok(/inset\((?!0px 0px 0px 0px)/.test(mid.clip) && mid.home, 'Wake draws its key in toward Home, with Home inside it', `${mid.clip}, Home ${mid.home ? 'shown' : 'not shown'}`);
+  ok(after.wake === 'hidden' && !after.resting && inKey && after.back !== 'none',
+    'and the key has become Home, with Back and the volume back in the bar', JSON.stringify(after));
   // Now a whole tap, finger down and up, the way a hurried thumb does it.
   // This browser gives the click to whatever came up under the finger, and
   // on 2026-10-09 that opened an app 4 times in 4. The phone eats that click.
