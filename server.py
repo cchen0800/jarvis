@@ -6816,6 +6816,10 @@ def _living_volume(tail: str, method: str, body: bytes | None) -> tuple[int, dic
             out = livingtv.volume_key(LIVING_VOLUME_KEYS[a["key"]])
         if not out.get("ok"):
             break
+    shown = out.get("volume") if out.get("ok") else None
+    if isinstance(shown, dict) and shown.get("level") is not None:
+        _volume_bar("living", 100 * shown["level"] / max(1, shown.get("max") or 100),
+                    bool(shown.get("muted")))
     code = 200 if out.get("ok") or "volume" in out else 503
     rest = [a for a in actions if not _is_living_volume(a)]
     if not rest:
@@ -7806,6 +7810,55 @@ def _wallshow(b: dict) -> dict:
         pass
     return wallshow.start(b.get("show") or b.get("name"), room=b.get("room"),
                           minutes=b.get("minutes"), speed=b.get("speed"))
+
+
+# The volume bar (fx.volume): after a change from the phone, each TV draws
+# the level it read back, over whatever is on screen. One sender per room,
+# and only the newest level is sent, so a dragged slider is one bar that
+# moves, not a queue of them. Never the reason a volume change fails.
+_VOLUME_BAR: dict = {"bedroom": None, "living": None}
+_VOLUME_BAR_COND = threading.Condition()
+
+
+def _volume_bar(room: str, level, muted: bool = False) -> None:
+    try:
+        spec = fx_mod.volume(level, muted)
+    except (TypeError, ValueError):
+        return
+    with _VOLUME_BAR_COND:
+        busy = _VOLUME_BAR[room] is not None
+        _VOLUME_BAR[room] = spec
+        if busy:
+            return
+    threading.Thread(target=_volume_bar_send, args=(room,), daemon=True,
+                     name=f"volume-bar-{room}").start()
+
+
+def _volume_bar_send(room: str) -> None:
+    while True:
+        with _VOLUME_BAR_COND:
+            spec = _VOLUME_BAR[room]
+            if spec is None or spec == "sent":
+                _VOLUME_BAR[room] = None
+                return
+            _VOLUME_BAR[room] = "sent"
+        try:
+            if room == "bedroom":
+                _act({"do": "tvos_fx", "fx": spec}, timeout=2.0)
+            else:
+                from homectl import livingroom_gateway as gw
+                gate = gw.Gateway.from_file()
+                if gate is not None:
+                    gate.fx(json.dumps({"fx": spec}).encode())
+        except Exception:
+            pass
+        with _VOLUME_BAR_COND:
+            if _VOLUME_BAR[room] == "sent":
+                _VOLUME_BAR[room] = None
+                return
+
+
+firetv.on_level = lambda level: _volume_bar("bedroom", level)
 
 
 def _fx_action(b: dict | None = None) -> dict:

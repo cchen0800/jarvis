@@ -104,6 +104,16 @@ class TheBedroomTakesANumberTests(Level):
         firetv.volume_settle()
         self.assertEqual(self.tv(), 20)
 
+    def test_a_key_shows_the_level_the_tv_reads_after(self) -> None:
+        shown = []
+        with patch.object(firetv, "on_level", shown.append):
+            firetv.volume_soon("up")
+            deadline = time.time() + 3
+            while not shown and time.time() < deadline:
+                time.sleep(0.02)
+        self.assertEqual(shown, [21], "the bar shows what the TV said, not what was asked")
+
+    @patch.object(firetv, "on_level", None)
     def test_a_key_makes_the_known_level_old(self) -> None:
         firetv.volume_level()
         firetv.volume_soon("up")

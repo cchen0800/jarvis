@@ -1421,6 +1421,7 @@
   function paintModeKey() {
     const on = TABS.includes(panel) ? panel : 'tv', name = tabs.find(b => b.dataset.tab === on).getAttribute('aria-label');
     setIcon($('#mode-icon'), TAB_ICONS[on]);
+    $('#mode-name').textContent = name;
     modeKey.setAttribute('aria-label', 'Screens. On ' + name);
   }
   modeKey.addEventListener('click', e => { haptic(); setMenu(!screensOpen(), e.detail === 0); });
@@ -1468,6 +1469,7 @@
     setText($('#room-name'), room.name);
     // The key at the bottom right wears the room it is in, and says where
     // one tap goes.
+    $('#room-key-name').textContent = room.name;
     setIcon($('#room-icon'), {bedroom: 'bed', living: 'sofa'}[room.key] || 'home');
     $('#room-button').setAttribute('aria-label', room.name + '. Change to ' + nextRoom().name + '. Hold for night');
     document.title = room.name + ' remote';
@@ -1615,9 +1617,9 @@
   }
   for (const b of $$('[data-home]')) onPress(b, goHome);
   // Back says where it goes (Chris, 2026-10-26: "back button is confusing
-  // and is hard to expect what it will go back to"). A small tag over the
-  // arrow names the place: "Recommended", "TV home". With the comments open
-  // the arrow is a cross, and no tag. The page behind comes from the TV
+  // and is hard to expect what it will go back to"). The name under its
+  // arrow is the place: "Recommended", "TV home". With the comments open
+  // the arrow is a cross over "Close". The page behind comes from the TV
   // (`back` in its status, homectl/tvos.py). A TV that does not say gets
   // a plain "Back": the key never names a place it cannot be sure of.
   function paintBack() {
@@ -1627,7 +1629,6 @@
     else if (b && b.to && appOpen() && ['browse', 'tube', 'feed', 'music'].includes(face)) { to = 'Back to'; name = String(b.to); }
     const n = $('#back-name'), k = $('#back-key');
     if (n.textContent !== name) n.textContent = name;
-    k.classList.toggle('says', to === 'Back to');
     setIcon($('#back-icon'), to === 'Close' ? 'x' : 'back');
     k.setAttribute('aria-label', to === 'Close' ? 'Close the comments' : to ? to + ' ' + name : name);
   }

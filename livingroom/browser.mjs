@@ -7,6 +7,8 @@ import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// The longest a new app loads behind Home before it comes to the front.
+export const LOAD_BEHIND_MS=1800;
 export const keys = {
   up:['ArrowUp','ArrowUp',38], down:['ArrowDown','ArrowDown',40],
   left:['ArrowLeft','ArrowLeft',37], right:['ArrowRight','ArrowRight',39],
@@ -229,13 +231,20 @@ export class Browser {
     if (this.ultraFeeds) await this.ultraClose();
     const pages = await this.pages();
     if (!pages.some(p=>p.id===this.homeId)) throw new Error('Start the Jarvis browser first.');
-    let page = pages.find(p=>p.id===this.mediaId);
-    if (!page) {page=await this.http('/json/new?'+encodeURIComponent(url),'PUT');this.mediaId=page.id;}
+    let page = pages.find(p=>p.id===this.mediaId), fresh=false;
+    if (!page) {page=await this.http('/json/new?'+encodeURIComponent(url),'PUT');this.mediaId=page.id;fresh=true;}
     // Another app goes into the parked tab's place, so the parked app is gone.
     this.parked=null;
     const session = await this.session(page);
+    // The tab behind Home still holds the last app. Brought to the front at
+    // once, it showed that app for a second before the new one came
+    // (Chris, 2026-10-27). So it loads behind Home and comes to the front
+    // once its page is in, or after LOAD_BEHIND_MS at most.
+    const behind=!fresh && page.id!==this.activeId;
+    if (behind) await this.mark(session);
     const result = await session.send('Page.navigate',{url});
     if (result.errorText) throw new Error(result.errorText);
+    if (behind) await this.loaded(session);
     // The tab goes from app to app, so its history holds the apps before
     // this one. Those pages are not behind this app's first page (behind).
     try {
@@ -246,6 +255,27 @@ export class Browser {
     await this.fill(session,page.id);
     this.cursor={x:400,y:300};
     return {message:'Opened website',url}; // Playback/subscription status is not inferred.
+  }
+  // Mark the page a tab holds now, so the next one can be told from it
+  // even at the same address.
+  async mark(session) {
+    try {await session.send('Runtime.evaluate',{expression:'window.__jarvisLeaving=true',returnByValue:true});}
+    catch {}
+  }
+  // Wait until the tab holds a new page that is past its first parse.
+  async loaded(session,most=LOAD_BEHIND_MS) {
+    const end=Date.now()+most;
+    while(Date.now()<end) {
+      try {
+        const read=await Promise.race([
+          session.send('Runtime.evaluate',{expression:'[!window.__jarvisLeaving,location.href,document.readyState]',returnByValue:true}),
+          sleep(400).then(()=>null)]);
+        const [fresh,href,state]=read?.result?.value || [];
+        if(fresh && href!=='about:blank' && state && state!=='loading') return true;
+      } catch {}   // the page is between documents
+      await sleep(80);
+    }
+    return false;
   }
   async wake() {
     const {page,session}=await this.active();

@@ -607,6 +607,21 @@ _VOLUME = {"thread": None}
 _UNDOES = {"up": "down", "down": "up", "mute": "mute"}
 
 
+# Told the level the TV is at after a change from the remote, so the TV can
+# draw it over whatever is on screen (server.py sets it). Never the reason
+# a volume change fails.
+on_level = None
+
+
+def _landed(level: int, top: int) -> None:
+    if on_level is None:
+        return
+    try:
+        on_level(round(100 * level / max(1, top)))
+    except Exception as e:
+        _note(f"the volume bar did not go: {e}")
+
+
 def volume_soon(action: str) -> dict:
     """Take a volume tap and answer at once; a worker sends it."""
     if tvlock.locked():
@@ -636,6 +651,13 @@ def _volume_worker() -> None:
             del _VOLUME_TAPS[:VOLUME_BATCH]
         _keys(*[_VOLUME_KEY[a] for a in batch])
         _LEVEL["at"] = 0.0              # the number last read is old now
+        if on_level is not None and "mute" not in batch:
+            with _VOLUME_COND:
+                more = bool(_VOLUME_TAPS)
+            if not more:                # the last of the taps: show where it landed
+                got = volume_level()
+                if got.get("ok"):
+                    _landed(got["level"], got.get("max") or 100)
 
 
 # ------------------------------------------------------ the volume, by number
@@ -821,6 +843,8 @@ def _level_worker() -> None:
             _LEVEL_BUSY["n"] = 1
         try:
             _volume_send(level)
+            if not _level_waiting() and _LEVEL["level"] is not None:
+                _landed(_LEVEL["level"], _LEVEL["high"] or 100)
         except Exception as e:
             _note(f"volume {level} did not go: {e}")
         with _LEVEL_COND:

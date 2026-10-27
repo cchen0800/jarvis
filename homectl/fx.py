@@ -146,6 +146,13 @@ def intercom(measured: dict, voice: str = "normal") -> dict:
                    "seconds": measured["seconds"], "peaks": measured["peaks"]})
 
 
+def volume(level, muted: bool = False) -> dict:
+    """The volume bar a TV draws over whatever is on it (tvos/fx.js), with
+    the level the TV itself read back. No sound: quiet in every page."""
+    level = max(0, min(100, int(round(float(level)))))
+    return _stamp({"kind": "volume", "level": level, "muted": bool(muted), "quiet": True})
+
+
 def validate(body) -> dict:
     """An effect from the phone, checked, as the spec a TV page takes.
     A closed list: anything else is a ValueError and nothing is sent."""

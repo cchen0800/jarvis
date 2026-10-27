@@ -364,6 +364,7 @@ export function validateFx(fx) {
   }
   if(fx.kind==='burst' && FX_BURSTS.includes(fx.name)) return {id,kind:'burst',name:fx.name};
   if(fx.kind==='sound' && FX_SOUNDS.includes(fx.name)) return {id,kind:'sound',name:fx.name};
+  if(fx.kind==='volume' && Number.isFinite(fx.level)) return {id,kind:'volume',level:Math.max(0,Math.min(100,Math.round(fx.level))),muted:fx.muted===true,quiet:true};
   throw new Error('Unsupported effect.');
 }
 const linkName=url=>{const id=appFor(url);return id?catalog.find(s=>s.id===id).name:new URL(url).hostname.replace(/^www\./,'');};

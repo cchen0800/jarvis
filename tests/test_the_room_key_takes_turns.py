@@ -12,10 +12,9 @@ the link to the old app is a row in Settings.
 
 Since 2026-10-26 the bar is one strip of glass ("it's clunky with two at
 the bottom", then "hub but make the home button part of it"): the screen
-key and Back, Home in the middle, then the volume and the room key. Since
-2026-10-27 it is slim and icons only ("more slim option"). The only menu
-on the page is the screens, from the screen key; the room key still opens
-nothing.
+key and Back, Home in the middle, then the volume and the room key, each
+with its name under it. The only menu on the page is the screens, from
+the screen key; the room key still opens nothing.
 """
 from __future__ import annotations
 
@@ -64,22 +63,20 @@ class TheRoomKey(unittest.TestCase):
         # (Chris, 2026-10-26: "prominent like separated out", then "make the
         # home button part of it"), and is no bigger than the strip.
         self.assertIn('<button type="button" class="home-key" id="home-key" data-home data-press aria-label="Home">', self.page)
-        self.assertIn(".home-key { flex: none; width: 40px; height: 40px;", self.css)
-        self.assertIn(".strip { flex: 1 1 auto; min-width: 0; height: 44px;", self.css)
+        self.assertIn(".home-key { flex: none; width: 50px; height: 50px;", self.css)
+        self.assertIn(".strip { flex: 1 1 auto; min-width: 0; height: 60px;", self.css)
 
     def test_the_bar_fits_a_small_phone(self) -> None:
-        """320 wide (an SE): Home sits closer, the screens still rise out of
-        their key, and a long place on Back's tag is cut short."""
+        """320 wide (an SE): every name shows, a little smaller, and a long
+        place is cut short with an ellipsis."""
         narrow = self.css[self.css.index("@media (max-width: 359px) {"):]
-        narrow = narrow[:narrow.index("\n}\n")]
-        self.assertIn(".home-key { margin: 0 4px; }", narrow)
-        self.assertIn(".bar { left: calc((100% - 52px) / 8 - 25px); }", narrow)
-        self.assertIn(".back-tag { max-width: 130px; }", narrow)
+        self.assertIn(".dk-name { font-size: 10px;", narrow[:300])
+        self.assertIn("white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", self.css[self.css.index(".dk-name {"):][:300])
 
     def test_back_is_no_bigger_than_any_key(self) -> None:
         # Chris, 2026-10-26: "the back button is too big". Every key in a
-        # group takes the same share, and Back's place sits in a tag over
-        # it, so nothing in the strip moves when the place changes.
+        # group takes the same share, so nothing moves when Back's name
+        # changes.
         self.assertIn(".dk { flex: 1 1 0; min-width: 0;", self.css)
 
     def test_the_key_says_where_it_is_and_where_a_tap_goes(self) -> None:

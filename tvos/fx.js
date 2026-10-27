@@ -19,6 +19,7 @@
 //   {kind:'echo', word, emoji, count, takes, hold, speak}        the word scattered, iMessage style
 //   {kind:'burst', name}       confetti, fireworks, hearts, balloons
 //   {kind:'sound', name}       airhorn, rimshot, trombone, applause, crickets
+//   {kind:'volume', level, muted}   the TV's volume as a bar, top right, no sound
 // and two switches the sender adds: draw:false (sound only: an app covers
 // this page) and quiet:true (picture only: this is the app's page, and the
 // home page makes the sound). An echo's `speak` is apart from both: the
@@ -33,7 +34,7 @@
 //   time here and change it there.
 (() => {
   'use strict';
-  const V = 2;
+  const V = 3;
   if (window.jarvisFx && window.jarvisFx.v >= V) return;
   // An older copy in this page is stopped first: this one cannot reach what
   // that one drew.
@@ -529,6 +530,59 @@
     return life;
   }
 
+  // The volume bar: a small pill at the top right with the level the TV
+  // read back, so a press on the phone shows on the screen it changed.
+  // One bar only: a new level moves the bar that is up and keeps it up,
+  // so a slider dragged across the phone never stacks bars.
+  const VOLUME_LIFE = 2.4;
+  let vol = null;
+  function drawVolume(spec) {
+    const level = clamp(Math.round(Number(spec.level) || 0), 0, 100), muted = Boolean(spec.muted);
+    const now = performance.now();
+    if (vol && layers.includes(vol.layer)) {
+      vol.from = vol.shown; vol.to = level; vol.muted = muted; vol.at = now;
+      // Keep the fade-in finished: the bar stays where it is, only longer.
+      const age = (now - vol.layer.t0) / 1000;
+      vol.layer.life = age + VOLUME_LIFE;
+      setTimeout(sweep, VOLUME_LIFE * 1000 + 250);
+      return;
+    }
+    vol = {from: level, to: level, shown: level, muted, at: now};
+    const me = vol;
+    add(VOLUME_LIFE, (c, t) => {
+      const L = me.layer;
+      const a = Math.min(clamp(t / 0.18), clamp((L.life - t) / 0.45));
+      me.shown = me.from + (me.to - me.from) * easeOut((performance.now() - me.at) / 220);
+      const w = 420, h = 76, x = W - w - 64, y = 56 - (1 - easeOut(t / 0.3)) * 16;
+      c.globalAlpha = a;
+      c.shadowColor = 'rgba(0,0,0,.35)'; c.shadowBlur = 30;
+      round(c, x, y, w, h, h / 2); c.fillStyle = 'rgba(18,18,22,.82)'; c.fill();
+      c.shadowBlur = 0;
+      // A speaker: a box and a cone, then waves for how loud it is.
+      const sx = x + 34, sy = y + h / 2;
+      c.fillStyle = '#ffffff';
+      c.beginPath(); c.moveTo(sx, sy - 7); c.lineTo(sx + 8, sy - 7); c.lineTo(sx + 19, sy - 16);
+      c.lineTo(sx + 19, sy + 16); c.lineTo(sx + 8, sy + 7); c.lineTo(sx, sy + 7); c.closePath(); c.fill();
+      c.strokeStyle = '#ffffff'; c.lineWidth = 3.5; c.lineCap = 'round';
+      if (me.muted || me.to === 0) {
+        c.beginPath(); c.moveTo(sx + 27, sy - 8); c.lineTo(sx + 41, sy + 8);
+        c.moveTo(sx + 41, sy - 8); c.lineTo(sx + 27, sy + 8); c.stroke();
+      } else {
+        const waves = me.to > 66 ? 3 : me.to > 33 ? 2 : 1;
+        for (let i = 0; i < waves; i++) { c.beginPath(); c.arc(sx + 19, sy, 9 + i * 8, -0.8, 0.8); c.stroke(); }
+      }
+      // The track and how much of it is filled.
+      const tx = x + 92, tw = w - 92 - 92, ty = sy - 5;
+      round(c, tx, ty, tw, 10, 5); c.fillStyle = 'rgba(255,255,255,.22)'; c.fill();
+      const fill = me.muted ? 0 : tw * clamp(me.shown / 100);
+      if (fill > 1) { round(c, tx, ty, Math.max(10, fill), 10, 5); c.fillStyle = '#ffffff'; c.fill(); }
+      c.font = `600 34px ${FONT}`; c.textAlign = 'right'; c.textBaseline = 'middle';
+      c.fillStyle = '#ffffff';
+      c.fillText(me.muted ? 'Off' : String(Math.round(me.shown)), x + w - 30, sy + 1);
+    });
+    me.layer = layers[layers.length - 1];
+  }
+
   // The intercom's card: a pill at the bottom, the voice as bars that fill
   // from the left as it plays and jump with how loud it is right now.
   function drawIntercom(spec, length, meter) {
@@ -647,6 +701,10 @@
       if (sound) SOUNDS[spec.name]();
       return {ok: true, audio: spec.quiet ? 'quiet' : audioState()};
     }
+    if (kind === 'volume') {
+      if (draw) drawVolume(spec);
+      return {ok: true, audio: 'quiet'};
+    }
     return {ok: false, why: 'this TV page does not know that effect'};
   }
 
@@ -672,7 +730,7 @@
       talking = Promise.resolve();
       try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch { /* no voice here */ }
       if (ac && master) { try { master.disconnect(); } catch { /* already cut */ } newMaster(); }
-      layers = [];
+      layers = []; vol = null;
       if (raf) { cancelAnimationFrame(raf); raf = 0; }
       if (canvas) { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); canvas.remove(); }
       return {ok: true, ...had};

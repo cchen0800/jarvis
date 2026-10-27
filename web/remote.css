@@ -142,7 +142,7 @@ body[data-open="none"] .scrim { opacity: 0; }
 #power.on { color: var(--accent); }
 
 /* ------------------------------------------------------------- the panels */
-.stage { position: fixed; top: calc(var(--top) + 58px); left: 16px; right: 16px; bottom: calc(var(--bottom) + 54px); }
+.stage { position: fixed; top: calc(var(--top) + 58px); left: 16px; right: 16px; bottom: calc(var(--bottom) + 70px); }
 .panel { max-height: 100%; }
 /* A card's whole length scrolls inside it, so its first line is never cut
    in half under the header. */
@@ -543,31 +543,31 @@ body[data-rest="off"] .rest-shade { opacity: .56; }
 .rest-note .word { white-space: nowrap; }
 .resting .wall { transform: scale(1.04); }
 
-/* The bar: one slim strip of glass, icons only (Chris, 2026-10-27: "more
-   slim option", after "hub but make the home button part of it"). The two
-   groups take half the strip each, so Home stays in the middle. */
-.strip { flex: 1 1 auto; min-width: 0; height: 44px; padding: 2px; border-radius: 18px; display: flex; align-items: center; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 10px 30px rgba(0, 0, 0, .25); }
-.keys { flex: 1 1 0; min-width: 0; height: 40px; display: flex; }
-.dk { flex: 1 1 0; min-width: 0; height: 40px; border-radius: 16px; display: flex; align-items: center; justify-content: center; color: var(--ink); --press: .92; transition: transform var(--t-press) var(--ease-out), background-color .16s ease, color .2s ease; }
+/* The bar: one strip of glass, squarer than a pill, with a name under
+   every key (Chris, 2026-10-26: "hub but make the home button part of
+   it"). The two groups take half the strip each, so Home stays in the
+   middle whatever Back's name is. */
+.strip { flex: 1 1 auto; min-width: 0; height: 60px; padding: 4px; border-radius: 22px; display: flex; align-items: center; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 10px 30px rgba(0, 0, 0, .25); }
+.keys { flex: 1 1 0; min-width: 0; height: 52px; display: flex; }
+.dk { flex: 1 1 0; min-width: 0; height: 52px; border-radius: 17px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--ink); --press: .92; transition: transform var(--t-press) var(--ease-out), background-color .16s ease, color .2s ease; }
 .dk:active, .dk.is-pressed { background: var(--fill-2); }
+.dk-name { max-width: 100%; padding: 0 4px; box-sizing: border-box; font-size: 11px; font-weight: 650; line-height: 13px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .2s ease; }
 /* The screen key wears the screen it is on. Open, it turns white. */
 .mode-key { position: relative; }
 .mode-key[aria-expanded="true"] { background: var(--white); color: var(--dark); }
-/* Back's tag: the place it goes, small, over the key, only when the TV
-   names one. It is not glass: glass inside the strip's glass shows clear. */
-.back-key { position: relative; }
-.back-tag { position: absolute; left: 50%; bottom: calc(100% + 8px); max-width: 160px; padding: 3px 9px; border-radius: 10px; box-sizing: border-box; background: rgba(12, 14, 20, .82); border: .5px solid rgba(255, 255, 255, .2); font-size: 12px; font-weight: 650; line-height: 16px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; opacity: 0; transform: translate(-50%, 4px); transition: opacity .18s ease, transform .24s var(--ease-out); }
-.back-key.says .back-tag { opacity: 1; transform: translate(-50%, 0); }
-.foot.menu-open .back-key .back-tag { opacity: 0; }
+.mode-key[aria-expanded="true"] .dk-name { color: rgba(11, 13, 18, .6); }
+/* Back's name is the place it goes, so it reads brighter than the rest. */
+.back-key .dk-name { color: var(--ink); }
 /* Home in the middle of the strip, ringed in the room's colour: set apart,
    not bigger. */
-.home-key { flex: none; width: 40px; height: 40px; margin: 0 6px; border-radius: 20px; display: flex; align-items: center; justify-content: center; color: var(--accent); border: 1.5px solid color-mix(in srgb, var(--accent) 75%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 24%, transparent); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .16s ease; }
+.home-key { flex: none; width: 50px; height: 50px; margin: 0 6px; border-radius: 25px; display: flex; align-items: center; justify-content: center; color: var(--accent); border: 1.5px solid color-mix(in srgb, var(--accent) 75%, transparent); box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 24%, transparent); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .16s ease; }
 .home-key:active, .home-key.is-pressed { background: var(--fill-2); }
 /* The volume key. Touching it opens the slider; the same touch slides it,
    so the key takes no scroll or zoom from the browser. */
 .vol-key { touch-action: none; }
 .vol-key > .buzz { touch-action: none; }
 .vol-key[aria-expanded="true"] { background: var(--white); color: var(--dark); }
+.vol-key[aria-expanded="true"] .dk-name { color: rgba(11, 13, 18, .6); }
 /* The slider: liquid glass over the key, and a veil that blurs the rest of
    the page while it is up, so the slider is the one thing in focus (Chris,
    2026-10-12). The veil takes no touches: a tap on a key under it puts the
@@ -883,7 +883,7 @@ textarea::placeholder, .sheet input::placeholder, .look-dialog input::placeholde
 body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; visibility: hidden; transition: opacity .16s ease, visibility 0s .16s; }
 
 /* ------------------------------------------------------- picture, toast, bar */
-.credit { position: fixed; left: 24px; right: 24px; bottom: calc(var(--bottom) + 62px); display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; text-shadow: 0 1px 12px rgba(0, 0, 0, .55); pointer-events: none; }
+.credit { position: fixed; left: 24px; right: 24px; bottom: calc(var(--bottom) + 78px); display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; text-shadow: 0 1px 12px rgba(0, 0, 0, .55); pointer-events: none; }
 .credit strong { font-size: 17px; font-weight: 700; }
 .credit span { font-size: 13px; color: rgba(255, 255, 255, .85); }
 .credit .tv-line { font-size: 12px; color: var(--accent); font-weight: 600; }
@@ -915,7 +915,7 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
 .bar { display: flex; gap: 2px; }
 .bar button { position: relative; display: flex; align-items: center; justify-content: flex-start; color: var(--ink); }
 @media (max-width: 959px) {
-  .bar { position: absolute; left: calc((100% - 56px) / 8 - 25px); bottom: calc(100% + 12px); flex-direction: column-reverse; align-items: flex-start; gap: 8px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
+  .bar { position: absolute; left: calc((100% - 70px) / 8 - 23px); bottom: calc(100% + 12px); flex-direction: column-reverse; align-items: flex-start; gap: 8px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
   .bar .thumb { display: none; }
   .bar [data-tab="tv"] { --i: 0; --lean: 0px; }
   .bar [data-tab="lights"] { --i: 1; --lean: 6px; }
@@ -929,7 +929,7 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
   .tab-name { transition: opacity .2s ease calc(var(--i) * 30ms); }
   .bar button[aria-expanded="true"] .tab-disc { background: var(--white); color: var(--dark); }
   .foot:not(.menu-open) .bar { visibility: hidden; transition: visibility 0s .22s; }
-  .foot:not(.menu-open) .bar button { pointer-events: none; transform: translate(calc(0px - var(--lean)), calc(61px + var(--i) * 62px)) scale(.4); transition-duration: .22s; transition-delay: 0s; }
+  .foot:not(.menu-open) .bar button { pointer-events: none; transform: translate(calc(0px - var(--lean)), calc(69px + var(--i) * 62px)) scale(.4); transition-duration: .22s; transition-delay: 0s; }
   .foot:not(.menu-open) .bar :is(.tab-disc, .tab-name) { opacity: 0; transition-duration: .14s; transition-delay: 0s; }
 }
 /* Under the menu the rest of the page goes quiet, and a tap there puts the
@@ -990,13 +990,12 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
   .seg button.busy { opacity: .55; }
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .15s; }
 }
-/* A narrow phone (an SE, 320 wide): Home sits a little closer, and a
-   long place on Back's tag is cut short. */
+/* A narrow phone (an SE, 320 wide): the names get smaller, and a long
+   place is cut short. */
 @media (max-width: 359px) {
   .foot { gap: 6px; }
+  .dk-name { font-size: 10px; padding: 0 2px; }
   .home-key { margin: 0 4px; }
-  .bar { left: calc((100% - 52px) / 8 - 25px); }
-  .back-tag { max-width: 130px; }
 }
 @media (min-width: 560px) {
   .stage, .top, .foot { max-width: 440px; margin: 0 auto; }
@@ -1028,7 +1027,7 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
   /* The bar stays under the left column. The screens sit open over the
      right column, every name shown, and no TV: it never leaves. So the
      screen key steps out. */
-  .panel:not(.tv) { max-height: calc(100% + 54px); }
+  .panel:not(.tv) { max-height: calc(100% + 66px); }
   .mode-key, .menu-veil { display: none; }
   .bar, .foot:not(.menu-open) .bar { position: fixed; top: calc(var(--top) - 2px); bottom: auto; left: calc(50% + (var(--col) + var(--gap)) / 2); width: auto; flex-direction: row; padding: 4px; border-radius: 28px; opacity: 1; visibility: visible; pointer-events: auto; transform: translateX(-50%); transition: none; }
   .bar [data-tab="tv"] { display: none; }
@@ -1153,4 +1152,4 @@ button:disabled > .buzz { display: none; }
 /* The dot sits on TJ's icon in the screens, and on the screen key while
    they are shut. */
 [data-tab="tj"].alert::after, .mode-key.alert::after { content: ""; position: absolute; top: 9px; left: 30px; width: 8px; height: 8px; border-radius: 50%; background: #ff5a4a; box-shadow: 0 0 0 2px rgba(0, 0, 0, .5); }
-.mode-key.alert::after { top: 4px; left: calc(50% + 7px); }
+.mode-key.alert::after { top: 6px; left: calc(50% + 8px); }

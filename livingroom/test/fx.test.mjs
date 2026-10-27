@@ -37,8 +37,9 @@ test('The effect list is closed, and only what the page takes goes on',()=> {
   assert.deepEqual(Object.keys(voice.clip),['b64'],'never an address: the page loads nothing');
   assert.deepEqual(voice.peaks,[0.5,1,0]);
   assert.match(validateFx({kind:'burst',name:'hearts'}).id,/^[a-f0-9]{12}$/,'a send with no id gets one');
+  assert.deepEqual(validateFx({id:'ab12',kind:'volume',level:142.6,muted:'yes',url:'x'}),{id:'ab12',kind:'volume',level:100,muted:false,quiet:true},'a level is clamped');
   for(const bad of [null,[],{kind:'open',url:'https://evil.example'},{kind:'burst',name:'lasers'},{kind:'sound',name:'../x'},
-    {kind:'message',text:''},{kind:'message',text:'x'.repeat(121)},{kind:'echo',word:'',emoji:''},{kind:'echo',word:'x'.repeat(25)},
+    {kind:'message',text:''},{kind:'volume'},{kind:'volume',level:'loud'},{kind:'message',text:'x'.repeat(121)},{kind:'echo',word:'',emoji:''},{kind:'echo',word:'x'.repeat(25)},
     {kind:'intercom',voice:'opera',seconds:2,clip:{b64:clip(1)}},{kind:'intercom',voice:'normal',seconds:2,clip:{b64:'<script>alert(1)</script>'.repeat(4)}},
     {kind:'intercom',voice:'normal',seconds:2,clip:{url:'https://evil.example/a.wav'}},{kind:'intercom',voice:'normal',seconds:99,clip:{b64:clip(1)}}])
     assert.throws(()=>validateFx(bad),JSON.stringify(bad)?.slice(0,80));
@@ -51,7 +52,7 @@ test('The shared script is found, and running it twice is safe',()=> {
   const run=new Function('window','document','performance','requestAnimationFrame',script+'\n;return window.jarvisFx;');
   const first=run(window,document,{now:()=>0},()=>0);
   assert.equal(run(window,document,{now:()=>0},()=>0),first,'the second run keeps the first');
-  assert.deepEqual(first.status(),{v:2,audio:'none',layers:0,voices:0});
+  assert.deepEqual(first.status(),{v:3,audio:'none',layers:0,voices:0});
   assert.deepEqual(first.stop(),{ok:true,layers:0,voices:0},'a stop with nothing playing is nothing');
 });
 
@@ -127,7 +128,7 @@ test('real browser: the voice plays from the home page, and an effect draws over
   // At home: the page draws, and its sound runs with no tap.
   assert.deepEqual(await post({id:'a1',kind:'intercom',voice:'robot',seconds:2,peaks:[0.2,1,0.6],clip:{b64:clip(2)}}),[200,{ok:true}]);
   await sleep(700);
-  assert.deepEqual(await on(browser.homeId,state),{v:2,audio:'running',layers:1,voices:1,canvas:true});
+  assert.deepEqual(await on(browser.homeId,state),{v:3,audio:'running',layers:1,voices:1,canvas:true});
   assert.deepEqual(await post({id:'a1',kind:'intercom',voice:'robot',seconds:2,peaks:[1],clip:{b64:clip(2)}}),[200,{ok:true}],'the same send again is taken');
   assert.equal(await on(browser.homeId,'window.jarvisFx.status().layers'),1,'and plays once');
   assert.deepEqual(await post({id:'a2',kind:'intercom',voice:'normal',seconds:2,clip:{b64:Buffer.from('not a sound file at all, only words '.repeat(4)).toString('base64')}}),
@@ -141,7 +142,7 @@ test('real browser: the voice plays from the home page, and an effect draws over
   // Stop, the way the Mini asks for it: everything ends at once.
   const stop=()=>fetch(base+'/api/fx/stop',{method:'POST',headers:{Origin:base,'Content-Type':'application/json','X-Jarvis-Remote':'1','X-Jarvis-Gateway':KEY},body:'{}'}).then(async r=>[r.status,await r.json()]);
   assert.deepEqual(await stop(),[200,{ok:true}]);
-  assert.deepEqual(await on(browser.homeId,state),{v:2,audio:'running',layers:0,voices:0,canvas:false},'the picture and the voice are gone, and the canvas left the page');
+  assert.deepEqual(await on(browser.homeId,state),{v:3,audio:'running',layers:0,voices:0,canvas:false},'the picture and the voice are gone, and the canvas left the page');
   await sleep(700);
   assert.equal(await on(browser.homeId,'window.jarvisFx.status().layers'),0,'and nothing that was waiting its turn starts after');
   assert.deepEqual(await post({id:'b10',kind:'burst',name:'confetti'}),[200,{ok:true}],'the next effect plays as usual');
@@ -154,11 +155,46 @@ test('real browser: the voice plays from the home page, and an effect draws over
   await browser.navigate(base+'/remote');await sleep(800);
   assert.deepEqual(await post({id:'c1',kind:'burst',name:'hearts'}),[200,{ok:true}]);
   await sleep(500);
-  assert.deepEqual(await on(browser.mediaId,state),{v:2,audio:'none',layers:1,voices:0,canvas:true},'the app page draws and makes no sound');
-  assert.deepEqual(await on(browser.homeId,state),{v:2,audio:'running',layers:0,voices:0,canvas:false},'the home page makes the sound and draws nothing');
+  assert.deepEqual(await on(browser.mediaId,state),{v:3,audio:'none',layers:1,voices:0,canvas:true},'the app page draws and makes no sound');
+  assert.deepEqual(await on(browser.homeId,state),{v:3,audio:'running',layers:0,voices:0,canvas:false},'the home page makes the sound and draws nothing');
   // Stop with an app in front: the app's page stops drawing too.
   assert.deepEqual(await stop(),[200,{ok:true}]);
   await sleep(300);
-  assert.deepEqual(await on(browser.mediaId,state),{v:2,audio:'none',layers:0,voices:0,canvas:false},'the app page stopped drawing');
-  await browser.homePage();
+  assert.deepEqual(await on(browser.mediaId,state),{v:3,audio:'none',layers:0,voices:0,canvas:false},'the app page stopped drawing');
+  // The volume bar (Chris, 2026-10-27): drawn over the app, one bar however
+  // many levels come, and no sound anywhere.
+  for(const [i,level] of [30,34,38].entries()) assert.deepEqual(await post({id:'v'+i,kind:'volume',level}),[200,{ok:true}]);
+  await sleep(300);
+  assert.deepEqual(await on(browser.mediaId,state),{v:3,audio:'none',layers:1,voices:0,canvas:true},'one bar over the app, and no sound');
+  assert.equal(await on(browser.homeId,'window.jarvisFx.status().voices'),0,'the home page made no sound for it');
+  await sleep(2800);
+  assert.deepEqual(await on(browser.mediaId,state),{v:3,audio:'none',layers:0,voices:0,canvas:false},'the bar goes by itself');
+  await browser.homePage({park:true});
+});
+
+test('real browser: an app opened from Home loads behind Home, and the last app never shows first',{skip:!existsSync(binary),timeout:60000},async t=> {
+  const http=await import('node:http');
+  const slow=http.createServer((req,res)=>setTimeout(()=>{res.writeHead(200,{'Content-Type':'text/html'});res.end('<title>'+req.url+'</title><p>'+req.url);},700));
+  slow.listen(0,'127.0.0.1');await once(slow,'listening');
+  const site='http://127.0.0.1:'+slow.address().port;
+  const profile=mkdtempSync(join(tmpdir(),'jarvis-fx-'));
+  const probe=net.createServer();probe.listen(0,'127.0.0.1');await once(probe,'listening');const cdpPort=probe.address().port;await new Promise(resolve=>probe.close(resolve));
+  const browser=new Browser({home:'',profile,port:cdpPort,headless:true,binary});
+  const app=createApp({browser,pairing:new Pairing(),gateway:{key:KEY,peers:['127.0.0.1']}});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  browser.home='http://127.0.0.1:'+app.server.address().port+'/tv';
+  t.after(async()=> {await browser.close();app.server.closeAllConnections();app.server.close();slow.close();await sleep(400);rmSync(profile,{recursive:true,force:true});});
+  await browser.start();
+  const href=async()=> {
+    const page=(await browser.pages()).find(p=>p.id===browser.mediaId);
+    return (await (await browser.session(page)).send('Runtime.evaluate',{expression:'location.pathname',returnByValue:true})).result?.value;
+  };
+  await browser.navigate(site+'/first');
+  assert.equal(await href(),'/first');
+  await browser.homePage({park:true});
+  assert.equal(browser.activeId,browser.homeId);
+  const t0=Date.now();
+  await browser.navigate(site+'/second');
+  assert.equal(await href(),'/second','the new page was in before the tab came to the front');
+  assert.equal(browser.activeId,browser.mediaId);
+  assert.ok(Date.now()-t0<2500,'and it never waits long');
 });

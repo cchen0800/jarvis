@@ -65,10 +65,8 @@ a darker one, make the background a smooth gradient that is moving and
 synced up to all the lights for both rooms". Then, 2026-10-27: "make this
 the same color and exact style of the rose ... i like this style and want to
 make variations of the flower like this knot". Soft knots (99) is Puff
-flower's look on three knots: its words and dot clock, and its ten colours
-running along each tube. Then: "flip this ... like a night mode type of
-thing", so its ground is a deep ink blue and its words are light, and "have
-the knots kind of morph shape a little more ... bulging or twisting". The knots are real 3D models
+flower's look on three knots: its pale ground, its words and dot clock, and
+its ten colours running along each tube. The knots are real 3D models
 (tools/knots.js, written into the page), so the living room PC can draw
 them sharp. The lights in both rooms slide through six of the flower's
 colours from the left lamp to the right one (data/knots.json,
@@ -160,8 +158,8 @@ THEMES = [
      "Three puffy flowers stand across the screen and bloom in turn, each colour climbing a stem and opening out through the petals, and the time is a grid of dark dots.",
      ("Fredoka", 500), "dark", ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"], 1.0),
     ("99-soft-knots", "Soft knots", "Soft knots", "Super", "super / soft",
-     "Three soft knots turn slowly on a night ground in Puff flower's colours, bulging and twisting as each colour pours along the tube, while every light in both rooms slides through the same colours from one lamp to the other.",
-     ("Fredoka", 500), "light", ["e8183c", "f03c8c", "f0a020", "a0f014", "2a50ff"], 1.0),
+     "Three of the same soft knot, too big for the screen, turn slowly in Puff flower's look, its colours pouring along each tube, while every light in both rooms slides through the same colours from one lamp to the other.",
+     ("Fredoka", 500), "dark", ["e8183c", "f03c8c", "f0a020", "a0f014", "2a50ff"], 1.0),
 ]
 
 # The super themes keep time with their lamps: the picture is drawn at the
@@ -213,7 +211,7 @@ DOT_CLOCK = r"""
 (() => {
   const PITCH = 4;    // stage pixels from one dot to the next
   const LOOP = 40;    // seconds for the gradient to go round once
-  const INKS = window.DOT_INKS || ['#202b6b', '#28337f', '#202b6b', '#16152a', '#5e1430', '#3d0e22', '#16152a', '#202b6b'];
+  const INKS = ['#202b6b', '#28337f', '#202b6b', '#16152a', '#5e1430', '#3d0e22', '#16152a', '#202b6b'];
   const rgb = INKS.map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
   const hm = document.querySelector('.fr-hm'), cv = document.createElement('canvas'), g = cv.getContext('2d');
   cv.className = 'dot-clock';
@@ -400,9 +398,7 @@ def knots_script() -> str:
             f"Knots.start(`{glsl}`, t => fixed ? (at + t) % 3600 : hour());\n")
 
 
-# Soft knots is the night side of the look: its dots wear pale colours.
-NIGHT_INKS = "window.DOT_INKS = ['#d9d6ff', '#c4ccff', '#e4dfff', '#ffd2e4', '#ffc4d8', '#fff0d0', '#e4dfff', '#d9d6ff'];\n"
-SCRIPT["99-soft-knots"] = lambda: NIGHT_INKS + DOT_CLOCK + knots_script()
+SCRIPT["99-soft-knots"] = lambda: DOT_CLOCK + knots_script()
 
 
 def shader(name: str) -> str:
