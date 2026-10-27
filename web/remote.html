@@ -515,7 +515,7 @@
     <p class="note" id="wall-note"></p>
     <div class="seg" role="group" aria-label="Collection"><button type="button" data-source="smiski" aria-pressed="false">Smiski</button><button type="button" data-source="themes" aria-pressed="false">Themes</button><button type="button" data-source="bing" aria-pressed="true">Photos</button><button type="button" data-source="wallhaven" aria-pressed="false">Art</button></div>
     <div id="walls" class="walls" role="group" aria-label="Screensaver"></div>
-    <label class="row" id="rotate-row"><span>Change every 3 minutes</span><input type="checkbox" switch class="switch" id="rotate"></label>
+    <div class="row" id="rotate-row"><span>Change every 3 minutes</span><input type="checkbox" switch class="switch" id="rotate" aria-label="Change every 3 minutes"></div>
     <!-- Where the words stand on a theme made from a picture. Pick a part, then its place. -->
     <div class="layout" id="layout" hidden>
       <div class="row-head"><h3>Layout</h3><span class="lay-tools"><button type="button" class="pill" id="lay-reset">Reset</button><button type="button" class="pill" id="lay-shuffle">Shuffle</button></span></div>
@@ -529,11 +529,14 @@
     <form class="row friend-add" id="friend-form"><input type="email" id="friend-email" placeholder="Email" aria-label="Email" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" required><button type="submit" class="pill" id="friend-go">Add</button></form>
     <div id="friend-list" class="friend-list"></div><!--/island-->
 
+    <!-- A switch row flips at its switch only, never at its words: a stray
+         tap on "Hands off the TV" left every app a card in the middle of the
+         bedroom TV for two hours (2026-10-26). -->
     <h2>TV</h2>
     <div class="row" data-only="living" hidden><span>Screensaver starts when idle</span><button type="button" class="pill" id="idle">5 min</button></div>
-    <label class="row" data-only="bedroom" hidden><span class="lines"><span>Hands off the TV</span><span class="note">Jarvis cannot take the screen</span></span><input type="checkbox" switch class="switch" id="hands-off"></label>
-    <label class="row" data-only="bedroom" hidden><span class="lines"><span>Clock looks</span><span class="note">8:00, 18:00 and 22:00</span></span><input type="checkbox" switch class="switch" id="clock-looks" data-setting="clock_looks"></label>
-    <label class="row" data-only="bedroom" hidden><span class="lines"><span>Reminders</span><span class="note">Phone and For you</span></span><input type="checkbox" switch class="switch" id="reminders" data-setting="proactive"></label>
+    <div class="row" data-only="bedroom" hidden><span class="lines"><span>Hands off the TV</span><span class="note">Jarvis cannot take the screen</span></span><input type="checkbox" switch class="switch" id="hands-off" aria-label="Hands off the TV"></div>
+    <div class="row" data-only="bedroom" hidden><span class="lines"><span>Clock looks</span><span class="note">8:00, 18:00 and 22:00</span></span><input type="checkbox" switch class="switch" id="clock-looks" aria-label="Clock looks" data-setting="clock_looks"></div>
+    <div class="row" data-only="bedroom" hidden><span class="lines"><span>Reminders</span><span class="note">Phone and For you</span></span><input type="checkbox" switch class="switch" id="reminders" aria-label="Reminders" data-setting="proactive"></div>
     <label class="row column"><span class="lines across"><span>Pointer speed</span><span class="sub" id="speed-text">1.5×</span></span><input type="range" id="speed" min="0.5" max="3" step="0.25" value="1.5"></label>
     <div class="row"><span>Connection</span><span class="sub" id="wifi-line">Internet</span></div>
     <button type="button" class="row link" id="reconnect">Reconnect</button>

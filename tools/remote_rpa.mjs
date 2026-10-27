@@ -1465,6 +1465,49 @@ async function narrowHome(browser) {
 // so a read in between has the old answer. The phone must not believe it:
 // each press changes the face once, and it stays (Chris, 2026-10-05: "it's
 // flickering all over in the remote app too").
+// "Hands off the TV" (Settings), the bedroom's lock. On 2026-10-26 a stray
+// tap on its row's words switched it on, and for two hours every app came up
+// as a card in the middle of the TV. Now only the switch flips it, and the
+// top row says "Hands off" on every screen while it is on.
+async function handsOffRow(browser, url) {
+  console.log(`\n== the phone, Hands off the TV (real taps on ${new URL(url).pathname})`);
+  const ctx = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await ctx.route('**/rtc/offer', route => route.fulfill({status: 200, contentType: 'application/json', body: '{"ok":true,"sdp":""}'}));
+  await page.goto(url);
+  const lock = on => page.evaluate(async on => {
+    const tok = document.body.dataset.token, headers = {'Content-Type': 'application/json', 'X-Jarvis-Remote': '1'};
+    if (tok && !tok.startsWith('__')) headers.Authorization = 'Bearer ' + tok;
+    const r = on == null ? await fetch('/tv/lock', {headers}) : await fetch('/tv/lock', {method: 'POST', headers, body: JSON.stringify({on, by: 'robot', why: on ? 'the robot' : ''})});
+    return (await r.json()).locked;
+  }, on);
+  const sub = () => page.evaluate(() => document.querySelector('#now-sub').textContent);
+  const until = async (test, ms = 4000) => { for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(100)) if (await test()) return true; return false; };
+  try {
+    await settledFace(async () => ({up: await page.evaluate(() => document.body.dataset.face)}));
+    ok(!/Hands off/.test(await sub()), 'with Hands off off, the top row says nothing of it', await sub());
+    await lock(true);
+    // Settings reads the TV again, the lock with it.
+    await page.tap('#mode-key'); await page.tap('[data-tab="settings"]');
+    ok(await until(async () => /Hands off/.test(await sub())), 'with Hands off on, the top row says "Hands off"', await sub());
+    ok(await page.locator('#hands-off').isChecked(), 'and the switch in Settings is on');
+    // A tap on the row's words does nothing.
+    await page.locator('#hands-off').locator('xpath=..').locator('.lines > span').first().tap();
+    await sleep(900);
+    ok(await page.locator('#hands-off').isChecked() && await lock() === true, 'a tap on the words "Hands off the TV" leaves it on');
+    // The switch itself turns it off.
+    await page.locator('#hands-off').tap();
+    ok(await until(async () => await lock() === false), 'a tap on the switch turns it off');
+    ok(await until(async () => !/Hands off/.test(await sub())), 'and the top row stops saying "Hands off"', await sub());
+    ok(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
+  } finally {
+    await lock(false).catch(() => {});
+    await ctx.close();
+  }
+}
+
 async function saverFaces(browser, room, url) {
   console.log(`\n== the phone, the screensaver, ${room} (real taps on ${new URL(url).pathname})`);
   const ctx = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
@@ -2135,6 +2178,7 @@ async function phonePart() {
     }
     await saverFaces(browser, 'bedroom', `http://127.0.0.1:${PORT}/remote`);
     await saverFaces(browser, 'living', `http://127.0.0.1:${PORT}/living-room/`);
+    await handsOffRow(browser, `http://127.0.0.1:${PORT}/remote`);
     if (SHOTS) await phoneRoom(browser, 'bedroom', '/remote', true);
   } finally { await browser.close(); proc.kill(); }
 }

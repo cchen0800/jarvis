@@ -6622,9 +6622,13 @@ def _remote_version() -> str:
 
 def _tvos_fill_body() -> dict:
     # The whole screen, edge to edge, so a player's controls are not under
-    # the orb. A locked TV is somebody else's, and nothing takes all of it.
-    if tvlock.locked():
-        return {"size": "half", "at": "center"}
+    # the orb. Every caller is a person's press on the remote (an app, a
+    # link, a game, light sync, Ultra scroll, Full screen), so "Hands off
+    # the TV" does not shrink it: the lock keeps Jarvis from taking the TV
+    # by himself, and his own pages still stop at half (_panel_ceiling).
+    # Until 2026-10-26 a locked TV opened every app as a card in the middle,
+    # and a stray tap on the switch made YouTube look broken for two hours
+    # (Chris: "turn it off and build all three").
     return {"x": 0, "y": 0, "w": 1, "h": 1}
 
 

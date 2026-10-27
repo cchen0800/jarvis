@@ -335,11 +335,19 @@ class TheRoomsRulesTests(unittest.TestCase):
             self.assertFalse(server.api_allowed(path, "127.0.0.1", "", proxied=True, sso=AARON), path)
             self.assertTrue(server.api_allowed(path, "127.0.0.1", "", proxied=True, sso=CHRIS), path)
 
-    def test_a_locked_tv_is_never_taken_whole(self) -> None:
+    def test_an_app_he_opens_fills_the_screen_even_with_hands_off(self) -> None:
+        # A press on the remote is a person: the app takes the whole screen.
+        for locked in (True, False):
+            with patch.object(server.tvlock, "locked", return_value=locked):
+                self.assertEqual(server._tvos_fill_body(), {"x": 0, "y": 0, "w": 1, "h": 1})
+
+    def test_jarvis_by_himself_still_stops_at_half_with_hands_off(self) -> None:
         with patch.object(server.tvlock, "locked", return_value=True):
-            self.assertEqual(server._tvos_fill_body(), {"size": "half", "at": "center"})
+            self.assertEqual(server._panel_ceiling("full", {}), "half")
+            self.assertEqual(server._panel_ceiling("wide", {}), "half")
+            self.assertEqual(server._panel_place(dict(server._tvos_fill_body()))["w"], 1)
         with patch.object(server.tvlock, "locked", return_value=False):
-            self.assertEqual(server._tvos_fill_body(), {"x": 0, "y": 0, "w": 1, "h": 1})
+            self.assertEqual(server._panel_ceiling("full", {}), "full")
 
     def test_the_panel_title_is_only_trusted_on_the_same_site(self) -> None:
         with patch.object(server.stage, "state", return_value={"kind": "panel", "payload": {"src": "https://www.disneyplus.com/"}}), \

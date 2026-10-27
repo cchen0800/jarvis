@@ -1062,6 +1062,15 @@
     if (tv.on !== true || !tv.pc_input || tv.input === tv.pc_input) return '';
     return 'The TV is on ' + (tv.input ? tv.showing : 'one of its own apps');
   }
+  // "Hands off the TV" (Settings) is on: Jarvis may not take the bedroom
+  // TV by himself. The top row says so on every screen, so it is never a
+  // mystery: a stray tap left it on for two hours on 2026-10-26, and every
+  // app came up as a card in the middle of the TV. The lock arrives with
+  // each read of the TV (/tv/watch).
+  function handsOff() {
+    const l = room.key === 'bedroom' ? here().lock : null;
+    return Boolean(l && l.locked && !(l.until && Date.now() / 1000 >= Number(l.until)));
+  }
   function paintNow() {
     const s = here(), x = s.status, m = s.media;
     let title, sub = '', a = null, ic = 'tv';
@@ -1095,6 +1104,7 @@
       const ad = m && m.ad ? 'Ad' + (Number.isFinite(m.ad_left) ? ' · ' + clockOf(m.ad_left) + ' left' : '') : '';
       sub = s.opening ? (s.opening.link ? 'Opening the link…' : 'Opening…') : [ad, elsewhere || sleep].filter(Boolean).join(' · ');
     }
+    if (x && handsOff()) sub = ['Hands off', sub].filter(Boolean).join(' · ');
     setText($('#now-title'), title);
     setText($('#now-sub'), sub || '');
     paintBadge($('#now-badge'), a, ic);
@@ -3818,6 +3828,8 @@
     const waking = kind === 'off' && !lost && tvGoing(s)?.what === 'on';
     const text = kind === 'saver' ? 'Double tap to wake'
       : lost ? (s.err || s.status?.why || 'The living room P3 is not answering. Start Jarvis on its desktop.')
+      // Hands off refuses Turn on, and this page has no Settings to lift it.
+      : handsOff() ? 'Hands off the TV is on, so the phone cannot turn the TV on. Use its own remote.'
       : waking ? 'Turning on…' : s.tv?.wake === 'failed' ? 'The TV did not turn on. Try its own remote once.'
       : !living && s.tv?.reachable === false && !s.tv?.can_wake ? 'The TV is not answering. It may be unplugged.'
       : 'Double tap to turn on';

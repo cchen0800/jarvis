@@ -71,7 +71,7 @@ class ThePageIsTheThemeAlone(unittest.TestCase):
         self.assertIn("if (kind !== 'awake') { setMenu(false); volClose(); }", JS)
 
     def test_one_line_says_double_tap_to_wake(self) -> None:
-        note = _block(JS, "function paintNote(kind) {", 1300)
+        note = _block(JS, "function paintNote(kind) {", 1700)
         self.assertIn("const text = kind === 'saver' ? 'Double tap to wake'", note)
         self.assertIn(": 'Double tap to turn on';", note)
         self.assertIn("waking ? 'Turning on…'", note)
