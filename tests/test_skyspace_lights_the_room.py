@@ -125,14 +125,10 @@ class ThePageDrawsTheSamePairsTests(unittest.TestCase):
     def test_it_is_the_newest_theme_in_the_list(self) -> None:
         text = (ROOT / "design" / "screensavers" / "themes.js").read_text()
         rows = json.loads(text[text.index("["):text.rindex("]") + 1])
-        ids = [r["id"] for r in rows]
-        self.assertEqual(ids.count(ID), 1)
-        # Newer themes come after it (99 Puff flower, 2026-10-26), but it
-        # still comes after every theme that was there before it.
-        self.assertGreater(ids.index(ID), ids.index("69-clouds"))
-        row = rows[ids.index(ID)]
-        self.assertEqual(row["group"], "Super")
-        self.assertEqual(row["lights"], LIGHTS)
+        self.assertEqual([r["id"] for r in rows].count(ID), 1)
+        self.assertEqual(rows[-1]["id"], ID)
+        self.assertEqual(rows[-1]["group"], "Super")
+        self.assertEqual(rows[-1]["lights"], LIGHTS)
 
 
 class AJoiningBulbStartsOnTheRightColourTests(unittest.TestCase):

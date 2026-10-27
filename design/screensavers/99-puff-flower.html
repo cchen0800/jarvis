@@ -3,6 +3,7 @@
 <!-- Written by tools/glow_themes.py. Change it there, not here. -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@700&display=swap">
 <link rel="stylesheet" href="frame.css">
 <style>
 :root{--clock-font:"Fredoka",ui-sans-serif,system-ui,sans-serif;--clock-size:128px;--clock-weight:500;--clock-spacing:-.02em;
@@ -19,14 +20,18 @@
 .gw-title{font-size:42px;line-height:1.16;font-weight:500;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .gw-wx,.gw-np{font-size:22px;letter-spacing:.02em;color:var(--muted)}
 .gw-np:empty{display:none}
+.fr-top{left:auto;top:auto;right:96px;bottom:80px;text-align:right}
+.fr-clock{justify-content:flex-end;position:relative}
+.fr-hm{font-family:Comfortaa,var(--clock-font);font-weight:700;font-size:150px;-webkit-text-fill-color:transparent;text-shadow:none}
+.dot-clock{position:absolute;pointer-events:none}
 </style></head><body>
-<script src="frame.js" data-id="99-puff-flower" data-name="Puff flower" data-for-you="right,bottom"></script>
+<script src="frame.js" data-id="99-puff-flower" data-name="Puff flower" data-for-you="right,top"></script>
 <script>
-// A soft flower of puffy petals nods on its stem, and wide bands of red, pink, cream, green and blue rise up the stem and run out to the petal tips.
+// Three puffy flowers stand across the screen and bloom in turn, each colour climbing a stem and opening out through the petals, and the time is a grid of dark dots.
 const c = document.createElement('canvas');
 c.width = 960; c.height = 540;
 Frame.scene.append(c);
-Frame.fps = 30;
+Frame.fps = 60;
 Frame.edgeMode = 'edge';
 const s = Frame.gl(c, `float t; vec2 r; vec2 v;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -35,7 +40,7 @@ float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n(p);p=p*2.03+vec2(1
 vec3 pal(float x,vec3 a,vec3 b,vec3 c,vec3 d){return a+b*cos(6.28318*(c*x+d));}
 float grain(){return (h(floor(gl_FragCoord.xy*1080./r.y)+fract(t*7.)*91.)-.5)*.07;}
 vec2 P(){return (v-.5)*vec2(r.x/r.y,1.);}
-vec3 HEAD;float SPIN;mat3 HR;float MX;
+float MX;
 // The Bloom look: a soft object filled with wide bands of strong colour.
 // Measured on 2026-10-26 from two frames of "Eternal Bloom" (teknosis_sis,
 // made in Cinema 4D). Every pixel of those frames is one saturated colour
@@ -82,49 +87,163 @@ return band*lamp+BLOOM_LAV*sky;}
 // Linear light to the screen.
 vec3 bloomScreen(vec3 c){c=clamp(c,0.,1.);return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));}
 
+// The ten colour loop (version 2, 2026-10-26). A loop rendered our own
+// flower again and again, scored each picture against a screen recording
+// of the reel and kept every gain: it scored 90.3, and the recording
+// scored against itself scores 96.8. Chris then tuned it by eye: more of
+// the dark colours, an even blend with no lines, a softer edge, a little
+// shadow. The rule:
+//  1. Ten colours in a loop (blue, periwinkle, cream, green, pink, pink red,
+//     red, wine, near black, navy), each flowing evenly into the next.
+//  2. A shape says where a point is in the loop: up a stem, then outward
+//     from a flower's centre line. The loop slides over time, so a colour
+//     climbs the stem and opens out to the petal tips.
+//  3. A surface turned away from you moves a little further along the loop.
+//     A soft lamp from the upper right and darker creases give a little
+//     shadow, and a top that faces up gets a little lavender.
+// The colours in linear light, on the brightness of his screenshots.
+vec3 bloomStop(int i){
+if(i==0)return vec3(.057,.098,.908);   // blue #4458f4
+if(i==1)return vec3(.225,.315,1.);   // periwinkle #8298ff
+if(i==2)return vec3(.732,.736,.475);   // cream #dedfb7
+if(i==3)return vec3(.157,.443,.059);   // green #6eb245
+if(i==4)return vec3(1.,.315,.597);   // pink #ff98cb
+if(i==5)return vec3(1.,.098,.248);   // pink red #ff5888
+if(i==6)return vec3(.775,.003,.063);   // red #e40b47
+if(i==7)return vec3(.238,.012,.049);   // wine #861c3e
+if(i==8)return vec3(.016,.015,.05);   // near black #22213f
+return vec3(.028,.05,.338);}           // navy #2e3f9d
+// How much of the loop each colour takes (they add up to 1). The dark
+// four (red, wine, near black, navy) take about half.
+float bloomWidth(int i){if(i==0)return 0.1088;if(i==1)return 0.0425;if(i==2)return 0.1154;if(i==3)return 0.1767;if(i==4)return 0.0203;if(i==5)return 0.0626;if(i==6)return 0.0921;if(i==7)return 0.0720;if(i==8)return 0.1561;return 0.1536;}
+vec3 bloomRamp(float x){x=fract(x);float a=0.;
+for(int i=0;i<10;i++){float w=bloomWidth(i);if(x<a+w||i==9){int j=i+1;if(j>9)j=0;
+float k=clamp((x-a)/w,0.,1.);
+return mix(bloomStop(i),bloomStop(j),mix(bss(0.,1.,k),k,.35));}a+=w;}
+return bloomStop(0);}
+// The colour of a point with no shadow: x is its place in the loop, n its
+// normal, rd the ray.
+vec3 bloomColour(float x,vec3 n,vec3 rd){
+float f=clamp(dot(n,-rd),0.,1.);
+vec3 c=bloomRamp(x+.172*pow(1.-f,1.1));
+return c+BLOOM_LAV*.276*bss(.25,.95,n.y);}
+// The same with the little shadow: a soft lamp, and creases a shade darker
+// (how close the shape is just off the surface at p).
+vec3 bloomShade(float x,vec3 p,vec3 n,vec3 rd){
+float f=clamp(dot(n,-rd),0.,1.);
+vec3 c=bloomRamp(x+.172*pow(1.-f,1.1));
+float k=dot(n,normalize(vec3(.35,.55,.75)))*.5+.5;
+float ao=clamp(map(p+n*.06)/.06,0.,1.);
+c*=(.7525+.2475*k)*(.5125+.4875*ao);
+return c+BLOOM_LAV*.276*bss(.25,.95,n.y);}
+// The loop's scale, for a shape to copy: 1.1 of the loop per unit outward
+// from a flower's centre line, .194 per unit for a sweep across, .212 per
+// unit up a stem. The loop slides .1 a second.
+const float BLOOM_OUT=1.1,BLOOM_ACROSS=.194,BLOOM_STEM=.212,BLOOM_SPEED=.1;
+
+float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
+float ell(vec3 p,vec3 r){float k0=length(p/r),k1=length(p/(r*r));return k0*(k0-1.)/k1;}
 mat3 rx(float a){float c=cos(a),s=sin(a);return mat3(1.,0.,0.,0.,c,s,0.,-s,c);}
 mat3 ry(float a){float c=cos(a),s=sin(a);return mat3(c,0.,-s,0.,1.,0.,s,0.,c);}
-float ell(vec3 p,vec3 r){float k0=length(p/r),k1=length(p/(r*r));return k0*(k0-1.)/k1;}
-float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
-float sway(){return .2+.07*sin(t*.13);}
-vec2 stemAt(float d){return vec2(HEAD.x+sway()*sin(d*1.25)-.06*d,.1*(sin(d*1.1+t*.09)-sin(t*.09)));}
-// A ring of puffy petals that cup upward and droop at the tips.
-float ring(vec3 q,float N,float R,float up,vec3 rad,float off){
-float rho=length(q.xz),a=atan(q.z,q.x)+SPIN+off,sec=6.2831853/N,id=floor(a/sec+.5),d=1e3;
-for(int j=-1;j<=1;j++){float an=(id+float(j))*sec,w=mod(id+float(j),N);
+mat3 rz(float a){float c=cos(a),s=sin(a);return mat3(c,s,0.,-s,c,0.,0.,0.,1.);}
+// A spring's answer to one step: it starts still, goes about 6% past, settles.
+float spring(float x){float w=7.,z=.68,wd=w*sqrt(1.-z*z);return 1.-exp(-z*w*x)*(cos(wd*x)+z*w/wd*sin(wd*x));}
+// How open a flower is: every 7 seconds it opens on a spring, holds, then
+// folds back part way.
+float bloomOpen(float s){float f=fract(s/7.);
+if(f<.55)return .35+.65*spring(f*3.85);
+return .35+.65*(1.-bss(.55,1.,f));}
+// Three flowers across the screen, each on its own stem from below the
+// bottom edge. Each head: where it is, how it leans, its size, how open it
+// is, its small turn, its petal flick, and where its stem meets it.
+const float YB=-1.45;
+const vec3 B0=vec3(-.1,YB,0.),B1=vec3(-1.25,YB,.2),B2=vec3(.8,YB,-.15);
+const float S0=.66,S1=.58,S2=.6;
+vec3 H0,H1,H2,J0,J1,J2;mat3 R0,R1,R2;float O0,O1,O2,T0,T1,T2,F0,F1,F2;
+float sway(float s,float k){return .05*sin(s*.9+k)+.02*sin(s*1.7+k*2.);}
+// A ring of N puffy petals round a head's centre line (y). 'up' tips them
+// up into a cup, R sets how far out they sit, and next-door petals melt
+// together (k), so no hard line shows where they meet.
+float ring(vec3 q,float N,float R,float up,vec3 rad,float off,float spin,float fl,float k,float wide){
+float rho=length(q.xz),a=atan(q.z,q.x)+spin+off,sec=6.2831853/N,id=floor(a/sec+.5),d=1e3;
+for(int j=-2;j<=2;j++){if(abs(float(j))>wide)continue;
+float an=(id+float(j))*sec,w=mod(id+float(j),N);
 vec3 p=vec3(rho*cos(a-an),q.y,rho*sin(a-an));
-float u=up+.06*sin(t*.27+w*2.1),c=cos(u),s=sin(u);p.xy=vec2(c*p.x+s*p.y,-s*p.x+c*p.y);
+float u=up+.06*sin(t*1.1+w*2.1)+fl*(.7+.3*sin(w*1.7)),c=cos(u),s=sin(u);p.xy=vec2(c*p.x+s*p.y,-s*p.x+c*p.y);
 p.x-=R;p.y+=.35*max(p.x+R*.5,0.)*max(p.x+R*.5,0.);
-d=min(d,ell(p,rad));}
+d=smin(d,ell(p,rad),k);}
 return d;}
-// MX is the place along the flower where its colour run is read: up the
-// stem, then out along each petal to the tip.
-float map(vec3 p){
-vec3 q=HR*(p-HEAD)/1.18;
-float o=ring(q,11.,.29,.2,vec3(.27,.135,.16),0.)*1.18;
-float i=ring(q,8.,.1,.95,vec3(.1,.06,.07),.3)*1.18;
-float c=(length(q-vec3(0.,.02,0.))-.065)*1.18;
-float top=HEAD.y-.12,dd=max(top-p.y,0.);vec2 sc=stemAt(dd);
-float st=(length(vec3(p.x-sc.x,max(p.y-top,0.),p.z-sc.y))-(.06+.008*dd))*.75;
-float head=smin(smin(o,i,.03),c,.02);
-if(st<head){MX=-dd*.3+.04;return st;}
-MX=length(q.xz)*.45-.02;return head;}
+// One head in its own space: 14 puffy petals, 9 small ones inside and a
+// round middle. The small ones are worked out only near the middle.
+float head(vec3 q,float o,float spin,float fl){
+float a=ring(q,14.,mix(.23,.31,o),mix(.95,.22,o),vec3(mix(.19,.25,o),.17,.16),0.,spin,fl,.02,1.);
+float b=length(q)-.26;
+if(b<.05)b=ring(q,9.,.1,mix(1.3,.9,o),vec3(.1,.06,.07),.3,spin,fl,.007,2.);
+float c=length(q-vec3(0.,.02,0.))-.065;
+return smin(smin(a,b,.03),c,.02);}
+// A head in the world. Far from it, the distance to a ball round it is
+// enough, which keeps three flowers cheap enough for 4K.
+float flower(vec3 p,vec3 H,mat3 R,float s,float o,float spin,float fl,float base,inout float ph){
+vec3 w=p-H;float b=length(w)-.8*s;
+if(b>.06)return b;
+vec3 q=R*w/(1.3*s);
+ph=base+length(q.xz)*1.3*s*BLOOM_OUT;
+return head(q,o,spin,fl)*1.3*s;}
+// A stem from below the screen up to its head, in a soft curve, swaying a
+// moment behind its head. The colour climbs it.
+float stem(vec3 p,vec3 B,vec3 J,float s,float k,inout float ph){
+float h=clamp((p.y-B.y)/(J.y-B.y),0.,1.),e=mix(h,h*h*(3.-2.*h),.6);
+vec2 c=mix(B.xz,J.xz,e);c.x+=(sway(t-(1.-h)*.35,k)-sway(t,k))*h*(1.-h)*2.;
+float yy=clamp(p.y,B.y,J.y);
+ph=(p.y-YB)*BLOOM_STEM;
+return (length(vec3(p.x-c.x,p.y-yy,p.z-c.y))-(.1-.025*h)*s)*.8;}
+float map(vec3 p){float ph=0.,d,e;
+d=flower(p,H0,R0,S0,O0,T0,F0,(J0.y-YB)*BLOOM_STEM,ph);MX=ph;
+e=flower(p,H1,R1,S1,O1,T1,F1,(J1.y-YB)*BLOOM_STEM,ph);if(e<d){d=e;MX=ph;}
+e=flower(p,H2,R2,S2,O2,T2,F2,(J2.y-YB)*BLOOM_STEM,ph);if(e<d){d=e;MX=ph;}
+e=stem(p,B0,J0,S0,0.,ph);if(e<d){d=e;MX=ph;}
+e=stem(p,B1,J1,S1,2.1,ph);if(e<d){d=e;MX=ph;}
+e=stem(p,B2,J2,S2,4.2,ph);if(e<d){d=e;MX=ph;}
+return d;}
 vec3 nrm(vec3 p){vec2 e=vec2(.002,-.002);return normalize(e.xyy*map(p+e.xyy)+e.yyx*map(p+e.yyx)+e.yxy*map(p+e.yxy)+e.xxx*map(p+e.xxx));}
-vec3 look(vec3 p,float m){return bloomScreen(bloomLight(bloomBand(m-t*.016),p,nrm(p)));}
+vec3 look(vec3 p,vec3 rd,float m){return bloomScreen(bloomShade(m-t*BLOOM_SPEED,p,nrm(p),rd));}
+// Where a ray enters and leaves a box, added to the span worth marching.
+void box(vec3 ro,vec3 rd,vec3 lo,vec3 hi,inout float t0,inout float t1){
+vec3 ia=(lo-ro)/rd,ib=(hi-ro)/rd,mn=min(ia,ib),mx=max(ia,ib);
+float b0=max(max(mn.x,mn.y),mn.z),b1=min(min(mx.x,mx.y),mx.z);
+if(b1>max(b0,0.)){t0=min(t0,b0);t1=max(t1,b1);}}
+// Where a ray enters and leaves a ball, added to the span worth marching.
+void ball(vec3 ro,vec3 rd,vec3 c,float r,inout float t0,inout float t1){
+vec3 oc=ro-c;float b=dot(oc,rd),h=b*b-dot(oc,oc)+r*r;
+if(h>0.){h=sqrt(h);t0=min(t0,-b-h);t1=max(t1,-b+h);}}
 void scene(){
 float AS=r.x/r.y;vec2 u=(v-.5)*vec2(AS,1.);
-HEAD=vec3(.6,.2+.025*sin(t*.23),0.);SPIN=t*.045;
-HR=rx(-.85+.16*sin(t*.11))*ry(.22*sin(t*.07));
+// The three heads. Each blooms 2.3 seconds after the one before, sways a
+// little and turns only a little, with its face toward us.
+float o,ov;
+o=bloomOpen(t);ov=(bloomOpen(t+.01)-bloomOpen(t-.01))/.02;
+O0=o;F0=clamp(-ov*.05,-.15,.15);T0=.22*sin(t*.31);
+H0=vec3(.12+sway(t,0.),.56+.03*o,0.);R0=rx(-.88+.07*sin(t*.37))*ry(.12*sin(t*.23));
+o=bloomOpen(t+2.33);ov=(bloomOpen(t+2.34)-bloomOpen(t+2.32))/.02;
+O1=o;F1=clamp(-ov*.05,-.15,.15);T1=.22*sin(t*.29+2.);
+H1=vec3(-1.28+sway(t,2.1),.4+.03*o,.2);R1=rx(-.8+.07*sin(t*.33+1.))*rz(.32+.05*sin(t*.27));
+o=bloomOpen(t+4.67);ov=(bloomOpen(t+4.68)-bloomOpen(t+4.66))/.02;
+O2=o;F2=clamp(-ov*.05,-.15,.15);T2=.22*sin(t*.35+4.);
+H2=vec3(1.45+sway(t,4.2),.12+.03*o,-.15);R2=rx(-.78+.07*sin(t*.41+2.))*rz(-.38+.05*sin(t*.31+1.));
+J0=H0-vec3(0.,.13*S0,0.);J1=H1-vec3(0.,.13*S1,0.);J2=H2-vec3(0.,.13*S2,0.);
 vec3 ro=vec3(0.,0.,4.),rd=normalize(vec3(u*2.42,-4.));
-float px=2.42/r.y;
-vec3 col=BLOOM_BG;float d=0.,h=0.,best=1e3,bd=0.,m=0.,bm=0.;bool got=false;
-// Nothing is drawn far from the flower, so those pixels skip the work.
-bool near=abs(u.x*2.42-HEAD.x)<1.25&&u.y*2.42<HEAD.y+.95;
-if(near)for(int i=0;i<110;i++){vec3 p=ro+rd*d;h=map(p);float q=h/(px*d*.5);if(q<best){best=q;bd=d;bm=MX;}
-if(h<.0006){got=true;m=MX;break;}d+=h*.8;if(d>7.)break;}
-if(got)col=look(ro+rd*d,m);
-else if(best<1.)col=mix(look(ro+rd*bd,bm),BLOOM_BG,bss(0.,1.,best));
-col+=grain()*.12;
+// Only rays that pass near a head or the stems do the work.
+float t0=1e3,t1=-1.;
+ball(ro,rd,H0,.86*S0,t0,t1);ball(ro,rd,H1,.86*S1,t0,t1);ball(ro,rd,H2,.86*S2,t0,t1);
+box(ro,rd,vec3(min(B0.x,J0.x)-.22,YB,-.4),vec3(max(B0.x,J0.x)+.22,J0.y+.05,.4),t0,t1);
+box(ro,rd,vec3(min(B1.x,J1.x)-.22,YB,-.4),vec3(max(B1.x,J1.x)+.22,J1.y+.05,.4),t0,t1);
+box(ro,rd,vec3(min(B2.x,J2.x)-.22,YB,-.4),vec3(max(B2.x,J2.x)+.22,J2.y+.05,.4),t0,t1);
+vec3 col=BLOOM_BG;
+if(t1>0.&&t1>t0){float d=max(t0,0.),px=2.42/r.y,best=1e3,bd=0.,bm=0.,m=0.;bool got=false;
+for(int i=0;i<120;i++){vec3 p=ro+rd*d;float e=map(p);float q=e/(px*d*.5);if(q<best){best=q;bd=d;bm=MX;}
+if(e<.0004){got=true;m=MX;break;}d+=e*.85;if(d>t1)break;}
+if(got)col=look(ro+rd*d,rd,m);else if(best<1.)col=mix(look(ro+rd*bd,rd,bm),BLOOM_BG,bss(0.,1.,best));}
+col+=grain()*.29;
 gl_FragColor=vec4(clamp(col,0.,1.),1.);}
 
 void main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;scene();}
@@ -159,4 +278,73 @@ Frame.onData((data, changed) => {
     box.querySelector('.gw-np').textContent = m && m.track ? '♪ ' + m.track + (m.artist ? ' · ' + m.artist : '') : '';
   }
 });
+
+// The time as a grid of round dots. A dot stands wherever the digits cover
+// most of its cell, so a stroke is about four dots across.
+(() => {
+  const PITCH = 4;    // stage pixels from one dot to the next
+  const LOOP = 40;    // seconds for the gradient to go round once
+  const INKS = ['#202b6b', '#28337f', '#202b6b', '#16152a', '#5e1430', '#3d0e22', '#16152a', '#202b6b'];
+  const rgb = INKS.map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
+  const hm = document.querySelector('.fr-hm'), cv = document.createElement('canvas'), g = cv.getContext('2d');
+  cv.className = 'dot-clock';
+  hm.parentElement.append(cv);
+  let key = '', on = [], gw = 0, gh = 0;
+  function measure() {
+    const cs = getComputedStyle(hm), w = hm.offsetWidth, h = hm.offsetHeight, text = hm.textContent;
+    gw = Math.ceil(w / PITCH) + 2; gh = Math.ceil(h / PITCH) + 2;
+    // The digits drawn 8 samples to a cell side, then each cell's share.
+    const S = 8, k = S / PITCH, off = document.createElement('canvas');
+    off.width = gw * S; off.height = gh * S;
+    const o = off.getContext('2d');
+    o.scale(k, k);
+    o.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    if ('letterSpacing' in o) o.letterSpacing = cs.letterSpacing;
+    const m = o.measureText(text), up = m.actualBoundingBoxAscent, down = m.actualBoundingBoxDescent;
+    o.fillText(text, PITCH + (w - m.width) / 2, PITCH + (h - up - down) / 2 + up);
+    const d = o.getImageData(0, 0, off.width, off.height).data, c = new Float32Array(gw * gh);
+    on = [];
+    for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
+      let sum = 0;
+      for (let b = 0; b < S; b++) for (let a = 0; a < S; a++) sum += d[((j * S + b) * off.width + i * S + a) * 4 + 3];
+      c[j * gw + i] = sum / (S * S * 255);
+    }
+    // Softened by a cell before the cut, so corners come out round and an
+    // edge does not step.
+    const at = (i, j) => i < 0 || j < 0 || i >= gw || j >= gh ? 0 : c[j * gw + i];
+    for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
+      const v = at(i, j) * .4 + (at(i - 1, j) + at(i + 1, j) + at(i, j - 1) + at(i, j + 1)) * .1
+        + (at(i - 1, j - 1) + at(i + 1, j - 1) + at(i - 1, j + 1) + at(i + 1, j + 1)) * .05;
+      if (v > .45) on.push(i, j);
+    }
+    Object.assign(cv.style, {left: hm.offsetLeft - PITCH + 'px', top: hm.offsetTop - PITCH + 'px',
+      width: gw * PITCH + 'px', height: gh * PITCH + 'px'});
+  }
+  function ink(f) {
+    const x = f * (rgb.length - 1), i = Math.min(rgb.length - 2, Math.floor(x)), u = x - i;
+    return 'rgb(' + rgb[i].map((v, n) => Math.round(v + (rgb[i + 1][n] - v) * u)).join(',') + ')';
+  }
+  let last = 0;
+  function draw(t) {
+    last = t;
+    const now = hm.textContent + '|' + hm.offsetWidth + '|' + hm.offsetHeight + '|' + document.fonts.status;
+    if (now !== key) { key = now; measure(); }
+    const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+    if (!W || !H) return;
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    g.clearRect(0, 0, W, H);
+    const cell = W / gw, rad = cell * .44;
+    for (let n = 0; n < on.length; n += 2) {
+      const i = on[n], j = on[n + 1];
+      g.fillStyle = ink((((gh - j) / gh * .55 + i / gw * .2 - t / LOOP) % 1 + 1) % 1);
+      g.beginPath(); g.arc((i + .5) * cell, (j + .5) * cell, rad, 0, 6.2832); g.fill();
+    }
+  }
+  Frame.loop(draw);
+  // The round font can arrive after the picture stops (a frozen picture for
+  // the posters): draw the dots again in it.
+  document.fonts.ready.then(() => { key = ''; draw(last); });
+  document.fonts.addEventListener?.('loadingdone', () => { key = ''; draw(last); });
+})();
 </script></body></html>

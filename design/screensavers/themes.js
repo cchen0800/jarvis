@@ -705,7 +705,7 @@ window.THEMES = [
   "name": "Puff flower",
   "group": "Shapes",
   "family": "shape / soft",
-  "pitch": "A soft flower of puffy petals nods on its stem, and wide bands of red, pink, cream, green and blue rise up the stem and run out to the petal tips.",
+  "pitch": "Three puffy flowers stand across the screen and bloom in turn, each colour climbing a stem and opening out through the petals, and the time is a grid of dark dots.",
   "lights": ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"]
  },
  {
