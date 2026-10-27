@@ -289,7 +289,7 @@ Frame.onData((data, changed) => {
 (() => {
   const PITCH = 4;    // stage pixels from one dot to the next
   const LOOP = 40;    // seconds for the gradient to go round once
-  const INKS = ['#202b6b', '#28337f', '#202b6b', '#16152a', '#5e1430', '#3d0e22', '#16152a', '#202b6b'];
+  const INKS = window.DOT_INKS || ['#202b6b', '#28337f', '#202b6b', '#16152a', '#5e1430', '#3d0e22', '#16152a', '#202b6b'];
   const rgb = INKS.map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
   const hm = document.querySelector('.fr-hm'), cv = document.createElement('canvas'), g = cv.getContext('2d');
   cv.className = 'dot-clock';

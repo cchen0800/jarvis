@@ -222,17 +222,22 @@ class ThePageIsTheFlowersLookTests(unittest.TestCase):
         self.assertIn("-t*BLOOM_SPEED,n,rd,v_ao);", self.page)
         self.assertIn("vec3 bloomTone(float x,vec3 n,vec3 rd,float ao){", self.flower)
 
-    def test_the_ground_is_the_flowers(self) -> None:
-        self.assertIn("BLOOM_BG+grain()*.29", self.page)
+    def test_the_ground_is_night(self) -> None:
+        """"like a night mode type of thing": one deep ink blue, darker than
+        the flower's darkest band, with the flower's grain."""
+        self.assertIn("const vec3 NIGHT=vec3(.0048,.0048,.0116);", self.page)
+        self.assertIn("bloomScreen(NIGHT)+grain()*.29", self.page)
         self.assertNotIn("knotPhase", self.page)
         for mark in ("#KNOTS", "#BLOOM"):
             # The marker on a line of its own, as the page's shader text writes it.
             self.assertNotIn("\\n%s\\n" % mark, self.page, mark)
             self.assertNotIn("\n%s\n" % mark, self.page, mark)
 
-    def test_the_words_and_clock_are_the_flowers(self) -> None:
-        """Dark words in Fredoka, and the time as round dots."""
-        self.assertIn("--ink:#1b1a24", self.page)
+    def test_the_words_and_clock_are_the_flowers_at_night(self) -> None:
+        """Light words in Fredoka, and the time as round dots in pale colours."""
+        self.assertIn("--ink:#f6f4fb", self.page)
+        self.assertIn("window.DOT_INKS = ['#d9d6ff'", self.page)
+        self.assertNotIn("window.DOT_INKS =", self.flower)
         self.assertIn("family=Fredoka:wght@500", self.page)
         for line in ("const PITCH = 4;", ".dot-clock{position:absolute;pointer-events:none}",
                      "family=Comfortaa:wght@700"):
@@ -274,6 +279,18 @@ class TheKnotsTests(unittest.TestCase):
         self.assertIsNotNone(line)
         for period in map(int, line.groups()):
             self.assertEqual(3600 % period, 0, period)
+
+    def test_every_change_of_shape_comes_round_in_an_hour(self) -> None:
+        morph = re.search(r"bulgeEvery: (\d+),.*ovalEvery: (\d+),.*wringEvery: (\d+),", self.js, re.S)
+        self.assertIsNotNone(morph)
+        for period in map(int, morph.groups()):
+            self.assertEqual(3600 % period, 0, period)
+
+    def test_a_tube_grows_only_into_the_room_beside_it(self) -> None:
+        """Bulges stop where two strands pass close, so they never cross."""
+        self.assertIn("const GROW = (1 + MORPH.bulge) * (1 + MORPH.oval) - 1;", self.js)
+        self.assertIn(".9 * (sum / n / (2 * Rt) - 1) / GROW", self.js)
+        self.assertIn("float k=1.+a_m*(g*h-1.);", self.js)
 
     def test_three_knots_one_model_one_size(self) -> None:
         places = self.js[self.js.index("const KNOTS = ["):self.js.index("];", self.js.index("const KNOTS = ["))]

@@ -107,7 +107,7 @@
    "centre": false
   },
   "Soft knots": {
-   "src": "// Soft knots: the ground behind the three knots, Puff flower's own flat\n// pale lavender grey (BLOOM_BG in tools/bloom_look.glsl, written in where\n// it says #BLOOM). The knots are real 3D models drawn over it in a canvas\n// of their own (tools/knots.js), in the flower's look.\n#BLOOM\n// No shape to march here.\nfloat map(vec3 p){return 1.;}\nvoid main(){gl_FragColor=vec4(BLOOM_BG+grain()*.29,1.);}",
+   "src": "// Soft knots: the ground behind the three knots. Puff flower's look turned\n// to night: Chris, 2026-10-27, \"I basically want you to flip this ... like a\n// night mode type of thing\". One flat deep ink blue, a shade under the\n// flower's near black, so its darkest band still shows on a knot. The knots\n// are real 3D models drawn over it in a canvas of their own (tools/knots.js).\n#BLOOM\n// No shape to march here.\nfloat map(vec3 p){return 1.;}\nconst vec3 NIGHT=vec3(.0048,.0048,.0116);\nvoid main(){gl_FragColor=vec4(bloomScreen(NIGHT)+grain()*.29,1.);}",
    "glow": false,
    "centre": false
   }
