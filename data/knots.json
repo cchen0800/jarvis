@@ -1,16 +1,16 @@
 {
-  "_note": "Soft knots (99). Chris, 2026-10-26, with a picture of a pale blue clay knot: \"another chiller gradient in the background that works the living room p3 lights\", then \"three of these exact knots\", \"they are all the same size\". Then: \"give it the color scheme of the flower but like a darker one, make the background a smooth gradient that is moving and synced up to all the lights for both rooms\". So the stops are Puff flower's six colours (red, pink, cream, green, blue, navy), deep. The screen is a gradient that slides from left to right: each stop comes in at the left edge, crosses the screen in `change` x `cross` seconds and leaves at the right edge. A new stop comes in every `change` seconds, so all six take 600 seconds, which divides an hour. The front between two stops leans by `lean` (the top of the screen is ahead of the bottom, so a colour runs down each lamp) and bends by `wave` in the middle of the screen only, so the edges stay exactly on time. `screen` is the stop on the TV; `lamp` is the same hue at a bulb's full strength, because a deep colour on a bulb is only a dim one. The left lamp wears the left edge and the right lamp the right edge, and a light that sits nowhere in particular (the bedroom's bulb and light bars) wears the middle of the screen. tools/glow_themes.py writes this into the shader where it says #KNOTS, and homectl/themebeats.py reads it for every light, so the screen and the lights cannot fall out of step.",
+  "_note": "Soft knots (99). Chris, 2026-10-26, with a picture of a pale blue clay knot: \"another chiller gradient in the background that works the living room p3 lights\", then \"three of these exact knots\", \"they are all the same size\". Then: \"give it the color scheme of the flower but like a darker one, make the background a smooth gradient that is moving and synced up to all the lights for both rooms\". Then, 2026-10-27: \"make this the same color and exact style of the rose ... i like this style and want to make variations of the flower like this knot\". So the screen is Puff flower's own look now (tools/bloom_look.glsl): its pale ground, and its ten colours running along each knot. This file is the lights' part. The lights in both rooms slide through six of the flower's colours, from the left lamp to the right one: each stop reaches the left lamp, and `change` x `cross` seconds later the right lamp. A new stop comes every `change` seconds, so all six take 600 seconds, which divides an hour. The slide is worked out as a gradient across the TV that no screen draws: its front between two stops leans by `lean` (the top bulb is ahead, so a colour runs down each lamp) and bends by `wave` in the middle only, so the lamps at the edges keep exact time. `ease` softens each glide. `lamp` is each stop at a bulb's full strength. A light that sits nowhere in particular (the bedroom's bulb and light bars) wears the middle. homectl/themebeats.py reads this.",
   "change": 100,
   "cross": 1.0,
   "lean": 0.16,
   "wave": 0.05,
   "ease": 0.5,
   "stops": [
-    {"name": "wine", "screen": "72101f", "lamp": "e8183c"},
-    {"name": "rose", "screen": "792f50", "lamp": "f03c8c"},
-    {"name": "gold", "screen": "704d1c", "lamp": "f0a020"},
-    {"name": "moss", "screen": "385107", "lamp": "a0f014"},
-    {"name": "cobalt", "screen": "18328a", "lamp": "2a50ff"},
-    {"name": "navy", "screen": "201253", "lamp": "7820f0"}
+    {"name": "wine", "lamp": "e8183c"},
+    {"name": "rose", "lamp": "f03c8c"},
+    {"name": "gold", "lamp": "f0a020"},
+    {"name": "moss", "lamp": "a0f014"},
+    {"name": "cobalt", "lamp": "2a50ff"},
+    {"name": "navy", "lamp": "7820f0"}
   ]
 }

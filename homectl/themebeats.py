@@ -386,23 +386,22 @@ def sky_passes() -> list[dict]:
 # chiller gradient in the background that works the living room p3 lights".
 # Then: "give it the color scheme of the flower but like a darker one, make
 # the background a smooth gradient that is moving and synced up to all the
-# lights for both rooms". The screen is a deep gradient of six stops, Puff
-# flower's colours, that slides from left to right (tools/knots_field.glsl):
-# a stop comes in at the left edge every 100 s and leaves at the right edge
-# 100 s later. Each lamp wears its own edge of the screen, in the same hue at
-# a bulb's full strength. All six bulbs play the one round, each started
-# when the stop reaches its edge at its height, so a colour leaves the left
-# lamp, crosses the TV and arrives at the right lamp. Every other light in
-# either room wears the colour of the screen beside it (knot_paint), on the
-# same clock. No flash.
+# lights for both rooms". On 2026-10-27 the screen became Puff flower's own
+# look ("make this the same color and exact style of the rose"), and the
+# lights kept the slide: a gradient of six of the flower's colours that no
+# screen draws, worked out across the TV from left to right. A stop reaches
+# the left lamp every 100 s and the right lamp 100 s later. All six bulbs
+# play the one round, each started when the stop reaches its edge at its
+# height, so a colour leaves the left lamp, passes behind the TV and arrives
+# at the right lamp. Every other light in either room wears the colour of
+# the slide at its place (knot_paint), on the same clock. No flash.
 KNOTS = json.loads((Path(__file__).resolve().parent.parent / "data" / "knots.json").read_text())
 KNOT_WAVE_S = 300.0     # the bend in the middle of the front comes round this often
 
 
 def knot_phase(x: float, y: float, s: float) -> float:
-    """Which stop, counted from the hour's start, is at a place on the
-    screen (x 0..1 across, y 0..1 up) at s seconds into the hour. The same
-    sum as knotPhase() in tools/knots_field.glsl."""
+    """Which stop, counted from the hour's start, is at a place across the
+    TV (x 0..1 across, y 0..1 up) at s seconds into the hour."""
     k = KNOTS
     bend = k["wave"] * math.sin(math.pi * min(max(x, 0.0), 1.0)) * math.sin(2 * math.pi * s / KNOT_WAVE_S + y * 2.6)
     return s / k["change"] - (x - (y - 0.5) * k["lean"] + bend) * k["cross"]
@@ -424,8 +423,8 @@ def knot_keys() -> tuple:
 
 def knot_offset(side: int, height: int) -> float:
     """When a bulb's round starts, past a whole number of rounds: the moment
-    the first stop reaches its edge of the screen at its height. At the
-    edges the front does not bend, so this is exact."""
+    the first stop reaches its edge at its height. At the edges the front
+    does not bend, so this is exact."""
     at = -knot_phase(float(side), 1.0 - SCREEN_Y[height], 0.0) * KNOTS["change"]
     return round(at % knot_loop(), 3)
 
@@ -438,31 +437,18 @@ def _knots() -> dict[tuple[int, int], Bulb]:
 
 
 def _ease(f: float) -> float:
-    """How far one stop has glided into the next, as the shader eases it."""
+    """How far one stop has glided into the next."""
     return f + (f * f * (3 - 2 * f) - f) * KNOTS["ease"]
 
 
 def knot_paint(x: float, y: float, s: float) -> tuple[int, int, int]:
     """The colour a light wears, as a bulb shows it, at a place on the wall
     (the TV is the ruler: x 0..1 across, y 0..1 down) at s seconds into the
-    hour. A light beside the screen wears its nearest edge."""
+    hour. A light beside the TV wears its nearest edge."""
     ph = knot_phase(min(max(x, 0.0), 1.0), 1.0 - min(max(y, 0.0), 1.0), s)
     i = math.floor(ph)
     lamps = knot_lamps()
     return _okmix(lamps[i % len(lamps)], lamps[(i + 1) % len(lamps)], _ease(ph - i))
-
-
-def knot_passes() -> list[dict]:
-    """The moment each stop reaches each edge of the screen, at the middle
-    height: the screen's edge must wear that stop then. For the check that
-    looks at the screen."""
-    out = []
-    for k, st in enumerate(KNOTS["stops"]):
-        for side, x in (("left", 0.03), ("right", ASPECT - 0.03)):
-            at = k * KNOTS["change"] + knot_offset(SIDES.index(side), 1)
-            out.append({"t": at % knot_loop(), "x": x, "y": 0.5, "side": side, "height": "middle",
-                        "period": knot_loop(), "colour": st["screen"]})
-    return out
 
 
 # -- Moving pictures
@@ -559,9 +545,9 @@ def _picture(theme_id: str) -> dict[tuple[int, int], Bulb]:
 THEMES = {"64-bounce": _bounce, "65-laser-spin": _laser, "66-orbit": _orbit, "69-clouds": _clouds,
           "07-skyspace": _skyspace, "99-soft-knots": _knots, **{tid: (lambda tid=tid: _picture(tid)) for tid in PICTURES}}
 _made: dict[str, dict] = {}
-# A theme whose every light, not only the lamp bulbs, wears the screen beside
-# it on the same clock: fn(x, y, seconds into the hour) -> plain colour, with
-# the TV as the ruler (x 0..1 across, y 0..1 down).
+# A theme whose every light, not only the lamp bulbs, wears one picture on
+# the same clock as the lamps: fn(x, y, seconds into the hour) -> plain
+# colour, with the TV as the ruler (x 0..1 across, y 0..1 down).
 PAINT = {"99-soft-knots": knot_paint}
 
 
@@ -608,7 +594,7 @@ def flashes() -> dict[str, list[dict]]:
     """Every moment a bulb is brightest, by theme, for the check that looks
     at the screen at those moments (tools/super_theme_check.mjs)."""
     out = {"64-bounce": [], "65-laser-spin": laser_passes(), "66-orbit": moon_peaks(), "69-clouds": cloud_passes(),
-           "07-skyspace": sky_passes(), "99-soft-knots": knot_passes()}
+           "07-skyspace": sky_passes()}
     for h in bounce_hits():
         if h["side"]:
             out["64-bounce"].append({"t": h["t"], "side": h["side"], "height": HEIGHTS[_height(h["y"])],

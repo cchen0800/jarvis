@@ -1,4 +1,4 @@
-"""Soft knots: three soft knots on a deep moving gradient, and every light wears it.
+"""Soft knots: three knots in Puff flower's look, and every light slides through its colours.
 
 Chris, 2026-10-26, with a picture of a pale blue clay knot: "lets make
 another theme like this with another chiller gradient in the background that
@@ -6,21 +6,22 @@ works the living room p3 lights". From a wireframe: "three of these exact
 knots, one in frame two that look too big for the frame", "they are all the
 same size". Then: "give it the color scheme of the flower but like a darker
 one, make the background a smooth gradient that is moving and synced up to
-all the lights for both rooms".
+all the lights for both rooms". Then, 2026-10-27: "make this the same color
+and exact style of the rose ... i like this style and want to make
+variations of the flower like this knot".
 
-What these hold. Six stops (data/knots.json), Puff flower's colours made
-deep, slide across the screen from left to right: a stop comes in at the left
-edge every 100 s and leaves at the right edge 100 s later, ten minutes in
-all, on the TV's own clock. Each lamp wears its own edge, in the same hue at
-a bulb's strength; every lamp bulb plays the one round, started when the
-stop reaches its edge at its height, so a colour leaves the left lamp,
-crosses the TV and arrives at the right lamp, and runs down each lamp. Every
-other light in either room (the bedroom's bulb and light bars) wears the
-screen beside it on the same clock. Nothing flashes and nothing goes through
-grey. The page's shader is written from the same stops. The knots are one
-model drawn three times at one size, and every way they move comes round in
-a time that divides an hour. tools/super_theme_check.mjs looks at the
-screen's edges as each stop reaches them.
+What these hold. The page is Puff flower's look: its pale ground, its dark
+words and dot clock, and its ten colours running along each knot
+(tools/bloom_look.glsl). The lights keep the slide: six of the flower's
+colours (data/knots.json) cross from the left lamp to the right one, a stop
+every 100 s, ten minutes in all, on the hour's clock. Every lamp bulb plays
+the one round, started when the stop reaches its lamp at its height, so a
+colour leaves the left lamp, passes behind the TV, arrives at the right lamp
+and runs down each lamp. Every other light in either room (the bedroom's
+bulb and light bars) wears the slide at its place on the same clock.
+Nothing flashes and nothing goes through grey. The knots are one model drawn
+three times at one size, and every way they move comes round in a time that
+divides an hour.
 
 No test here has a radio or a PC.
 """
@@ -40,6 +41,8 @@ from homectl import lampprog, lamps, themebeats, wallshow
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "design" / "screensavers" / "99-soft-knots.html"
 KNOTS_JS = ROOT / "tools" / "knots.js"
+FLOWER_PAGE = ROOT / "design" / "screensavers" / "99-puff-flower.html"
+BLOOM = ROOT / "tools" / "bloom_look.glsl"
 DATA = themebeats.KNOTS
 ID = "99-soft-knots"
 LIGHTS = ["e8183c", "f03c8c", "f0a020", "a0f014", "2a50ff"]
@@ -99,38 +102,32 @@ class EachLampWearsItsEdgeTests(unittest.TestCase):
             self.assertTrue(0 < (mid - top) % loop < 20, (side, top, mid))
 
     def test_each_lamp_wears_the_stop_at_its_edge(self) -> None:
-        """When a stop reaches the screen's edge, the lamp beside it wears it."""
+        """When a stop reaches a lamp's edge of the slide, the lamp wears it."""
         hour = 3_600_000 * 470_000
         for (side, height), part in self.parts.items():
             for k, want in enumerate(themebeats.knot_lamps()):
                 at = (k * CHANGE + part.offset_s) * 1000 + hour
                 got = themebeats.colour(part, at)
                 self.assertLessEqual(far(got, want), 8, (side, height, k, got, want))
-                # And the screen's edge wears that stop then.
+                # And the slide's edge is at that stop then.
                 ph = themebeats.knot_phase(float(side), 1 - themebeats.SCREEN_Y[height], (at / 1000) % 3600)
                 off = (ph - k) % len(DATA["stops"])
                 self.assertLess(min(off, len(DATA["stops"]) - off), 1e-3, (side, height, k, ph))
 
-    def test_the_lamp_is_the_hue_of_the_screen_and_stronger(self) -> None:
+    def test_every_lamp_colour_is_strong(self) -> None:
+        """A bulb's own full strength: a dim or pale colour reads as no colour."""
         for st in DATA["stops"]:
-            lamp, screen = rgb(st["lamp"]), rgb(st["screen"])
-            self.assertLessEqual(apart(lamp, screen), 25, st["name"])
+            lamp = rgb(st["lamp"])
             self.assertGreater(max(lamp), 225, st["name"])
             self.assertGreater(hsv(lamp)[1], 0.7, st["name"])
 
-    def test_the_screen_is_deep(self) -> None:
-        """A darker scheme: every stop on the screen is a deep colour, not a pale one."""
-        for st in DATA["stops"]:
-            h, s, v = hsv(rgb(st["screen"]))
-            self.assertLess(v, 0.55, st["name"])
-            self.assertGreater(s, 0.5, st["name"])
-
     def test_the_stops_are_the_flowers_colours(self) -> None:
-        """Red, pink, cream, green and blue, as Puff flower's lights, and its navy."""
+        """Red, pink, cream, green and blue, as Puff flower's lights, and its
+        navy, which a bulb can only show as indigo."""
         lamps_ = [rgb(st["lamp"]) for st in DATA["stops"]]
         for code in FLOWER:
             self.assertLessEqual(min(apart(rgb(code), lamp) for lamp in lamps_), 25, code)
-        self.assertLessEqual(apart(rgb(DATA["stops"][-1]["screen"]), rgb("2f3f9d")), 25)
+        self.assertTrue(230 <= hsv(lamps_[-1])[0] * 360 <= 280, DATA["stops"][-1])
 
     def test_no_bulb_flashes(self) -> None:
         """A change of colour takes at least 40 seconds, so nothing pulses."""
@@ -150,16 +147,15 @@ class EachLampWearsItsEdgeTests(unittest.TestCase):
             self.assertEqual(part.keys[-1][1], part.keys[0][1], key)
             self.assertGreater(part.keys[-1][0], part.program.loop_s - 1, key)
 
-    def test_the_screen_check_looks_at_both_edges_of_every_stop(self) -> None:
-        passes = themebeats.flashes()[ID]
-        self.assertEqual(len(passes), 2 * len(DATA["stops"]))
-        self.assertEqual({p["side"] for p in passes}, {"left", "right"})
+    def test_the_screen_check_leaves_it_out(self) -> None:
+        """No screen draws the slide, so tools/super_theme_check.mjs has nothing to look at."""
+        self.assertNotIn(ID, themebeats.flashes())
 
 
-class EveryOtherLightWearsTheScreenTests(unittest.TestCase):
+class EveryOtherLightWearsTheSlideTests(unittest.TestCase):
     """The bedroom's bulb and light bars, and any light that is not a lamp bulb."""
 
-    def test_a_light_beside_the_screen_wears_the_lamp_on_that_side(self) -> None:
+    def test_a_light_beside_the_tv_wears_the_lamp_on_that_side(self) -> None:
         loop = themebeats.knot_loop()
         for s in range(0, int(loop), 7):
             for side, x in ((0, -0.5), (1, 1.46)):
@@ -170,8 +166,8 @@ class EveryOtherLightWearsTheScreenTests(unittest.TestCase):
                 self.assertLessEqual(apart(got, lamp), 30, (s, side, got, lamp))
 
     def test_the_middle_light_is_halfway_along(self) -> None:
-        """A light with no place of its own wears the middle of the screen:
-        the colour that was at the left edge half a crossing before, give or
+        """A light with no place of its own wears the middle of the slide:
+        the colour that was at the left lamp half a crossing before, give or
         take the bend in the front."""
         for s in range(0, 600, 17):
             mid = themebeats.knot_phase(0.5, 0.5, s)
@@ -213,31 +209,38 @@ class EveryOtherLightWearsTheScreenTests(unittest.TestCase):
         self.assertIsNone(themebeats.paint(None))
 
 
-class ThePageDrawsTheSameStopsTests(unittest.TestCase):
+class ThePageIsTheFlowersLookTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.page = PAGE.read_text()
+        self.flower = FLOWER_PAGE.read_text()
 
-    def test_every_colour_is_in_the_shader(self) -> None:
-        self.assertIn("const float CHANGE=%d.,CROSS=%r,LEAN=%r," % (CHANGE, float(DATA["cross"]), float(DATA["lean"])), self.page)
-        self.assertIn("vec3 ks(float i){i=mod(i,%d.);" % len(DATA["stops"]), self.page)
-        for st in DATA["stops"]:
-            v3 = ",".join(f"{int(st['screen'][k:k + 2], 16) / 255:.3f}".rstrip("0").rstrip(".") or "0" for k in (0, 2, 4))
-            self.assertIn("vec3(%s)" % v3, self.page, st["name"])
-        self.assertNotIn("\n#KNOTS\n", self.page)
+    def test_the_knots_wear_the_bloom_look(self) -> None:
+        """The same module as the flower, colour running along the tube."""
+        self.assertIn(BLOOM.read_text(), self.page)
+        self.assertIn("vec3 c=bloomTone(v_s*", self.page)
+        self.assertIn("-t*BLOOM_SPEED,n,rd,v_ao);", self.page)
+        self.assertIn("vec3 bloomTone(float x,vec3 n,vec3 rd,float ao){", self.flower)
 
-    def test_the_shader_and_the_lights_share_one_sum(self) -> None:
-        """knotPhase() in the page and themebeats.knot_phase are the same sum."""
-        self.assertIn("float knotPhase(vec2 q,float s){", self.page)
-        self.assertIn("sin(6.2831853*s/%d.+q.y*2.6)" % themebeats.KNOT_WAVE_S, self.page)
-        self.assertIn("return s/CHANGE-x*CROSS;", self.page)
+    def test_the_ground_is_the_flowers(self) -> None:
+        self.assertIn("BLOOM_BG+grain()*.29", self.page)
+        self.assertNotIn("knotPhase", self.page)
+        for mark in ("#KNOTS", "#BLOOM"):
+            # The marker on a line of its own, as the page's shader text writes it.
+            self.assertNotIn("\\n%s\\n" % mark, self.page, mark)
+            self.assertNotIn("\n%s\n" % mark, self.page, mark)
 
-    def test_words_are_light_on_the_deep_screen(self) -> None:
-        self.assertIn("--ink:#f4eef6", self.page)
+    def test_the_words_and_clock_are_the_flowers(self) -> None:
+        """Dark words in Fredoka, and the time as round dots."""
+        self.assertIn("--ink:#1b1a24", self.page)
+        self.assertIn("family=Fredoka:wght@500", self.page)
+        for line in ("const PITCH = 4;", ".dot-clock{position:absolute;pointer-events:none}",
+                     "family=Comfortaa:wght@700"):
+            self.assertIn(line, self.page, line)
+            self.assertIn(line, self.flower, line)
 
     def test_the_page_counts_the_pcs_clock(self) -> None:
         self.assertIn("Date.now() % 3600000", self.page)
-        self.assertIn("s/CHANGE", self.page)
         self.assertIn("Knots.start(`", self.page)
         self.assertIn("t => fixed ? (at + t) % 3600 : hour()", self.page)
 

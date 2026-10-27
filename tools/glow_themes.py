@@ -50,8 +50,11 @@ in code so we can recreate this". tools/bloom_look.glsl is that look,
 measured from two frames of the reel. Wide bands of six strong colours sit
 on the object and move; the light only makes a colour brighter or dimmer;
 tops that face up go pale lavender. A shader that says #BLOOM gets it, and
-lights a point with bloomLight(bloomBand(x), p, n). Puff flower (99) is the
-first to use it.
+lights a point with bloomTone() or bloomShade(). Puff flower (99) is the
+first to use it. Its page (the dark words, Fredoka, the clock of round dots)
+is BLOOM_HEAD, BLOOM_STYLE and DOT_CLOCK below, so a new shape in the look
+takes the whole style in a line (design/screensavers/README.md, "The Bloom
+look").
 
 Chris, 2026-10-26, with a picture of a pale blue clay knot: "lets make
 another theme like this with another chiller gradient in the background that
@@ -59,13 +62,15 @@ works the living room p3 lights", then from a wireframe, "three of these
 exact knots, one in frame two that look too big for the frame" and "they are
 all the same size". Then: "give it the color scheme of the flower but like
 a darker one, make the background a smooth gradient that is moving and
-synced up to all the lights for both rooms". Soft knots (99) is a deep
-gradient in Puff flower's six colours that slides from the left lamp to the
-right one, and every light in both rooms wears the colour beside it
-(data/knots.json, written in where a shader says #KNOTS, and
-homectl/themebeats.py). The knots are real 3D models over it
-(tools/knots.js, written into the page), lit with the same gradient
-(tools/knots_field.glsl), so the living room PC can draw them sharp.
+synced up to all the lights for both rooms". Then, 2026-10-27: "make this
+the same color and exact style of the rose ... i like this style and want to
+make variations of the flower like this knot". Soft knots (99) is Puff
+flower's look on three knots: its pale ground, its words and dot clock, and
+its ten colours running along each tube. The knots are real 3D models
+(tools/knots.js, written into the page), so the living room PC can draw
+them sharp. The lights in both rooms slide through six of the flower's
+colours from the left lamp to the right one (data/knots.json,
+homectl/themebeats.py).
 
     python3 tools/glow_themes.py            write the pages
     python3 tools/glow_themes.py --entries  also print their themes.js rows
@@ -153,8 +158,8 @@ THEMES = [
      "Three puffy flowers stand across the screen and bloom in turn, each colour climbing a stem and opening out through the petals, and the time is a grid of dark dots.",
      ("Fredoka", 500), "dark", ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"], 1.0),
     ("99-soft-knots", "Soft knots", "Soft knots", "Super", "super / soft",
-     "Three of the same soft knot, too big for the screen, turn slowly on a deep gradient in Puff flower's colours that slides from one lamp to the other, and every light in the room wears the colour beside it.",
-     ("Nunito", 600), "light", ["e8183c", "f03c8c", "f0a020", "a0f014", "2a50ff"], 1.0),
+     "Three of the same soft knot, too big for the screen, turn slowly in Puff flower's look, its colours pouring along each tube, while every light in both rooms slides through the same colours from one lamp to the other.",
+     ("Fredoka", 500), "dark", ["e8183c", "f03c8c", "f0a020", "a0f014", "2a50ff"], 1.0),
 ]
 
 # The super themes keep time with their lamps: the picture is drawn at the
@@ -175,32 +180,32 @@ EDGE = {"55-light-pill": "centre", "59-laser-fan": "glow", "65-laser-spin": "glo
 # turn looked steppy to Chris (2026-10-26).
 FPS60 = {"99-puff-flower", "99-soft-knots"}
 # A theme's own fonts, lines of style and script, after the shared ones.
-# Puff flower: the time stands at the bottom right as a dense grid of round
-# dots, all one size, like the Nothing phone's clock. Chris, 2026-10-26:
+# The Bloom look's page, which every shape in the look wears (Puff flower,
+# Soft knots): dark words in Fredoka on the pale ground, and the time at the
+# bottom right as a dense grid of round dots, all one size, like the Nothing
+# phone's clock. Chris, 2026-10-26:
 # "the side of the 8 should be 4 dots wide", "make font overall rounder",
 # so the dots trace Comfortaa, a round font. The dots wear a slow, dark
 # gradient of their own that rises (40 seconds a loop). The digits stay in
 # the page with a clear fill: they keep the place, the TV's panel still
 # reads them, and the home screen still copies their ink colour.
-# Soft knots: the time at the bottom right, small, under the right knot;
-# the story, the weather and the song at the top left, where the screen is
-# calm. The knots are drawn by tools/knots.js, written into the page, in a
-# canvas over the gradient. In the page, not a file beside it: the TVs'
-# servers hand out only the theme files they know.
-HEAD = {"99-soft-knots": "<script>\n" + (ROOT / "tools" / "knots.js").read_text() + "</script>\n",
-        "99-puff-flower": '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@700&display=swap">\n'}
-STYLE = {"99-soft-knots": (
-    ":root{--ink:#f4eef6;--muted:rgb(244 238 246 / .66);--clock-size:92px}\n"
-    ".fr-top{left:auto;top:auto;right:96px;bottom:72px;text-align:right}\n"
-    ".fr-clock{justify-content:flex-end}\n"
-    ".gw{top:80px;bottom:auto;max-width:640px;gap:14px}\n"
-    ".gw-title{font-size:34px}\n"),
-         "99-puff-flower": (
+# Soft knots moves the story, the weather and the song to the top left, where
+# the screen is calm. Its knots are drawn by tools/knots.js, written into the
+# page, in a canvas over the ground. In the page, not a file beside it: the
+# TVs' servers hand out only the theme files they know.
+BLOOM_HEAD = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@700&display=swap">\n'
+BLOOM_STYLE = (
     ".fr-top{left:auto;top:auto;right:96px;bottom:80px;text-align:right}\n"
     ".fr-clock{justify-content:flex-end;position:relative}\n"
     ".fr-hm{font-family:Comfortaa,var(--clock-font);font-weight:700;font-size:150px;-webkit-text-fill-color:transparent;text-shadow:none}\n"
-    ".dot-clock{position:absolute;pointer-events:none}\n")}
-SCRIPT = {"99-puff-flower": r"""
+    ".dot-clock{position:absolute;pointer-events:none}\n")
+HEAD = {"99-soft-knots": BLOOM_HEAD + "<script>\n" + (ROOT / "tools" / "knots.js").read_text() + "</script>\n",
+        "99-puff-flower": BLOOM_HEAD}
+STYLE = {"99-soft-knots": BLOOM_STYLE + (
+    ".gw{top:80px;bottom:auto;max-width:640px;gap:14px}\n"
+    ".gw-title{font-size:34px}\n"),
+         "99-puff-flower": BLOOM_STYLE}
+DOT_CLOCK = r"""
 // The time as a grid of round dots. A dot stands wherever the digits cover
 // most of its cell, so a stroke is about four dots across.
 (() => {
@@ -269,7 +274,8 @@ SCRIPT = {"99-puff-flower": r"""
   document.fonts.ready.then(() => { key = ''; draw(last); });
   document.fonts.addEventListener?.('loadingdone', () => { key = ''; draw(last); });
 })();
-"""}
+"""
+SCRIPT = {"99-puff-flower": DOT_CLOCK}
 # Where "For you" may stand, for a theme whose subject is not in the middle:
 # Puff flower's three flowers stand across the screen and its clock at the
 # bottom right, so the panel waits at the top right. Soft knots has its
@@ -284,10 +290,6 @@ TOP = {"69-clouds": 0.32}
 CLOUDS = json.loads((ROOT / "data" / "clouds.json").read_text())
 # Skyspace: the pairs of sky and room of data/skyspace.json, shared with the lamp bulbs.
 SKYSPACE = json.loads((ROOT / "data" / "skyspace.json").read_text())
-
-# Soft knots: the stops of data/knots.json, shared with every light in both rooms.
-KNOTS = json.loads((ROOT / "data" / "knots.json").read_text())
-KNOT_FIELD = (ROOT / "tools" / "knots_field.glsl").read_text()
 
 INK = {
     "dark": {"ink": "#1b1a24", "muted": "rgb(27 26 36 / .62)", "shadow": "0 1px 18px rgb(255 255 255 / .35)",
@@ -386,29 +388,17 @@ def sky_glsl() -> str:
             f"vec3 sky(float i){{i=mod(i,{len(pairs)}.);{skies}return {_v3(pairs[-1]['sky'])};}}")
 
 
-def knots_glsl() -> str:
-    """The shader's part of data/knots.json (CHANGE, CROSS, LEAN, WAVE,
-    EASE and ks(), the screen colour of each stop) and field() from
-    tools/knots_field.glsl."""
-    stops = KNOTS["stops"]
-    each = "".join(f"if(i<{k}.5)return {_v3(st['screen'])};" for k, st in enumerate(stops[:-1]))
-    num = lambda key: f"{float(KNOTS[key])!r}"
-    return (f"const float CHANGE={KNOTS['change']}.,CROSS={num('cross')},LEAN={num('lean')},"
-            f"WAVE={num('wave')},EASE={num('ease')};\n"
-            f"vec3 ks(float i){{i=mod(i,{len(stops)}.);{each}return {_v3(stops[-1]['screen'])};}}\n" + KNOT_FIELD)
-
-
 def knots_script() -> str:
     """The page's call to knots.js: the frame's shared shader code with
-    field() in it, and the gradient's clock."""
-    glsl = SHADERS["common"] + knots_glsl()
+    the Bloom look in it, and the hour's clock."""
+    glsl = SHADERS["common"] + BLOOM
     assert "`" not in glsl
-    return ("// The three knots, real 3D models over the gradient (tools/knots.js), lit in the\n"
-            "// colour behind them, on the gradient's clock.\n"
+    return ("// The three knots, real 3D models (tools/knots.js) in Puff flower's look,\n"
+            "// on the clock of the hour, as the lamps keep it.\n"
             f"Knots.start(`{glsl}`, t => fixed ? (at + t) % 3600 : hour());\n")
 
 
-SCRIPT["99-soft-knots"] = knots_script
+SCRIPT["99-soft-knots"] = lambda: DOT_CLOCK + knots_script()
 
 
 def shader(name: str) -> str:
@@ -418,8 +408,6 @@ def shader(name: str) -> str:
         src = src.replace("\n#CLOUDS\n", "\n" + cloud_glsl() + "\n", 1)
     if "\n#SKYSPACE\n" in src:
         src = src.replace("\n#SKYSPACE\n", "\n" + sky_glsl() + "\n", 1)
-    if "\n#KNOTS\n" in src:
-        src = src.replace("\n#KNOTS\n", "\n" + knots_glsl() + "\n", 1)
     if "\n#BLOOM\n" in src:
         src = src.replace("\n#BLOOM\n", "\n" + BLOOM + "\n", 1)
     assert "void scene(){" in src, name

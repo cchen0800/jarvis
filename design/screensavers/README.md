@@ -291,6 +291,42 @@ blur it like a lens as they drift over it.
 - **A new look is a recipe:** five colours (mixed in OKLab), a `scene()`,
   and a face for the clock. The lab has six more he has not picked.
 
+## The Bloom look: Puff flower and its variations (99, 2026-10-27)
+
+Chris, 2026-10-27, of Soft knots: "make this the same color and exact style
+of the rose ... i like this style and want to make variations of the flower
+like this knot". So the flower's look is one piece of code that any shape
+can wear. Puff flower and Soft knots wear it now.
+
+- **The colours:** `tools/bloom_look.glsl`. Ten colours in a loop (blue,
+  periwinkle, cream, green, pink, pink red, red, wine, near black, navy),
+  measured from the reel he liked. A shape says where each point is in the
+  loop, and the loop slides on (`BLOOM_SPEED`, a tenth of the loop a
+  second). The flower counts up the stem and out from the head's middle.
+  The knots count along the tube, so a colour pours out of the open end.
+- **The light:** `bloomTone(x, n, rd, ao)` colours one point. x is its place
+  in the loop, n which way it faces, rd the ray from the eye, ao how open
+  it is (1 out in the open, 0 deep in a crease). A soft lamp from the upper
+  right, darker creases, and a little lavender on tops that face up. A
+  shape found by marching rays calls `bloomShade`, which works ao out
+  itself. A mesh (triangles) bakes ao once, as `tools/knots.js` does.
+- **The ground and the page:** the flat pale lavender grey (`BLOOM_BG`),
+  grain at .29, dark words in Fredoka, and the time as round dots at the
+  bottom right. In `tools/glow_themes.py` that is `BLOOM_HEAD`,
+  `BLOOM_STYLE` and `DOT_CLOCK`.
+
+To make a new variation:
+
+1. Model the shape. A mesh is light work for the living room PC; a shape
+   found by marching rays (like the flower) costs it far more.
+2. Give every point its place in the loop, so a colour travels along the
+   shape, and slide it with `- t*BLOOM_SPEED`.
+3. Colour each point with `bloomTone` (or `bloomShade`), then
+   `bloomScreen`, then add `grain()*.29`.
+4. Give the theme the page: `BLOOM_HEAD` in `HEAD`, `BLOOM_STYLE` in
+   `STYLE`, `DOT_CLOCK` in `SCRIPT`, ink "dark" and Fredoka 500 in its row.
+5. Put the new row at the end of `themes.js` by hand, and look at the shots.
+
 ## His pictures, moving on their own pixels (99, 2026-10-26)
 
 Chris sent two pictures: a couple on a green hill under a sky whose tree is

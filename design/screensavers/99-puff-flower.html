@@ -127,15 +127,20 @@ vec3 bloomColour(float x,vec3 n,vec3 rd){
 float f=clamp(dot(n,-rd),0.,1.);
 vec3 c=bloomRamp(x+.172*pow(1.-f,1.1));
 return c+BLOOM_LAV*.276*bss(.25,.95,n.y);}
-// The same with the little shadow: a soft lamp, and creases a shade darker
-// (how close the shape is just off the surface at p).
-vec3 bloomShade(float x,vec3 p,vec3 n,vec3 rd){
+// The same with the little shadow: a soft lamp, and creases a shade darker.
+// ao says how open the surface is: 1 out in the open, 0 deep in a crease.
+// Any shape can wear the look through this: a shape made of triangles (a
+// mesh, like the knots in tools/knots.js) works its ao out once, and a
+// shape found by marching rays uses bloomShade below.
+vec3 bloomTone(float x,vec3 n,vec3 rd,float ao){
 float f=clamp(dot(n,-rd),0.,1.);
 vec3 c=bloomRamp(x+.172*pow(1.-f,1.1));
 float k=dot(n,normalize(vec3(.35,.55,.75)))*.5+.5;
-float ao=clamp(map(p+n*.06)/.06,0.,1.);
 c*=(.7525+.2475*k)*(.5125+.4875*ao);
 return c+BLOOM_LAV*.276*bss(.25,.95,n.y);}
+// bloomTone for a shape found by marching rays: the crease is how close
+// the shape is just off the surface at p.
+vec3 bloomShade(float x,vec3 p,vec3 n,vec3 rd){return bloomTone(x,n,rd,clamp(map(p+n*.06)/.06,0.,1.));}
 // The loop's scale, for a shape to copy: 1.1 of the loop per unit outward
 // from a flower's centre line, .194 per unit for a sweep across, .212 per
 // unit up a stem. The loop slides .1 a second.

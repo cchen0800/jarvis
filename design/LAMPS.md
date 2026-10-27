@@ -1233,35 +1233,34 @@ an opening to the sky, and the sky seems to change more than it does.
   tools/super_theme_check.mjs` looks at the middle of the screen as each
   pair begins (proven to fail when the TV's pace is off).
 
-### Soft knots: every light in both rooms wears the screen
+### Soft knots: every light in both rooms slides through the flower's colours
 
 Chris, 2026-10-26: "give it the color scheme of the flower but like a darker
 one, make the background a smooth gradient that is moving and synced up to
-all the lights for both rooms". Soft knots (99) is three clay knots over a
-deep gradient in Puff flower's six colours: wine, rose, amber, moss, cobalt
-and indigo.
+all the lights for both rooms". The next day the screen became Puff
+flower's own look: "make this the same color and exact style of the rose".
+So the TV shows three knots in the flower's ten colours on its pale ground,
+and the lights kept the slide. The slide uses six of the flower's colours:
+wine, rose, amber, moss, cobalt and indigo.
 
-- **The gradient slides from left to right.** A new colour comes in at the
-  left edge every 100 s, crosses the TV in 100 s and leaves at the right
-  edge. Six colours, ten minutes a loop. The front between two colours
-  leans, so the top of the screen is a few seconds ahead of the bottom.
+- **The slide goes from left to right.** A new colour reaches the left lamp
+  every 100 s and the right lamp 100 s later. Six colours, ten minutes a
+  loop. It is worked out as a gradient across the TV that no screen draws.
+  Its front leans, so a top bulb is a few seconds ahead of the bottom one.
 - **The lamps wear their edge.** All six bulbs play one round, each started
-  when a colour reaches its edge of the screen at its height
-  (`themebeats.knot_offset`). So a colour leaves the left lamp, crosses the
-  TV and lands on the right lamp 100 s later, and runs down each lamp from
-  the top bulb. A bulb wears the same hue as the screen at full strength,
-  because a deep colour on a bulb is only a dim one.
-- **Every other light wears the screen too.** This is the first theme that
+  when a colour reaches its edge at its height (`themebeats.knot_offset`).
+  So a colour leaves the left lamp, passes behind the TV and lands on the
+  right lamp 100 s later, and runs down each lamp from the top bulb.
+- **Every other light wears the slide too.** This is the first theme that
   does not give the room's other lights its row of colours. The bedroom's
   bulb and light bars have no place on the wall, so they wear the middle of
-  the screen (`themebeats.knot_paint`, `wallshow._Run._colour`). The strips
+  the slide (`themebeats.knot_paint`, `wallshow._Run._colour`). The strips
   copy the screen's edge, as for every theme. The Speed bar does not move
-  any of it: the TV draws on its own clock, and so do the lights.
-- **One list:** `data/knots.json`. The shader and `homectl/themebeats.py`
-  work out the same sum (`knotPhase`), so they cannot fall out of step.
-- **Checks:** `tests/test_soft_knots_light_the_room.py`, and `node
-  tools/super_theme_check.mjs` looks at both edges as each colour reaches
-  them.
+  any of it: the lights keep the hour's clock.
+- **One list:** `data/knots.json`, read by `homectl/themebeats.py`.
+- **Checks:** `tests/test_soft_knots_light_the_room.py`. The screen check
+  (`tools/super_theme_check.mjs`) leaves it out: nothing on the screen
+  draws the slide now.
 
 ### Smear and Sky panes: the lamps wear his moving pictures
 

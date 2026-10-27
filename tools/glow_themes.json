@@ -107,7 +107,7 @@
    "centre": false
   },
   "Soft knots": {
-   "src": "// Soft knots: the deep gradient behind the three knots, which slides from\n// the left lamp to the right one and lights both rooms (homectl/themebeats.py).\n// Its colours come from data/knots.json and field() from\n// tools/knots_field.glsl, both written in where it says #KNOTS.\n// t is seconds into the hour on the TV's own clock. The knots are\n// real 3D models drawn over it in a canvas of their own\n// (tools/knots.js), lit with the same field().\n#KNOTS\nvoid main(){gl_FragColor=vec4(field(v,t)+grain()*.25,1.);}",
+   "src": "// Soft knots: the ground behind the three knots, Puff flower's own flat\n// pale lavender grey (BLOOM_BG in tools/bloom_look.glsl, written in where\n// it says #BLOOM). The knots are real 3D models drawn over it in a canvas\n// of their own (tools/knots.js), in the flower's look.\n#BLOOM\n// No shape to march here.\nfloat map(vec3 p){return 1.;}\nvoid main(){gl_FragColor=vec4(BLOOM_BG+grain()*.29,1.);}",
    "glow": false,
    "centre": false
   }

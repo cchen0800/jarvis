@@ -20,11 +20,9 @@
 // as the cloud's middle passes there, near the cloud's top, and wants the
 // cloud's colour there. Skyspace has no flash either: the room wears a new
 // colour every 100 s (data/skyspace.json), and as each pair begins the
-// middle of the screen must be that pair's sky. Soft knots has no flash: a
-// new pair of colours begins every 100 s (data/knots.json), and as each
-// begins the screen's left edge must wear the left lamp's side of it and
-// the right edge the right lamp's. It reads the gradient's canvas, under
-// the knots.
+// middle of the screen must be that pair's sky. Soft knots is not here: its
+// screen wears Puff flower's look since 2026-10-27, and only its lights
+// slide (data/knots.json).
 //
 //   node tools/super_theme_check.mjs
 //
@@ -129,8 +127,8 @@ function where(id, f) {
 let failed = 0;
 for (const [id, list] of Object.entries(flashes)) {
   const bad = [];
-  if (id === '69-clouds' || id === '07-skyspace' || id === '99-soft-knots') {
-    const what = id === '69-clouds' ? 'cloud' : id === '07-skyspace' ? 'sky' : 'edge';
+  if (id === '69-clouds' || id === '07-skyspace') {
+    const what = id === '69-clouds' ? 'cloud' : 'sky';
     for (const f of list) {
       const [got] = await look(id, f.t, [[f.x, f.y]]);
       const off = got.error ? 999 : apart(got.mean, rgb(f.colour));

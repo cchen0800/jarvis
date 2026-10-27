@@ -1,12 +1,12 @@
 /*
-  Soft knots (99-soft-knots): three of the same soft knot over a deep
-  gradient that slides from one lamp to the other. Chris, 2026-10-26, with a picture of a pale blue clay knot:
-  "lets make another theme like this with another chiller gradient in the
+  Soft knots (99-soft-knots): three of the same soft knot in Puff flower's
+  look. Chris, 2026-10-26, with a picture of a pale blue clay knot: "lets
+  make another theme like this with another chiller gradient in the
   background that works the living room p3 lights", then "three of these
-  exact knots, one in frame two that look too big for the frame", and
-  "they are all the same size". Then: "give it the color scheme of the
-  flower but like a darker one, make the background a smooth gradient that
-  is moving and synced up to all the lights for both rooms".
+  exact knots, one in frame two that look too big for the frame", and "they
+  are all the same size". On 2026-10-27: "make this the same color and exact
+  style of the rose ... i like this style and want to make variations of
+  the flower like this knot".
 
   The knots are real 3D models (a mesh), not a shader that searches every
   pixel for the shape the way Puff flower does. The living room PC drew Puff
@@ -15,16 +15,17 @@
 
   The knot is an overhand knot: a trefoil cut open at one lobe, its two ends
   drawn out. One end is rounded and the other is cut open, so you see that
-  the tube is hollow, as in his picture. A knot is lit in the colour of the
-  gradient behind it (field(), tools/knots_field.glsl), a little lighter, so
-  it reads as soft clay of the same colour: tone on tone.
+  the tube is hollow, as in his picture. Each knot wears the flower's ten
+  colours (bloomTone() in tools/bloom_look.glsl): they run along the tube
+  from the rounded end to the open one and slide on, as a colour climbs the
+  flower's stem.
 
   tools/glow_themes.py writes this file into the theme's page.
   Knots.start(glsl, clock) draws them in a canvas of their own over the
-  theme's gradient. glsl is the frame's shared shader code with field() in
-  it; clock(t) turns the frame's time into seconds of the hour, the clock the
-  gradient and the lamps keep. Every motion's period divides an hour, so the
-  hour starting again is not seen.
+  theme's ground. glsl is the frame's shared shader code with the Bloom look
+  in it; clock(t) turns the frame's time into seconds of the hour, the clock
+  the lamps keep. Every motion's period divides an hour, so the hour
+  starting again is not seen.
 */
 (function () {
   const TAU = Math.PI * 2;
@@ -46,9 +47,9 @@
   // one runs off the left edge, low, and the right one off the right edge,
   // high, so the clock at the bottom right stays clear.
   const KNOTS = [
-    {x: -1.92, y: -.52, spin: 1.2, way: 1, tilt: .62, turn: .28, ph: 0},
-    {x: .1, y: .0, spin: 3.4, way: -1, tilt: .55, turn: -.22, ph: 2.1},
-    {x: 1.9, y: .62, spin: 5.3, way: 1, tilt: .68, turn: .3, ph: 4.2},
+    {x: -1.92, y: -.52, spin: 1.2, way: 1, tilt: .62, turn: .28, ph: 0, hue: .37},
+    {x: .1, y: .0, spin: 3.4, way: -1, tilt: .55, turn: -.22, ph: 2.1, hue: 0},
+    {x: 1.9, y: .62, spin: 5.3, way: 1, tilt: .68, turn: .3, ph: 4.2, hue: .71},
   ];
   // Seconds per round of each motion; every one divides an hour.
   const SPIN = 900, TILT = 240, TURN = 300, DRIFT_X = 450, DRIFT_Y = 360;
@@ -118,16 +119,19 @@
     const {T, R, S} = frames(pts);
     const Rt = KNOT.tube, Rin = Rt * KNOT.wall, last = pts.length - 1;
     const pos = [], nrm = [], ao = [], idx = [];
+    const along = [], L = last * step;
     let prev = -1;
     // A ring: a centre, the frame there, a radius, and its normal as so
-    // much straight out from the line (nr) and so much along it (nt).
-    function ring(c, i, rad, nr, nt, shade, join = true) {
+    // much straight out from the line (nr) and so much along it (nt). s is
+    // how far along the tube it stands, which picks its colour.
+    function ring(c, i, rad, nr, nt, {shade, join = true, s = i * step} = {}) {
       const at = pos.length / 3;
       for (let k = 0; k < AROUND; k++) {
         const a = TAU * k / AROUND, d = add(mul(R[i], Math.cos(a)), mul(S[i], Math.sin(a)));
         pos.push(...add(c, mul(d, rad)));
         nrm.push(...unit(add(mul(d, nr), mul(T[i], nt))));
         ao.push(shade === undefined ? -1 : shade);
+        along.push(s / L);
       }
       if (join && prev >= 0) for (let k = 0; k < AROUND; k++) {
         const a0 = prev + k, a1 = prev + (k + 1) % AROUND, b0 = at + k, b1 = at + (k + 1) % AROUND;
@@ -138,7 +142,7 @@
     // The rounded end: a half ball, from its tip to the tube.
     for (let j = CAP; j >= 1; j--) {
       const f = j / CAP * Math.PI / 2;
-      ring(sub(pts[0], mul(T[0], Rt * Math.sin(f))), 0, Rt * Math.cos(f), Math.cos(f), -Math.sin(f));
+      ring(sub(pts[0], mul(T[0], Rt * Math.sin(f))), 0, Rt * Math.cos(f), Math.cos(f), -Math.sin(f), {s: -Rt * Math.sin(f)});
     }
     // The tube.
     for (let i = 0; i <= last; i++) ring(pts[i], i, Rt, 1, 0);
@@ -146,18 +150,18 @@
     const m = (Rt + Rin) / 2, w = (Rt - Rin) / 2, end = pts[last];
     for (let j = 1; j <= LIP; j++) {
       const f = Math.PI * j / LIP;
-      ring(add(end, mul(T[last], w * Math.sin(f))), last, m + w * Math.cos(f), Math.cos(f), Math.sin(f), 1 - .25 * j / LIP);
+      ring(add(end, mul(T[last], w * Math.sin(f))), last, m + w * Math.cos(f), Math.cos(f), Math.sin(f), {shade: 1 - .25 * j / LIP, s: L + w * Math.sin(f)});
     }
     // The inside of the hollow end, darker the deeper it goes, and the
     // bottom you can just see.
     const deep = Math.min(last, Math.round(KNOT.hollow / step));
     for (let j = 0; j <= INSIDE; j++) {
       const i = last - Math.round(deep * j / INSIDE), f = j / INSIDE;
-      ring(pts[i], i, Rin, -1, 0, .72 * (1 - f) ** 1.6 + .06);
+      ring(pts[i], i, Rin, -1, 0, {shade: .72 * (1 - f) ** 1.6 + .06});
     }
     const bottom = last - deep;
-    ring(pts[bottom], bottom, Rin, 0, 1, .06, false);
-    ring(pts[bottom], bottom, 0, 0, 1, .05);
+    ring(pts[bottom], bottom, Rin, 0, 1, {shade: .06, join: false});
+    ring(pts[bottom], bottom, 0, 0, 1, {shade: .05});
 
     // Shade where the tube passes close to itself (ambient occlusion),
     // measured once: the knot only turns as a whole, so it never changes.
@@ -187,7 +191,7 @@
     }
     let far = 0;
     for (let v = 0; v < pos.length; v += 3) far = Math.max(far, Math.hypot(pos[v], pos[v + 1], pos[v + 2]));
-    return {pos: new Float32Array(pos), nrm: new Float32Array(nrm), ao: new Float32Array(ao), idx: new Uint16Array(idx), far, count: idx.length};
+    return {pos: new Float32Array(pos), nrm: new Float32Array(nrm), ao: new Float32Array(ao), s: new Float32Array(along), idx: new Uint16Array(idx), far, count: idx.length};
   }
 
   // Rotation matrices, column by column, as WebGL reads them.
@@ -200,30 +204,26 @@
     return o;
   };
 
-  const VERT = `attribute vec3 a_pos;attribute vec3 a_nrm;attribute float a_ao;
+  const VERT = `attribute vec3 a_pos;attribute vec3 a_nrm;attribute float a_ao;attribute float a_s;
 uniform mat3 u_rot;uniform vec3 u_off;uniform float u_scale;uniform mat4 u_proj;
-varying vec3 v_n;varying vec3 v_p;varying float v_ao;
-void main(){vec3 w=u_rot*(a_pos*u_scale)+u_off;v_p=w;v_n=u_rot*a_nrm;v_ao=a_ao;
+varying vec3 v_n;varying vec3 v_p;varying float v_ao;varying float v_s;
+void main(){vec3 w=u_rot*(a_pos*u_scale)+u_off;v_p=w;v_n=u_rot*a_nrm;v_ao=a_ao;v_s=a_s;
 gl_Position=u_proj*vec4(w-vec3(0.,0.,${CAM.toFixed(1)}),1.);}`;
 
-  // Soft clay: a broad light from the upper left, the sky's light from
-  // above, the backdrop's colour bounced up from below, darker where the tube
-  // tucks into itself, and edges that melt a little into the gradient.
-  const FRAG = glsl => `precision highp float;uniform float u_time;uniform vec2 u_res;
+  // Puff flower's look (tools/bloom_look.glsl, in glsl): the flower's ten
+  // colours run along the tube from the rounded end to the open one and
+  // slide on, so each colour pours out of the hollow end. RUN is how much
+  // of the colour loop one knot holds, end to end.
+  const RUN = 1.0;
+  const FRAG = glsl => `precision highp float;uniform float u_time;uniform vec2 u_res;uniform float u_hue;
 ${glsl}
-varying vec3 v_n;varying vec3 v_p;varying float v_ao;
+// No shape to march here: the mesh carries its own creases (v_ao).
+float map(vec3 p){return 1.;}
+varying vec3 v_n;varying vec3 v_p;varying float v_ao;varying float v_s;
 void main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;
-vec3 n=normalize(v_n),V=normalize(vec3(0.,0.,${CAM.toFixed(1)})-v_p);
-vec3 bg=field(v,t),back=lin(bg),alb=lin(unlab(lab(bg)*vec3(1.,1.4,1.4)+vec3(.2,0.,0.)));
-vec3 L=normalize(vec3(-.42,.74,.52));
-float d=clamp((dot(n,L)+.45)/1.45,0.,1.);d=d*d*(3.-2.*d);
-float sky=.5+.5*n.y,ao=v_ao;
-vec3 tint=back/max(max(back.r,back.g),max(back.b,.001));
-vec3 c=alb*(.28+.56*d+.16*sky)*mix(.4*mix(vec3(1.),tint,.6),vec3(1.),ao);
-c+=back*.12*(1.-sky)*ao;
-float fr=pow(1.-clamp(dot(n,V),0.,1.),2.5);
-c=mix(c,back*1.04,fr*.32);
-gl_FragColor=vec4(srgb(c)+grain()*.25,1.);}`;
+vec3 n=normalize(v_n),rd=normalize(v_p-vec3(0.,0.,${CAM.toFixed(1)}));
+vec3 c=bloomTone(v_s*${RUN.toFixed(3)}+u_hue-t*BLOOM_SPEED,n,rd,v_ao);
+gl_FragColor=vec4(bloomScreen(c)+grain()*.29,1.);}`;
 
   function start(glsl, clock) {
     const F = window.Frame;
@@ -258,11 +258,12 @@ gl_FragColor=vec4(srgb(c)+grain()*.25,1.);}`;
     attr('a_pos', mesh.pos, 3);
     attr('a_nrm', mesh.nrm, 3);
     attr('a_ao', mesh.ao, 1);
+    attr('a_s', mesh.s, 1);
     const ib = g.createBuffer();
     g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, ib);
     g.bufferData(g.ELEMENT_ARRAY_BUFFER, mesh.idx, g.STATIC_DRAW);
     const U = name => g.getUniformLocation(prog, name);
-    const uRot = U('u_rot'), uOff = U('u_off'), uScale = U('u_scale'), uProj = U('u_proj'), uT = U('u_time'), uR = U('u_res');
+    const uRot = U('u_rot'), uOff = U('u_off'), uScale = U('u_scale'), uProj = U('u_proj'), uT = U('u_time'), uR = U('u_res'), uHue = U('u_hue');
     const scale = FIT / mesh.far;
     g.enable(g.DEPTH_TEST);
 
@@ -298,6 +299,7 @@ gl_FragColor=vec4(srgb(c)+grain()*.25,1.);}`;
         const rot = mm(ry(q.turn + .2 * Math.sin(TAU * s / TURN + q.ph)),
           mm(rx(q.tilt + .14 * Math.sin(TAU * s / TILT + q.ph * 1.3)), rz(q.spin + q.way * TAU * s / SPIN)));
         g.uniformMatrix3fv(uRot, false, rot);
+        g.uniform1f(uHue, q.hue);
         g.uniform3f(uOff, q.x + .035 * Math.sin(TAU * s / DRIFT_X + q.ph), q.y + .03 * Math.sin(TAU * s / DRIFT_Y + q.ph * 1.7), 0);
         g.drawElements(g.TRIANGLES, mesh.count, g.UNSIGNED_SHORT, 0);
       }

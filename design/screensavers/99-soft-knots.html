@@ -2,17 +2,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <!-- Written by tools/glow_themes.py. Change it there, not here. -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@700&display=swap">
 <script>
 /*
-  Soft knots (99-soft-knots): three of the same soft knot over a deep
-  gradient that slides from one lamp to the other. Chris, 2026-10-26, with a picture of a pale blue clay knot:
-  "lets make another theme like this with another chiller gradient in the
+  Soft knots (99-soft-knots): three of the same soft knot in Puff flower's
+  look. Chris, 2026-10-26, with a picture of a pale blue clay knot: "lets
+  make another theme like this with another chiller gradient in the
   background that works the living room p3 lights", then "three of these
-  exact knots, one in frame two that look too big for the frame", and
-  "they are all the same size". Then: "give it the color scheme of the
-  flower but like a darker one, make the background a smooth gradient that
-  is moving and synced up to all the lights for both rooms".
+  exact knots, one in frame two that look too big for the frame", and "they
+  are all the same size". On 2026-10-27: "make this the same color and exact
+  style of the rose ... i like this style and want to make variations of
+  the flower like this knot".
 
   The knots are real 3D models (a mesh), not a shader that searches every
   pixel for the shape the way Puff flower does. The living room PC drew Puff
@@ -21,16 +22,17 @@
 
   The knot is an overhand knot: a trefoil cut open at one lobe, its two ends
   drawn out. One end is rounded and the other is cut open, so you see that
-  the tube is hollow, as in his picture. A knot is lit in the colour of the
-  gradient behind it (field(), tools/knots_field.glsl), a little lighter, so
-  it reads as soft clay of the same colour: tone on tone.
+  the tube is hollow, as in his picture. Each knot wears the flower's ten
+  colours (bloomTone() in tools/bloom_look.glsl): they run along the tube
+  from the rounded end to the open one and slide on, as a colour climbs the
+  flower's stem.
 
   tools/glow_themes.py writes this file into the theme's page.
   Knots.start(glsl, clock) draws them in a canvas of their own over the
-  theme's gradient. glsl is the frame's shared shader code with field() in
-  it; clock(t) turns the frame's time into seconds of the hour, the clock the
-  gradient and the lamps keep. Every motion's period divides an hour, so the
-  hour starting again is not seen.
+  theme's ground. glsl is the frame's shared shader code with the Bloom look
+  in it; clock(t) turns the frame's time into seconds of the hour, the clock
+  the lamps keep. Every motion's period divides an hour, so the hour
+  starting again is not seen.
 */
 (function () {
   const TAU = Math.PI * 2;
@@ -52,9 +54,9 @@
   // one runs off the left edge, low, and the right one off the right edge,
   // high, so the clock at the bottom right stays clear.
   const KNOTS = [
-    {x: -1.92, y: -.52, spin: 1.2, way: 1, tilt: .62, turn: .28, ph: 0},
-    {x: .1, y: .0, spin: 3.4, way: -1, tilt: .55, turn: -.22, ph: 2.1},
-    {x: 1.9, y: .62, spin: 5.3, way: 1, tilt: .68, turn: .3, ph: 4.2},
+    {x: -1.92, y: -.52, spin: 1.2, way: 1, tilt: .62, turn: .28, ph: 0, hue: .37},
+    {x: .1, y: .0, spin: 3.4, way: -1, tilt: .55, turn: -.22, ph: 2.1, hue: 0},
+    {x: 1.9, y: .62, spin: 5.3, way: 1, tilt: .68, turn: .3, ph: 4.2, hue: .71},
   ];
   // Seconds per round of each motion; every one divides an hour.
   const SPIN = 900, TILT = 240, TURN = 300, DRIFT_X = 450, DRIFT_Y = 360;
@@ -124,16 +126,19 @@
     const {T, R, S} = frames(pts);
     const Rt = KNOT.tube, Rin = Rt * KNOT.wall, last = pts.length - 1;
     const pos = [], nrm = [], ao = [], idx = [];
+    const along = [], L = last * step;
     let prev = -1;
     // A ring: a centre, the frame there, a radius, and its normal as so
-    // much straight out from the line (nr) and so much along it (nt).
-    function ring(c, i, rad, nr, nt, shade, join = true) {
+    // much straight out from the line (nr) and so much along it (nt). s is
+    // how far along the tube it stands, which picks its colour.
+    function ring(c, i, rad, nr, nt, {shade, join = true, s = i * step} = {}) {
       const at = pos.length / 3;
       for (let k = 0; k < AROUND; k++) {
         const a = TAU * k / AROUND, d = add(mul(R[i], Math.cos(a)), mul(S[i], Math.sin(a)));
         pos.push(...add(c, mul(d, rad)));
         nrm.push(...unit(add(mul(d, nr), mul(T[i], nt))));
         ao.push(shade === undefined ? -1 : shade);
+        along.push(s / L);
       }
       if (join && prev >= 0) for (let k = 0; k < AROUND; k++) {
         const a0 = prev + k, a1 = prev + (k + 1) % AROUND, b0 = at + k, b1 = at + (k + 1) % AROUND;
@@ -144,7 +149,7 @@
     // The rounded end: a half ball, from its tip to the tube.
     for (let j = CAP; j >= 1; j--) {
       const f = j / CAP * Math.PI / 2;
-      ring(sub(pts[0], mul(T[0], Rt * Math.sin(f))), 0, Rt * Math.cos(f), Math.cos(f), -Math.sin(f));
+      ring(sub(pts[0], mul(T[0], Rt * Math.sin(f))), 0, Rt * Math.cos(f), Math.cos(f), -Math.sin(f), {s: -Rt * Math.sin(f)});
     }
     // The tube.
     for (let i = 0; i <= last; i++) ring(pts[i], i, Rt, 1, 0);
@@ -152,18 +157,18 @@
     const m = (Rt + Rin) / 2, w = (Rt - Rin) / 2, end = pts[last];
     for (let j = 1; j <= LIP; j++) {
       const f = Math.PI * j / LIP;
-      ring(add(end, mul(T[last], w * Math.sin(f))), last, m + w * Math.cos(f), Math.cos(f), Math.sin(f), 1 - .25 * j / LIP);
+      ring(add(end, mul(T[last], w * Math.sin(f))), last, m + w * Math.cos(f), Math.cos(f), Math.sin(f), {shade: 1 - .25 * j / LIP, s: L + w * Math.sin(f)});
     }
     // The inside of the hollow end, darker the deeper it goes, and the
     // bottom you can just see.
     const deep = Math.min(last, Math.round(KNOT.hollow / step));
     for (let j = 0; j <= INSIDE; j++) {
       const i = last - Math.round(deep * j / INSIDE), f = j / INSIDE;
-      ring(pts[i], i, Rin, -1, 0, .72 * (1 - f) ** 1.6 + .06);
+      ring(pts[i], i, Rin, -1, 0, {shade: .72 * (1 - f) ** 1.6 + .06});
     }
     const bottom = last - deep;
-    ring(pts[bottom], bottom, Rin, 0, 1, .06, false);
-    ring(pts[bottom], bottom, 0, 0, 1, .05);
+    ring(pts[bottom], bottom, Rin, 0, 1, {shade: .06, join: false});
+    ring(pts[bottom], bottom, 0, 0, 1, {shade: .05});
 
     // Shade where the tube passes close to itself (ambient occlusion),
     // measured once: the knot only turns as a whole, so it never changes.
@@ -193,7 +198,7 @@
     }
     let far = 0;
     for (let v = 0; v < pos.length; v += 3) far = Math.max(far, Math.hypot(pos[v], pos[v + 1], pos[v + 2]));
-    return {pos: new Float32Array(pos), nrm: new Float32Array(nrm), ao: new Float32Array(ao), idx: new Uint16Array(idx), far, count: idx.length};
+    return {pos: new Float32Array(pos), nrm: new Float32Array(nrm), ao: new Float32Array(ao), s: new Float32Array(along), idx: new Uint16Array(idx), far, count: idx.length};
   }
 
   // Rotation matrices, column by column, as WebGL reads them.
@@ -206,30 +211,26 @@
     return o;
   };
 
-  const VERT = `attribute vec3 a_pos;attribute vec3 a_nrm;attribute float a_ao;
+  const VERT = `attribute vec3 a_pos;attribute vec3 a_nrm;attribute float a_ao;attribute float a_s;
 uniform mat3 u_rot;uniform vec3 u_off;uniform float u_scale;uniform mat4 u_proj;
-varying vec3 v_n;varying vec3 v_p;varying float v_ao;
-void main(){vec3 w=u_rot*(a_pos*u_scale)+u_off;v_p=w;v_n=u_rot*a_nrm;v_ao=a_ao;
+varying vec3 v_n;varying vec3 v_p;varying float v_ao;varying float v_s;
+void main(){vec3 w=u_rot*(a_pos*u_scale)+u_off;v_p=w;v_n=u_rot*a_nrm;v_ao=a_ao;v_s=a_s;
 gl_Position=u_proj*vec4(w-vec3(0.,0.,${CAM.toFixed(1)}),1.);}`;
 
-  // Soft clay: a broad light from the upper left, the sky's light from
-  // above, the backdrop's colour bounced up from below, darker where the tube
-  // tucks into itself, and edges that melt a little into the gradient.
-  const FRAG = glsl => `precision highp float;uniform float u_time;uniform vec2 u_res;
+  // Puff flower's look (tools/bloom_look.glsl, in glsl): the flower's ten
+  // colours run along the tube from the rounded end to the open one and
+  // slide on, so each colour pours out of the hollow end. RUN is how much
+  // of the colour loop one knot holds, end to end.
+  const RUN = 1.0;
+  const FRAG = glsl => `precision highp float;uniform float u_time;uniform vec2 u_res;uniform float u_hue;
 ${glsl}
-varying vec3 v_n;varying vec3 v_p;varying float v_ao;
+// No shape to march here: the mesh carries its own creases (v_ao).
+float map(vec3 p){return 1.;}
+varying vec3 v_n;varying vec3 v_p;varying float v_ao;varying float v_s;
 void main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;
-vec3 n=normalize(v_n),V=normalize(vec3(0.,0.,${CAM.toFixed(1)})-v_p);
-vec3 bg=field(v,t),back=lin(bg),alb=lin(unlab(lab(bg)*vec3(1.,1.4,1.4)+vec3(.2,0.,0.)));
-vec3 L=normalize(vec3(-.42,.74,.52));
-float d=clamp((dot(n,L)+.45)/1.45,0.,1.);d=d*d*(3.-2.*d);
-float sky=.5+.5*n.y,ao=v_ao;
-vec3 tint=back/max(max(back.r,back.g),max(back.b,.001));
-vec3 c=alb*(.28+.56*d+.16*sky)*mix(.4*mix(vec3(1.),tint,.6),vec3(1.),ao);
-c+=back*.12*(1.-sky)*ao;
-float fr=pow(1.-clamp(dot(n,V),0.,1.),2.5);
-c=mix(c,back*1.04,fr*.32);
-gl_FragColor=vec4(srgb(c)+grain()*.25,1.);}`;
+vec3 n=normalize(v_n),rd=normalize(v_p-vec3(0.,0.,${CAM.toFixed(1)}));
+vec3 c=bloomTone(v_s*${RUN.toFixed(3)}+u_hue-t*BLOOM_SPEED,n,rd,v_ao);
+gl_FragColor=vec4(bloomScreen(c)+grain()*.29,1.);}`;
 
   function start(glsl, clock) {
     const F = window.Frame;
@@ -264,11 +265,12 @@ gl_FragColor=vec4(srgb(c)+grain()*.25,1.);}`;
     attr('a_pos', mesh.pos, 3);
     attr('a_nrm', mesh.nrm, 3);
     attr('a_ao', mesh.ao, 1);
+    attr('a_s', mesh.s, 1);
     const ib = g.createBuffer();
     g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, ib);
     g.bufferData(g.ELEMENT_ARRAY_BUFFER, mesh.idx, g.STATIC_DRAW);
     const U = name => g.getUniformLocation(prog, name);
-    const uRot = U('u_rot'), uOff = U('u_off'), uScale = U('u_scale'), uProj = U('u_proj'), uT = U('u_time'), uR = U('u_res');
+    const uRot = U('u_rot'), uOff = U('u_off'), uScale = U('u_scale'), uProj = U('u_proj'), uT = U('u_time'), uR = U('u_res'), uHue = U('u_hue');
     const scale = FIT / mesh.far;
     g.enable(g.DEPTH_TEST);
 
@@ -304,6 +306,7 @@ gl_FragColor=vec4(srgb(c)+grain()*.25,1.);}`;
         const rot = mm(ry(q.turn + .2 * Math.sin(TAU * s / TURN + q.ph)),
           mm(rx(q.tilt + .14 * Math.sin(TAU * s / TILT + q.ph * 1.3)), rz(q.spin + q.way * TAU * s / SPIN)));
         g.uniformMatrix3fv(uRot, false, rot);
+        g.uniform1f(uHue, q.hue);
         g.uniform3f(uOff, q.x + .035 * Math.sin(TAU * s / DRIFT_X + q.ph), q.y + .03 * Math.sin(TAU * s / DRIFT_Y + q.ph * 1.7), 0);
         g.drawElements(g.TRIANGLES, mesh.count, g.UNSIGNED_SHORT, 0);
       }
@@ -317,29 +320,30 @@ gl_FragColor=vec4(srgb(c)+grain()*.25,1.);}`;
 </script>
 <link rel="stylesheet" href="frame.css">
 <style>
-:root{--clock-font:"Nunito",ui-sans-serif,system-ui,sans-serif;--clock-size:128px;--clock-weight:600;--clock-spacing:-.02em;
-  --ui-font:"Nunito",ui-sans-serif,system-ui,sans-serif;--ink:#f6f4fb;--muted:rgb(246 244 251 / .7);--accent:#f6f4fb;--shade:linear-gradient(0deg,rgb(4 4 10 / .45) 0,transparent 34%)}
+:root{--clock-font:"Fredoka",ui-sans-serif,system-ui,sans-serif;--clock-size:128px;--clock-weight:500;--clock-spacing:-.02em;
+  --ui-font:"Fredoka",ui-sans-serif,system-ui,sans-serif;--ink:#1b1a24;--muted:rgb(27 26 36 / .62);--accent:#1b1a24;--shade:linear-gradient(0deg,rgb(255 255 255 / .22) 0,transparent 32%)}
 .fr-stage{background:#0b0a10}
 .fr-cards{display:none}
-.fr-clock,.fr-date{text-shadow:0 2px 22px rgb(0 0 0 / .45)}
+.fr-clock,.fr-date{text-shadow:0 1px 18px rgb(255 255 255 / .35)}
 .fr-date{font-size:24px;letter-spacing:.06em}
 .gw{position:absolute;left:96px;bottom:80px;max-width:1080px;display:flex;flex-direction:column;gap:20px;
-  color:var(--ink);font-family:var(--ui-font);text-shadow:0 2px 22px rgb(0 0 0 / .45)}
+  color:var(--ink);font-family:var(--ui-font);text-shadow:0 1px 18px rgb(255 255 255 / .35)}
 .gw-story{display:flex;flex-direction:column;gap:10px;transition:opacity .9s ease,transform .9s ease}
 .gw-story.out{opacity:0;transform:translateY(16px)}
 .gw-src{font-size:17px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
-.gw-title{font-size:42px;line-height:1.16;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.gw-title{font-size:42px;line-height:1.16;font-weight:500;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .gw-wx,.gw-np{font-size:22px;letter-spacing:.02em;color:var(--muted)}
 .gw-np:empty{display:none}
-:root{--ink:#f4eef6;--muted:rgb(244 238 246 / .66);--clock-size:92px}
-.fr-top{left:auto;top:auto;right:96px;bottom:72px;text-align:right}
-.fr-clock{justify-content:flex-end}
+.fr-top{left:auto;top:auto;right:96px;bottom:80px;text-align:right}
+.fr-clock{justify-content:flex-end;position:relative}
+.fr-hm{font-family:Comfortaa,var(--clock-font);font-weight:700;font-size:150px;-webkit-text-fill-color:transparent;text-shadow:none}
+.dot-clock{position:absolute;pointer-events:none}
 .gw{top:80px;bottom:auto;max-width:640px;gap:14px}
 .gw-title{font-size:34px}
 </style></head><body>
 <script src="frame.js" data-id="99-soft-knots" data-name="Soft knots" data-for-you="left,bottom"></script>
 <script>
-// Three of the same soft knot, too big for the screen, turn slowly on a deep gradient in Puff flower's colours that slides from one lamp to the other, and every light in the room wears the colour beside it.
+// Three of the same soft knot, too big for the screen, turn slowly in Puff flower's look, its colours pouring along each tube, while every light in both rooms slides through the same colours from one lamp to the other.
 const c = document.createElement('canvas');
 c.width = 960; c.height = 540;
 Frame.scene.append(c);
@@ -352,58 +356,118 @@ float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n(p);p=p*2.03+vec2(1
 vec3 pal(float x,vec3 a,vec3 b,vec3 c,vec3 d){return a+b*cos(6.28318*(c*x+d));}
 float grain(){return (h(floor(gl_FragCoord.xy*1080./r.y)+fract(t*7.)*91.)-.5)*.07;}
 vec2 P(){return (v-.5)*vec2(r.x/r.y,1.);}
-// Soft knots: the deep gradient behind the three knots, which slides from
-// the left lamp to the right one and lights both rooms (homectl/themebeats.py).
-// Its colours come from data/knots.json and field() from
-// tools/knots_field.glsl, both written in where it says #KNOTS.
-// t is seconds into the hour on the TV's own clock. The knots are
-// real 3D models drawn over it in a canvas of their own
-// (tools/knots.js), lit with the same field().
-const float CHANGE=100.,CROSS=1.0,LEAN=0.16,WAVE=0.05,EASE=0.5;
-vec3 ks(float i){i=mod(i,6.);if(i<0.5)return vec3(0.447,0.063,0.122);if(i<1.5)return vec3(0.475,0.184,0.314);if(i<2.5)return vec3(0.439,0.302,0.11);if(i<3.5)return vec3(0.22,0.318,0.027);if(i<4.5)return vec3(0.094,0.196,0.541);return vec3(0.125,0.071,0.325);}
-// Soft knots: the moving gradient behind the knots, shared by the theme's
-// own shader (tools/glow_themes.json, "Soft knots") and the knots' shader
-// (tools/knots.js), so a knot is lit in the colour behind it.
-// tools/glow_themes.py writes it in where a shader says #KNOTS, after
-// CHANGE, CROSS, LEAN, WAVE, EASE and ks() from data/knots.json.
-//
-// field(q, s) is the colour at q (0..1 across, 0..1 up) at s seconds into
-// the hour on the TV's own clock. The six stops slide from left to right:
-// each comes in at the left edge, crosses the screen in CHANGE x CROSS
-// seconds and leaves at the right edge. The left lamp wears the left edge
-// and the right lamp the right edge (homectl/themebeats.py, which works out
-// the same knotPhase()). One stop glides into the next round the colour
-// wheel the short way, as the bulbs' halfway colours are mixed.
-vec3 lin(vec3 c){return pow(max(c,0.),vec3(2.2));}
-vec3 srgb(vec3 c){return pow(max(c,0.),vec3(1./2.2));}
-vec3 lab(vec3 c){c=lin(c);
-float l=pow(max(.4122214708*c.r+.5363325363*c.g+.0514459929*c.b,0.),1./3.);
-float m=pow(max(.2119034982*c.r+.6806995451*c.g+.1073969566*c.b,0.),1./3.);
-float s=pow(max(.0883024619*c.r+.2817188376*c.g+.6299787005*c.b,0.),1./3.);
-return vec3(.2104542553*l+.7936177850*m-.0040720468*s,1.9779984951*l-2.4285922050*m+.4505937099*s,.0259040371*l+.7827717662*m-.8086757660*s);}
-vec3 unlab(vec3 c){float l=c.x+.3963377774*c.y+.2158037573*c.z,m=c.x-.1055613458*c.y-.0638541728*c.z,s=c.x-.0894841775*c.y-1.2914855480*c.z;
-l=l*l*l;m=m*m*m;s=s*s*s;
-return srgb(vec3(4.0767416621*l-3.3077115913*m+.2309699292*s,-1.2684380046*l+2.6097574011*m-.3413193965*s,-.0041960863*l-.7034186147*m+1.7076147010*s));}
-// Round the colour wheel, the short way: never through grey.
-vec3 wheelLab(vec3 A,vec3 B,float f){float ha=atan(A.z,A.y),hb=atan(B.z,B.y);
-float d=mod(hb-ha+3.14159265,6.2831853)-3.14159265,hu=ha+d*f,ch=mix(length(A.yz),length(B.yz),f);
-return vec3(mix(A.x,B.x,f),ch*cos(hu),ch*sin(hu));}
-// Which stop, counted from the start of the hour, is at q at s seconds.
-// The front between two stops leans (the top is ahead, so a colour runs
-// down each lamp) and bends in the middle of the screen only, so the two
-// edges keep exact time with the lamps.
-float knotPhase(vec2 q,float s){
-float x=q.x-(q.y-.5)*LEAN+WAVE*sin(3.14159265*clamp(q.x,0.,1.))*sin(6.2831853*s/300.+q.y*2.6);
-return s/CHANGE-x*CROSS;}
-vec3 field(vec2 q,float s){
-float ph=knotPhase(q,s),i=floor(ph),f=ph-i;
-f=mix(f,f*f*(3.-2.*f),EASE);
-vec3 c=wheelLab(lab(ks(i)),lab(ks(i+1.)),f);
-// Deeper toward the floor, and a soft light in the upper middle.
-c.x+=.05*(q.y-.5)+.03*max(0.,1.-length((q-vec2(.5,.68))*vec2(1.1,1.5)));
-return unlab(c);}
+// Soft knots: the ground behind the three knots, Puff flower's own flat
+// pale lavender grey (BLOOM_BG in tools/bloom_look.glsl, written in where
+// it says #BLOOM). The knots are real 3D models drawn over it in a canvas
+// of their own (tools/knots.js), in the flower's look.
+// The Bloom look: a soft object filled with wide bands of strong colour.
+// Measured on 2026-10-26 from two frames of "Eternal Bloom" (teknosis_sis,
+// made in Cinema 4D). Every pixel of those frames is one saturated colour
+// times a soft light, plus a pale lavender on the parts that face up, in
+// linear light: colour = band * lamp + lavender * sky. Over 140,000 pixels
+// that rule misses by about a third of the smallest step an eye can see.
+// So:
+//  1. The colour belongs to the object. It runs along each part in wide
+//     bands, and the bands move. Light never picks the colour.
+//  2. Light only makes a colour brighter or dimmer (lamp 0.3 to 0.95). A
+//     shadow is the same colour, a little darker: no navy shadow, no rim,
+//     no shine. Tops that face up go paler, toward lavender.
+//  3. Neighbouring bands meet through cream or navy, so no two colours
+//     mix to mud.
+//  4. The edge is sharp, and the ground is one flat pale lavender.
+float map(vec3 p);
+float bss(float a,float b,float x){float k=clamp((x-a)/(b-a),0.,1.);return k*k*(3.-2.*k);}
+// The six band colours in linear light, as the reel shows them at full lamp.
+const vec3 BLOOM_BLUE=vec3(.053,.165,1.);    // #4171ff
+const vec3 BLOOM_CREAM=vec3(1.,.888,.578);   // #fff2c8
+const vec3 BLOOM_GREEN=vec3(.247,.48,.002);  // #88b808
+const vec3 BLOOM_PINK=vec3(1.,.6,.74);       // #ffcbdf
+const vec3 BLOOM_RED=vec3(.8,.034,.082);     // #e73451
+const vec3 BLOOM_NAVY=vec3(.001,.013,.08);   // #041f50
+const vec3 BLOOM_LAV=vec3(.776,.738,1.);     // #e4dfff, the light from above
+const vec3 BLOOM_BG=vec3(.863,.886,.941);    // #dce2f0, already as the screen shows it
+// The colour run. x is a place along a part; the run repeats every 1.
+vec3 bloomBand(float x){x=fract(x);
+if(x<.155)return mix(BLOOM_BLUE,BLOOM_CREAM,bss(.09,.155,x));
+if(x<.25)return mix(BLOOM_CREAM,BLOOM_GREEN,bss(.2,.25,x));
+if(x<.41)return mix(BLOOM_GREEN,BLOOM_PINK,bss(.34,.41,x));
+if(x<.58)return mix(BLOOM_PINK,BLOOM_RED,bss(.46,.58,x));
+if(x<.79)return mix(BLOOM_RED,BLOOM_NAVY,bss(.75,.79,x));
+return mix(BLOOM_NAVY,BLOOM_BLUE,bss(.79,.85,x));}
+// Light a band colour at point p with normal n. One big soft lamp in
+// front, up and to the right, wraps all the way round; a crease gets a
+// little less; a top that faces the sky gets the lavender laid on.
+vec3 bloomLight(vec3 band,vec3 p,vec3 n){
+float k=dot(n,normalize(vec3(.35,.55,.75)))*.5+.5;
+float ao=clamp(map(p+n*.1)/.1,0.,1.);
+float lamp=(.3+.65*pow(k,1.5))*(.75+.25*ao);
+float sky=.42*bss(.25,.95,n.y)*ao;
+return band*lamp+BLOOM_LAV*sky;}
+// Linear light to the screen.
+vec3 bloomScreen(vec3 c){c=clamp(c,0.,1.);return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));}
 
-void scene(){gl_FragColor=vec4(field(v,t)+grain()*.25,1.);}
+// The ten colour loop (version 2, 2026-10-26). A loop rendered our own
+// flower again and again, scored each picture against a screen recording
+// of the reel and kept every gain: it scored 90.3, and the recording
+// scored against itself scores 96.8. Chris then tuned it by eye: more of
+// the dark colours, an even blend with no lines, a softer edge, a little
+// shadow. The rule:
+//  1. Ten colours in a loop (blue, periwinkle, cream, green, pink, pink red,
+//     red, wine, near black, navy), each flowing evenly into the next.
+//  2. A shape says where a point is in the loop: up a stem, then outward
+//     from a flower's centre line. The loop slides over time, so a colour
+//     climbs the stem and opens out to the petal tips.
+//  3. A surface turned away from you moves a little further along the loop.
+//     A soft lamp from the upper right and darker creases give a little
+//     shadow, and a top that faces up gets a little lavender.
+// The colours in linear light, on the brightness of his screenshots.
+vec3 bloomStop(int i){
+if(i==0)return vec3(.057,.098,.908);   // blue #4458f4
+if(i==1)return vec3(.225,.315,1.);   // periwinkle #8298ff
+if(i==2)return vec3(.732,.736,.475);   // cream #dedfb7
+if(i==3)return vec3(.157,.443,.059);   // green #6eb245
+if(i==4)return vec3(1.,.315,.597);   // pink #ff98cb
+if(i==5)return vec3(1.,.098,.248);   // pink red #ff5888
+if(i==6)return vec3(.775,.003,.063);   // red #e40b47
+if(i==7)return vec3(.238,.012,.049);   // wine #861c3e
+if(i==8)return vec3(.016,.015,.05);   // near black #22213f
+return vec3(.028,.05,.338);}           // navy #2e3f9d
+// How much of the loop each colour takes (they add up to 1). The dark
+// four (red, wine, near black, navy) take about half.
+float bloomWidth(int i){if(i==0)return 0.1088;if(i==1)return 0.0425;if(i==2)return 0.1154;if(i==3)return 0.1767;if(i==4)return 0.0203;if(i==5)return 0.0626;if(i==6)return 0.0921;if(i==7)return 0.0720;if(i==8)return 0.1561;return 0.1536;}
+vec3 bloomRamp(float x){x=fract(x);float a=0.;
+for(int i=0;i<10;i++){float w=bloomWidth(i);if(x<a+w||i==9){int j=i+1;if(j>9)j=0;
+float k=clamp((x-a)/w,0.,1.);
+return mix(bloomStop(i),bloomStop(j),mix(bss(0.,1.,k),k,.35));}a+=w;}
+return bloomStop(0);}
+// The colour of a point with no shadow: x is its place in the loop, n its
+// normal, rd the ray.
+vec3 bloomColour(float x,vec3 n,vec3 rd){
+float f=clamp(dot(n,-rd),0.,1.);
+vec3 c=bloomRamp(x+.172*pow(1.-f,1.1));
+return c+BLOOM_LAV*.276*bss(.25,.95,n.y);}
+// The same with the little shadow: a soft lamp, and creases a shade darker.
+// ao says how open the surface is: 1 out in the open, 0 deep in a crease.
+// Any shape can wear the look through this: a shape made of triangles (a
+// mesh, like the knots in tools/knots.js) works its ao out once, and a
+// shape found by marching rays uses bloomShade below.
+vec3 bloomTone(float x,vec3 n,vec3 rd,float ao){
+float f=clamp(dot(n,-rd),0.,1.);
+vec3 c=bloomRamp(x+.172*pow(1.-f,1.1));
+float k=dot(n,normalize(vec3(.35,.55,.75)))*.5+.5;
+c*=(.7525+.2475*k)*(.5125+.4875*ao);
+return c+BLOOM_LAV*.276*bss(.25,.95,n.y);}
+// bloomTone for a shape found by marching rays: the crease is how close
+// the shape is just off the surface at p.
+vec3 bloomShade(float x,vec3 p,vec3 n,vec3 rd){return bloomTone(x,n,rd,clamp(map(p+n*.06)/.06,0.,1.));}
+// The loop's scale, for a shape to copy: 1.1 of the loop per unit outward
+// from a flower's centre line, .194 per unit for a sweep across, .212 per
+// unit up a stem. The loop slides .1 a second.
+const float BLOOM_OUT=1.1,BLOOM_ACROSS=.194,BLOOM_STEM=.212,BLOOM_SPEED=.1;
+
+// No shape to march here.
+float map(vec3 p){return 1.;}
+void scene(){gl_FragColor=vec4(BLOOM_BG+grain()*.29,1.);}
 void main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;scene();}
 `);
 const at = Number(new URLSearchParams(location.search).get('at') || 0);
@@ -438,8 +502,77 @@ Frame.onData((data, changed) => {
     box.querySelector('.gw-np').textContent = m && m.track ? '♪ ' + m.track + (m.artist ? ' · ' + m.artist : '') : '';
   }
 });
-// The three knots, real 3D models over the gradient (tools/knots.js), lit in the
-// colour behind them, on the gradient's clock.
+
+// The time as a grid of round dots. A dot stands wherever the digits cover
+// most of its cell, so a stroke is about four dots across.
+(() => {
+  const PITCH = 4;    // stage pixels from one dot to the next
+  const LOOP = 40;    // seconds for the gradient to go round once
+  const INKS = ['#202b6b', '#28337f', '#202b6b', '#16152a', '#5e1430', '#3d0e22', '#16152a', '#202b6b'];
+  const rgb = INKS.map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
+  const hm = document.querySelector('.fr-hm'), cv = document.createElement('canvas'), g = cv.getContext('2d');
+  cv.className = 'dot-clock';
+  hm.parentElement.append(cv);
+  let key = '', on = [], gw = 0, gh = 0;
+  function measure() {
+    const cs = getComputedStyle(hm), w = hm.offsetWidth, h = hm.offsetHeight, text = hm.textContent;
+    gw = Math.ceil(w / PITCH) + 2; gh = Math.ceil(h / PITCH) + 2;
+    // The digits drawn 8 samples to a cell side, then each cell's share.
+    const S = 8, k = S / PITCH, off = document.createElement('canvas');
+    off.width = gw * S; off.height = gh * S;
+    const o = off.getContext('2d');
+    o.scale(k, k);
+    o.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    if ('letterSpacing' in o) o.letterSpacing = cs.letterSpacing;
+    const m = o.measureText(text), up = m.actualBoundingBoxAscent, down = m.actualBoundingBoxDescent;
+    o.fillText(text, PITCH + (w - m.width) / 2, PITCH + (h - up - down) / 2 + up);
+    const d = o.getImageData(0, 0, off.width, off.height).data, c = new Float32Array(gw * gh);
+    on = [];
+    for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
+      let sum = 0;
+      for (let b = 0; b < S; b++) for (let a = 0; a < S; a++) sum += d[((j * S + b) * off.width + i * S + a) * 4 + 3];
+      c[j * gw + i] = sum / (S * S * 255);
+    }
+    // Softened by a cell before the cut, so corners come out round and an
+    // edge does not step.
+    const at = (i, j) => i < 0 || j < 0 || i >= gw || j >= gh ? 0 : c[j * gw + i];
+    for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
+      const v = at(i, j) * .4 + (at(i - 1, j) + at(i + 1, j) + at(i, j - 1) + at(i, j + 1)) * .1
+        + (at(i - 1, j - 1) + at(i + 1, j - 1) + at(i - 1, j + 1) + at(i + 1, j + 1)) * .05;
+      if (v > .45) on.push(i, j);
+    }
+    Object.assign(cv.style, {left: hm.offsetLeft - PITCH + 'px', top: hm.offsetTop - PITCH + 'px',
+      width: gw * PITCH + 'px', height: gh * PITCH + 'px'});
+  }
+  function ink(f) {
+    const x = f * (rgb.length - 1), i = Math.min(rgb.length - 2, Math.floor(x)), u = x - i;
+    return 'rgb(' + rgb[i].map((v, n) => Math.round(v + (rgb[i + 1][n] - v) * u)).join(',') + ')';
+  }
+  let last = 0;
+  function draw(t) {
+    last = t;
+    const now = hm.textContent + '|' + hm.offsetWidth + '|' + hm.offsetHeight + '|' + document.fonts.status;
+    if (now !== key) { key = now; measure(); }
+    const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+    if (!W || !H) return;
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    g.clearRect(0, 0, W, H);
+    const cell = W / gw, rad = cell * .44;
+    for (let n = 0; n < on.length; n += 2) {
+      const i = on[n], j = on[n + 1];
+      g.fillStyle = ink((((gh - j) / gh * .55 + i / gw * .2 - t / LOOP) % 1 + 1) % 1);
+      g.beginPath(); g.arc((i + .5) * cell, (j + .5) * cell, rad, 0, 6.2832); g.fill();
+    }
+  }
+  Frame.loop(draw);
+  // The round font can arrive after the picture stops (a frozen picture for
+  // the posters): draw the dots again in it.
+  document.fonts.ready.then(() => { key = ''; draw(last); });
+  document.fonts.addEventListener?.('loadingdone', () => { key = ''; draw(last); });
+})();
+// The three knots, real 3D models (tools/knots.js) in Puff flower's look,
+// on the clock of the hour, as the lamps keep it.
 Knots.start(`float t; vec2 r; vec2 v;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+1.),f.x),f.y);}
@@ -447,48 +580,109 @@ float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n(p);p=p*2.03+vec2(1
 vec3 pal(float x,vec3 a,vec3 b,vec3 c,vec3 d){return a+b*cos(6.28318*(c*x+d));}
 float grain(){return (h(floor(gl_FragCoord.xy*1080./r.y)+fract(t*7.)*91.)-.5)*.07;}
 vec2 P(){return (v-.5)*vec2(r.x/r.y,1.);}
-const float CHANGE=100.,CROSS=1.0,LEAN=0.16,WAVE=0.05,EASE=0.5;
-vec3 ks(float i){i=mod(i,6.);if(i<0.5)return vec3(0.447,0.063,0.122);if(i<1.5)return vec3(0.475,0.184,0.314);if(i<2.5)return vec3(0.439,0.302,0.11);if(i<3.5)return vec3(0.22,0.318,0.027);if(i<4.5)return vec3(0.094,0.196,0.541);return vec3(0.125,0.071,0.325);}
-// Soft knots: the moving gradient behind the knots, shared by the theme's
-// own shader (tools/glow_themes.json, "Soft knots") and the knots' shader
-// (tools/knots.js), so a knot is lit in the colour behind it.
-// tools/glow_themes.py writes it in where a shader says #KNOTS, after
-// CHANGE, CROSS, LEAN, WAVE, EASE and ks() from data/knots.json.
-//
-// field(q, s) is the colour at q (0..1 across, 0..1 up) at s seconds into
-// the hour on the TV's own clock. The six stops slide from left to right:
-// each comes in at the left edge, crosses the screen in CHANGE x CROSS
-// seconds and leaves at the right edge. The left lamp wears the left edge
-// and the right lamp the right edge (homectl/themebeats.py, which works out
-// the same knotPhase()). One stop glides into the next round the colour
-// wheel the short way, as the bulbs' halfway colours are mixed.
-vec3 lin(vec3 c){return pow(max(c,0.),vec3(2.2));}
-vec3 srgb(vec3 c){return pow(max(c,0.),vec3(1./2.2));}
-vec3 lab(vec3 c){c=lin(c);
-float l=pow(max(.4122214708*c.r+.5363325363*c.g+.0514459929*c.b,0.),1./3.);
-float m=pow(max(.2119034982*c.r+.6806995451*c.g+.1073969566*c.b,0.),1./3.);
-float s=pow(max(.0883024619*c.r+.2817188376*c.g+.6299787005*c.b,0.),1./3.);
-return vec3(.2104542553*l+.7936177850*m-.0040720468*s,1.9779984951*l-2.4285922050*m+.4505937099*s,.0259040371*l+.7827717662*m-.8086757660*s);}
-vec3 unlab(vec3 c){float l=c.x+.3963377774*c.y+.2158037573*c.z,m=c.x-.1055613458*c.y-.0638541728*c.z,s=c.x-.0894841775*c.y-1.2914855480*c.z;
-l=l*l*l;m=m*m*m;s=s*s*s;
-return srgb(vec3(4.0767416621*l-3.3077115913*m+.2309699292*s,-1.2684380046*l+2.6097574011*m-.3413193965*s,-.0041960863*l-.7034186147*m+1.7076147010*s));}
-// Round the colour wheel, the short way: never through grey.
-vec3 wheelLab(vec3 A,vec3 B,float f){float ha=atan(A.z,A.y),hb=atan(B.z,B.y);
-float d=mod(hb-ha+3.14159265,6.2831853)-3.14159265,hu=ha+d*f,ch=mix(length(A.yz),length(B.yz),f);
-return vec3(mix(A.x,B.x,f),ch*cos(hu),ch*sin(hu));}
-// Which stop, counted from the start of the hour, is at q at s seconds.
-// The front between two stops leans (the top is ahead, so a colour runs
-// down each lamp) and bends in the middle of the screen only, so the two
-// edges keep exact time with the lamps.
-float knotPhase(vec2 q,float s){
-float x=q.x-(q.y-.5)*LEAN+WAVE*sin(3.14159265*clamp(q.x,0.,1.))*sin(6.2831853*s/300.+q.y*2.6);
-return s/CHANGE-x*CROSS;}
-vec3 field(vec2 q,float s){
-float ph=knotPhase(q,s),i=floor(ph),f=ph-i;
-f=mix(f,f*f*(3.-2.*f),EASE);
-vec3 c=wheelLab(lab(ks(i)),lab(ks(i+1.)),f);
-// Deeper toward the floor, and a soft light in the upper middle.
-c.x+=.05*(q.y-.5)+.03*max(0.,1.-length((q-vec2(.5,.68))*vec2(1.1,1.5)));
-return unlab(c);}
+// The Bloom look: a soft object filled with wide bands of strong colour.
+// Measured on 2026-10-26 from two frames of "Eternal Bloom" (teknosis_sis,
+// made in Cinema 4D). Every pixel of those frames is one saturated colour
+// times a soft light, plus a pale lavender on the parts that face up, in
+// linear light: colour = band * lamp + lavender * sky. Over 140,000 pixels
+// that rule misses by about a third of the smallest step an eye can see.
+// So:
+//  1. The colour belongs to the object. It runs along each part in wide
+//     bands, and the bands move. Light never picks the colour.
+//  2. Light only makes a colour brighter or dimmer (lamp 0.3 to 0.95). A
+//     shadow is the same colour, a little darker: no navy shadow, no rim,
+//     no shine. Tops that face up go paler, toward lavender.
+//  3. Neighbouring bands meet through cream or navy, so no two colours
+//     mix to mud.
+//  4. The edge is sharp, and the ground is one flat pale lavender.
+float map(vec3 p);
+float bss(float a,float b,float x){float k=clamp((x-a)/(b-a),0.,1.);return k*k*(3.-2.*k);}
+// The six band colours in linear light, as the reel shows them at full lamp.
+const vec3 BLOOM_BLUE=vec3(.053,.165,1.);    // #4171ff
+const vec3 BLOOM_CREAM=vec3(1.,.888,.578);   // #fff2c8
+const vec3 BLOOM_GREEN=vec3(.247,.48,.002);  // #88b808
+const vec3 BLOOM_PINK=vec3(1.,.6,.74);       // #ffcbdf
+const vec3 BLOOM_RED=vec3(.8,.034,.082);     // #e73451
+const vec3 BLOOM_NAVY=vec3(.001,.013,.08);   // #041f50
+const vec3 BLOOM_LAV=vec3(.776,.738,1.);     // #e4dfff, the light from above
+const vec3 BLOOM_BG=vec3(.863,.886,.941);    // #dce2f0, already as the screen shows it
+// The colour run. x is a place along a part; the run repeats every 1.
+vec3 bloomBand(float x){x=fract(x);
+if(x<.155)return mix(BLOOM_BLUE,BLOOM_CREAM,bss(.09,.155,x));
+if(x<.25)return mix(BLOOM_CREAM,BLOOM_GREEN,bss(.2,.25,x));
+if(x<.41)return mix(BLOOM_GREEN,BLOOM_PINK,bss(.34,.41,x));
+if(x<.58)return mix(BLOOM_PINK,BLOOM_RED,bss(.46,.58,x));
+if(x<.79)return mix(BLOOM_RED,BLOOM_NAVY,bss(.75,.79,x));
+return mix(BLOOM_NAVY,BLOOM_BLUE,bss(.79,.85,x));}
+// Light a band colour at point p with normal n. One big soft lamp in
+// front, up and to the right, wraps all the way round; a crease gets a
+// little less; a top that faces the sky gets the lavender laid on.
+vec3 bloomLight(vec3 band,vec3 p,vec3 n){
+float k=dot(n,normalize(vec3(.35,.55,.75)))*.5+.5;
+float ao=clamp(map(p+n*.1)/.1,0.,1.);
+float lamp=(.3+.65*pow(k,1.5))*(.75+.25*ao);
+float sky=.42*bss(.25,.95,n.y)*ao;
+return band*lamp+BLOOM_LAV*sky;}
+// Linear light to the screen.
+vec3 bloomScreen(vec3 c){c=clamp(c,0.,1.);return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));}
+
+// The ten colour loop (version 2, 2026-10-26). A loop rendered our own
+// flower again and again, scored each picture against a screen recording
+// of the reel and kept every gain: it scored 90.3, and the recording
+// scored against itself scores 96.8. Chris then tuned it by eye: more of
+// the dark colours, an even blend with no lines, a softer edge, a little
+// shadow. The rule:
+//  1. Ten colours in a loop (blue, periwinkle, cream, green, pink, pink red,
+//     red, wine, near black, navy), each flowing evenly into the next.
+//  2. A shape says where a point is in the loop: up a stem, then outward
+//     from a flower's centre line. The loop slides over time, so a colour
+//     climbs the stem and opens out to the petal tips.
+//  3. A surface turned away from you moves a little further along the loop.
+//     A soft lamp from the upper right and darker creases give a little
+//     shadow, and a top that faces up gets a little lavender.
+// The colours in linear light, on the brightness of his screenshots.
+vec3 bloomStop(int i){
+if(i==0)return vec3(.057,.098,.908);   // blue #4458f4
+if(i==1)return vec3(.225,.315,1.);   // periwinkle #8298ff
+if(i==2)return vec3(.732,.736,.475);   // cream #dedfb7
+if(i==3)return vec3(.157,.443,.059);   // green #6eb245
+if(i==4)return vec3(1.,.315,.597);   // pink #ff98cb
+if(i==5)return vec3(1.,.098,.248);   // pink red #ff5888
+if(i==6)return vec3(.775,.003,.063);   // red #e40b47
+if(i==7)return vec3(.238,.012,.049);   // wine #861c3e
+if(i==8)return vec3(.016,.015,.05);   // near black #22213f
+return vec3(.028,.05,.338);}           // navy #2e3f9d
+// How much of the loop each colour takes (they add up to 1). The dark
+// four (red, wine, near black, navy) take about half.
+float bloomWidth(int i){if(i==0)return 0.1088;if(i==1)return 0.0425;if(i==2)return 0.1154;if(i==3)return 0.1767;if(i==4)return 0.0203;if(i==5)return 0.0626;if(i==6)return 0.0921;if(i==7)return 0.0720;if(i==8)return 0.1561;return 0.1536;}
+vec3 bloomRamp(float x){x=fract(x);float a=0.;
+for(int i=0;i<10;i++){float w=bloomWidth(i);if(x<a+w||i==9){int j=i+1;if(j>9)j=0;
+float k=clamp((x-a)/w,0.,1.);
+return mix(bloomStop(i),bloomStop(j),mix(bss(0.,1.,k),k,.35));}a+=w;}
+return bloomStop(0);}
+// The colour of a point with no shadow: x is its place in the loop, n its
+// normal, rd the ray.
+vec3 bloomColour(float x,vec3 n,vec3 rd){
+float f=clamp(dot(n,-rd),0.,1.);
+vec3 c=bloomRamp(x+.172*pow(1.-f,1.1));
+return c+BLOOM_LAV*.276*bss(.25,.95,n.y);}
+// The same with the little shadow: a soft lamp, and creases a shade darker.
+// ao says how open the surface is: 1 out in the open, 0 deep in a crease.
+// Any shape can wear the look through this: a shape made of triangles (a
+// mesh, like the knots in tools/knots.js) works its ao out once, and a
+// shape found by marching rays uses bloomShade below.
+vec3 bloomTone(float x,vec3 n,vec3 rd,float ao){
+float f=clamp(dot(n,-rd),0.,1.);
+vec3 c=bloomRamp(x+.172*pow(1.-f,1.1));
+float k=dot(n,normalize(vec3(.35,.55,.75)))*.5+.5;
+c*=(.7525+.2475*k)*(.5125+.4875*ao);
+return c+BLOOM_LAV*.276*bss(.25,.95,n.y);}
+// bloomTone for a shape found by marching rays: the crease is how close
+// the shape is just off the surface at p.
+vec3 bloomShade(float x,vec3 p,vec3 n,vec3 rd){return bloomTone(x,n,rd,clamp(map(p+n*.06)/.06,0.,1.));}
+// The loop's scale, for a shape to copy: 1.1 of the loop per unit outward
+// from a flower's centre line, .194 per unit for a sweep across, .212 per
+// unit up a stem. The loop slides .1 a second.
+const float BLOOM_OUT=1.1,BLOOM_ACROSS=.194,BLOOM_STEM=.212,BLOOM_SPEED=.1;
 `, t => fixed ? (at + t) % 3600 : hour());
 </script></body></html>
