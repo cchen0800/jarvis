@@ -8,8 +8,10 @@ to", "condense the sliders at the bottom ... maybe one that expands out and
 lets you select the mode", and of the Now card "a waste of space".
 
 Then, on three more drawings (https://claude.ai/artifact/523P5AiK4KX5z8aXGu6g9Y):
-"hub but make the home button part of it". One strip of glass, a name under
-every key, Home in the middle of it, and the screens rising out of their key.
+"hub but make the home button part of it". One strip of glass, Home in the
+middle of it, and the screens rising out of their key. Then, 2026-10-27:
+"more slim option", icons only: the strip is slim, the keys have no names,
+and a small tag over Back names the place it goes.
 
 What these hold:
 - One bar: the screen key opens the screens, a pick closes them.
@@ -45,8 +47,8 @@ class TheOneBar(unittest.TestCase):
     def test_the_screen_key_wears_the_open_screen(self) -> None:
         self.assertIn("const TAB_ICONS = {tv: 'tv', lights: 'bulb', tj: 'paw', settings: 'sliders'};", JS)
         self.assertIn("setIcon($('#mode-icon'), TAB_ICONS[on]);", JS)
-        # Its name is the open screen's: "TV", "Lights".
-        self.assertIn("$('#mode-name').textContent = name;", JS)
+        # It says the open screen's name to a screen reader.
+        self.assertIn("modeKey.setAttribute('aria-label', 'Screens. On ' + name);", JS)
         # A meal TJ missed shows on the key while the screens are shut.
         self.assertIn("$('#mode-key').classList.toggle('alert', on);", JS)
 
@@ -87,27 +89,41 @@ class BackSaysWhereItGoes(unittest.TestCase):
         paint = JS[JS.index("function paintComments()"):]
         self.assertIn("paintBack();", paint[:paint.index("\n  }\n")])
 
-    def test_the_place_is_the_name_under_the_arrow(self) -> None:
+    def test_the_place_is_a_small_tag_over_the_arrow(self) -> None:
         key = HTML[HTML.index('id="back-key"'):]
         key = key[:key.index("</button>")]
-        self.assertLess(key.index('id="back-icon"'), key.index('id="back-name"'))
-        self.assertIn('class="dk-name" id="back-name"', key)
-        # The place reads brighter than the other keys' names.
-        self.assertIn(".back-key .dk-name { color: var(--ink); }", CSS)
+        self.assertIn('class="back-tag" id="back-name"', key)
+        # The tag shows only when the TV names a place, not for a plain
+        # Back and not for Close (the cross says that).
+        self.assertIn("k.classList.toggle('says', to === 'Back to');", JS)
+        self.assertIn(".back-key.says .back-tag { opacity: 1;", CSS)
+        tag = CSS[CSS.index(".back-tag {"):]
+        tag = tag[:tag.index("\n")]
+        self.assertIn("bottom: calc(100% + 8px);", tag)
+        self.assertIn("opacity: 0;", tag)
+        self.assertIn("white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", tag)
+        # It is not glass: glass inside the strip's glass shows clear.
+        self.assertNotIn("backdrop-filter", tag)
+        # The open screens cover it, so it steps out while they are up.
+        self.assertIn(".foot.menu-open .back-key .back-tag { opacity: 0; }", CSS)
 
 
 class TheStrip(unittest.TestCase):
-    """Chris, 2026-10-26: "hub but make the home button part of it"."""
+    """Chris, 2026-10-26: "hub but make the home button part of it". Then,
+    2026-10-27: "more slim option", icons only."""
 
     def foot(self) -> str:
         return HTML[HTML.index('<div class="foot" id="foot">'):HTML.index('<nav id="bar"')]
 
-    def test_every_key_has_its_name_under_it_and_home_sits_in_the_middle(self) -> None:
+    def test_the_strip_is_slim_with_icons_only_and_home_in_the_middle(self) -> None:
         strip = self.foot()
         strip = strip[strip.index('id="key-strip"'):]
-        for key in ('id="mode-key"', 'id="back-key"', 'id="vol-key"', 'id="room-button"'):
-            button = strip[strip.index(key):]
-            self.assertIn('class="dk-name"', button[:button.index("</button>")])
+        self.assertNotIn("dk-name", strip)
+        self.assertNotIn("dk-name", CSS)
+        self.assertIn(".strip { flex: 1 1 auto; min-width: 0; height: 44px;", CSS)
+        self.assertIn(".dk { flex: 1 1 0; min-width: 0; height: 40px;", CSS)
+        # The page above the strip keeps the same air over a slimmer bar.
+        self.assertIn("bottom: calc(var(--bottom) + 54px); }", CSS)
         order = [strip.index(k) for k in ('class="keys keys-left"', 'id="home-key"', 'id="keys-right"')]
         self.assertEqual(order, sorted(order))
         # Home is part of the strip: no glass of its own, a ring in the room's colour.
@@ -130,7 +146,7 @@ class TheStrip(unittest.TestCase):
         phone = CSS[CSS.index("@media (max-width: 959px) {\n  .bar {"):]
         phone = phone[:phone.index("\n}\n")]
         self.assertIn("flex-direction: column-reverse;", phone)
-        self.assertIn("transform: translate(calc(0px - var(--lean)), calc(69px + var(--i) * 62px)) scale(.4);", phone)
+        self.assertIn("transform: translate(calc(0px - var(--lean)), calc(61px + var(--i) * 62px)) scale(.4);", phone)
         # Each glass disc fades on its own: a fade on a box that holds
         # glass turns the glass clear.
         self.assertIn(".foot:not(.menu-open) .bar :is(.tab-disc, .tab-name) { opacity: 0;", phone)
