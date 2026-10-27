@@ -13,6 +13,10 @@
   the picture is calm and nothing of the theme is covered. Two places, with
   a space between, are tried in that order. The TV still steps aside from
   any of the theme's words it can read (it cannot read a canvas).
+  data-for-you="own" says the theme writes For you itself, flat on the
+  picture like its other words: the TV keeps its panel away and sends the
+  lines in Frame.data.forYou. Every theme from 2026-10-27 does this (Chris:
+  "I don't want any boxes").
 
   What a theme gets:
     Frame.stage        the 1920x1080 element; put the scene in #scene
@@ -47,11 +51,12 @@
                        (again after anything that resets the transform). A
                        three.js theme passes it to renderer.setPixelRatio.
                        Never below 1, never above 4, never more than 4K.
-    Frame.data         the weather, music, lights and headline: sample
+    Frame.data         the weather, music, lights, headline and forYou
+                       (up to three {kind, title, body}): sample
                        data alone, the room's real data on a TV
     Frame.onData(fn)   runs fn(data, changed) when any of it changes;
                        `changed` is a Set of the parts that did ('headline',
-                       'weather', 'music', 'lights', 'home'). It runs once
+                       'weather', 'music', 'lights', 'forYou', 'home'). It runs once
                        at once, with every part in `changed`, so a theme
                        builds and updates through the same code. A living
                        theme does its news animation here: the old story
@@ -141,6 +146,12 @@
     ],
     headline: {source: 'The New York Times', ago: '2 hr ago',
                title: 'Area Man Unsure Whether He Is Watching TV or the TV Is Watching Him'},
+    // For you: what Jarvis would say unasked (homectl/suggest.py), for a
+    // theme that writes it itself (data-for-you="own").
+    forYou: [
+      {kind: 'reminder', title: 'Knee session tonight', body: 'Slow reps, 3 seconds each way.'},
+      {kind: 'idea', title: 'Rent split is due Friday', body: 'Aaron has not sent his part yet.'},
+    ],
   };
   // ?sky=rain (or snow, fog, storm, cloud) puts that weather in the sample,
   // so a theme's weather can be looked at without waiting for it.
@@ -549,7 +560,7 @@
   // A theme that is alive hears every change through onData. Each part is
   // compared as text, so a post that says the same thing fires nothing.
   const dataFns = [];
-  const PARTS = ['weather', 'music', 'lights', 'headline'];
+  const PARTS = ['weather', 'music', 'lights', 'headline', 'forYou'];
   const seen = Object.fromEntries(PARTS.map(k => [k, JSON.stringify(data[k] ?? null)]));
   function fire(changed) {
     if (!changed.size) return;

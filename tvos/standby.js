@@ -734,9 +734,18 @@
     // or in a theme that shows them. A line about the weather would say
     // them a second time, so it is left out.
     const daysShown=()=>nextDays().length>=2 && (!isTheme(scene) || themeSays('days')==='1');
-    function drawForYou() {
+    // The lines For you has now: at most three, and none about the weather
+    // when the coming days are on the screen already.
+    const forYouList=()=>{
       const said=daysShown();
-      const list=(data.suggestions||[]).filter(x=>x && typeof x.title==='string' && x.title.trim() && !(said && x.kind==='weather')).slice(0,3);
+      return (data.suggestions||[]).filter(x=>x && typeof x.title==='string' && x.title.trim() && !(said && x.kind==='weather')).slice(0,3);
+    };
+    // A theme that writes For you itself, flat on its picture (data-for-you
+    // ="own", every theme from 2026-10-27: "I don't want any boxes"), gets
+    // the lines in its data, and the panel stays away.
+    const ownForYou=()=>isTheme(scene) && themeSays('forYou')==='own';
+    function drawForYou() {
+      const list=ownForYou()?[]:forYouList();
       const key=JSON.stringify(list.map(x=>[x.title,x.body,x.kind]));
       if(key===forYouSaid) return;
       forYouSaid=key;
@@ -867,7 +876,7 @@
     // font arrives), so the panels look again a little later, twice.
     function lookAgain() {
       sideLooks.forEach(clearTimeout);
-      sideLooks=[2500,6000].map(ms=>setTimeout(()=>{if(shown && !side.classList.contains('hold')) placeSide();},ms));
+      sideLooks=[2500,6000].map(ms=>setTimeout(()=>{if(shown && !side.classList.contains('hold')) {drawSide();placeSide();}},ms));
     }
     function settleSide(wait=1100) {
       clearTimeout(sideDue);
@@ -927,7 +936,8 @@
         weather:w?{temp:w.temp,low:w.low,sky:cap(w.sky),wind:w.wind,days:nextDays()}:null,
         music:m?.track?{track:m.track,artist:m.artist||'',art:m.art||'',progress:Math.min(1,at)}:null,
         lights:data.lights.slice(0,3).map(l=>({key:l.key,name:l.name,on:Boolean(l.on),color:l.color,value:lightValue(l)})),
-        headline:h?{source:h.source||'',ago:ago(h.at),title:h.title,photo:h.photo||''}:null};
+        headline:h?{source:h.source||'',ago:ago(h.at),title:h.title,photo:h.photo||''}:null,
+        forYou:forYouList().map(x=>({kind:FY_KINDS.includes(x.kind)?x.kind:'idea',title:x.title,body:typeof x.body==='string'?x.body:''}))};
     }
     // A theme made from a picture takes a layout (where its words stand):
     // the one the phone chose for it, or '' for its own. Only text in the

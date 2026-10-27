@@ -162,6 +162,9 @@ THEMES = [
     ("99-soft-knots", "Soft knots", "Soft knots", "Super", "super / soft",
      "Three soft knots turn slowly on a night ground in Puff flower's colours, bulging and twisting as each colour pours along the tube, while every light in both rooms slides through the same colours from one lamp to the other.",
      ("Fredoka", 500), "light", ["e8183c", "f03c8c", "f0a020", "a0f014", "2a50ff"], 1.0),
+    ("99-clay-clock", "Clay clock", "Clay clock", "Shapes", "shape / soft clock",
+     "The time as big soft clay digits in Puff flower's colours, which melt, swell and turn into the next digit when the time changes, with the news, the weather and For you written flat on the screen.",
+     ("Geist", 500), "light", ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"], 1.0),
 ]
 
 # The super themes keep time with their lamps: the picture is drawn at the
@@ -180,7 +183,7 @@ HOUR_CLOCK = ("// The lamps flash on this PC's clock (homectl/themebeats.py), so
 EDGE = {"55-light-pill": "centre", "59-laser-fan": "glow", "65-laser-spin": "glow", "68-glass-bloom": "centre"}
 # The Bloom shapes and Soft knots move at 60 frames a second: at 30 a slow
 # turn looked steppy to Chris (2026-10-26).
-FPS60 = {"99-puff-flower", "99-soft-knots"}
+FPS60 = {"99-puff-flower", "99-soft-knots", "99-clay-clock"}
 # A theme's own fonts, lines of style and script, after the shared ones.
 # The Bloom look's page, which every shape in the look wears (Puff flower,
 # Soft knots): dark words in Fredoka on the pale ground, and the time at the
@@ -334,36 +337,42 @@ Frame.edgeMode = '{edge}';
 const at = Number(new URLSearchParams(location.search).get('at') || 0);
 {clock}
 
-// The words: one story, the weather with the next four days, the song.
+{words}{script}</script></body></html>
+"""
+
+
+# The words most themes wear: one story, the weather with the next four
+# days, the song, in a box at the foot (.gw). A theme with words of its own
+# names them in WORDS.
+GW_WORDS = r"""// The words: one story, the weather with the next four days, the song.
 const box = document.createElement('div');
 box.className = 'gw';
 box.innerHTML = '<div class="gw-story"><div class="gw-src"></div><div class="gw-title"></div></div><div class="gw-wx"></div><div class="gw-np"></div>';
 document.querySelector('.fr-overlay').append(box);
 const story = box.querySelector('.gw-story'), src = box.querySelector('.gw-src'), title = box.querySelector('.gw-title');
 let swap = null;
-const tell = h => {{ src.textContent = [h.source, h.ago].filter(Boolean).join(' · '); title.textContent = h.title || ''; }};
-Frame.onData((data, changed) => {{
-  if (changed.has('headline') && data.headline) {{
+const tell = h => { src.textContent = [h.source, h.ago].filter(Boolean).join(' · '); title.textContent = h.title || ''; };
+Frame.onData((data, changed) => {
+  if (changed.has('headline') && data.headline) {
     if (!title.textContent) tell(data.headline);
-    else {{
+    else {
       // The old story sinks away and the new one rises in its place.
       story.classList.add('out');
       clearTimeout(swap);
-      swap = setTimeout(() => {{ tell(data.headline); story.classList.remove('out'); }}, 900);
-    }}
-  }}
-  if (changed.has('weather')) {{
-    const w = data.weather || {{}}, days = Frame.daysLine({{n: 4}});
+      swap = setTimeout(() => { tell(data.headline); story.classList.remove('out'); }, 900);
+    }
+  }
+  if (changed.has('weather')) {
+    const w = data.weather || {}, days = Frame.daysLine({n: 4});
     box.querySelector('.gw-wx').textContent = [w.temp != null ? Math.round(w.temp) + '° ' + (w.sky || '') : '', days].filter(Boolean).join('   ·   ');
-  }}
-  if (changed.has('music')) {{
+  }
+  if (changed.has('music')) {
     const m = data.music;
     box.querySelector('.gw-np').textContent = m && m.track ? '♪ ' + m.track + (m.artist ? ' · ' + m.artist : '') : '';
-  }}
-}});
-{script}</script></body></html>
+  }
+});
 """
-
+WORDS: dict = {}
 
 def _v3(code: str) -> str:
     return "vec3(" + ",".join(f"{int(code[k:k + 2], 16) / 255:.3f}".rstrip("0").rstrip(".") or "0" for k in (0, 2, 4)) + ")"
@@ -405,6 +414,149 @@ NIGHT_INKS = "window.DOT_INKS = ['#d9d6ff', '#c4ccff', '#e4dfff', '#ffd2e4', '#f
 SCRIPT["99-soft-knots"] = lambda: NIGHT_INKS + DOT_CLOCK + knots_script()
 
 
+# Clay clock (99-clay-clock), Chris, 2026-10-27: "I want the time to be the
+# main thing", in the Bloom look, and every word "in Geist ... all flat
+# against the screen", with no boxes. The digits are tools/clay_clock.js,
+# written into the page. The words are ours (CLAY_WORDS): the date at the
+# top left, For you at the top right, the story in full at the bottom left,
+# the weather with the coming days and the song at the bottom right. Each
+# thing once. "For you" is drawn by the theme, flat, not by the TV in its
+# box: data-for-you="own" tells the TV (tvos/standby.js) to send its lines
+# here and keep its panel away.
+CLAY_STYLE = (
+    ".fr-top{left:96px;top:72px}\n"
+    # The page's own clock keeps its place over the clay one, with a clear
+    # fill: the TV's home screen still reads its type and its ink.
+    ".fr-clock{position:absolute;left:40px;top:250px;font-family:var(--ui-font);font-size:360px;font-weight:700;"
+    "letter-spacing:-.04em;line-height:1;-webkit-text-fill-color:transparent;text-shadow:none;pointer-events:none}\n"
+    ".fr-ampm{display:none}\n"
+    ".fr-date{margin:0;font-size:40px;font-weight:600;letter-spacing:-.02em;color:var(--ink);text-shadow:none}\n"
+    ".fr-home .clay{display:none}\n"
+    ".cc{color:var(--ink);font-family:var(--ui-font)}\n"
+    ".cc-muted{color:var(--muted)}\n"
+    ".cc-label{font-size:17px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}\n"
+    ".cc-fy{position:absolute;right:96px;top:72px;width:560px;display:flex;flex-direction:column;gap:16px}\n"
+    ".cc-fy:not(.on){display:none}\n"
+    ".cc-fy-rows{display:flex;flex-direction:column;gap:20px}\n"
+    ".cc-fy-row{display:flex;flex-direction:column;gap:4px}\n"
+    ".cc-fy-title{font-size:27px;line-height:1.18;font-weight:600;letter-spacing:-.015em;text-wrap:pretty}\n"
+    ".cc-fy-body{font-size:21px;line-height:1.28;color:var(--muted);text-wrap:pretty}\n"
+    ".cc-news{position:absolute;left:96px;bottom:72px;width:940px;display:flex;flex-direction:column;gap:10px;"
+    "transition:opacity .9s ease,transform .9s ease}\n"
+    ".cc-news.out{opacity:0;transform:translateY(16px)}\n"
+    ".cc-title{font-size:40px;line-height:1.18;font-weight:500;letter-spacing:-.015em;text-wrap:pretty}\n"
+    ".cc-wx{position:absolute;right:96px;bottom:72px;display:flex;flex-direction:column;align-items:flex-end;gap:12px;text-align:right}\n"
+    ".cc-now{font-size:40px;font-weight:600;letter-spacing:-.02em}\n"
+    ".cc-days{display:flex;gap:26px;font-size:22px}\n"
+    ".cc-day{display:flex;align-items:center;gap:8px;white-space:nowrap}\n"
+    ".cc-day .fr-ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}\n"
+    ".cc-np{font-size:22px;color:var(--muted)}\n"
+    ".cc-np:empty,.cc-days:empty{display:none}\n")
+CLAY_WORDS = r"""// The words, flat on the picture: For you, the story in full, the weather
+// with the coming days, and the song. The date is the frame's own.
+const words = document.createElement('div');
+words.className = 'cc';
+words.innerHTML = '<div class="cc-fy"><div class="cc-label">For you</div><div class="cc-fy-rows"></div></div>'
+  + '<div class="cc-news"><div class="cc-label cc-src"></div><div class="cc-title"></div></div>'
+  + '<div class="cc-wx"><div class="cc-now"></div><div class="cc-days"></div><div class="cc-np"></div></div>';
+document.querySelector('.fr-overlay').append(words);
+const $ = q => words.querySelector(q), news = $('.cc-news');
+let swap = null;
+const tell = h => { $('.cc-src').textContent = [h.source, h.ago].filter(Boolean).join(' · '); $('.cc-title').textContent = h.title || ''; };
+Frame.onData((data, changed) => {
+  if (changed.has('headline') && data.headline) {
+    if (!$('.cc-title').textContent) tell(data.headline);
+    else {
+      // The old story sinks away and the new one rises in its place.
+      news.classList.add('out');
+      clearTimeout(swap);
+      swap = setTimeout(() => { tell(data.headline); news.classList.remove('out'); }, 900);
+    }
+  }
+  if (changed.has('weather')) {
+    const w = data.weather || {};
+    $('.cc-now').textContent = [w.temp != null ? Math.round(w.temp) + '° ' + (w.sky || '') : '', w.where || ''].filter(Boolean).join(' · ');
+    $('.cc-days').replaceChildren(...Frame.days(4).map(d => {
+      const n = document.createElement('span');
+      n.className = 'cc-day';
+      const lo = document.createElement('span');
+      lo.className = 'cc-muted';
+      lo.textContent = d.low + '°';
+      n.append(d.name + ' ', Frame.dayIcon(d.kind), ' ' + d.high + '°', lo);
+      return n;
+    }));
+  }
+  if (changed.has('music')) {
+    const m = data.music;
+    $('.cc-np').textContent = m && m.track ? '♪ ' + m.track + (m.artist ? ' · ' + m.artist : '') : '';
+  }
+  if (changed.has('forYou')) {
+    const list = (data.forYou || []).slice(0, 3);
+    $('.cc-fy').classList.toggle('on', list.length > 0);
+    $('.cc-fy-rows').replaceChildren(...list.map(x => {
+      const row = document.createElement('div'), t = document.createElement('div');
+      row.className = 'cc-fy-row';
+      t.className = 'cc-fy-title';
+      t.textContent = x.title;
+      row.append(t);
+      if (x.body) { const b = document.createElement('div'); b.className = 'cc-fy-body'; b.textContent = x.body; row.append(b); }
+      return row;
+    }));
+  }
+});
+"""
+WORDS["99-clay-clock"] = CLAY_WORDS
+STYLE["99-clay-clock"] = CLAY_STYLE
+HEAD["99-clay-clock"] = "<script>\n" + (ROOT / "tools" / "clay_clock.js").read_text() + "</script>\n"
+FOR_YOU["99-clay-clock"] = "own"
+CLAY_CLOCK = r"""
+// The time in clay (tools/clay_clock.js): hours, minutes and seconds, the
+// biggest thing on the screen, so a digit changes every second. Chris,
+// 2026-10-27: he picked full size seconds ("b"), then "make the seconds a
+// little smaller, I like that earlier", so they are seven tenths of the
+// height and stand on the same floor. Stage pixels: the stage is 1920x1080.
+// ?time=10:42:57 starts the clock at that time, for a picture or a clip.
+(() => {
+  const q = new URLSearchParams(location.search), set = (q.get('time') || '').match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  const born = Date.now();
+  const skew = set ? (() => { const d = new Date(born); d.setHours(+set[1], +set[2], +(set[3] || 0), 0); return d.getTime() - born; })() : 0;
+  const frozen = Frame.still !== null;
+  const now = t => new Date(frozen ? born + skew + t * 1000 : Date.now() + skew);
+  // The digits stand close and overlap, like joined handwriting; each one
+  // lies a little in front of the one before (z).
+  const BIG = 430, SMALL = 300;          // a digit's height, with its tube
+  const TALL = Clay.TALL;                // that height, in the digits' own units
+  const ADV = BIG / TALL * .8, COLON = BIG / TALL * .42, SADV = SMALL / TALL * .8, SCOLON = SMALL / TALL * .42;
+  const width = 4 * ADV + COLON + SCOLON + 2 * SADV, x0 = (1920 - width) / 2, y = 520;
+  const sy = y + (BIG - SMALL) / 2, sx = x0 + 4 * ADV + COLON + SCOLON;
+  const at = k => x0 + ADV * k + ADV / 2 + (k >= 2 ? COLON : 0);
+  const colon = (x, cy, gap, size, z, hue) => [
+    {kind: 'dot', x: x + gap * .16, y: cy - gap, z, size, hue},
+    {kind: 'dot', x: x - gap * .16, y: cy + gap, z, size, hue: hue + .04}];
+  const slots = [
+    {kind: 'digit', x: at(0), y, z: 0, size: BIG, hue: 0, ms: 1300},
+    {kind: 'digit', x: at(1), y, z: .15, size: BIG, hue: .34, ms: 1300},
+    ...colon(x0 + 2 * ADV + COLON / 2, y, 70, BIG * .95, .22, .6),
+    {kind: 'digit', x: at(2), y, z: .3, size: BIG, hue: .9, ms: 1300},
+    {kind: 'digit', x: at(3), y, z: .45, size: BIG, hue: .24, ms: 1300},
+    ...colon(sx - SCOLON / 2, sy, 49, SMALL * .95, .52, .7),
+    {kind: 'digit', x: sx + SADV / 2, y: sy, z: .6, size: SMALL, hue: .55, ms: 1100},
+    {kind: 'digit', x: sx + SADV * 1.5, y: sy, z: .75, size: SMALL, hue: .88, ms: 800},
+  ];
+  const text = d => {
+    const h = d.getHours() % 12 || 12, m = String(d.getMinutes()).padStart(2, '0'), s = String(d.getSeconds()).padStart(2, '0');
+    return [h >= 10 ? '1' : '', String(h % 10), m[0], m[1], s[0], s[1]];
+  };
+  // With one hour digit the clock moves half a digit over, to stay in the middle.
+  const shift = d => (d.getHours() % 12 || 12) < 10 ? -ADV / 2 : 0;
+  const clay = Clay.start(`#GLSL`, {slots, text, shift, keep: q.has('keep')});
+  window.clayClock = {clay, now};
+  Frame.loop(t => clay.draw(t, now(t)));
+})();
+"""
+SCRIPT["99-clay-clock"] = lambda: CLAY_CLOCK.replace("#GLSL", SHADERS["common"] + BLOOM)
+
+
 def shader(name: str) -> str:
     row = SHADERS["shaders"][name]
     src = row["src"].replace("void main(){", "void scene(){", 1)
@@ -432,7 +584,7 @@ def write() -> list[Path]:
         clock = HOUR_CLOCK if tid in HOUR else CLOCK.format(speed=speed, offset=37 * (k + 1))
         page = PAGE.format(id=tid, name=name, pitch=pitch, font=font, font_q=font.replace(" ", "+"),
                            weight=weight, shader=shader(sh), clock=clock,
-                           edge=EDGE.get(tid, "edge"), for_you=FOR_YOU.get(tid, "right,mid right,top"), style=STYLE.get(tid, ""), head=HEAD.get(tid, ""), script=SCRIPT[tid]() if callable(SCRIPT.get(tid)) else SCRIPT.get(tid, ""), fps=60 if tid in FPS60 else 30,
+                           edge=EDGE.get(tid, "edge"), for_you=FOR_YOU.get(tid, "right,mid right,top"), style=STYLE.get(tid, ""), head=HEAD.get(tid, ""), words=WORDS.get(tid, GW_WORDS), script=SCRIPT[tid]() if callable(SCRIPT.get(tid)) else SCRIPT.get(tid, ""), fps=60 if tid in FPS60 else 30,
                            top=f"Frame.edgeTop = {TOP[tid]};\n" if tid in TOP else "",
                            **INK[ink])
         assert LONG_DASH not in page, tid

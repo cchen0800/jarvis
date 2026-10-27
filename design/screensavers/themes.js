@@ -740,5 +740,13 @@ window.THEMES = [
   "family": "super / soft",
   "pitch": "Three soft knots turn slowly on a night ground in Puff flower's colours, bulging and twisting as each colour pours along the tube, while every light in both rooms slides through the same colours from one lamp to the other.",
   "lights": ["e8183c", "f03c8c", "f0a020", "a0f014", "2a50ff"]
+ },
+ {
+  "id": "99-clay-clock",
+  "name": "Clay clock",
+  "group": "Shapes",
+  "family": "shape / soft clock",
+  "pitch": "The time as big soft clay digits in Puff flower's colours, which melt, swell and turn into the next digit when the time changes, with the news, the weather and For you written flat on the screen.",
+  "lights": ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"]
  }
 ];

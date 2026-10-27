@@ -379,6 +379,29 @@ and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
 
 ## The screensaver says each thing once
 
+**The rule for every theme from 2026-10-27 on.** Chris: "I want the time to
+be the main thing and then nice text font, the one used in the under the sky
+theme ... I don't want any boxes. I want it to be all flat against the
+screen and make all themes like that from now on."
+
+- **The time is the biggest thing on the screen.** This replaces "the clock
+  is never the hero" (2026-10-24, below), which is dead.
+- **Every word is in Geist,** the font of 75 Under the sky (`"Geist"` in
+  `design/screensavers/frame.css`): the date, the news, the weather with
+  its days, the song and "For you".
+- **No boxes:** no card, panel, blur or background behind any word. All of
+  it is flat text on the picture, "For you" too.
+- **The news and the weather in full:** the whole headline, the weather now
+  and the coming days. Still one story at a time, and each thing once.
+- **"For you" is the theme's to write.** A new theme says
+  `data-for-you="own"` on its frame.js tag. The TV then keeps its panel
+  away and sends the lines in `Frame.data.forYou` (`tvos/standby.js`,
+  `ownForYou`). 99 Clay clock is the first.
+- **The old themes keep the old rules until Chris asks.** Do not redo one
+  without asking him first.
+
+The rules before that day:
+
 On 2026-10-12 every screensaver got three panels down its right side: a
 forecast, "For you" (a few lines Jarvis would say unasked) and News. Chris
 took two of them out the same evening: "there's like two news for a lot of
@@ -389,7 +412,7 @@ panel") has the whole story.
 - **Never lay a box over a theme for something the theme can say.** A theme
   shows the weather and one story its own way. Give it the data
   (`Frame.days()` in `design/screensavers/frame.js`) and draw it in that
-  theme's own weather. "For you" is the one panel.
+  theme's own weather. Before 2026-10-27, "For you" was the one panel.
 - **Nothing is on the screen twice:** the time, the date, the weather, the
   story, the song. With the days on the screen, "For you" drops its own
   line about the weather.
@@ -420,10 +443,10 @@ panel") has the whole story.
 - **"For you" is the bedroom's only.** The living room is shared. Its bridge
   never asks for it.
 - **The panel has no blur.**
-- **The clock is never the hero.** Chris, 2026-10-24: "never make the time
-  that big, rmr this is gonna be on a tv and there are other things we are
-  displaying". Keep it at the frame's size (128 px of 1080) or smaller,
-  even when the picture draws it (`lettering.js`, themes 70 and 76).
+- **Dead since 2026-10-27: "the clock is never the hero".** Chris,
+  2026-10-24: "never make the time that big". The themes made before
+  2026-10-27 still follow it. A new theme follows the rule at the top of
+  this section.
 
 ## Deploying
 

@@ -274,7 +274,8 @@ blur it like a lens as they drift over it.
 - **The clock stays the frame's size and place:** 128 px, top left. Chris,
   on the lab's first version: "never make the time that big, rmr this is
   gonna be on a tv and there are other things we are displaying which
-  include the news".
+  include the news". That rule ended on 2026-10-27 (see "The rule for every
+  new theme" below); these two keep it until he asks.
 - **`lettering.js` does the work.** It paints the clock and the date into a
   picture that the shader reads (`T(uv)`: the clock sharp, the clock
   blurred, the date, and a quiet patch around every word). The story, the
@@ -290,6 +291,71 @@ blur it like a lens as they drift over it.
   in WebKit too (`tools/theme_strip_check.mjs --webkit` draws there).
 - **A new look is a recipe:** five colours (mixed in OKLab), a `scene()`,
   and a face for the clock. The lab has six more he has not picked.
+
+## The rule for every new theme (2026-10-27)
+
+Chris: "I want the time to be the main thing and then nice text font, the
+one used in the under the sky theme ... I don't want any boxes. I want it to
+be all flat against the screen and make all themes like that from now on."
+
+- **The time is the biggest thing on the screen.**
+- **Every word is in Geist** (`"Geist"`, in `frame.css`): the date, the
+  whole headline, the weather now with the coming days, the song, "For you".
+- **No boxes:** no card, panel, blur or background behind a word.
+- **"For you" is the theme's:** say `data-for-you="own"` on the frame.js
+  tag, and draw `Frame.data.forYou` (up to three `{kind, title, body}`,
+  `changed.has('forYou')` in `onData`). The TV then shows no panel.
+- **Each thing once,** as before.
+- **Old themes stay as they are** until Chris asks for one to be redone.
+
+## Clay clock (99, 2026-10-27)
+
+The first theme made to that rule. The time is three groups of big soft clay
+digits in Puff flower's colours (hours, minutes, and seconds at seven tenths
+of the height), and when a digit changes it melts into the next one. Chris
+shaped it over one evening:
+
+- **"big, soft, puffy 3D shapes made of the same clay as the knots"** and
+  **"when a digit changes, it morphs into the next one ... It must not just
+  swap or cut."** Each digit is one fat tube along one stroke, the way a pen
+  writes it (`tools/clay_clock.js`, written into the page). Every stroke
+  has the same 180 points, so a change moves each point of the old digit
+  to the same point of the new one. The change starts where the pen starts
+  and runs along the stroke; on the way the tube swells, the digit turns on
+  its upright, comes toward you, and goes a touch past its place before it
+  settles. A digit that comes or goes (9 to 10) shrinks to nothing.
+- **"push the numbers closer together almost like cursive"**, with the iPad
+  mini's wallpaper of fat looping tubes: the digits lean right, overlap, and
+  each lies a little in front of the one before. The 0 loops past its
+  start, the 3 and 5 curl back, and the digits that end at the foot flick a
+  tail toward the next one. He tried them taller and said "don't make it as
+  tall".
+- **"imagine the knots were actually the numbers"**: each stroke comes toward
+  you as it goes, so where it crosses itself one part passes over the
+  other; the end of each stroke is cut open and hollow, like a knot's; the
+  colours run along the tube in long bands and slide on.
+- **"like we are above the clock a little bit, and we are looking down at
+  it"**: the camera stands straight in front, a little above (`PITCH`), with
+  a wide lens, and each digit casts a soft shadow on the floor. A far
+  camera only squashed the digits; the floor is what reads as "above".
+  `?pitch=` and `?yaw=` try other views. A view from off to one side was
+  not it.
+- **"make sure all the numbers are the same height"**: each digit is measured
+  as the camera sees it and fitted to one top and one foot, and nothing
+  bobs or rocks.
+- **"make the background darker ... a beautiful dark something"**: near
+  black navy with indigo, wine and deep teal glows drifting over it, light
+  words, and a soft pale edge on the clay so its dark bands still stand out.
+- **The 6 and the 8 needed care.** A 6 with its loop in front read as a 0:
+  its stem lies on top now. An 8 drawn as one crossing figure eight read as
+  an S: it is two round loops, its depth rises and falls back so the top
+  meets, and its colour runs out and back on each loop so no line shows.
+- **The words** are the theme's own (`CLAY_WORDS` in `tools/glow_themes.py`):
+  the date top left, "For you" top right, the whole story bottom left, the
+  weather with four days and the song bottom right. Geist, flat, once each.
+- **Pictures and clips:** `?time=10:49:58` starts the clock at that time.
+  With `?still=0.05&keep`, `clayClock.clay.draw(t, clayClock.now(t))` draws
+  any moment, so a clip can be made frame by frame.
 
 ## The Bloom look: Puff flower and its variations (99, 2026-10-27)
 
