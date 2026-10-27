@@ -472,49 +472,6 @@
   // Either way the finger's pointer events reach the button as before. The
   // app buzzes natively and needs none of this.
   const BUZZ = !APP && NATIVE_SWITCH && matchMedia('(pointer: coarse)').matches;
-  // Springs, for the TV's wake and sleep (paintRest, below). A spring is
-  // named by how long it feels and how much it bounces (0 is none). Each
-  // move is written out as one frame per 1/60 s, with its wait inside the
-  // frames, so it starts and ends where its frames say on any engine. A
-  // value is {x, y, s, o}: a move, a size and how much it shows. A key cut
-  // down to a rounded box adds {l, r, t, k}: its left, right, top and
-  // bottom cut, and the corner. keep holds a node on screen while it
-  // leaves, when its CSS has already hidden it.
-  function spring(duration, bounce) {
-    const z = 1 - bounce, w = 2 * Math.PI / duration;
-    if (z >= 1) return t => 1 - Math.exp(-w * t) * (1 + w * t);
-    const wd = w * Math.sqrt(1 - z * z);
-    return t => 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + (z * w / wd) * Math.sin(wd * t));
-  }
-  const springLength = f => {
-    let last = 0;
-    for (let t = 0; t < 4; t += 1 / 120) if (Math.abs(1 - f(t)) > .002) last = t;
-    return last + 1 / 60;
-  };
-  const STILL = {x: 0, y: 0, s: 1, o: 1};
-  const cutPx = v => Math.max(0, v).toFixed(1) + 'px';
-  function springFrame(v, keep) {
-    const f = {transform: `translate(${v.x.toFixed(2)}px, ${v.y.toFixed(2)}px) scale(${v.s.toFixed(4)})`,
-      opacity: Math.max(0, Math.min(1, v.o)).toFixed(3)};
-    if (v.l != null) f.clipPath = `inset(${cutPx(v.t)} ${cutPx(v.r)} ${cutPx(v.t)} ${cutPx(v.l)} round ${cutPx(v.k)})`;
-    if (keep) f.visibility = 'visible';
-    return f;
-  }
-  function sprung(node, from, to, {duration = .5, bounce = 0, hold = 0, keep = false, fill = 'none'} = {}) {
-    if (!node || !node.animate) return null;
-    const a = {...STILL, ...from}, b = {...STILL, ...to};
-    for (const k of Object.keys(a)) if (!(k in b)) b[k] = a[k];
-    for (const k of Object.keys(b)) if (!(k in a)) a[k] = b[k];
-    const f = spring(duration, bounce), n = Math.max(2, Math.ceil((hold + springLength(f)) * 60));
-    const frames = [];
-    for (let i = 0; i <= n; i++) {
-      const t = i / 60 - hold, p = i === n ? 1 : t <= 0 ? 0 : f(t), v = {};
-      for (const k of Object.keys(b)) v[k] = a[k] + (b[k] - a[k]) * p;
-      frames.push({...springFrame(v, keep), offset: i / n});
-    }
-    return play(node, frames, {duration: n / 60 * 1000, easing: 'linear', fill});
-  }
-
   let handing = null;
   function handOn(b, from) {
     if (handing && handing.b === b) handing = null;
@@ -1026,7 +983,6 @@
     else if (want === 'feed') paintFeed();
     else if (want === 'tube') paintTube();
     else if (want === 'ultra') paintUltra();
-    else if (want === 'screensaver') paintSaver();
     // The small player, under the pad or the YouTube list while a video
     // plays, and under the apps when they are up over one of those.
     const small = videoOn() && want !== 'video' && (face === 'browse' || face === 'tube');
@@ -1495,7 +1451,7 @@
     forget(); editing = false;
     // The other room's faces start fresh: nothing shown over them, nothing
     // picked, and every list drawn again for this room.
-    shown = ''; ultraPick = 'all'; homeKey = saverKey = sceneKey = '';
+    shown = ''; ultraPick = 'all'; homeKey = sceneKey = '';
     clearSearch();
     body.dataset.room = room.key;
     if (APP) try { APP.postMessage({room: room.key}); } catch { /* the app went away */ }
@@ -2148,7 +2104,7 @@
     if (e.repeat && (!arrow || e.timeStamp - boardAt < 140)) return;
     boardAt = e.timeStamp;
     if (face === 'screensaver') {
-      if (key === 'left' || key === 'right') $(`[data-theme-step="${key === 'left' ? -1 : 1}"]`).click();
+      if (key === 'left' || key === 'right') themeStep(key === 'left' ? -1 : 1);
       else if (arrow) send({type: 'key', key});
       return;
     }
@@ -3757,28 +3713,24 @@
   }
 
   // ------------------------------------------------------------- Off face
-  // The TV is dark, or the living room's P3 does not answer. One big
-  // button. (The apps that woke the TV and opened went on 2026-10-26:
-  // Chris, "remove the apps suggestions to open at launch".)
+  // The TV is dark, or the living room's P3 does not answer. The page is
+  // the picture, darker, and a double tap turns the TV on (the TV asleep,
+  // below).
   const noP3 = () => room.key === 'living' && !here().status?.connected;
   function paintOff() {
-    const s = here(), living = room.key === 'living', lost = noP3();
-    const waking = !lost && tvGoing(s)?.what === 'on';
-    $('#turn-on-text').textContent = lost ? 'Try again' : waking ? 'Waking…' : 'Turn on';
-    $('#turn-on').classList.toggle('waking', waking);
-    $('#off-note').textContent = lost ? (s.err || s.status?.why || 'The living room P3 is not answering. Start Jarvis on its desktop.')
-      : waking ? '' : s.tv?.wake === 'failed' ? 'The TV did not turn on. Try its own remote once.'
-      : !living && s.tv?.reachable === false && !s.tv?.can_wake ? 'The TV is not answering. It may be unplugged.' : '';
+    const lost = noP3(), waking = !lost && tvGoing(here())?.what === 'on';
+    $('#turn-on-text').textContent = lost ? 'Try again' : waking ? 'Turning on' : 'Turn on';
   }
-  $('#turn-on').addEventListener('click', () => {
+  function turnOnNow() {
     if (noP3()) { say('Asking the P3 again'); poll(); return; }
     tvPower(true);
-  });
+  }
+  $('#turn-on').addEventListener('click', turnOnNow);
 
   // ------------------------------------------------------ Screensaver face
-  // Previous and Next walk the same ring the TV's left and right keys walk
-  // (the built-in scenes, then the fifty themes). The TV answers with where
-  // it landed. Wake lands on the apps.
+  // The keyboard's left and right walk the same ring the TV's left and
+  // right keys walk (the built-in scenes, then the themes). The TV answers
+  // with where it landed. Wake lands on the apps.
   const lastTheme = {bedroom: null, living: null};
   const saverName0 = id => (SAVERS.find(x => x[0] === id) || [null, 'Screensaver'])[1];
   const themeLabel = id => /^\d\d-/.test(id) ? id.slice(3).replace(/-/g, ' ').replace(/^./, c => c.toUpperCase())
@@ -3787,35 +3739,14 @@
     const t = lastTheme[room.key], a = here().status?.ambient;
     return t ? t.name : a?.view ? themeLabel(a.view) : a?.scene ? saverName0(a.scene) : '';
   }
-  let saverKey = '';
-  function paintSaver() {
-    const t = lastTheme[room.key];
-    setText($('#theme-name'), saverName() || 'Screensaver');
-    $('#theme-count').textContent = t ? t.n + ' of ' + t.of : 'All themes';
-    if (room.key !== 'living') return;
-    const a = here().status?.ambient, avail = new Set(a?.available || []);
-    const key = JSON.stringify([a?.rotating, a?.scene, a?.available]);
-    if (key === saverKey) return;
-    saverKey = key;
-    refill($('#saver-scenes'), SAVERS.map(([id, name]) => el('button', {type: 'button',
-      'aria-pressed': String(Boolean(a && (a.rotating ? id === 'auto' : a.scene === id))),
-      disabled: Boolean(a && id !== 'auto' && avail.size && !avail.has(id)),
-      onclick: () => startSaver(id)}, name)));
-  }
-  function startSaver(id) {
-    const s = here();
-    tvAction({type: 'standby', scene: id})
-      .then(out => { if (s.status) saverSaid(true, s); say(out.message || saverName0(id) + ' on the TV'); pollSoon(600, 1800); })
-      .catch(e => say(e.message, true));
-  }
-  for (const b of $$('[data-theme-step]')) b.addEventListener('click', async () => {
+  async function themeStep(step) {
     try {
-      const s = here(), out = await tvAction({type: 'theme', step: Number(b.dataset.themeStep)});
-      if (out.theme) { lastTheme[room.key] = out.theme; if (s.status) saverSaid(true, s); }
-      paintSaver(); paintNow();
+      const s = here(), out = await tvAction({type: 'theme', step});
+      if (out.theme) { lastTheme[room.key] = out.theme; if (s.status) saverSaid(true, s); say(out.theme.name); }
+      paintNow();
     } catch (e) { say(e.message, true); }
     pollSoon(300);
-  });
+  }
   // Wake acts the moment the finger goes down, and Home with its apps
   // comes up under the finger at once. The click of that same tap must not
   // open whatever app is now under it (2026-10-09: it opened one in 4 of 4
@@ -3834,96 +3765,111 @@
     eatClickUntil = 0; e.preventDefault(); e.stopImmediatePropagation();
   }, true);
   $('#wake').addEventListener('pointerdown', e => { if (e.button === 0) eatLift(); }, true);
-  onPress($('#wake'), () => {
+  function wakeNow() {
     const s = here(), r = room;
     lastTheme[r.key] = null;
     if (s.status?.ambient) saverSaid(false, s);
     paintStatus();
     if (r.key === 'living') call(r.api + '/wake', {}).catch(e => say(e.message, true)).finally(() => pollSoon(200, 1200));
     else { send({type: 'key', key: 'escape'}); pollSoon(400, 1500); }
-  });
+  }
+  onPress($('#wake'), wakeNow);
 
   // ------------------------------------------------------ the TV asleep
   // While the TV shows its screensaver, or is off, the remote's TV screen
-  // is one page (#rest, remote.css): the room, the TV's own clock, the
-  // theme, and one wide key in the bar, Wake or Turn on (Chris,
-  // 2026-10-26: "kinda like waking up your iphone"). The bar keeps its
-  // two ends, so the screens and the other room stay one tap away. On
-  // wake the key draws in to become Home, Back and the volume come out
-  // from behind it, and Home's rows rise into place.
-  let rest = 'awake', restRoom = '', restOpen = false, restKnown = false, restTurn = 0;
-  const restKeyOf = kind => kind === 'off' ? $('#turn-on') : $('#wake');
-  const keyParts = key => [...key.querySelectorAll(':scope > svg, :scope > span')];
-  const lowParts = () => [...$('#rest-low').children].filter(n => !n.hidden && n.getClientRects().length);
-  const WHOLE = {l: 0, r: 0, t: 0, k: 28};
+  // is the theme's picture and one line of words, nothing to press (#rest,
+  // remote.css). Chris, 2026-10-26: "the first screen should be nothing but
+  // the theme and text "double tap to wake" no time no items to press, just
+  // double tap to wake and have a nice very smooth animation to wake it",
+  // then "use a framer motion animation". So every move here is Framer
+  // Motion (web/motion.js): its spring and its stagger, played by the
+  // browser's own animation engine.
+  // The wake: the words gather into Home, Home grows out of them, Back and
+  // the volume slide out from behind it, the top row drops in, Home's rows
+  // rise, and the picture settles. The sleep plays it the other way.
+  const Fm = window.Motion;
+  let rest = 'awake', restRoom = '', restOpen = false, restKnown = false;
+  let restTap = null, restDown = null, restGen = 0;
+  const topParts = () => [...$('.top').children];
   function paintRest(want) {
     const open = tvOpen();
     const next = !open ? 'awake' : want === 'off' ? 'off' : want === 'screensaver' ? 'saver' : 'awake';
-    if (next !== 'awake') $('#rest-room').textContent = room.name + ' · '
-      + (next === 'saver' ? 'Screensaver' : noP3() ? 'Not answering' : 'TV off');
-    paintClock(next !== 'awake');
+    paintNote(next);
     // The page's first second and a half arrives whole: the face it opens
     // with is a guess, and the TV's first answer can change it.
     const was = rest, first = !restRoom || !restKnown || performance.now() < 1500, otherRoom = restRoom !== room.key, cameBack = open && !restOpen;
     restRoom = room.key; restOpen = open; restKnown = Boolean(want);
     if (next === was && !otherRoom) return;
-    rest = next;
-    // A new room, or the page coming up, arrives whole. So does the TV
-    // screen coming back on a phone, with a short fade.
-    if (first || otherRoom || cameBack || document.hidden) {
-      restAt(next);
-      if (cameBack && !first && next !== 'awake') restIn(next);
-      return;
-    }
-    if (was === 'awake') restSleep(next);
-    else if (next === 'awake') restWake(was);
-    else { restAt(next); restIn(next); }
+    rest = next; restTap = restDown = null;
+    // A new room, the page coming up, or the TV screen coming back on a
+    // phone arrives whole. So does off to the screensaver: the page stays
+    // the picture.
+    if (!Fm || calm.matches || first || otherRoom || cameBack || document.hidden || (was !== 'awake' && next !== 'awake')) { restAt(next); return; }
+    if (was === 'awake') restSleep(next); else restWake();
   }
-  function restMarks(kind, footToo) {
-    body.dataset.rest = kind;
-    body.classList.toggle('resting', kind !== 'awake');
-    body.classList.toggle('foot-resting', kind !== 'awake' && footToo);
+  // The one line: how to wake it, or what the TV is doing when it is not
+  // simply asleep. "Double tap" is a span a letter, so each letter can
+  // move on its own, and a word stays whole on a line.
+  function paintNote(kind) {
+    // Awake, the page is out of sight and keeps its words, so they can
+    // leave as it goes.
+    if (kind === 'awake') return;
+    const note = $('#off-note'), s = here(), lost = noP3(), living = room.key === 'living';
+    const waking = kind === 'off' && !lost && tvGoing(s)?.what === 'on';
+    const text = kind === 'saver' ? 'Double tap to wake'
+      : lost ? (s.err || s.status?.why || 'The living room P3 is not answering. Start Jarvis on its desktop.')
+      : waking ? 'Turning on…' : s.tv?.wake === 'failed' ? 'The TV did not turn on. Try its own remote once.'
+      : !living && s.tv?.reachable === false && !s.tv?.can_wake ? 'The TV is not answering. It may be unplugged.'
+      : 'Double tap to turn on';
+    const hint = text.startsWith('Double tap');
+    const word = w => el('span', {class: 'word'}, ...[...w].map(c => el('span', {class: 'ch'}, c)));
+    if (note.textContent !== text) note.replaceChildren(...(hint ? text.split(' ').flatMap((w, i) => i ? [' ', word(w)] : [word(w)]) : [text]));
+    note.classList.toggle('waking', waking);
+    note.classList.toggle('hint', hint);
   }
-  function restHalt() {
-    restTurn++;
-    for (const n of [$('#wake'), $('#turn-on'), ...keyParts($('#wake')), ...keyParts($('#turn-on')),
-      $('#back-key'), $('#vol-key'), $('#home-key'), $('#now'), $('#rest-head'), ...$('#rest-low').children]) halt(n);
+  // A node a move holds: what it had inline, put back when the move ends.
+  // Motion leaves a move's last frame written on the node, and that would
+  // beat the stylesheet from then on (a press, the resting page).
+  const restHeld = new Map();
+  const HELD = ['transform', 'opacity', 'filter', 'visibility', 'z-index'];
+  function letGo(n) {
+    const had = restHeld.get(n);
+    if (!had) return;
+    restHeld.delete(n);
+    HELD.forEach((p, i) => had[i] ? n.style.setProperty(p, had[i]) : n.style.removeProperty(p));
+  }
+  // One Framer Motion spring on each node, bounce 0 unless asked. A fade
+  // never bounces. seen keeps a node on screen while it leaves, when the
+  // stylesheet has already hidden it; top puts it over its neighbours.
+  function fm(nodes, frames, {seen = false, top = false, delay = 0, ...how} = {}) {
+    nodes = nodes.filter(n => n && n.animate);
+    if (!Fm) return;
+    const gen = restGen;
+    nodes.forEach((n, i) => {
+      if (!restHeld.has(n)) restHeld.set(n, HELD.map(p => n.style.getPropertyValue(p)));
+      if (seen) n.style.visibility = 'visible';
+      if (top) n.style.zIndex = '2';
+      const go = {type: Fm.spring, bounce: 0, ...how, delay: typeof delay === 'function' ? delay(i, nodes.length) : delay};
+      Fm.animate(n, frames, {...go, opacity: {...go, bounce: 0}}).then(() => { if (gen === restGen) letGo(n); });
+    });
+  }
+  // Stop every move at once, and give each node back what it had.
+  function restStill() {
+    restGen++;
+    for (const n of restHeld.keys()) for (const a of n.getAnimations()) a.cancel();
+    [...restHeld.keys()].forEach(letGo);
   }
   function restAt(kind) {
-    restHalt();
-    restMarks(kind, true);
-    if (kind !== 'awake') placeRestKey();
+    restStill();
+    body.dataset.rest = kind;
+    body.classList.toggle('resting', kind !== 'awake');
+    if (kind !== 'awake') { setMenu(false); volClose(); }
   }
-  // The wide key runs from the screen key's group to the room key's,
-  // where those groups end while the page rests. That is the same in
-  // either layout: each key sits at the outside end of its group.
-  function placeRestKey() {
-    const foot = $('#foot'), F = foot.getBoundingClientRect();
-    const gap = parseFloat(getComputedStyle(foot).columnGap) || 8;
-    const shows = n => Boolean(n && n.getClientRects().length);
-    const mode = $('#mode-key'), end = $('#room-button');
-    let l = 0, r = 0;
-    if (shows(mode)) {
-      const m = mode.getBoundingClientRect(), L = mode.parentElement.getBoundingClientRect();
-      l = m.right + (m.left - L.left) - F.left + gap;
-    }
-    if (shows(end)) {
-      const e = end.getBoundingClientRect(), R = end.parentElement.getBoundingClientRect();
-      r = F.right - e.left + (R.right - e.right) + gap;
-    }
-    foot.style.setProperty('--rest-l', l.toFixed(1) + 'px');
-    foot.style.setProperty('--rest-r', r.toFixed(1) + 'px');
-  }
-  addEventListener('resize', () => { if (rest !== 'awake') placeRestKey(); });
-  // Where the Home key sits inside the wide key: the cut that turns one
-  // into the other.
-  function homeCut(key) {
-    const K = key.getBoundingClientRect(), H = $('#home-key').getBoundingClientRect();
-    return {l: H.left - K.left, r: K.right - H.right, t: Math.max(0, H.top - K.top), k: H.height / 2};
-  }
-  // Home's rows, top to bottom, and each tile of its grids.
+  // Home's rows, top to bottom, and each tile of its grids. A row that
+  // holds glass gives its glass pieces instead (faders): glass in a fading
+  // box goes clear.
   function homeRows() {
-    const out = [], add = n => { if (n && !n.hidden && n.getClientRects().length) out.push(n); };
+    const out = [], add = n => { if (n && !n.hidden && n.getClientRects().length) out.push(...faders(n)); };
     add($('#search-form'));
     for (const n of $('#home-body').children) {
       if (n.matches('.app-grid')) for (const t of [...n.children].slice(0, 18)) add(t);
@@ -3931,70 +3877,75 @@
     }
     return out.slice(0, 32);
   }
-  // Sleep: the page comes in at once and the wide key opens out of Home
-  // over Back and the volume. Once it covers them, the bar drops them.
+  const middle = n => { const r = n.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; };
+  const letters = () => [...$('#off-note').querySelectorAll('.ch')];
+  // How far a node is from Home: where the words gather, and where Back
+  // and the volume hide.
+  const toHome = n => { const h = middle($('#home-key')), m = middle(n); return {x: h.x - m.x, y: h.y - m.y}; };
+  const sides = () => [$('.keys-left'), $('#keys-right')];
+  // Sleep: Back and the volume slide in behind Home, Home shrinks away,
+  // the top row lifts off and the picture leans in. Then the words come
+  // out of where Home was, the middle letters first.
   function restSleep(kind) {
-    restHalt();
-    const turn = restTurn, key = restKeyOf(kind);
-    placeRestKey();
-    restMarks(kind, false);
-    const grow = sprung(key, homeCut(key), WHOLE, {duration: .55, bounce: .12, hold: .04});
-    for (const n of keyParts(key)) sprung(n, {o: 0}, {}, {duration: .3, hold: .3});
-    sprung($('#back-key'), {}, {x: 16, o: 0}, {duration: .25, fill: 'forwards'});
-    sprung($('#vol-key'), {}, {x: -16, o: 0}, {duration: .25, fill: 'forwards'});
-    sprung($('#home-key'), {}, {s: .7, o: 0}, {duration: .3, fill: 'forwards'});
-    sprung($('#now'), {}, {y: -8, o: 0}, {duration: .3, keep: true});
-    sprung($('#rest-head'), {y: 24, o: 0}, {}, {duration: .6, bounce: .1, hold: .16});
-    lowParts().forEach((n, i) => sprung(n, {y: 24, o: 0}, {}, {duration: .6, bounce: .1, hold: .24 + i * .04}));
-    const done = () => {
-      if (turn !== restTurn) return;
-      body.classList.add('foot-resting');
-      halt($('#back-key')); halt($('#vol-key')); halt($('#home-key'));
-      placeRestKey();
-    };
-    if (grow) grow.finished.then(done, () => {}); else done();
+    const home = $('#home-key'), chars = letters();
+    const away = sides().map(toHome), from = chars.map(toHome);
+    restAt(kind);
+    sides().forEach((n, i) => fm([n], {transform: ['none', `translateX(${away[i].x}px) scale(.5)`], opacity: [1, 1, 0]}, {seen: true, visualDuration: .38}));
+    fm([home], {transform: ['none', 'scale(.3)'], opacity: [1, 0]}, {seen: true, top: true, visualDuration: .36, delay: .12});
+    fm(topParts(), {transform: ['none', 'translateY(-16px)'], opacity: [1, 0]}, {seen: true, visualDuration: .36, delay: Fm.stagger(.03)});
+    fm([$('.wall')], {transform: ['none', 'scale(1.04)']}, {visualDuration: 1.8});
+    const out = Fm.stagger(.022, {from: 'center', startDelay: .34});
+    chars.forEach((c, i) => fm([c], {transform: [`translate(${from[i].x}px, ${from[i].y}px) scale(.2)`, 'none'],
+      opacity: [0, 1, 1], filter: ['blur(4px)', 'blur(0px)']}, {visualDuration: .6, bounce: .15, delay: out(i, chars.length)}));
+    if (!chars.length) fm([$('#off-note')], {transform: ['translateY(10px)', 'none'], opacity: [0, 1]}, {visualDuration: .7, delay: .34});
   }
-  // Wake: the bar has its keys back at once, under the wide key, and the
-  // key draws in to become Home. The clock and the theme step aside, and
-  // Home's rows rise in, the way the TV's row does.
-  function restWake(was) {
-    restHalt();
-    const turn = restTurn, key = restKeyOf(was), from = key.getBoundingClientRect(), low = lowParts();
-    restMarks('awake', false);
-    const H = $('#home-key').getBoundingClientRect();
-    const cut = {l: H.left - from.left, r: from.right - H.right, t: Math.max(0, H.top - from.top), k: H.height / 2};
-    const parts = keyParts(key);
-    const shrink = sprung(key, WHOLE, cut, {duration: .5, bounce: .1, keep: true});
-    for (const n of parts) sprung(n, {}, {o: 0}, {duration: .16, fill: 'forwards'});
-    const done = () => { if (turn === restTurn) parts.forEach(halt); };
-    if (shrink) shrink.finished.then(done, done); else done();
-    sprung($('#home-key'), {s: .6, o: 0}, {}, {duration: .45, bounce: .22, hold: .06});
-    sprung($('#back-key'), {x: 18, o: 0}, {}, {duration: .5, bounce: .16, hold: .1});
-    sprung($('#vol-key'), {x: -18, o: 0}, {}, {duration: .5, bounce: .16, hold: .12});
-    sprung($('#now'), {y: -10, o: 0}, {}, {duration: .5, bounce: .1, hold: .08});
-    sprung($('#rest-head'), {}, {y: -28, o: 0}, {duration: .4, keep: true});
-    for (const n of low) sprung(n, {}, {y: 20, o: 0}, {duration: .35, keep: true});
-    if (faceWant === 'home') homeRows().forEach((n, i) =>
-      sprung(n, {y: 26, o: 0}, {}, {duration: .55, bounce: .14, hold: Math.min(.5, .1 + i * .03)}));
+  // Wake: the words gather into Home, the middle letters first. Home grows
+  // out of them with a small spring, Back and the volume slide out from
+  // behind it, the top row drops in, Home's rows rise out of a blur, and
+  // the picture settles back.
+  function restWake() {
+    const home = $('#home-key'), chars = letters(), note = $('#off-note');
+    restAt('awake');
+    const to = chars.map(toHome), away = sides().map(toHome);
+    const gather = Fm.stagger(.014, {from: 'center'});
+    chars.forEach((c, i) => fm([c], {transform: ['none', `translate(${to[i].x}px, ${to[i].y}px) scale(.2)`],
+      opacity: [1, 1, 0], filter: ['blur(0px)', 'blur(3px)']}, {seen: true, visualDuration: .42, delay: gather(i, chars.length)}));
+    if (!chars.length) fm([note], {transform: ['none', 'translateY(-8px)'], opacity: [1, 0]}, {seen: true, visualDuration: .35});
+    fm([$('.wall')], {transform: ['scale(1.04)', 'none']}, {visualDuration: 1.2});
+    fm([home], {transform: ['scale(.3)', 'none'], opacity: [0, 1]}, {top: true, visualDuration: .5, bounce: .28, delay: .2});
+    sides().forEach((n, i) => fm([n], {transform: [`translateX(${away[i].x}px) scale(.5)`, 'none'], opacity: [0, 1]},
+      {visualDuration: .55, bounce: .18, delay: .32}));
+    fm(topParts(), {transform: ['translateY(-20px)', 'none'], opacity: [0, 1]}, {visualDuration: .5, bounce: .12, delay: Fm.stagger(.05, {startDelay: .24})});
+    if (faceWant === 'home') {
+      const rows = homeRows();
+      rows.forEach((n, i) => fm([n], {transform: ['translateY(28px) scale(.96)', 'none'], opacity: [0, 1],
+        ...(n.matches('.glass') || n.querySelector('.glass') ? {} : {filter: ['blur(6px)', 'blur(0px)']})},
+        {visualDuration: .55, bounce: .1, delay: Math.min(.66, .34 + i * .028)}));
+    }
   }
-  // The page comes up whole, softly: the TV screen came back, or the TV
-  // went from off to its screensaver.
-  function restIn(kind) {
-    sprung($('#rest-head'), {y: 10, o: 0}, {}, {duration: .45});
-    lowParts().forEach((n, i) => sprung(n, {y: 16, o: 0}, {}, {duration: .5, bounce: .1, hold: i * .04}));
-    for (const n of keyParts(restKeyOf(kind))) sprung(n, {o: 0}, {}, {duration: .3});
-  }
-  // The TV's clock, to the minute. It ticks only while the page rests.
-  let clockTimer = 0;
-  function paintClock(on) {
-    clearTimeout(clockTimer);
-    if (!on) return;
-    const d = new Date(), h = d.getHours();
-    $('#rest-time').textContent = (h % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0');
-    $('#rest-ampm').textContent = h < 12 ? 'AM' : 'PM';
-    $('#rest-date').textContent = d.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'});
-    clockTimer = setTimeout(() => paintClock(rest !== 'awake'), 60050 - d.getSeconds() * 1000 - d.getMilliseconds());
-  }
+  // Two taps within 0.4 s and 48 px of each other are a double tap. It
+  // acts the moment the second finger goes down, and that touch's click is
+  // eaten (eatLift), so the app that comes up under the finger does not
+  // open. One tap only nudges the words: a ripple runs along them.
+  const restBox = $('#rest');
+  restBox.addEventListener('pointerdown', e => {
+    if (rest === 'awake' || e.button !== 0) return;
+    const at = {x: e.clientX, y: e.clientY, t: performance.now()}, prev = restTap;
+    restDown = at;
+    if (!prev || at.t - prev.t > 400 || Math.hypot(at.x - prev.x, at.y - prev.y) > 48) return;
+    restTap = restDown = null;
+    eatLift(); haptic();
+    if (rest === 'saver') wakeNow(); else turnOnNow();
+  });
+  restBox.addEventListener('pointerup', e => {
+    const d = restDown; restDown = null;
+    if (!d || rest === 'awake') return;
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 12 && performance.now() - d.t < 500) {
+      restTap = d;
+      if (!calm.matches) fm(letters(), {transform: ['none', 'translateY(-6px)', 'none']}, {type: null, duration: .42, ease: 'easeInOut', delay: Fm?.stagger(.018)});
+    } else restTap = null;
+  });
+  restBox.addEventListener('pointercancel', () => { restDown = null; });
 
   // ------------------------------------------------------------- scenes
   // One button for an evening (homectl/remote_scenes.py): a look, an app and

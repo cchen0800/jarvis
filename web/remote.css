@@ -520,48 +520,28 @@ body[data-open="none"] .scrim { opacity: 0; }
   .ultra-map { width: min(100%, (100cqh - 220px) * 16 / 9); }
 }
 
-/* The TV asleep (#rest): the screensaver, or the TV off. The whole screen:
-   the room, the TV's own clock laid out from the left, the theme, and one
-   wide key between the bar's two ends. remote.js (paintRest) moves the
-   page in and out on springs; these rules are where each piece rests. */
-@font-face { font-family: "Jarvis Clock"; src: url(/tvos/fonts/anton-latin.woff2) format("woff2"); font-display: swap; }
+/* The TV asleep (#rest): its screensaver, or the TV off. The whole screen
+   is the theme's picture (the wall, under the page) and one line of words:
+   no bar, no top row, no time, nothing to press. remote.js (paintRest)
+   wakes the TV on a double tap anywhere and glides the bar and the top row
+   away and back. */
 .rest-shade { position: fixed; inset: 0; background: #04060b; opacity: 0; pointer-events: none; transition: opacity .7s var(--ease-out); }
-body[data-rest="saver"] .rest-shade { opacity: .14; }
 body[data-rest="off"] .rest-shade { opacity: .56; }
-.rest { position: fixed; top: 0; bottom: 0; left: 16px; right: 16px; visibility: hidden; pointer-events: none; }
-.resting .rest { visibility: visible; }
-.rest-head { position: absolute; left: 4px; right: 56px; top: calc(var(--top) + 2px); display: flex; flex-direction: column; align-items: flex-start; text-shadow: 0 1px 16px rgba(0, 0, 0, .4); }
-.rest-room { height: 48px; display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
-.rest-time { margin-top: 6px; display: flex; align-items: baseline; gap: 8px; font-family: "Jarvis Clock", Impact, "Arial Narrow", sans-serif; font-size: min(92px, 24vw); line-height: .92; letter-spacing: .01em; }
-.rest-ampm { font: 700 18px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; letter-spacing: .04em; }
-.rest-date { margin-top: 12px; font-size: 17px; font-weight: 600; color: var(--ink-2); }
-.rest-low { position: absolute; left: 0; right: 0; bottom: calc(var(--bottom) + 70px); display: flex; flex-direction: column; gap: 12px; pointer-events: auto; }
-.rest-note { margin: 0 8px; font-size: 14px; line-height: 1.35; color: var(--ink-2); text-align: center; text-shadow: 0 1px 12px rgba(0, 0, 0, .5); }
+.rest { position: fixed; inset: 0; visibility: hidden; pointer-events: none; touch-action: none; }
+.resting .rest { visibility: visible; pointer-events: auto; }
+.resting :is(.top > *, .foot > :not(.bar)) { visibility: hidden; }
+/* The one line: "Double tap to wake" (or to turn on), in small spaced
+   capitals, the way a TV says "press any button". Its own words when the
+   TV is turning on or did not answer. */
+.rest-note { position: absolute; left: 24px; right: 24px; bottom: calc(var(--bottom) + 36px); margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; color: rgba(255, 255, 255, .86); text-align: center; text-shadow: 0 1px 14px rgba(0, 0, 0, .55); pointer-events: none; }
+.rest-note.hint { font-size: 12px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; }
 .rest-note:empty { display: none; }
-.rest-card { height: 76px; border-radius: 30px; display: flex; align-items: center; gap: 4px; padding: 0 10px 0 6px; }
-.rest-theme { flex: 1 1 auto; min-width: 0; height: 64px; border-radius: 24px; padding: 0 10px 0 16px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; text-align: left; --press: .97; }
-.rest-theme-name { max-width: 100%; font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rest-theme-sub { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-3); }
-.rest-step { flex: none; width: 52px; height: 52px; border-radius: 26px; display: flex; align-items: center; justify-content: center; background: var(--fill); }
-.rest-step:active, .rest-step.is-pressed { background: var(--fill-2); }
-body[data-rest="off"] .rest-low > :not(.rest-note) { display: none; }
-/* The wide key sits in the bar, between its two ends. */
-.rest-key { position: absolute; bottom: 0; height: 56px; left: var(--rest-l, 64px); right: var(--rest-r, 60px); border-radius: 28px; display: flex; align-items: center; justify-content: center; gap: 10px; overflow: hidden; font-size: 18px; font-weight: 700; color: var(--ink); border-color: rgba(255, 255, 255, .42); visibility: hidden; --press: .97; }
-.rest-key .ic { color: var(--accent); }
-body[data-rest="saver"] #wake, body[data-rest="off"] #turn-on { visibility: visible; }
-/* Waking: a light runs across the key until the TV answers. */
-.rest-key .sweep { position: absolute; top: 0; bottom: 0; left: -45%; width: 45%; opacity: 0; pointer-events: none; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 45%, transparent), transparent); }
-.rest-key.waking .sweep { opacity: 1; animation: sweep 1.1s var(--ease-move) infinite; }
-@keyframes sweep { from { transform: translateX(0); } to { transform: translateX(325%); } }
-/* While the page rests, the bar has its two ends and nothing between. */
-.resting .now { visibility: hidden; }
-.foot-resting :is(#back-key, #vol-key, #home-key, .keys .split) { display: none; }
-.foot-resting .keys-right { margin-left: auto; }
-.one-room.foot-resting .keys-right { display: none; }
-@media (max-height: 700px) {
-  .rest-time { font-size: min(72px, 22vw); }
-  .rest-card { height: 68px; }
-}
+.rest-note.waking { animation: breathe 1.6s ease-in-out infinite; }
+/* The words move a letter at a time (Framer Motion, remote.js). While the
+   TV rests, the picture leans in a little, and a wake lets it settle back. */
+.rest-note .word, .rest-note .ch { display: inline-block; }
+.rest-note .word { white-space: nowrap; }
+.resting .wall { transform: scale(1.04); }
 
 /* The keys in the bar: round, in two glass groups, with a thin line
    between the two keys of a group. */
@@ -595,9 +575,7 @@ body[data-rest="saver"] #wake, body[data-rest="off"] #turn-on { visibility: visi
 .back-to:empty + .back-name { font-size: 15px; font-weight: 600; }
 /* Home on its own between the two groups: the same size as every key, set
    apart, with a brighter rim. */
-/* Home sits over the wide key (#rest), so it shows inside it as it
-   draws in. */
-.home-key { position: relative; z-index: 1; flex: none; width: 56px; height: 56px; border-radius: 28px; display: flex; align-items: center; justify-content: center; color: var(--ink); border-color: rgba(255, 255, 255, .42); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .16s ease; }
+.home-key { flex: none; width: 56px; height: 56px; border-radius: 28px; display: flex; align-items: center; justify-content: center; color: var(--ink); border-color: rgba(255, 255, 255, .42); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .16s ease; }
 .home-key:active, .home-key.is-pressed { background: var(--fill-2); }
 /* The volume key. Touching it opens the slider; the same touch slides it,
    so the key takes no scroll or zoom from the browser. */
@@ -1005,8 +983,7 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
   .swatch::after, .wall-pick::before { transform: none; }
   .touch-mark { scale: 1; }
   .drawn-switches .switch::after { transition: none; }
-  .power-row.waking .ic, .seg button.busy, .rest-key.waking .sweep { animation: none; }
-  .rest-key.waking .ic { animation: breathe 1.4s ease-in-out infinite; }
+  .power-row.waking .ic, .seg button.busy { animation: none; }
   .seg button.busy { opacity: .55; }
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .15s; }
 }
@@ -1019,13 +996,13 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
   .back-key { flex: none; width: 48px; justify-content: center; padding: 0; }
 }
 @media (min-width: 560px) {
-  .stage, .top, .foot, .rest { max-width: 440px; margin: 0 auto; }
-  .stage, .top, .foot, .rest { left: 0; right: 0; }
+  .stage, .top, .foot { max-width: 440px; margin: 0 auto; }
+  .stage, .top, .foot { left: 0; right: 0; }
   .panel.typing { left: calc(50% - 220px); right: calc(50% - 220px); }
   /* The column has air on both sides here, so Home and its rows end at the
      column's edges, and still nothing inside is wider than the face. */
   .face-home { inset: 0; padding: 0 0 6px; }
-  .face-home :is(.chips, .recent-row), .rest .chips { margin: 0; padding-left: 0; padding-right: 0; scroll-padding: 0; }
+  .face-home :is(.chips, .recent-row) { margin: 0; padding-left: 0; padding-right: 0; scroll-padding: 0; }
   .toast { max-width: 440px; margin: 0 auto; }
 }
 
@@ -1049,7 +1026,7 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
      right column, every name shown, and no TV: it never leaves. So the
      screen key steps out. */
   .panel:not(.tv) { max-height: calc(100% + 66px); }
-  .mode-key, .mode-key + .split, .menu-veil, .foot-resting .keys-left { display: none; }
+  .mode-key, .mode-key + .split, .menu-veil { display: none; }
   .bar, .foot:not(.menu-open) .bar { position: fixed; top: calc(var(--top) - 2px); bottom: auto; left: calc(50% + (var(--col) + var(--gap)) / 2); width: auto; flex-direction: row; padding: 4px; border-radius: 28px; opacity: 1; visibility: visible; pointer-events: auto; transform: translateX(-50%); transition: none; }
   .bar [data-tab="tv"] { display: none; }
   .bar button { height: 44px; border-radius: 22px; gap: 6px; font-size: 14px; font-weight: 700; --press: .9; }

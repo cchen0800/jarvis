@@ -6594,7 +6594,10 @@ THEME_CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnj
 REMOTE_ASSETS = {"/remote.js": "text/javascript; charset=utf-8",
                  "/remote.css": "text/css; charset=utf-8",
                  # the island's small map, made from its plan (T029b)
-                 "/island-map.js": "text/javascript; charset=utf-8"}
+                 "/island-map.js": "text/javascript; charset=utf-8",
+                 # Framer Motion, for the TV screen's wake and sleep
+                 # (tools/motion_build.sh)
+                 "/motion.js": "text/javascript; charset=utf-8"}
 # The island's phone page script and style. Code, no secrets, so open like
 # the remote's; the page itself (GET /island) carries the token.
 ISLAND_ASSETS = {"/island.js": "text/javascript; charset=utf-8",
