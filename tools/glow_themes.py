@@ -53,6 +53,17 @@ tops that face up go pale lavender. A shader that says #BLOOM gets it, and
 lights a point with bloomLight(bloomBand(x), p, n). Puff flower (99) is the
 first to use it.
 
+Chris, 2026-10-26, with a picture of a pale blue clay knot: "lets make
+another theme like this with another chiller gradient in the background that
+works the living room p3 lights", then from a wireframe, "three of these
+exact knots, one in frame two that look too big for the frame" and "they are
+all the same size". Soft knots (99) is a calm gradient from one lamp's
+colour to the other's, and each lamp wears its side of the screen
+(data/knots.json, written in where a shader says #KNOTS, and
+homectl/themebeats.py). The knots are real 3D models over it
+(tools/knots.js, written into the page), lit with the same gradient
+(tools/knots_field.glsl), so the living room PC can draw them sharp.
+
     python3 tools/glow_themes.py            write the pages
     python3 tools/glow_themes.py --entries  also print their themes.js rows
 
@@ -138,12 +149,15 @@ THEMES = [
     ("99-puff-flower", "Puff flower", "Puff flower", "Shapes", "shape / soft",
      "Three puffy flowers stand across the screen and bloom in turn, each colour climbing a stem and opening out through the petals, and the time is a grid of dark dots.",
      ("Fredoka", 500), "dark", ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"], 1.0),
+    ("99-soft-knots", "Soft knots", "Soft knots", "Super", "super / soft",
+     "Three of the same soft knot, too big for the screen, turn slowly on a calm gradient, and each lamp wears the colour of its side of the screen.",
+     ("Nunito", 600), "dark", ["8a70e0", "4f8ed8", "38b0a6", "5cb050", "d86e98"], 1.0),
 ]
 
 # The super themes keep time with their lamps: the picture is drawn at the
 # second of the hour on this PC's clock, as homectl/themebeats.py starts the
 # lamp bulbs' rounds. ?at= still sets a moment, for a picture of one.
-HOUR = {"64-bounce", "65-laser-spin", "66-orbit", "69-clouds", "07-skyspace"}
+HOUR = {"64-bounce", "65-laser-spin", "66-orbit", "69-clouds", "07-skyspace", "99-soft-knots"}
 CLOCK = "Frame.loop(t => s.draw(t * {speed} + {offset} + at));"
 HOUR_CLOCK = ("// The lamps flash on this PC's clock (homectl/themebeats.py), so the picture counts it too.\n"
               "const hour = () => (Date.now() % 3600000) / 1000, fixed = new URLSearchParams(location.search).has('at');\n"
@@ -154,9 +168,9 @@ HOUR_CLOCK = ("// The lamps flash on this PC's clock (homectl/themebeats.py), so
 # the picture for most, the pill itself for Light pill, and the brightest
 # beam on the way in for Laser fan, whose edges are black.
 EDGE = {"55-light-pill": "centre", "59-laser-fan": "glow", "65-laser-spin": "glow", "68-glass-bloom": "centre"}
-# The Bloom shapes move at 60 frames a second: at 30 their slow turn
-# looked steppy to Chris (2026-10-26).
-FPS60 = {"99-puff-flower"}
+# The Bloom shapes and Soft knots move at 60 frames a second: at 30 a slow
+# turn looked steppy to Chris (2026-10-26).
+FPS60 = {"99-puff-flower", "99-soft-knots"}
 # A theme's own fonts, lines of style and script, after the shared ones.
 # Puff flower: the time stands at the bottom right as a dense grid of round
 # dots, all one size, like the Nothing phone's clock. Chris, 2026-10-26:
@@ -165,8 +179,20 @@ FPS60 = {"99-puff-flower"}
 # gradient of their own that rises (40 seconds a loop). The digits stay in
 # the page with a clear fill: they keep the place, the TV's panel still
 # reads them, and the home screen still copies their ink colour.
-HEAD = {"99-puff-flower": '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@700&display=swap">\n'}
-STYLE = {"99-puff-flower": (
+# Soft knots: the time at the bottom right, small, under the right knot;
+# the story, the weather and the song at the top left, where the screen is
+# calm. The knots are drawn by tools/knots.js, written into the page, in a
+# canvas over the gradient. In the page, not a file beside it: the TVs'
+# servers hand out only the theme files they know.
+HEAD = {"99-soft-knots": "<script>\n" + (ROOT / "tools" / "knots.js").read_text() + "</script>\n",
+        "99-puff-flower": '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@700&display=swap">\n'}
+STYLE = {"99-soft-knots": (
+    ":root{--ink:#24303a;--muted:rgb(36 48 58 / .64);--clock-size:92px}\n"
+    ".fr-top{left:auto;top:auto;right:96px;bottom:72px;text-align:right}\n"
+    ".fr-clock{justify-content:flex-end}\n"
+    ".gw{top:80px;bottom:auto;max-width:640px;gap:14px}\n"
+    ".gw-title{font-size:34px}\n"),
+         "99-puff-flower": (
     ".fr-top{left:auto;top:auto;right:96px;bottom:80px;text-align:right}\n"
     ".fr-clock{justify-content:flex-end;position:relative}\n"
     ".fr-hm{font-family:Comfortaa,var(--clock-font);font-weight:700;font-size:150px;-webkit-text-fill-color:transparent;text-shadow:none}\n"
@@ -243,8 +269,10 @@ SCRIPT = {"99-puff-flower": r"""
 """}
 # Where "For you" may stand, for a theme whose subject is not in the middle:
 # Puff flower's three flowers stand across the screen and its clock at the
-# bottom right, so the panel waits at the top right.
-FOR_YOU = {"99-puff-flower": "right,top"}
+# bottom right, so the panel waits at the top right. Soft knots has its
+# words at the top left and its clock at the bottom right, so the panel
+# stands over the left knot, which runs off the screen anyway.
+FOR_YOU = {"99-soft-knots": "left,bottom", "99-puff-flower": "right,top"}
 # How far down the picture the strip's top run looks (Frame.edgeTop), for a
 # theme whose top edge is plain sky: Clouds, so its clouds cross the strip.
 TOP = {"69-clouds": 0.32}
@@ -253,6 +281,10 @@ TOP = {"69-clouds": 0.32}
 CLOUDS = json.loads((ROOT / "data" / "clouds.json").read_text())
 # Skyspace: the pairs of sky and room of data/skyspace.json, shared with the lamp bulbs.
 SKYSPACE = json.loads((ROOT / "data" / "skyspace.json").read_text())
+
+# Soft knots: the pairs of colours of data/knots.json, shared with the lamp bulbs.
+KNOTS = json.loads((ROOT / "data" / "knots.json").read_text())
+KNOT_FIELD = (ROOT / "tools" / "knots_field.glsl").read_text()
 
 INK = {
     "dark": {"ink": "#1b1a24", "muted": "rgb(27 26 36 / .62)", "shadow": "0 1px 18px rgb(255 255 255 / .35)",
@@ -351,6 +383,29 @@ def sky_glsl() -> str:
             f"vec3 sky(float i){{i=mod(i,{len(pairs)}.);{skies}return {_v3(pairs[-1]['sky'])};}}")
 
 
+def knots_glsl() -> str:
+    """The shader's part of data/knots.json (CHANGE, kl() and kr()) and
+    field() from tools/knots_field.glsl."""
+    pairs = KNOTS["pairs"]
+    side = lambda key: "".join(f"if(i<{k}.5)return {_v3(p[key])};" for k, p in enumerate(pairs[:-1])) + f"return {_v3(pairs[-1][key])};"
+    return (f"const float CHANGE={KNOTS['change']}.;\n"
+            f"vec3 kl(float i){{i=mod(i,{len(pairs)}.);{side('left')}}}\n"
+            f"vec3 kr(float i){{i=mod(i,{len(pairs)}.);{side('right')}}}\n" + KNOT_FIELD)
+
+
+def knots_script() -> str:
+    """The page's call to knots.js: the frame's shared shader code with
+    field() in it, and the gradient's clock."""
+    glsl = SHADERS["common"] + knots_glsl()
+    assert "`" not in glsl
+    return ("// The three knots, real 3D models over the gradient (tools/knots.js), lit in the\n"
+            "// colour behind them, on the gradient's clock.\n"
+            f"Knots.start(`{glsl}`, t => fixed ? (at + t) % 3600 : hour());\n")
+
+
+SCRIPT["99-soft-knots"] = knots_script
+
+
 def shader(name: str) -> str:
     row = SHADERS["shaders"][name]
     src = row["src"].replace("void main(){", "void scene(){", 1)
@@ -358,6 +413,8 @@ def shader(name: str) -> str:
         src = src.replace("\n#CLOUDS\n", "\n" + cloud_glsl() + "\n", 1)
     if "\n#SKYSPACE\n" in src:
         src = src.replace("\n#SKYSPACE\n", "\n" + sky_glsl() + "\n", 1)
+    if "\n#KNOTS\n" in src:
+        src = src.replace("\n#KNOTS\n", "\n" + knots_glsl() + "\n", 1)
     if "\n#BLOOM\n" in src:
         src = src.replace("\n#BLOOM\n", "\n" + BLOOM + "\n", 1)
     assert "void scene(){" in src, name
@@ -378,7 +435,7 @@ def write() -> list[Path]:
         clock = HOUR_CLOCK if tid in HOUR else CLOCK.format(speed=speed, offset=37 * (k + 1))
         page = PAGE.format(id=tid, name=name, pitch=pitch, font=font, font_q=font.replace(" ", "+"),
                            weight=weight, shader=shader(sh), clock=clock,
-                           edge=EDGE.get(tid, "edge"), for_you=FOR_YOU.get(tid, "right,mid right,top"), style=STYLE.get(tid, ""), head=HEAD.get(tid, ""), script=SCRIPT.get(tid, ""), fps=60 if tid in FPS60 else 30,
+                           edge=EDGE.get(tid, "edge"), for_you=FOR_YOU.get(tid, "right,mid right,top"), style=STYLE.get(tid, ""), head=HEAD.get(tid, ""), script=SCRIPT[tid]() if callable(SCRIPT.get(tid)) else SCRIPT.get(tid, ""), fps=60 if tid in FPS60 else 30,
                            top=f"Frame.edgeTop = {TOP[tid]};\n" if tid in TOP else "",
                            **INK[ink])
         assert LONG_DASH not in page, tid

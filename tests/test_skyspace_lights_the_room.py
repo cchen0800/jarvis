@@ -122,13 +122,14 @@ class ThePageDrawsTheSamePairsTests(unittest.TestCase):
     def test_the_clock_is_not_the_hero(self) -> None:
         self.assertIn("--clock-size:128px", self.page)
 
-    def test_it_is_the_newest_theme_in_the_list(self) -> None:
+    def test_it_is_in_the_list_once(self) -> None:
+        """It was the newest until Soft knots came after it (2026-10-26)."""
         text = (ROOT / "design" / "screensavers" / "themes.js").read_text()
         rows = json.loads(text[text.index("["):text.rindex("]") + 1])
         self.assertEqual([r["id"] for r in rows].count(ID), 1)
-        self.assertEqual(rows[-1]["id"], ID)
-        self.assertEqual(rows[-1]["group"], "Super")
-        self.assertEqual(rows[-1]["lights"], LIGHTS)
+        row = next(r for r in rows if r["id"] == ID)
+        self.assertEqual(row["group"], "Super")
+        self.assertEqual(row["lights"], LIGHTS)
 
 
 class AJoiningBulbStartsOnTheRightColourTests(unittest.TestCase):

@@ -732,5 +732,13 @@ window.THEMES = [
   "pitch": "The TV is an opening to the sky, one calm colour, and the lamps light the room a colour that sets it off, like a James Turrell sky room.",
   "lights": ["ff9a48", "ff6b8c", "ffb87a", "ff7057", "db52c7"]
 
+ },
+ {
+  "id": "99-soft-knots",
+  "name": "Soft knots",
+  "group": "Super",
+  "family": "super / soft",
+  "pitch": "Three of the same soft knot, too big for the screen, turn slowly on a calm gradient, and each lamp wears the colour of its side of the screen.",
+  "lights": ["8a70e0", "4f8ed8", "38b0a6", "5cb050", "d86e98"]
  }
 ];

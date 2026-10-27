@@ -52,8 +52,9 @@ class ThePicturesAreHisTests(unittest.TestCase):
 
     def test_both_themes_are_listed_at_the_end_with_a_row_for_the_room(self) -> None:
         listed = rows()
-        # A new theme goes at the end of the list, so the picker shows it first.
-        self.assertLess(len(listed) - list(listed).index("99-smear"), 4)
+        # A new theme goes at the end of the list, so the picker shows it
+        # first. These two did on 2026-10-25; Skyspace and Soft knots came after.
+        self.assertLess(len(listed) - list(listed).index("99-smear"), 5)
         self.assertEqual(list(listed).index("99-sky-panes"), list(listed).index("99-smear") + 1)
         for theme_id in ("99-smear", "99-sky-panes"):
             with self.subTest(theme_id):

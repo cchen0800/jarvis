@@ -343,21 +343,25 @@ def sky_loop() -> float:
     return float(SKYSPACE["change"] * len(SKYSPACE["pairs"]))
 
 
-def sky_keys(height: int) -> tuple:
-    """One bulb's round: each pair's room colour at the moment that pair
-    begins, gliding to the next. The farthest changes get a point halfway,
-    mixed as the shader mixes. The round ends on its first colour, so the
-    PC's start of the next round is not seen."""
-    rooms, change = sky_rooms(height), SKYSPACE["change"]
-    far = sorted(range(len(rooms)), key=lambda k: -lampprog._far(lampprog.levels(rooms[k]),
-                                                                   lampprog.levels(rooms[(k + 1) % len(rooms)])))
+def _glide(colours: list, change: float) -> tuple:
+    """A round that wears each colour at the moment its pair begins and
+    glides to the next. The farthest changes get a point halfway, mixed as
+    the shader mixes. The round ends on its first colour, so the PC's start
+    of the next round is not seen."""
+    far = sorted(range(len(colours)), key=lambda k: -lampprog._far(lampprog.levels(colours[k]),
+                                                                     lampprog.levels(colours[(k + 1) % len(colours)])))
     keys = []
-    for k, here in enumerate(rooms):
+    for k, here in enumerate(colours):
         keys.append((float(k * change), here))
         if k in far[:SKY_MIDS]:
-            keys.append((k * change + change / 2, _okmix(here, rooms[(k + 1) % len(rooms)], 0.5)))
-    keys.append((sky_loop() - 0.4, rooms[0]))
+            keys.append((k * change + change / 2, _okmix(here, colours[(k + 1) % len(colours)], 0.5)))
+    keys.append((change * len(colours) - 0.4, colours[0]))
     return tuple(keys)
+
+
+def sky_keys(height: int) -> tuple:
+    """One bulb's round: each pair's room colour, gliding to the next."""
+    return _glide(sky_rooms(height), SKYSPACE["change"])
 
 
 def _skyspace() -> dict[tuple[int, int], Bulb]:
@@ -375,6 +379,52 @@ def sky_passes() -> list[dict]:
     must be that colour then. For the check that looks at the screen."""
     return [{"t": float(k * SKYSPACE["change"]), "x": ASPECT / 2, "y": 0.5, "height": "middle",
              "period": sky_loop(), "colour": p["sky"]} for k, p in enumerate(SKYSPACE["pairs"])]
+
+
+# -- Soft knots
+# Chris, 2026-10-26, with a picture of a pale blue clay knot: "another
+# chiller gradient in the background that works the living room p3 lights".
+# The screen is a calm gradient from the left lamp's colour to the right
+# lamp's (tools/knots_field.glsl), and each lamp wears its own side of the
+# screen, stronger, because a pale colour on a bulb reads as white. Six
+# pairs, a new one every 100 s, each gliding into the next
+# (data/knots.json). The top bulb is a touch lighter. No flash.
+KNOTS = json.loads((Path(__file__).resolve().parent.parent / "data" / "knots.json").read_text())
+
+
+def knot_lamps(side: int, height: int) -> list[tuple[int, int, int]]:
+    """The colour of each pair, as the bulb on this side at this height wears it."""
+    lift, key = KNOTS["lift"][height], ("lamp_left", "lamp_right")[side]
+    return [_mix(_rgb(p[key]), (255, 255, 255), lift) for p in KNOTS["pairs"]]
+
+
+def knot_loop() -> float:
+    return float(KNOTS["change"] * len(KNOTS["pairs"]))
+
+
+def knot_keys(side: int, height: int) -> tuple:
+    return _glide(knot_lamps(side, height), KNOTS["change"])
+
+
+def _knots() -> dict[tuple[int, int], Bulb]:
+    out = {}
+    for side in range(2):
+        for height in range(3):
+            keys = knot_keys(side, height)
+            out[(side, height)] = Bulb(lampprog.compile_keys(keys, knot_loop()), 0.0, keys)
+    return out
+
+
+def knot_passes() -> list[dict]:
+    """The moment each pair begins, and its two colours: the screen's left
+    and right edges must wear them then. For the check that looks at the
+    screen."""
+    out = []
+    for k, p in enumerate(KNOTS["pairs"]):
+        for side, x in (("left", 0.03), ("right", ASPECT - 0.03)):
+            out.append({"t": float(k * KNOTS["change"]), "x": x, "y": 0.5, "side": side, "height": "middle",
+                        "period": knot_loop(), "colour": p[side]})
+    return out
 
 
 # -- Moving pictures
@@ -469,7 +519,7 @@ def _picture(theme_id: str) -> dict[tuple[int, int], Bulb]:
 
 
 THEMES = {"64-bounce": _bounce, "65-laser-spin": _laser, "66-orbit": _orbit, "69-clouds": _clouds,
-          "07-skyspace": _skyspace, **{tid: (lambda tid=tid: _picture(tid)) for tid in PICTURES}}
+          "07-skyspace": _skyspace, "99-soft-knots": _knots, **{tid: (lambda tid=tid: _picture(tid)) for tid in PICTURES}}
 _made: dict[str, dict] = {}
 
 
@@ -510,7 +560,7 @@ def flashes() -> dict[str, list[dict]]:
     """Every moment a bulb is brightest, by theme, for the check that looks
     at the screen at those moments (tools/super_theme_check.mjs)."""
     out = {"64-bounce": [], "65-laser-spin": laser_passes(), "66-orbit": moon_peaks(), "69-clouds": cloud_passes(),
-           "07-skyspace": sky_passes()}
+           "07-skyspace": sky_passes(), "99-soft-knots": knot_passes()}
     for h in bounce_hits():
         if h["side"]:
             out["64-bounce"].append({"t": h["t"], "side": h["side"], "height": HEIGHTS[_height(h["y"])],
