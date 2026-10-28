@@ -162,6 +162,12 @@ def _restore(saved: dict, fade_s: float | None = None) -> None:
                 kw["brightness"] = st["brightness"]
             colour = st.get("color") if isinstance(st.get("color"), dict) else None
             lit = colour and any(colour.get(ch) for ch in ("r", "g", "b"))
+            if lit and st.get("transport") == "lan" and st.get("colorTemInKelvin"):
+                # A light on the local Wi-Fi in its white mode can report a
+                # colour too: the light bars say 255,255,255 beside 5000 K.
+                # Its white is the look. Put back as a colour, the bars came
+                # back a mixed, bluish white after every show (2026-10-28).
+                lit = False
             if lit:
                 kw["color"] = f"{colour.get('r',0)},{colour.get('g',0)},{colour.get('b',0)}"
             elif st.get("colorTemInKelvin"):

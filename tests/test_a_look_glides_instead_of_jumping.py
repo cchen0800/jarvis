@@ -261,6 +261,29 @@ class AllOffGlidesLikeALookTests(unittest.TestCase):
         self.assertIsNone(server._all_fade({"name": "all", "color": "red"}))
 
 
+class AWhiteComesBackAsAWhiteTests(unittest.TestCase):
+
+    def test_the_bars_white_is_put_back_as_a_white_not_a_mixed_colour(self) -> None:
+        """The light bars report 255,255,255 beside 5000 K in their white mode.
+        Put back as a colour, they came back a bluish mixed white after every
+        show. Seen on the real bars, 2026-10-28."""
+        saved = {"Chris Light Bars": {"reachable": True, "transport": "lan", "on": True, "brightness": 85,
+                                      "color": {"r": 255, "g": 255, "b": 255}, "colorTemInKelvin": 5000}}
+        with mock.patch.object(lights, "set_light", return_value={"ok": True}) as set_light, \
+                mock.patch.object(lights, "claimed_at", return_value=0.0):
+            express._restore(saved)
+        self.assertEqual(set_light.call_args.kwargs.get("color_temp"), 5000)
+        self.assertNotIn("color", set_light.call_args.kwargs)
+
+    def test_a_colour_with_no_white_is_still_a_colour(self) -> None:
+        saved = {"Chris Light Bars": {"reachable": True, "transport": "lan", "on": True, "brightness": 60,
+                                      "color": {"r": 255, "g": 120, "b": 40}, "colorTemInKelvin": 0}}
+        with mock.patch.object(lights, "set_light", return_value={"ok": True}) as set_light, \
+                mock.patch.object(lights, "claimed_at", return_value=0.0):
+            express._restore(saved)
+        self.assertEqual(set_light.call_args.kwargs.get("color"), "255,120,40")
+
+
 class AStreamEndsSoftlyTests(_Wire):
 
     def test_the_last_picture_glides_to_the_look_then_the_stream_ends(self) -> None:

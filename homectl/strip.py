@@ -116,11 +116,11 @@ def look_rgb(look: dict | None) -> tuple[int, int, int] | None:
     """The one colour a saved look shows, or None for a light that was off."""
     if not look or not look.get("on"):
         return None
+    if look.get("colorTemInKelvin"):
+        return fade.kelvin_rgb(look["colorTemInKelvin"])     # a white, whatever colour it reports beside it
     colour = look.get("color") if isinstance(look.get("color"), dict) else {}
     rgb = tuple(int(colour.get(k, 0) or 0) for k in ("r", "g", "b"))
-    if any(rgb):
-        return rgb
-    return fade.kelvin_rgb(look.get("colorTemInKelvin") or 4000)
+    return rgb if any(rgb) else fade.kelvin_rgb(4000)
 
 
 def glide_out(ip: str, cols: list, look: dict | None, seconds: float = fade.STREAM_OUT_S) -> bool:
