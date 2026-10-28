@@ -97,6 +97,15 @@ h3 { font-size: 15px; font-weight: 700; }
 }
 .scrim { position: fixed; inset: 0; background: rgba(4, 6, 10, var(--scrim)); transition: opacity .35s var(--ease-out); pointer-events: none; }
 body[data-open="none"] .scrim { opacity: 0; }
+/* Awake, the picture sits soft and darker behind the remote, so the names,
+   chips and icons on it read (Chris, 2026-10-28: "a lot of the stuff is
+   not as visible like the icons against the back"). It is a layer over the
+   picture, not a filter on it: a blurred picture goes dark at its edges,
+   and the wake's own motion stays as it was. Asleep, and on the bare
+   picture with every screen shut, it fades away and the theme is sharp.
+   A brighter picture gets a darker layer (--scrim comes from the picture). */
+.haze { position: fixed; inset: 0; background: rgba(4, 6, 10, calc(.16 + var(--scrim))); -webkit-backdrop-filter: blur(40px) saturate(130%); backdrop-filter: blur(40px) saturate(130%); transition: opacity .45s var(--ease-out); pointer-events: none; }
+body[data-open="none"] .haze, .resting .haze { opacity: 0; }
 
 /* Liquid glass: a tinted blur, a bright top edge and a soft shadow. */
 .glass {

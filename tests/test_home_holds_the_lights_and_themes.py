@@ -55,6 +55,21 @@ class HomeTests(unittest.TestCase):
         self.assertIn("onclick: () => { haptic(); pickSaver(t); }", JS)
         self.assertIn("for (const b of [$('#all-lights'), $('#home-all-lights')])", JS)
 
+    def test_the_picture_behind_is_soft_while_the_remote_is_awake(self) -> None:
+        # Chris, 2026-10-28: "Blur ... background more. a lot of the stuff is
+        # not as visible like the icons against the back."
+        css = (ROOT / "web" / "remote.css").read_text()
+        self.assertIn('<div class="haze" aria-hidden="true"></div>\n<div class="scrim"', HTML)
+        rule = css[css.index(".haze {"):css.index("\n", css.index(".haze {"))]
+        self.assertIn("backdrop-filter: blur(40px)", rule)
+        self.assertIn("var(--scrim)", rule, "a brighter picture gets a darker layer")
+        self.assertIn('body[data-open="none"] .haze, .resting .haze { opacity: 0; }', css,
+                      "asleep and on the bare picture, the theme is sharp")
+
+    def test_the_themes_row_starts_at_the_theme_in_use(self) -> None:
+        body = JS[JS.index("function paintHomeThemes()"):JS.index("$('#home-gallery')")]
+        self.assertIn("const on = fresh && box.querySelector('[aria-pressed=\"true\"]');", body)
+
     def test_home_reads_the_lights_once(self) -> None:
         # A read of the room asks Govee's cloud for some lights, and Govee
         # answers ten calls a minute for a light.

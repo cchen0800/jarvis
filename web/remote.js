@@ -6312,17 +6312,23 @@
     const saver = choice().saver;
     const list = saverTiles('themes').filter(t => themes.some(x => x.id === t.id)).slice(0, HOME_THEMES);
     if (themes.length && !list.some(t => t.id === saver)) list.unshift({id: saver, name: saverLabel(saver)});
-    const key = JSON.stringify([room.key, saver, list.map(t => t.id + (t.fav ? '*' : ''))]);
+    const ids = JSON.stringify([room.key, list.map(t => t.id + (t.fav ? '*' : ''))]), key = ids + saver;
     if (key === homeThemesKey) return;
+    const fresh = !homeThemesKey.startsWith(ids);
     homeThemesKey = key;
     appear($('#home-themes-head'), list.length);
-    refill($('#home-themes'), list.map(t => {
+    const box = $('#home-themes');
+    refill(box, list.map(t => {
       const img = el('img', {src: tileSrc(t.id), alt: '', loading: 'lazy', decoding: 'async'});
       img.onerror = () => tileFallback(img, t.id);
       return el('button', {type: 'button', class: 'wall-pick', 'data-saver': t.id, 'aria-pressed': String(t.id === saver),
         'aria-label': t.name + (t.fav ? ', a favorite' : ''), onclick: () => { haptic(); pickSaver(t); }},
       img, t.fav ? el('i', {class: 'fav'}, icon('star', 's12')) : null, el('span', {}, t.name));
     }));
+    // A new row starts at the theme in use, which can sit past the edge.
+    // A tap changes only the ring, so the row stays where the finger left it.
+    const on = fresh && box.querySelector('[aria-pressed="true"]');
+    if (on) box.scrollLeft += on.getBoundingClientRect().left - box.getBoundingClientRect().left - 16;
   }
   $('#home-gallery').addEventListener('click', () => { haptic(); if (LOCK) show('settings'); else openGallery(); });
   async function pickWall(w) {
