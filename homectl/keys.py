@@ -11,7 +11,7 @@ sends the number back on a press, and knows nothing else.
 """
 from __future__ import annotations
 
-from . import presets
+from . import fade, presets
 
 # A letter is a fixed binding, which is the whole reason it exists beside the
 # numbers. The numbers follow the phone's order, so Night is 8 today only
@@ -42,6 +42,7 @@ def press(key) -> dict:
     """
     keys = keyed()
     want = str(key).strip().lower()
+    letter = want in LETTERS
     # A letter first, so a bound chord cannot be shadowed by a look somebody
     # names "X" later.
     want = LETTERS.get(want, want)
@@ -52,7 +53,9 @@ def press(key) -> dict:
         raise ValueError(f"No look on key {key!r}. Keys: " + ", ".join(
             [f"{k['key']} {k['label']}" for k in keys]
             + [f"{letter} {name}" for letter, name in LETTERS.items()]))
-    out = presets.apply(hit["name"])
+    # Good night dims the room while he falls asleep, not in a second.
+    glide = {"fade_s": fade.GOODNIGHT_S} if letter else {}
+    out = presets.apply(hit["name"], **glide)
     reply = {"ok": bool(out.get("ok")), "key": hit["key"], "name": hit["name"],
              "label": hit["label"], "results": out.get("results", []),
              "tv": out.get("tv")}

@@ -9,7 +9,7 @@ import json
 import threading
 import time
 
-from . import config, lan, lights
+from . import config, fade, lan, lights
 
 # One pulse at a time. Two overlapping signals is not two flashes, it is a
 # light left on: the second one snapshots the first one's LIT state, and then
@@ -134,8 +134,9 @@ def _snapshot(names: list[str]) -> dict:
     return saved
 
 
-def _restore(saved: dict) -> None:
-    """Put back a borrowed look.
+def _restore(saved: dict, fade_s: float | None = None) -> None:
+    """Put back a borrowed look, gliding to it (fade.HANDBACK_S unless
+    `fade_s` says another length; 0 jumps).
 
     A light a room command touched since the snapshot is left alone. It is no
     longer ours to give back: Chris chose that colour while we were holding
@@ -146,6 +147,7 @@ def _restore(saved: dict) -> None:
     This is checked per light, against the stamp _snapshot recorded, so it
     holds for every borrower automatically: the voice lights, the attention
     ramp, express effects and the sound-reactive mode."""
+    glide = fade.HANDBACK_S if fade_s is None else fade_s
     for name, st in saved.items():
         if not st.get("reachable"):
             continue
@@ -153,7 +155,7 @@ def _restore(saved: dict) -> None:
             continue
         try:
             if not st.get("on"):
-                lights.set_light(name, on=False, claim_look=False)
+                lights.set_light(name, on=False, claim_look=False, fade_s=glide)
                 continue
             kw = {"on": True}
             if st.get("brightness"):
@@ -168,7 +170,7 @@ def _restore(saved: dict) -> None:
                 kw["color_temp"] = st["colorTemInKelvin"]
             else:
                 kw["color_temp"] = 4000
-            lights.set_light(name, claim_look=False, **kw)
+            lights.set_light(name, claim_look=False, fade_s=glide, **kw)
         except Exception:
             pass
 

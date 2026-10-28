@@ -1329,6 +1329,46 @@ cannot. One change takes it about 0.4 seconds, so:
 
 The Arch lamp is on Govee's cloud only, so it does not play in an effect.
 
+## Changes glide, they do not jump
+
+Chris, 2026-10-28: make the lights feel premium, in both rooms. Until then
+every look, every off and every hand-back after a show was a cut. Good
+setups fade every change (Philips Hue 0.4 s, Lutron 0.75 s up and 2.5 s
+down). `homectl/fade.py` holds the lengths:
+
+| What changes | How long it glides |
+|---|---|
+| A look he picks, a lamp theme, a gradient tile | 1 s on, 2.5 s for a light the look puts out |
+| All on, All off | 1 s on, 2.5 s off |
+| A look the clock picks (08:00, 18:00, 22:00) | 60 s |
+| Good night (ctrl+option+X, "good night") | 15 minutes to dark. The Night tile and the room key's hold stay 2.5 s |
+| A show, an effect or the video sync gives a light back | 2 s |
+| A strip's stream ends | its last picture glides to the look in 1 s, then the stream ends |
+| A light set by hand (a colour, a drag, a slider) | no glide: it follows the finger |
+
+How each light glides:
+- **The bedroom bulb, the bars and both strips** have no fade of their own.
+  A thread sends small steps, about ten a second, from what the light was
+  last sent (`lan.last`) to the look. Colours mix round the colour wheel
+  (OKLCh), so blue to amber passes through pink, not grey. Two whites glide
+  as whites. A dark light comes on at its lowest level already in its new
+  colour. Any other command for the light stops the glide (`lan.claim`).
+- **A lamp bulb** fades by itself. Its level fades first, and its colour is
+  sent once the level has landed (a change sent into another's fade is
+  lost, see "The Matter link"). A short fade on a lamp bulb is at most 1 s
+  a part, so a look's colour lands within about 2.5 s. A show that takes a
+  bulb cancels a colour still to come (`fade.cancel`).
+- **The Arch lamp and the plug** still jump: the cloud and a switch have no
+  steps fine enough.
+- **A glide to off** ends at the lowest level, then off. The level it had is
+  kept in `var/fade_resume.json`, and the next "on" with no level gets it
+  back.
+
+Not seen on the real lights yet (2026-10-28). Not covered: the living
+room strip's own stream from the PC (screensaver and video sync), which
+the PC ends itself. A push in the middle of a 15 minute good night leaves
+the lights where the glide had reached.
+
 ## The plug
 
 One floor lamp is on the TP-Link smart plug ("Living room ikea lamp"). The

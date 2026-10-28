@@ -203,27 +203,86 @@ def _send(ip: str, payload: dict, repeat: int = 2) -> None:
                 time.sleep(0.04)
 
 
-def turn(ip: str, on: bool, repeat: int = 2) -> None:
+# What each light was last sent, so a glide (homectl/fade.py) knows where it
+# starts without asking the light. Asking costs a read on the shared reply
+# port, and two reads at once lose one (the 2026-10-26 lights audit).
+_last: dict[str, dict] = {}
+# A glide holds a turn number for its light. Any other command for that light
+# takes a new number, and the glide sees it and stops: a look, a show or a
+# stream that comes in the middle of a glide always wins.
+_turns: dict[str, int] = {}
+_turns_lock = threading.Lock()
+
+
+def claim(ip: str) -> int:
+    """A new turn for this light. A glide that holds an older one stops."""
+    with _turns_lock:
+        _turns[ip] = _turns.get(ip, 0) + 1
+        return _turns[ip]
+
+
+def holds(ip: str, turn_no: int) -> bool:
+    return _turns.get(ip, 0) == turn_no
+
+
+def last(ip: str) -> dict | None:
+    """What this light was last sent, and when ("at"). None if nothing yet."""
+    got = _last.get(ip)
+    return dict(got) if got else None
+
+
+def _mark(ip: str, **fields) -> None:
+    entry = _last.setdefault(ip, {})
+    entry.update(fields)
+    entry["at"] = time.time()
+
+
+def _go(ip: str, glide: int | None) -> bool:
+    """A plain command takes a new turn. A glide's step goes only while its
+    turn is still the light's."""
+    if glide is None:
+        claim(ip)
+        return True
+    return holds(ip, glide)
+
+
+def turn(ip: str, on: bool, repeat: int = 2, glide: int | None = None) -> bool:
+    if not _go(ip, glide):
+        return False
     _send(ip, {"cmd": "turn", "data": {"value": 1 if on else 0}}, repeat=repeat)
+    _mark(ip, on=bool(on))
+    return True
 
 
-def brightness(ip: str, pct: int, repeat: int = 2) -> None:
-    _send(ip, {"cmd": "brightness", "data": {"value": max(1, min(100, int(pct)))}},
-          repeat=repeat)
+def brightness(ip: str, pct: int, repeat: int = 2, glide: int | None = None) -> bool:
+    if not _go(ip, glide):
+        return False
+    pct = max(1, min(100, int(pct)))
+    _send(ip, {"cmd": "brightness", "data": {"value": pct}}, repeat=repeat)
+    _mark(ip, brightness=pct)
+    return True
 
 
-def color(ip: str, r: int, g: int, b: int, repeat: int = 2) -> None:
+def color(ip: str, r: int, g: int, b: int, repeat: int = 2, glide: int | None = None) -> bool:
+    if not _go(ip, glide):
+        return False
     _send(ip, {"cmd": "colorwc",
                "data": {"color": {"r": int(r), "g": int(g), "b": int(b)},
                         "colorTemInKelvin": 0}},
           repeat=repeat)
+    _mark(ip, rgb=(int(r), int(g), int(b)), kelvin=None)
+    return True
 
 
-def color_temp(ip: str, kelvin: int, repeat: int = 2) -> None:
+def color_temp(ip: str, kelvin: int, repeat: int = 2, glide: int | None = None) -> bool:
+    if not _go(ip, glide):
+        return False
     _send(ip, {"cmd": "colorwc",
                "data": {"color": {"r": 0, "g": 0, "b": 0},
                         "colorTemInKelvin": int(kelvin)}},
           repeat=repeat)
+    _mark(ip, kelvin=int(kelvin), rgb=None)
+    return True
 
 
 def status(ip: str, timeout: float = 1.5) -> dict | None:

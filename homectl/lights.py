@@ -13,7 +13,7 @@ import re
 import threading
 import time
 
-from . import cloud, config, devmode, kasa, lamps, lan, matter
+from . import cloud, config, devmode, fade, kasa, lamps, lan, matter
 
 # The room's own colours, tuned for these bulbs. They win over the CSS name of
 # the same word on purpose: CSS yellow is 255,255,0, which reads sickly green
@@ -557,13 +557,27 @@ def targets(name: str | None, keep: str | list | None = None,
 
 
 def apply(light: dict, on: bool | None = None, brightness: int | None = None,
-          color: str | None = None, color_temp: int | None = None) -> dict:
-    """Push a change to one light. LAN is fire-and-forget; cloud reports errors."""
+          color: str | None = None, color_temp: int | None = None,
+          fade_s: float | None = None) -> dict:
+    """Push a change to one light. LAN is fire-and-forget; cloud reports errors.
+
+    `fade_s` glides the change over that many seconds instead of jumping
+    (homectl/fade.py). A light on Govee's cloud and the plug still jump."""
     # Govee accepts brightness 1..100. Expose the room-scale contract users
     # expect: zero is fully dark, so translate it to power-off instead of
     # clamping it up to a visible one percent.
     if brightness is not None and int(brightness) <= 0:
         on, brightness = False, None
+    if light.get("driver") != "kasa":
+        if brightness is not None:
+            fade.forget(light["name"])
+        elif on is not False and (on is True or color or color_temp is not None):
+            # A light that glided off sits at its lowest level. An "on" that
+            # names no level brings back the level it had.
+            back = fade.resume_level(light["name"])
+            if back:
+                brightness = back
+                fade.forget(light["name"])
     if on is False and light.get("driver") == "kasa":
         # The lamps' power goes off. power_lamps trusted "on" for 30 s after
         # it last looked, so a lamp command in that time went to bulbs with
@@ -578,6 +592,18 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
     use_lan = light["transport"] == "lan"
     applied, errors = [], []
 
+    if use_lan and fade_s and fade_s > 0 and light.get("ip"):
+        try:
+            rgb = parse_colour(color) if color else None
+            done = fade.glide(light, on=on, brightness=brightness, rgb=rgb,
+                              kelvin=int(color_temp) if color_temp is not None and not rgb else None,
+                              seconds=fade_s)
+            return {"light": light["name"], "via": "lan", "applied": done,
+                    "errors": [], "ok": True, "fade_s": fade_s}
+        except Exception as e:
+            return {"light": light["name"], "via": "lan", "applied": [],
+                    "errors": [str(e)], "ok": False}
+
     if not use_lan and light.get("matter"):
         settle = False
         for let_go in _feeders:
@@ -585,7 +611,8 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
                 settle = bool(let_go(light["name"])) or settle
             except Exception:
                 pass
-        done = _apply_matter(light, on, brightness, color, color_temp, settle=settle)
+        done = _apply_matter(light, on, brightness, color, color_temp, settle=settle,
+                             fade_s=fade_s)
         if done is not None:
             return done
         # The bulb did not answer over Matter. Govee's cloud is still a way.
@@ -669,7 +696,8 @@ def before_matter(let_go) -> None:
         _feeders.append(let_go)
 
 
-def _apply_matter(light: dict, on, brightness, color, color_temp, settle: bool = False) -> dict | None:
+def _apply_matter(light: dict, on, brightness, color, color_temp, settle: bool = False,
+                  fade_s: float | None = None) -> dict | None:
     """One change over Matter, the local way to a bulb with no LAN Control.
     None when the bulb did not take it, so the caller can use the cloud.
 
@@ -682,8 +710,16 @@ def _apply_matter(light: dict, on, brightness, color, color_temp, settle: bool =
     can take a colour's hue and keep the saturation it had, and still
     answer "ok" (2026-10-12: one bulb of 36 after a show). The same colour
     again is no change to the bulb, so it does nothing. A colour one step
-    off, and then the colour, are two real changes: right 30 times of 30."""
+    off, and then the colour, are two real changes: right 30 times of 30.
+
+    `fade_s` uses the bulb's own fade. The level fades first, and the colour
+    is sent once the level has landed, in a thread: a colour sent into a
+    level's fade is a change of another kind sent before the first is drawn
+    (GAP_S). A glide to off fades the level down and then switches off."""
     node = light["matter"]
+    turn_no = fade.take(light["name"])
+    if fade_s and fade_s > 0:
+        return _fade_matter(light, node, turn_no, on, brightness, color, color_temp, settle, fade_s)
     turning_on = on is True or (on is None and (brightness is not None or color or color_temp))
     jobs: list[tuple[str, object]] = []
     if on is False:
@@ -713,6 +749,74 @@ def _apply_matter(light: dict, on, brightness, color, color_temp, settle: bool =
             return None
     applied = (["on"] if turning_on and brightness is not None else []) + [label for label, _ in jobs if label]
     return {"light": light["name"], "via": "matter", "applied": applied, "errors": [], "ok": True}
+
+
+def _fade_matter(light: dict, node: dict, turn_no: int, on, brightness, color, color_temp,
+                 settle: bool, fade_s: float) -> dict | None:
+    """A lamp bulb's change with its own fade. The first part is sent before
+    this answers, so a bulb that does not take it still falls back to the
+    cloud. The rest waits for the first to land."""
+    secs = fade_s if fade_s >= fade.LONG_S else min(fade_s, fade.MATTER_MAX_S)
+    turning_on = on is True or (on is None and (brightness is not None or color or color_temp))
+    first: list[tuple[str, object]] = []
+    then: list[tuple[str, object]] = []
+    if on is False:
+        try:
+            fade.remember(light["name"], (matter.state(node) or {}).get("brightness"))
+        except Exception:
+            pass
+        first.append(("", lambda: matter.brightness(node, 1, fade_s=secs)))
+        then.append(("off", lambda: matter.turn(node, False)))
+    else:
+        if brightness is not None:
+            b = max(1, min(100, int(brightness)))
+            first.append((f"brightness={b}", lambda: matter.brightness(node, b, fade_s=secs)))
+        elif turning_on:
+            first.append(("on", lambda: matter.turn(node, True)))
+        hue: list[tuple[str, object]] = []
+        if color:
+            rgb = parse_colour(color)
+            if settle:
+                h, sat = matter.hue_sat(*rgb)
+                near = sat - 3 if sat >= 3 else sat + 3
+                hue.append(("", lambda: matter.color_hs(node, h, near)))
+            hue.append((f"color={color}", lambda: matter.color(node, *rgb, fade_s=secs)))
+        elif color_temp is not None:
+            hue.append((f"{color_temp}K", lambda: matter.color_temp(node, int(color_temp), fade_s=secs)))
+        if first:
+            then = hue
+        else:
+            first = hue
+    for i, (_, send) in enumerate(first):
+        if i:
+            time.sleep(matter.GAP_S)
+        try:
+            if not send():
+                return None
+        except Exception:
+            return None
+    if then:
+        wait = secs if first and first[-1][0] != "on" else 0.0
+
+        def rest() -> None:
+            time.sleep(wait + matter.GAP_S)
+            for i, (_, send) in enumerate(then):
+                if not fade.holds(light["name"], turn_no):
+                    return
+                if i:
+                    time.sleep(matter.GAP_S)
+                try:
+                    if not send():
+                        return
+                except Exception:
+                    return
+
+        threading.Thread(target=rest, daemon=True, name="fade-matter").start()
+    labels = [label for label, _ in first + then if label]
+    if turning_on and brightness is not None:
+        labels.insert(0, "on")
+    return {"light": light["name"], "via": "matter", "applied": labels, "errors": [],
+            "ok": True, "fade_s": secs}
 
 
 def _apply_plug(light: dict, on: bool | None = None,
@@ -793,7 +897,7 @@ def _read_back(light: dict, want: dict) -> dict:
 
 def set_light(name: str | None, claim_look: bool = True,
               keep: str | list | None = None, room: str | None = None,
-              strict: bool = False, **kw) -> dict:
+              strict: bool = False, fade_s: float | None = None, **kw) -> dict:
     """Set one light, or every light in one room, sparing any named in `keep`.
 
     `room` defaults to the bedroom, so "all" never reaches a room Chris did
@@ -820,19 +924,22 @@ def set_light(name: str | None, claim_look: bool = True,
         return {"ok": False, "error": f"There are no lights in the {where} to "
                                       "change, so nothing changed"}
     observed = None
+    glide = {"fade_s": fade_s} if fade_s else {}
     if len(picked) == 1:
-        results = [apply(picked[0], **kw)]
+        results = [apply(picked[0], **kw, **glide)]
         # One light: cheap to read back what the room actually did. "All"
         # stays unverified for now; a probe per bulb would slow the slowest
-        # path further, and one bulb is where the lies were caught.
-        observed = _read_back(picked[0], kw)
+        # path further, and one bulb is where the lies were caught. A light
+        # still gliding would read as wrong, so it is not read.
+        if not fade_s:
+            observed = _read_back(picked[0], kw)
     else:
         # "all" used to walk the room one light at a time, so the slowest
         # light (the cloud one, which pays a probe and a control call) set the
         # pace for every other. They are independent devices; treat them so.
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=len(picked)) as pool:
-            results = list(pool.map(lambda t: apply(t, **kw), picked))
+            results = list(pool.map(lambda t: apply(t, **kw, **glide), picked))
     if claim_look:
         claim((t["name"] for t in picked), look=kw)
         # Chris moving a light by hand pauses the ambient mood schedule.
@@ -847,7 +954,7 @@ def set_light(name: str | None, claim_look: bool = True,
 
 
 def set_gradient(name: str, colours: list[str], room: str | None = None, strict: bool = False,
-                 brightness: int | None = None) -> dict:
+                 brightness: int | None = None, fade_s: float | None = None) -> dict:
     """Give a floor lamp a gradient: its bulbs from top to bottom take the
     colours from first to last, spread evenly, so two colours on three bulbs
     put their mix in the middle. "the lamps" gives every lamp the same.
@@ -898,7 +1005,7 @@ def set_gradient(name: str, colours: list[str], room: str | None = None, strict:
     woke = power_lamps(picked[0]["room"])
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=len(looks)) as pool:
-        results = list(pool.map(lambda pair: apply(pair[0], **pair[1]), looks))
+        results = list(pool.map(lambda pair: apply(pair[0], **pair[1], fade_s=fade_s), looks))
     for bulb, kw in looks:
         claim([bulb["name"]], look=kw)
     config.update_state(last_manual_at=time.time())

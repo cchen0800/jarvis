@@ -29,7 +29,7 @@ import re
 import time
 import urllib.request
 
-from . import config, firetv, lights
+from . import config, fade, firetv, lights
 
 STORE = config.APP_DIR / "var" / "presets.json"
 STORE_VERSION = 8
@@ -487,9 +487,22 @@ def _settings_for(light_name: str, spec: dict) -> dict | None:
     return spec.get("*")
 
 
-def _set(where: str, plan: list) -> tuple[list, bool]:
+def _fades(chosen: bool = True, fade_s: float | None = None) -> tuple[float, float]:
+    """How long a look glides, for a light it lights and one it puts out
+    (homectl/fade.py). A look he picks lands in a second and goes dark more
+    slowly. The clock's looks glide for a minute, so the room changes
+    without anyone seeing it change."""
+    if fade_s is not None:
+        return fade_s, fade_s
+    if not chosen:
+        return fade.CLOCK_S, fade.CLOCK_S
+    return fade.LOOK_S, fade.OFF_S
+
+
+def _set(where: str, plan: list, fades: tuple[float, float] | None = None) -> tuple[list, bool]:
     """Send each light its settings and claim it. Returns the results and
-    whether the floor lamps' power had to come on first."""
+    whether the floor lamps' power had to come on first. `fades` is how
+    long a light glides on and off (_fades)."""
     woke = (any(light.get("group") and settings.get("on") is not False
                 for light, settings in plan) and lights.power_lamps(where))
     # Side by side: the living room has nine lights, and one after another
@@ -498,7 +511,7 @@ def _set(where: str, plan: list) -> tuple[list, bool]:
     if plan:
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=len(plan)) as pool:
-            results = list(pool.map(lambda pair: lights.apply(pair[0], **pair[1]), plan))
+            results = list(pool.map(lambda pair: lights.apply(pair[0], **pair[1], **_glide(pair[1], fades)), plan))
     for light, settings in plan:
         # apply() is the animation path and does not claim. A scene IS a look
         # Chris chose, so claim it here: otherwise "make it night" said during
@@ -507,6 +520,13 @@ def _set(where: str, plan: list) -> tuple[list, bool]:
     if woke:
         lights.again_soon([pair for pair in plan if pair[0].get("group")])
     return results, woke
+
+
+def _glide(settings: dict, fades: tuple[float, float] | None) -> dict:
+    if not fades:
+        return {}
+    secs = fades[1] if settings.get("on") is False else fades[0]
+    return {"fade_s": secs} if secs else {}
 
 
 def put_back(body: dict, room: str | None = None, scene: str | None = None) -> dict:
@@ -518,7 +538,7 @@ def put_back(body: dict, room: str | None = None, scene: str | None = None) -> d
     plan = [(light, body[light["name"]]) for light in lights.inventory(room=where)
             if isinstance(body.get(light["name"]), dict)
             and not (body[light["name"]].get("on") is False and lights.feeds_lamps(light))]
-    results, _ = _set(where, plan)
+    results, _ = _set(where, plan, _fades())
     wearing = dict(config.read_state().get("room_scenes") or {})
     if scene:
         wearing[where] = scene
@@ -625,8 +645,12 @@ def _tv_part(preset: dict, chosen: bool = True) -> dict:
     return out
 
 
-def apply(name: str, chosen: bool = True, room: str | None = None) -> dict:
+def apply(name: str, chosen: bool = True, room: str | None = None,
+          fade_s: float | None = None) -> dict:
     """Put on a look, in one room.
+
+    Its lights glide to it (_fades). `fade_s` sets one length for every
+    light: good night is fifteen minutes.
 
     `room` defaults to the bedroom. A look says "*" for "every light", and
     before rooms existed that meant the whole apartment: "make it night"
@@ -654,7 +678,7 @@ def apply(name: str, chosen: bool = True, room: str | None = None) -> dict:
     from . import wallshow
     if where in wallshow.rooms():
         wallshow.stop(where, leave=[light["name"] for light, _ in plan])
-    results, woke = _set(where, plan)
+    results, woke = _set(where, plan, _fades(chosen, fade_s))
     # Read the preset we are leaving before publishing the new one. The TV
     # half is the bedroom's screen and stage, so a living room look never
     # reaches it.

@@ -73,7 +73,7 @@ import re
 import threading
 import time
 
-from . import cloud, config, devmode, express, lampble, lampprog, lamps, lan, lights, matter, strip, themebeats
+from . import cloud, config, devmode, express, fade, lampble, lampprog, lamps, lan, lights, matter, strip, themebeats
 from .livingroom_gateway import Gateway
 
 TICK_S = lampprog.TICK_S  # a strip frame at each tick of a lamp bulb's engine: 37 a second
@@ -139,7 +139,7 @@ MATTER_LEVEL = 100      # every lamp bulb holds this level for the whole show
 MATTER_SETTLE_S = 1.5   # after the level, this long before the first colour
 MATTER_MISSES = 4       # this many commands with no answer, and the bulb goes back to the cloud
 MATTER_REST_S = 9.0     # the longest a bulb's last command is waited for when the show lets go
-LOOK_AGAIN_S = (4.0, 12.0)  # after the room is put back, each lamp bulb's light is checked this long after
+LOOK_AGAIN_S = (5.0, 12.0)  # after the room is put back, each lamp bulb's light is checked this long after (its glide back takes up to 4 s)
 SNAPSHOT_WAIT_S = 3.2    # a lamp bulb that does not answer is read from Govee, and that takes a second more
 # A lamp bulb that plays the show as its own program (see _Run._score).
 PROGRAM_AHEAD_S = 1.2   # a new speed or show starts on the bulbs this far ahead: the program has to reach them
@@ -681,6 +681,16 @@ def _back(name: str, look: dict) -> None:
     mine = lights.claimed_at(name) <= look.get("_claimed_at", 0.0)
     if look.get("_scene") and not look.get("on") and look.get("reachable") and mine:
         _still(name, look)
+    if look.get("_glide_from"):
+        # A strip the show streamed: its last picture glides to the look,
+        # then the stream ends (strip.glide_out). A newer stream keeps it.
+        look = dict(look)
+        ip, cols = look.pop("_glide_from")
+        try:
+            if not strip.glide_out(ip, cols, look):
+                return
+        except Exception:
+            strip.end(ip)
     express._restore({name: look})
 
 
@@ -968,6 +978,7 @@ class _Run:
         self.taking: threading.Thread | None = None     # the thread that reads and starts the slow ones
         self.froms: dict[str, RGB] = {}         # what each light wore, where the show comes in from
         self.screen: dict[str, tuple[float, list]] = {}     # a strip, and the TV's last colours for it
+        self.strip_cols: dict[str, list] = {}   # a strip, and the last picture the show sent it: it glides from there at the end
         self.screen_w: dict[str, tuple[float, float]] = {}  # a strip, how much of the screen it wears, and when
         self.after: _Run | None = None          # the last show in the room, if it was still ending
         self.over = False                       # set when the show begins to end: its record is not written again
@@ -1010,6 +1021,9 @@ class _Run:
         if not members:
             return []
         names = [m["name"] for m in members]
+        # A glide still running on one of them (a look, a hand-back) stops:
+        # its next step would land in the show.
+        fade.cancel(names)
         # A lamp whose plug is off has no power: switch it on, and its bulbs
         # join the show when they are back on the Wi-Fi.
         if any(m["light"].get("group") for m in members):
@@ -1693,6 +1707,7 @@ class _Run:
                             sim[name] = {"segments": cols, "points": m["points"]}
                         else:
                             strip.frame(light["ip"], cols)
+                            self.strip_cols[name] = cols
                     elif m["fast"] and bulb_due:
                         rgb, level = _split(self._colour(*m["point"], t, now, name))
                         last = self.sent.get(name, (None, None, 0.0))
@@ -1793,11 +1808,18 @@ class _Run:
             self.programmed = set()
         for name in list(self.followers):
             self._rest(name)
+        gliding: list[tuple[str, str, list]] = []
         for m in live:
             if "points" in m:
                 try:
                     if self.fake:
                         devmode.end_segments([m["name"]])
+                    elif (self.strip_cols.get(m["name"]) and m["name"] not in self.leave
+                          and isinstance(saved.get(m["name"]), dict)):
+                        # The picture glides to the look, then the stream ends
+                        # (strip.glide_out). A look he chose (leave) sets the
+                        # strip itself, so that stream ends at once.
+                        gliding.append((m["name"], m["light"]["ip"], self.strip_cols[m["name"]]))
                     else:
                         strip.end(m["light"]["ip"])
                 except Exception:
@@ -1812,6 +1834,9 @@ class _Run:
         for m in live:
             if m["name"] in self.scened and m["name"] not in saved and m["name"] not in self.leave:
                 _still(m["name"], None)
+        for name, ip, cols in gliding:
+            if isinstance(saved.get(name), dict):
+                saved[name] = dict(saved[name], _glide_from=(ip, cols))
         _restore(saved)
         # A show started while this one ended waits for it (_play), and its
         # record is its own: erased here, it was lost (2026-10-21 audit).

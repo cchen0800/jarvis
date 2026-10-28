@@ -39,7 +39,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, devmode, express, lan, lights, lightshow
+from . import config, devmode, express, fade, lan, lights, lightshow
 
 LAYOUT_FILE = config.APP_DIR / "data" / "strips.json"
 
@@ -90,8 +90,16 @@ def _pt(blob: bytes) -> dict:
     return {"cmd": "razer", "data": {"pt": base64.b64encode(blob).decode()}}
 
 
+# The turn (lan.claim) each strip's latest stream began on. A glide out of
+# an older stream that finds a newer one leaves the strip to it.
+_began: dict[str, int] = {}
+GLIDE_FPS = 25
+
+
 def begin(ip: str) -> None:
-    """Put the strip in streaming mode. Sent twice: UDP drops packets."""
+    """Put the strip in streaming mode. Sent twice: UDP drops packets. A
+    stream is a new owner: a glide on the strip stops (lan.claim)."""
+    _began[ip] = lan.claim(ip)
     lan._send(ip, _pt(start_packet(True)), repeat=2)
 
 
@@ -102,6 +110,44 @@ def end(ip: str) -> None:
 
 def frame(ip: str, colours: list[tuple[int, int, int]], repeat: int = 1) -> None:
     lan._send(ip, _pt(frame_packet(colours)), repeat=repeat)
+
+
+def look_rgb(look: dict | None) -> tuple[int, int, int] | None:
+    """The one colour a saved look shows, or None for a light that was off."""
+    if not look or not look.get("on"):
+        return None
+    colour = look.get("color") if isinstance(look.get("color"), dict) else {}
+    rgb = tuple(int(colour.get(k, 0) or 0) for k in ("r", "g", "b"))
+    if any(rgb):
+        return rgb
+    return fade.kelvin_rgb(look.get("colorTemInKelvin") or 4000)
+
+
+def glide_out(ip: str, cols: list, look: dict | None, seconds: float = fade.STREAM_OUT_S) -> bool:
+    """End a stream softly: its last picture glides to the look the strip
+    goes back to, and then the stream ends. The end used to show the old
+    picture at once. A strip that was off glides to black and is switched off
+    before the end, so its old picture never flashes up.
+
+    False when a newer stream began on the strip meanwhile: it is that
+    stream's now, and no end is sent."""
+    mine = lan.claim(ip)
+    to = look_rgb(look)
+    target = to or (0, 0, 0)
+    n = max(1, round(seconds * GLIDE_FPS))
+    began = time.time()
+    for i in range(1, n + 1):
+        time.sleep(max(0.0, began + i * seconds / n - time.time()))
+        if not lan.holds(ip, mine):
+            break
+        f = fade.ease(i / n)
+        frame(ip, [fade.mix(c, target, f) for c in cols])
+    if _began.get(ip, 0) > mine:
+        return False
+    if to is None:
+        lan.turn(ip, False)
+    end(ip)
+    return True
 
 
 # ------------------------------------------------------------ calibration
@@ -362,15 +408,22 @@ class Sync:
     def _end_locked(self) -> None:
         if not self._targets:
             return
-        for name, d in self._targets.items():
-            if name not in self._yielded and not self.fake:
-                end(d["ip"])
         saved, self._saved = self._saved, {}
+        gliding = []
+        for name, d in self._targets.items():
+            if name in self._yielded or self.fake:
+                continue
+            cols = self.last_frame.get(name)
+            if cols and isinstance(saved.get(name), dict) and saved[name].get("reachable", True):
+                gliding.append((name, d["ip"], cols))
+            else:
+                end(d["ip"])
         self._targets = {}
         lightshow._flag(None)
         # Streaming mode hands back the old picture on its own. The restore
-        # makes sure, and also puts back the brightness from before.
-        threading.Thread(target=express._restore, args=(saved,), daemon=True,
+        # makes sure, and also puts back the brightness from before. The
+        # picture glides to the look first (glide_out).
+        threading.Thread(target=_hand_back, args=(gliding, saved), daemon=True,
                          name="strip-restore").start()
 
     def _watchdog(self) -> None:
@@ -382,6 +435,17 @@ class Sync:
                 if time.time() - self._last > IDLE_S:
                     self._end_locked()
                     return
+
+
+def _hand_back(gliding: list, saved: dict) -> None:
+    """Glide each strip out of its stream, then put the room's look back."""
+    for name, ip, cols in gliding:
+        try:
+            if not glide_out(ip, cols, saved.get(name)):
+                saved.pop(name, None)       # a new stream has it
+        except Exception:
+            end(ip)
+    express._restore(saved)
 
 
 SYNC = Sync()

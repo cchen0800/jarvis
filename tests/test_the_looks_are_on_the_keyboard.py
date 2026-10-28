@@ -15,10 +15,11 @@ the numbers that exist.
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from . import support  # noqa: F401  (dev profile before any actuator import)
-from homectl import config, keys, presets
+from homectl import config, fade, keys, presets
 
 
 class TheLetterTests(unittest.TestCase):
@@ -34,12 +35,15 @@ class TheLetterTests(unittest.TestCase):
         self.assertEqual(keys.press("x")["name"], "night")
 
     def test_the_chord_and_the_sentence_are_the_same_act(self) -> None:
-        """Said out loud, good night is presets.apply("night") and nothing
-        else. The key must not grow its own idea of bedtime."""
+        """Said out loud, good night is the night look gliding to dark over
+        fifteen minutes (2026-10-28), and nothing else. The key must not
+        grow its own idea of bedtime."""
         with mock.patch.object(keys.presets, "apply",
                                wraps=keys.presets.apply) as applied:
             keys.press("x")
-        applied.assert_called_once_with("night")
+        applied.assert_called_once_with("night", fade_s=fade.GOODNIGHT_S)
+        said = (Path(__file__).resolve().parent.parent / "server.py").read_text()
+        self.assertIn('presets.apply("night", fade_s=fade.GOODNIGHT_S)', said)
 
     def test_a_letter_beats_a_look_that_steals_its_name(self) -> None:
         """A look called "X" must not shadow the chord: the chord is the
@@ -51,7 +55,7 @@ class TheLetterTests(unittest.TestCase):
              mock.patch.object(keys.presets, "apply",
                                return_value={"ok": True}) as applied:
             keys.press("x")
-        applied.assert_called_once_with("night")
+        applied.assert_called_once_with("night", fade_s=fade.GOODNIGHT_S)
 
     def test_an_unbound_letter_says_what_the_letters_are(self) -> None:
         with self.assertRaises(ValueError) as caught:

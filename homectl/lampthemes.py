@@ -17,7 +17,7 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import config, devmode, lamps, lights, presets
+from . import config, devmode, fade, lamps, lights, presets
 
 # A dev run keeps its own file, so a test never reads as a real theme.
 STORE = config.APP_DIR / "var" / ("lamp_themes.dev.json" if devmode.ACTIVE else "lamp_themes.json")
@@ -130,7 +130,9 @@ def apply(name: str) -> dict:
         wallshow.stop(where, leave=[light["name"] for light, _ in plan])
     woke = any(s.get("on") is not False for _, s in plan) and lights.power_lamps(where)
     with ThreadPoolExecutor(max_workers=len(plan)) as pool:
-        results = list(pool.map(lambda pair: lights.apply(pair[0], **pair[1]), plan))
+        # A theme is a tap like a look, so it glides like one (homectl/fade.py).
+        results = list(pool.map(lambda pair: lights.apply(
+            pair[0], **pair[1], fade_s=fade.OFF_S if pair[1].get("on") is False else fade.LOOK_S), plan))
     for light, settings in plan:
         lights.claim([light["name"]], look=settings)
     if woke:

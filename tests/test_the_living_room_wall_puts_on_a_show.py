@@ -891,7 +891,17 @@ class OnTheRealNetworkTests(_Wires):
         self.assertGreater(len(frames), 6)
         self.assertTrue(all(c.args[0] == "192.0.2.5" and len(c.args[1]) == 15 for c in frames))
         self.assertNotEqual(frames[0].args[1], frames[-1].args[1])
+        # The stream ends once its last picture has glided to the look
+        # (2026-10-28): the show hands the strip back with that picture.
+        look = self.wire["restore"].call_args.args[0][STRIP]
+        ip, cols = look["_glide_from"]
+        self.assertEqual((ip, len(cols)), ("192.0.2.5", 15))
+        self.wire["end"].assert_not_called()
+        with mock.patch.object(wallshow.express, "_restore") as back:
+            wallshow._back(STRIP, look)
+        self.assertEqual(self.wire["frame"].call_args_list[-1].args[1], [(255, 170, 90)] * 15)
         self.wire["end"].assert_called_with("192.0.2.5")
+        self.assertNotIn("_glide_from", back.call_args.args[0][STRIP])
 
     def test_a_bulb_gets_a_colour_at_full_strength_and_a_level(self) -> None:
         self.play("ember", 0.6)

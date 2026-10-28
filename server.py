@@ -42,7 +42,7 @@ net.prefer_ipv4()
 
 from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      dashboard,
-                     browse as browse_mod, devmode, finhub, health,
+                     browse as browse_mod, devmode, fade, finhub, health,
                      journal,
                      kiosk, listen,
                      sites, timers,
@@ -2431,7 +2431,7 @@ def _fast_intent(question: str, speak: bool = True,
     # The phrases live in voice_intents so the live session hears the same.
     lane = voice_intents.bedtime_lane(q)
     if lane == "night":
-        presets.apply("night")
+        presets.apply("night", fade_s=fade.GOODNIGHT_S)
         return "Goodnight."
 
     # "Good morning Jarvis" is the mirror: the wake look on the lights, the TV
@@ -7780,6 +7780,16 @@ def _wallshow_speed(b: dict) -> dict:
     return wallshow.set_speed(b.get("speed"), b.get("room"))
 
 
+def _all_fade(b: dict) -> float | None:
+    """All off and All on glide like a look: the room goes dark gently.
+    A tap on one light, a colour or a drag follows the finger at once."""
+    if b.get("name", "all") != "all" or b.get("on") is None:
+        return None
+    if any(b.get(k) is not None for k in ("brightness", "color", "color_temp")):
+        return None
+    return fade.OFF_S if b["on"] is False else fade.LOOK_S
+
+
 def _wallshow(b: dict) -> dict:
     """POST /wallshow {show, room, minutes, speed}: a light show on a room's
     wall (homectl/wallshow.py). {action: "stop"} ends it, {action: "speed",
@@ -8207,14 +8217,15 @@ ROUTES = {
         # A gradient is for a floor lamp: its bulbs from top to bottom.
         "/set":      lambda q, b: lights.set_gradient(
                         b.get("name", "the lamps"), list(b["gradient"])[:8], room=b.get("room"),
-                        strict=bool(b.get("strict")), brightness=b.get("brightness"))
+                        strict=bool(b.get("strict")), brightness=b.get("brightness"),
+                        fade_s=fade.LOOK_S)
                      if isinstance(b.get("gradient"), (list, tuple)) and b.get("gradient")
                      else lights.set_light(
                         b.get("name", "all"), on=b.get("on"),
                         brightness=b.get("brightness"), color=b.get("color"),
                         color_temp=b.get("color_temp"),
                         keep=b.get("keep"), room=b.get("room"),
-                        strict=bool(b.get("strict"))),
+                        strict=bool(b.get("strict")), fade_s=_all_fade(b)),
         # ctrl+option+<key> on the laptop: the look in that place on the phone.
         "/keys/press": lambda q, b: keys.press(b["key"]),
         "/cam/webrtc": lambda q, b: webrtc_offer(b),
