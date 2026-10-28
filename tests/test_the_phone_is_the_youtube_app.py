@@ -68,8 +68,11 @@ class UberEatsIsAnAppTests(unittest.TestCase):
         self.assertIn("{q}", app["search"])
         self.assertTrue((ROOT / "livingroom" / "public" / "logos" / "ubereats.svg").is_file())
 
-    def test_the_phone_shows_it_before_all(self) -> None:
-        self.assertIn("a.id === 'ubereats'", JS)
+    def test_the_phone_has_it_under_all(self) -> None:
+        # Home shows six apps since 2026-10-28 ("minimize the amount of apps
+        # shown"); every other app, Uber Eats too, waits under All.
+        self.assertNotIn("'ubereats'", JS[JS.index("const FIRST_APPS"):].split("\n")[0])
+        self.assertIn("for (const g of GROUPS)", JS)
 
 
 class TheRoomPassesTheNewVerbsTests(unittest.TestCase):

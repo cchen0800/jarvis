@@ -86,10 +86,12 @@
   const APPS = Array.isArray(BOOT.apps) ? BOOT.apps : [];
   const GROUPS = Array.isArray(BOOT.groups) ? BOOT.groups : [];
   const BY_ID = Object.fromEntries(APPS.map(a => [a.id, a]));
-  // The tiles under Apps before "All": the big services, the two social
-  // feeds, Spotify and Uber Eats (Chris, 2026-10-25: "can you put Uber Eats
-  // as an app?").
-  const FIRST_APPS = APPS.filter(a => a.group === 'main' || a.group === 'social' || a.id === 'spotify' || a.id === 'ubereats').map(a => a.id);
+  // The tiles under Apps before "All": the six he opens most (Chris,
+  // 2026-10-28: "minimize the amount of apps shown"). Opens from the phone,
+  // 2026-10-07 to 10-28: YouTube 82, Netflix 21, Prime Video 12, Instagram
+  // 10, TikTok 9, HBO Max 8, and 3 or fewer for every other app. Uber Eats
+  // and the rest are under "All".
+  const FIRST_APPS = ['netflix', 'youtube', 'hbo', 'prime', 'tiktok', 'instagram'].filter(id => BY_ID[id]);
   // The apps a search goes to first, after the ones he used last.
   const SEARCH_FIRST = ['youtube', 'netflix', 'hulu', 'hbo', 'disney', 'prime', 'apple', 'tiktok', 'spotify'];
   let sceneList = Array.isArray(BOOT.scenes) ? BOOT.scenes : [];
@@ -680,6 +682,7 @@
       if (!s.status || Date.now() - s.goodAt > STATUS_KEPT_MS) { s.status = null; s.err = e.message; }
     }
     finally { polling[r.key] = false; }
+    fullBase(s);
     saverHeld(s);
     homeHeld(s);
     volHear(r, s.status && s.status.volume);
@@ -2792,6 +2795,9 @@
     const x = here().status || {}, recent = recentIds(), resume = x.resume || {};
     const key = JSON.stringify([room.key, recent, resume, allApps, APPS.length, appsShut]);
     paintSceneChips();
+    homeLightsRead();
+    paintHomeLooks();
+    paintHomeThemes();
     if (key === homeKey) return;
     homeKey = key;
     const tile = (a, any) => appTile(a, () => openApp(a.id, {resume: any && Boolean(resume[a.id])}),
@@ -3161,8 +3167,8 @@
 
   // A tap plays that video on the TV. The phone shows it at once: Now wears
   // its title and the face turns to Browse while the TV loads it. It goes
-  // full screen by itself once it plays, because he pressed full screen
-  // after nearly every video he picked (the press log, 2026-10-06 to 20).
+  // full screen by itself once it plays (fullWhenPlaying), even when it is
+  // the video that was on: he asked for it again.
   function ytPlay(v, q, fromList = false) {
     const s = here();
     const url = 'https://www.youtube.com/' + (v.short ? 'shorts/' + encodeURIComponent(v.id)
@@ -3176,7 +3182,7 @@
       store.set('ytRecent', yt.recent);
     }
     s.opening = {app: 'youtube', video: v.id, title: v.title, link: true, was: s.status?.url || '', until: Date.now() + 15000};
-    s.wantFull = v.short || v.live ? null : {video: v.id, until: Date.now() + 30000};
+    s.fullDone = '';
     s.media = null; s.mediaMiss = 0; shown = '';
     speedOff();
     if (ytInput === tubeInput) clearTube(); else clearSearch();
@@ -3185,13 +3191,31 @@
     setTimeout(() => readMediaSoon(0), 1500);
     tvFollows();
   }
-  // Full screen once, when the chosen video plays on the TV.
+  // Every YouTube video goes full screen once it plays, however it was
+  // opened: the phone's list, a tap on the TV, Resume, Back or Next (Chris,
+  // 2026-10-28: "when I open a YouTube video, it should automatically open
+  // to full screen"). Before, only a pick from the phone's list did, and a
+  // late read of the video before it, still full screen, called that off.
+  // In the week before, Resume left 7 of 13 videos small. A video is new
+  // when its title is: the read carries no
+  // address, and the room's address lags behind autoplay and Next. Each
+  // video goes full screen once, so one he takes out of it stays out. The
+  // video already on when the phone first looks is left as it is. With no
+  // video, the next one is new, also the same one opened again after Back.
+  // Shorts have no full screen: the TV would refuse out loud each time.
+  // `fullDone` is undefined until the phone knows what was on: the TV's
+  // status when YouTube is not open (fullBase), else the first read.
+  const fullKey = m => m && m.app === 'youtube' ? String(m.title || '').split(' · ')[0].trim() : '';
+  function fullBase(s) {
+    if (s.fullDone === undefined && s.status && s.status.app !== 'youtube') s.fullDone = '';
+  }
   function fullWhenPlaying(r, s, m) {
-    const w = s.wantFull;
-    if (!w) return;
-    if (Date.now() > w.until || (m && m.fullscreen)) { s.wantFull = null; return; }
-    if (!m || m.paused || r !== room || !(s.status?.url || '').includes(w.video)) return;
-    s.wantFull = null;
+    if (!m) { if (s.fullDone !== '') s.fullDone = ''; return; }
+    const id = fullKey(m);
+    if (!id || id === s.fullDone || /youtube\.com\/shorts\//.test(s.status?.url || '')) return;
+    if (s.fullDone === undefined || m.fullscreen) { s.fullDone = id; return; }
+    if (m.paused || r !== room) return;
+    s.fullDone = id;
     send({type: 'media', verb: 'fullscreen'});
   }
 
@@ -4192,6 +4216,7 @@
     } catch (e) { s.lightsErr = e.message; }
     finally { loading[r.key] = false; s.lightsRead = true; }
     if (r === room && panel === 'lights' && !dragging) { paintLights(); paintLooks(); }
+    else if (r === room) paintHomeLooks();
     loadShows(r);
     loadVideoSync(r);
   }
@@ -4202,6 +4227,7 @@
       s.looks = Array.isArray(got) ? got : got.presets || [];
     } catch (e) { say('The looks did not load: ' + e.message, true); }
     if (r === room && panel === 'lights') paintLooks();
+    else if (r === room) paintHomeLooks();
   }
   let reread = 0;
   const rereadSoon = (ms = 900) => { clearTimeout(reread); const r = room; reread = setTimeout(() => loadLights(r), ms); };
@@ -4266,7 +4292,8 @@
     } catch (e) { say(e.message, true); }
     rereadSoon();
   }
-  $('#all-lights').addEventListener('click', async () => {
+  // All off on Lights and on Home.
+  for (const b of [$('#all-lights'), $('#home-all-lights')]) b.addEventListener('click', async () => {
     haptic();
     const r = room, s = here(), on = !s.lights.some(l => l.on);
     // The lamp plug stays on: it is the bulbs' power (lights.feeds_lamps).
@@ -5006,7 +5033,36 @@
     $('#edit-looks').textContent = editing ? 'Done' : 'Edit';
     $('#edit-looks').setAttribute('aria-pressed', String(editing));
     paintLookLine();
+    paintHomeLooks();
   }
+  // Home's row of looks: one tap sets every light, as on Lights (Chris,
+  // 2026-10-28: the lights are "frequently used and relatively
+  // inaccessible"). Home reads the room's lights once, not every few
+  // seconds: a read asks Govee's cloud for some of them, and Govee answers
+  // ten calls a minute for a light.
+  function homeLightsRead() {
+    const s = here();
+    if (!s.looksAsked) { s.looksAsked = true; if (!s.looks.length) loadLooks(); }
+    if (!s.lightsRead && !loading[room.key]) loadLights();
+  }
+  let homeLooksKey = '';
+  function paintHomeLooks() {
+    const s = here(), lit = showOn(s) ? null : s.scene;
+    const all = $('#home-all-lights');
+    all.textContent = !s.lightsRead || s.lights.some(l => l.on) ? 'All off' : 'All on';
+    all.disabled = !s.lights.length;
+    const key = JSON.stringify([room.key, s.looks.map(p => [p.name, p.label, stripe(p)]), lit]);
+    if (key === homeLooksKey) return;
+    homeLooksKey = key;
+    refill($('#home-looks'), s.looks.map(p => {
+      const b = el('button', {type: 'button', class: 'home-look', 'aria-pressed': String(lit === p.name), data: {look: p.name},
+        onclick: () => applyLook(p, b)},
+      el('span', {class: 'stripe', 'aria-hidden': 'true'}, ...stripe(p).map(c => el('i', {style: {background: c}}))),
+      p.label || p.name.replace(/_/g, ' '));
+      return b;
+    }));
+  }
+  $('#home-lights').addEventListener('click', () => { haptic(); show('lights'); });
   async function applyLook(p, tile) {
     haptic();
     const r = room, label = p.label || p.name;
@@ -5578,6 +5634,7 @@
     paintWall();
     if (panel === 'settings') paintSettings();
     paintGallery();
+    paintHomeThemes();
   }
   function paintWall() {
     const w = currentWall();
@@ -6239,11 +6296,35 @@
   async function pickSaver(t) {
     try {
       await saveChoice({saver: t.id});
-      paintSettings();
+      paintSettings(); paintHomeThemes();
       await wallToTv('Show ' + saverLabel(t.id), null, t.id);
     } catch (e) { say(e.message, true); }
-    paintSettings();
+    paintSettings(); paintHomeThemes();
   }
+  // Home's row of themes (Chris, 2026-10-28: themes are "frequently used
+  // and relatively inaccessible"): the favourites, then the newest, as in
+  // Settings, and the room's own screensaver first when it is not one of
+  // them. A tap does what it does in Settings. The name opens every theme;
+  // a guest has no Themes page, so it opens Settings for them.
+  const HOME_THEMES = 12;
+  let homeThemesKey = '';
+  function paintHomeThemes() {
+    const saver = choice().saver;
+    const list = saverTiles('themes').filter(t => themes.some(x => x.id === t.id)).slice(0, HOME_THEMES);
+    if (themes.length && !list.some(t => t.id === saver)) list.unshift({id: saver, name: saverLabel(saver)});
+    const key = JSON.stringify([room.key, saver, list.map(t => t.id + (t.fav ? '*' : ''))]);
+    if (key === homeThemesKey) return;
+    homeThemesKey = key;
+    appear($('#home-themes-head'), list.length);
+    refill($('#home-themes'), list.map(t => {
+      const img = el('img', {src: tileSrc(t.id), alt: '', loading: 'lazy', decoding: 'async'});
+      img.onerror = () => tileFallback(img, t.id);
+      return el('button', {type: 'button', class: 'wall-pick', 'data-saver': t.id, 'aria-pressed': String(t.id === saver),
+        'aria-label': t.name + (t.fav ? ', a favorite' : ''), onclick: () => { haptic(); pickSaver(t); }},
+      img, t.fav ? el('i', {class: 'fav'}, icon('star', 's12')) : null, el('span', {}, t.name));
+    }));
+  }
+  $('#home-gallery').addEventListener('click', () => { haptic(); if (LOCK) show('settings'); else openGallery(); });
   async function pickWall(w) {
     try {
       await saveChoice({id: w.id});

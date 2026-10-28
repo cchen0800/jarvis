@@ -135,6 +135,13 @@
                the phone keeps the choice. -->
           <div class="row-head" id="apps-head"><h3><button type="button" class="fold" id="apps-fold" aria-expanded="true" aria-controls="apps">TV apps<svg class="ic s16 bold" aria-hidden="true"><use href="#i-down"/></svg></button></h3><button type="button" class="pill" id="all-apps" aria-expanded="false">All</button></div>
           <div class="app-grid" id="apps" role="group" aria-label="TV apps"></div>
+          <!-- The room's looks and the screensaver themes, one tap each, here
+               because he uses them most after the apps (Chris, 2026-10-28).
+               A name opens its whole screen: Lights, or every theme. -->
+          <div class="row-head" id="home-looks-head"><h3><button type="button" class="fold" id="home-lights">Lights<svg class="ic s16 bold" aria-hidden="true"><use href="#i-right"/></svg></button></h3><button type="button" class="pill" id="home-all-lights">All off</button></div>
+          <div class="chips home-looks" id="home-looks" role="group" aria-label="Looks"></div>
+          <div class="row-head" id="home-themes-head"><h3><button type="button" class="fold" id="home-gallery">Themes<svg class="ic s16 bold" aria-hidden="true"><use href="#i-right"/></svg></button></h3></div>
+          <div class="walls wide home-themes" id="home-themes" role="group" aria-label="Themes"></div>
           <!-- This TV's own apps, each a tile with a drawn picture, like the
                apps over them (Chris, 2026-10-08: "their own app section with
                full icons"). Games and Ultra scroll open their picks under the

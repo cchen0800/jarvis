@@ -722,11 +722,11 @@ async function phoneRoom(browser, room, path, dark = false) {
   ok(await waitFace('video', 5000) >= 0, 'a video plays again');
   await tap('#now');
   ok((await state()).up === 'home', 'a tap on Now shows the apps over the video');
-  await tap('#apps [data-app="hulu"]');
+  await tap('#apps [data-app="prime"]');
   t = await waitFace('browse', 2000);
   const steady = await holds('browse', 7000);
   s = await state();
-  ok(t >= 0 && !steady && s.pad === 'pointer', 'Hulu, opened over a playing video, starts on the pointer and stays', steady || `${t} ms`);
+  ok(t >= 0 && !steady && s.pad === 'pointer', 'Prime Video, opened over a playing video, starts on the pointer and stays', steady || `${t} ms`);
 
   // 12. A pasted link to a video plays at once: playback, with no tap.
   await tap('#home-key');
@@ -974,12 +974,15 @@ async function phoneRoom(browser, room, path, dark = false) {
   // 14. Music is not a video app: the song's buttons come up as before.
   await tap('#home-key');
   await waitFace('home', 4000);
+  // Spotify waits under All since Home shows six apps (2026-10-28).
+  if (!(await page.locator('#apps [data-app="spotify"]').count())) await tap('#all-apps');
   await tap('#apps [data-app="spotify"]');
   t = await waitFace('music', 8000);
   ok(t >= 0, 'Spotify opens on its song', `${t} ms`);
   await shot('6-spotify');
   await tap('#home-key');
   await waitFace('home', 4000);
+  if (await page.locator('#all-apps[aria-expanded="true"]').count()) await tap('#all-apps');
 
   // 15. The other tabs: a card moves up and down only, like Home.
   const tabs = await page.evaluate(() => [...document.querySelectorAll('[data-tab]')]
