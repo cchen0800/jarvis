@@ -3203,6 +3203,9 @@
   // video already on when the phone first looks is left as it is. With no
   // video, the next one is new, also the same one opened again after Back.
   // Shorts have no full screen: the TV would refuse out loud each time.
+  // The press waits until the video has played a second. Sent at 0:00 it
+  // left the bedroom's video small (2026-10-28: "youtube does not play on
+  // full screen"); tvos/media.js now presses again when that happens too.
   // `fullDone` is undefined until the phone knows what was on: the TV's
   // status when YouTube is not open (fullBase), else the first read.
   const fullKey = m => m && m.app === 'youtube' ? String(m.title || '').split(' · ')[0].trim() : '';
@@ -3214,7 +3217,7 @@
     const id = fullKey(m);
     if (!id || id === s.fullDone || /youtube\.com\/shorts\//.test(s.status?.url || '')) return;
     if (s.fullDone === undefined || m.fullscreen) { s.fullDone = id; return; }
-    if (m.paused || r !== room) return;
+    if (m.paused || !(m.at >= 1) || r !== room) return;
     s.fullDone = id;
     send({type: 'media', verb: 'fullscreen'});
   }

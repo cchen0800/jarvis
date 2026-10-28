@@ -160,10 +160,33 @@
     var mp = ytPlayer();
     return mp && mp.querySelectorAll ? [].slice.call(mp.querySelectorAll('.ytp-fullscreen-button')).filter(shown)[0] || null : null;
   }
-  function fullscreenNow() {
-    if (fullEl()) return true;
+  // A press on YouTube's button pins the page at once, and the player fills
+  // it a moment later. Pressed in a video's first half second, the player
+  // never did: the page stayed pinned around a small video, and the next
+  // press said "Already full screen" (bedroom, 2026-10-28; 3 in 3 in the
+  // TV's engine, tools/panel_probe). So on YouTube a pinned page counts as
+  // full screen only while a press is still landing.
+  var FULL_LAND_MS = 1500;
+  function ytStuck() {
     var mp = app === 'youtube' && ytPlayer();
-    return !!(mp && mp.classList.contains('ytp-fullscreen'));
+    return !!(mp && fullEl() && !mp.classList.contains('ytp-fullscreen')
+      && Date.now() - (window.__jarvisFullAt || 0) > FULL_LAND_MS);
+  }
+  function fullscreenNow() {
+    var mp = app === 'youtube' && ytPlayer();
+    if (mp && mp.classList.contains('ytp-fullscreen')) return true;
+    return !!fullEl() && !ytStuck();
+  }
+  // Press YouTube's button, then look again: a page left pinned around a
+  // small player is let go and pressed once more, up to three times. The
+  // press waits until YouTube has heard the page let go, or it fails too.
+  function ytFull(tries) {
+    var b = ytFullButton();
+    if (!b) return;
+    if (ytStuck()) { unpin(); setTimeout(function () { ytFull(tries); }, 400); return; }
+    window.__jarvisFullAt = Date.now();
+    press(b);
+    if (tries > 1) setTimeout(function () { if (ytStuck()) ytFull(tries - 1); }, FULL_LAND_MS + 100);
   }
   // YouTube's own player, the one that may pause. A pause of its video
   // element behind its back did not hold while a video was starting: two
@@ -595,7 +618,7 @@
     if (!/^\/watch/.test(place())) return {ok: false, why: 'Open a video first'};
     if (!$(YT_COMMENTS)) return {ok: false, why: 'This video has no comments'};
     window.__jarvisCommentsFull = fullscreenNow();
-    if (window.__jarvisCommentsFull) {
+    if (window.__jarvisCommentsFull || fullEl()) {
       var mp = ytPlayer(), b = ytFullButton();
       if (mp && mp.classList.contains('ytp-fullscreen') && b) press(b); else unpin();
     }
@@ -890,7 +913,8 @@
   else if (verb === 'fullscreen' || verb === 'exit_fullscreen') {
     // Two buttons, not a toggle: a press never undoes what is already true.
     var on = fullscreenNow(), enter = verb === 'fullscreen';
-    if (on === enter) return {ok: true, verb: verb, say: enter ? 'Already full screen' : 'Not full screen'};
+    // A page still pinned (ytStuck) is let go by the press out.
+    if (on === enter && (enter || !fullEl())) return {ok: true, verb: verb, say: enter ? 'Already full screen' : 'Not full screen'};
     if (app === 'youtube') {
       // Only the player on screen has a full screen. The hidden player on a
       // menu or under Shorts took the press before, pinned the whole page,
@@ -898,7 +922,7 @@
       var mp = ytPlayer(), own = !!(mp && mp.classList.contains('ytp-fullscreen')), b = ytFullButton();
       if (enter) {
         if (!watched() || !b) return {ok: false, why: shorts() ? 'Shorts have no full screen' : 'No video on this page'};
-        press(b);
+        ytFull(3);
       } else if (own && b) press(b);
       else unpin();   // the page was pinned with no player in it
       say = enter ? 'Full screen' : 'Full screen off';

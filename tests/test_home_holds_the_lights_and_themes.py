@@ -98,8 +98,8 @@ class FullScreenTests(unittest.TestCase):
         return json.loads(done.stdout)
 
     @staticmethod
-    def video(title: str, full: bool = False, paused: bool = False) -> list:
-        return ["media", {"app": "youtube", "title": title + " · A channel", "fullscreen": full, "paused": paused}]
+    def video(title: str, full: bool = False, paused: bool = False, at: int = 5) -> list:
+        return ["media", {"app": "youtube", "title": title + " · A channel", "fullscreen": full, "paused": paused, "at": at}]
 
     HOME = ["status", {"app": None, "url": None}]
     YOUTUBE = ["status", {"app": "youtube", "url": "https://www.youtube.com/watch?v=a"}]
@@ -109,6 +109,11 @@ class FullScreenTests(unittest.TestCase):
 
     def test_it_waits_until_the_video_plays(self) -> None:
         self.assertEqual(self.run_steps([self.HOME, self.video("A", paused=True), self.video("A")]), [0, 0, 1])
+
+    def test_it_waits_until_the_video_has_played_a_second(self) -> None:
+        # Chris, 2026-10-28: "youtube does not play on full screen". The phone
+        # pressed at 0:00, and the bedroom's video stayed small.
+        self.assertEqual(self.run_steps([self.HOME, self.video("A", at=0), self.video("A", at=2)]), [0, 0, 1])
 
     def test_the_video_on_when_the_phone_opens_is_left_as_it_is(self) -> None:
         self.assertEqual(self.run_steps([self.YOUTUBE, self.video("A"), self.video("A")]), [0, 0, 0])
@@ -137,7 +142,7 @@ class FullScreenTests(unittest.TestCase):
 
     def test_the_ad_and_the_film_after_it_are_one_video(self) -> None:
         # During an ad the title has no channel after it.
-        ad = ["media", {"app": "youtube", "title": "A", "fullscreen": False, "paused": False}]
+        ad = ["media", {"app": "youtube", "title": "A", "fullscreen": False, "paused": False, "at": 3}]
         self.assertEqual(self.run_steps([self.HOME, ad, self.video("A")]), [0, 1, 1])
 
 

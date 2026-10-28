@@ -163,12 +163,13 @@ function site({host, path = '/', videos = [], nodes = {}}) {
     body: box(0, 0, W, H),
   };
   // The page's once-a-second clock is kept here, and a test turns it by hand.
-  const clocks = [];
-  const run = new Function('location', 'document', 'navigator', 'window', 'MouseEvent', 'innerWidth', 'innerHeight', 'setInterval',
+  // So are its timers: later() runs the ones set so far.
+  const clocks = [], timers = [], win = {};
+  const run = new Function('location', 'document', 'navigator', 'window', 'MouseEvent', 'innerWidth', 'innerHeight', 'setInterval', 'setTimeout',
     'return (' + mediaScript() + ')');
-  const fn = run({hostname: host, pathname: path, hash: ''}, document, {}, {}, class {}, W, H, f => clocks.push(f));
-  return {call: (verb, arg) => fn(verb, arg || {}), videos: made, clicked, state, page: document,
-    clocks, tick: () => clocks.forEach(f => f())};
+  const fn = run({hostname: host, pathname: path, hash: ''}, document, {}, win, class {}, W, H, f => clocks.push(f), f => timers.push(f));
+  return {call: (verb, arg) => fn(verb, arg || {}), videos: made, clicked, state, page: document, win,
+    clocks, tick: () => clocks.forEach(f => f()), later: () => timers.splice(0).forEach(f => f())};
 }
 
 test('A feed never shows playback buttons, and a press acts on the clip on screen', () => {
@@ -373,6 +374,43 @@ test('Full screen on a YouTube video still presses the player\'s own button, bot
   assert.equal(big.call('fullscreen').say, 'Already full screen');
   assert.equal(big.call('exit_fullscreen').say, 'Full screen off');
   assert.deepEqual(big.clicked, ['.ytp-fullscreen-button']); assert.equal(big.state.exits, 0, 'the player puts itself back');
+});
+
+test('A YouTube press that lands too early is pressed again, and is never called full screen', () => {
+  // The bedroom, 2026-10-28: the phone pressed Full screen at 0:00. YouTube
+  // pinned the page and its player stayed small, and his own press after it
+  // said "Already full screen". In the TV's engine (tools/panel_probe): 3 in
+  // 3 stayed small at 0:00, none at 0:01. A press after the page was let go
+  // worked only once YouTube had heard it let go.
+  const classes = [];
+  let presses = 0;
+  const nodes = {'#movie_player': {at: [16, 68, 1054, 593], classes, inside: {'.ytp-fullscreen-button': {at: [1000, 620, 48, 40],
+    onClick: st => { presses++; st.pinned = {contains: () => true}; if (presses > 1) classes.push('ytp-fullscreen'); }}}}};
+  const p = site({host: 'www.youtube.com', path: '/watch', videos: [{at: [16, 68, 1054, 593]}], nodes});
+  assert.equal(p.call('fullscreen').say, 'Full screen');
+  assert.equal(p.call('status').fullscreen, true, 'a press that is still landing counts');
+  p.win.__jarvisFullAt -= 2000;
+  assert.equal(p.call('status').fullscreen, false, 'a page pinned around a small player is not full screen');
+  p.later();
+  assert.equal(p.state.exits, 1, 'the page is let go first');
+  assert.equal(presses, 1, 'and pressed only after YouTube heard it');
+  p.later();
+  assert.equal(presses, 2);
+  assert.equal(p.call('status').fullscreen, true);
+  assert.equal(p.call('fullscreen').say, 'Already full screen');
+
+  // His own press on a page left pinned does the same, and Full screen off
+  // lets it go.
+  for (const verb of ['fullscreen', 'exit_fullscreen']) {
+    const stuck = site({host: 'www.youtube.com', path: '/watch', videos: [{at: [16, 68, 1054, 593]}],
+      nodes: {'#movie_player': {at: [16, 68, 1054, 593], inside: {'.ytp-fullscreen-button': {at: [1000, 620, 48, 40]}}}}});
+    stuck.state.pinned = {contains: () => true};
+    assert.equal(stuck.call(verb).say, verb === 'fullscreen' ? 'Full screen' : 'Full screen off');
+    assert.equal(stuck.state.pinned, null, verb + ': the page is let go');
+    assert.equal(stuck.state.exits, 1);
+    stuck.later();
+    assert.deepEqual(stuck.clicked, verb === 'fullscreen' ? ['.ytp-fullscreen-button'] : [], verb);
+  }
 });
 
 test('Shorts step with the real arrow keys, and have no full screen', () => {
