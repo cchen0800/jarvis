@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 import urllib.parse
 import urllib.request
+from datetime import date
 from pathlib import Path
 
 DB = Path.home() / "apps" / "finhub" / "finance.db"
@@ -149,6 +151,123 @@ def details() -> dict:
                                 if r["status"] == "open"]}
     finally:
         conn.close()
+
+
+# The wake up's three accounts (design/WAKE_AND_SLEEP.md): FinHub's name for
+# each, and the shorter one the morning screen shows.
+BROKERAGES = (("Schwab", "Schwab"), ("Robinhood", "Robinhood"),
+              ("Wells Fargo Trading", "Wells Fargo"))
+FEED_KINDS = ("stock", "etf", "mutual_fund", "crypto")
+QUOTE_TTL_S = 600.0
+_QUOTES: dict = {}      # symbol -> (read at, price, last close or None)
+
+
+def _quote(symbol: str) -> tuple[float, float | None] | None:
+    """Today's price and the last close, from the Yahoo address FinHub
+    reads (investments.fetch_yahoo). None when Yahoo does not answer."""
+    hit = _QUOTES.get(symbol)
+    if hit and time.time() - hit[0] < QUOTE_TTL_S:
+        return hit[1], hit[2]
+    url = ("https://query1.finance.yahoo.com/v8/finance/chart/%s?range=1d&interval=1d"
+           % urllib.parse.quote(symbol))
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=6) as r:
+            meta = json.loads(r.read().decode())["chart"]["result"][0]["meta"]
+        price = float(meta["regularMarketPrice"])
+        close = meta.get("chartPreviousClose") or meta.get("previousClose")
+    except Exception:
+        return None
+    _QUOTES[symbol] = (time.time(), price, float(close) if close else None)
+    return price, _QUOTES[symbol][2]
+
+
+def _tbill(h: dict, on: date) -> float | None:
+    """FinHub's straight line from the price paid to face
+    (investments.tbill_value)."""
+    cost, face = h["cost_basis"], h["face_value"]
+    if face is None:
+        return cost
+    if cost is None or not h["purchase_date"] or not h["maturity_date"]:
+        return None
+    start = date.fromisoformat(h["purchase_date"])
+    end = date.fromisoformat(h["maturity_date"])
+    if on <= start:
+        return float(cost)
+    if on >= end or end <= start:
+        return float(face)
+    return round(cost + (face - cost) * (on - start).days / float((end - start).days), 2)
+
+
+def brokerages(on: date | None = None) -> dict:
+    """His three brokerage accounts the way FinHub values them: the shares
+    from his last broker export at today's prices. `change` is how far the
+    shares with a live price moved since the last close. Read-only: FinHub's
+    own prices are written by FinHub, never here."""
+    on = on or date.today()
+    conn = _ro()
+    try:
+        snap = _latest(conn)
+        rows = []
+        for name, short in BROKERAGES:
+            acct = conn.execute("SELECT id FROM accounts WHERE name = ? AND active = 1",
+                                (name,)).fetchone()
+            if acct is None:
+                continue
+            holds = [dict(h) for h in conn.execute(
+                "SELECT * FROM holdings WHERE account_id = ?", (acct["id"],))]
+            kept = conn.execute(
+                "SELECT amount FROM balances WHERE snapshot_id = ? AND account_id = ?",
+                (snap["id"], acct["id"])).fetchone()
+            cached = {r["symbol"]: r["price"] for r in conn.execute("SELECT symbol, price FROM prices")}
+            rows.append((short, holds, kept["amount"] if kept else None, cached))
+    finally:
+        conn.close()
+    wanted = sorted({h["symbol"] for _, holds, _, _ in rows for h in holds
+                     if h["kind"] in FEED_KINDS})
+    quotes: dict = {}
+    if wanted:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(8, len(wanted))) as pool:
+            quotes = dict(zip(wanted, pool.map(_quote, wanted)))
+    accounts, total, change, before = [], 0.0, 0.0, 0.0
+    for short, holds, kept, cached in rows:
+        value, moved, whole = 0.0, 0.0, bool(holds)
+        for h in holds:
+            q = quotes.get(h["symbol"]) if h["kind"] in FEED_KINDS else None
+            if h["kind"] == "cash":
+                v = h["quantity"]
+            elif h["kind"] == "tbill":
+                v = _tbill(h, on)
+                if v is None and h["broker_price"]:
+                    v = h["quantity"] * h["broker_price"]
+            elif q:
+                v = h["quantity"] * q[0]
+                if q[1]:
+                    moved += h["quantity"] * (q[0] - q[1])
+                    before += h["quantity"] * q[1]
+            elif h["kind"] in FEED_KINDS and cached.get(h["symbol"]):
+                v = h["quantity"] * cached[h["symbol"]]
+            elif h["broker_price"]:
+                v = h["quantity"] * h["broker_price"]
+            else:
+                v = None
+            if v is None:
+                whole = False
+                break
+            value += v
+        if not whole:
+            # FinHub keeps an account's last balance when a holding has no
+            # price, and so does this: the dashboard and the TV agree.
+            if kept is None:
+                continue
+            value, moved = float(kept), 0.0
+        accounts.append({"name": short, "value": round(value, 2)})
+        total += value
+        change += moved
+    return {"ok": bool(accounts), "accounts": accounts, "total": round(total, 2),
+            "change": round(change, 2),
+            "pct": round(change / before * 100, 2) if before else None}
 
 
 def _match_one(rows: list[dict], want: str, *fields: str, what: str) -> dict:

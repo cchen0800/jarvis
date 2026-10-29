@@ -41,7 +41,7 @@ from homectl import net
 net.prefer_ipv4()
 
 from homectl import (agenda, ambient, attention, audio, cloud, config, convo, costs,
-                     dashboard,
+                     dashboard, wake,
                      browse as browse_mod, devmode, fade, finhub, health,
                      journal,
                      kiosk, listen,
@@ -6958,7 +6958,12 @@ def _tvos_lift_black() -> None:
     """A press on the bedroom remote after Night: the black frame lifts and
     the panel goes back to the brightness it had, so the press lands on a
     screen Chris can see. On any other screen it does nothing. The
-    brightness takes the TV about a second, so it runs off-thread."""
+    brightness takes the TV about a second, so it runs off-thread.
+    The morning screen lifts the same way, at the press after the alarm
+    (homectl/wake.py): the TV is bright already."""
+    if wake.lift():
+        _stage_home()
+        return
     if (stage.state() or {}).get("kind") != "black":
         return
     _stage_home()
@@ -7607,6 +7612,7 @@ def _tvos() -> "tvos_mod.Remote":
             selected=_tvos_selected,
             lift_black=_tvos_lift_black,
             reopen_after_black=_tvos_reopen_after_black,
+            alarm_off=lambda volume: wake.press(volume=volume),
             place_now=_tvos_place_now), activity=_ACTIVITY)
         # The bedroom's status is this process's own memory, so the record
         # of presses reads it fresh at every press and on its slow clock.
@@ -8202,6 +8208,8 @@ ROUTES = {
         # a client. No guest list has it, and none may: ?titles=0 is the same
         # rows with the words taken out, for a screen a guest can see.
         "/agenda": lambda q, b: agenda.agenda(titles=q.get("titles") != "0"),
+        # The bedroom's wake up (homectl/wake.py): the alarm and where it is.
+        "/wake": lambda q, b: wake.status(),
         "/recall": lambda q, b: journal.recall(q.get("q", ""),
                                                int(q.get("limit", "6"))),
         "/personal": lambda q, b: _personal_task({"action": "list"}),
@@ -8345,6 +8353,12 @@ ROUTES = {
                                    if b.get("on", True)
                                    else tvlock.unlock(by=b.get("by", ""))),
         "/settings":  lambda q, b: _settings_action(b),
+        # The wake up and Night (homectl/wake.py, design/WAKE_AND_SLEEP.md).
+        "/wake":       lambda q, b: wake.change(b),
+        "/wake/start": lambda q, b: wake.morning_now(),
+        "/wake/stop":  lambda q, b: wake.stop(why="the phone"),
+        "/wake/music": lambda q, b: wake.set_music(b),
+        "/night":      lambda q, b: wake.night(),
         "/glow":      lambda q, b: _glow_action(b),
         "/feeder":    lambda q, b: _feeder_action(b),
         "/living-tv": lambda q, b: _living_tv_press(b),
@@ -9642,6 +9656,12 @@ def main() -> int:
     # His calendars, fetched every ten minutes so /agenda never waits on a
     # link. No AGENDA_ICS_ line in .env means no thread.
     agenda.start()
+    # The bedroom's alarm. A person set it, so it may bring the TV onto the
+    # Mini when the TV is not his; the first press after it never reopens
+    # the app Night closed.
+    wake.on_tv = lambda: _ensure_stage(asked=True)
+    wake.on_ring = _NIGHT_PLACE.clear
+    wake.start()
     # The record of presses: a line for this start, then a look at the
     # bedroom's own stage state every few seconds. No TV is asked anything.
     _ACTIVITY.note("start")

@@ -1026,12 +1026,9 @@ def tick(now: float | None = None, force: bool = False) -> dict:
             out["mood"] = mood
     except Exception as e:
         out["mood_error"] = str(e)
-    try:
-        woke = wake_tick(now)
-        if woke:
-            out["wake"] = woke
-    except Exception as e:
-        out["wake_error"] = str(e)
+    # The alarm rings from the server now (homectl/wake.py, 2026-10-28): a
+    # sunrise, the morning screen and music, whatever the voice switch says.
+    # wake_tick stays for its tests and the status below, and no longer runs.
     try:
         brief = brief_tick(now)
         if brief:

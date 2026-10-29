@@ -1067,6 +1067,10 @@ class Hands:
     # Returns the stage's answer when it reopened one, or None when there was
     # no black or nothing to reopen (then lift_black runs as before).
     reopen_after_black: Callable[[], dict | None] | None = None
+    # The wake up's alarm (homectl/wake.py press): given whether the press is
+    # only volume, True when the press stopped the alarm and must do nothing
+    # else. Optional: a test leaves it out.
+    alarm_off: Callable[[bool], bool] | None = None
 
 
 # Presses that put a screen of their own up, so they never bring back the
@@ -1171,6 +1175,16 @@ class Remote:
             raise ValueError("Send 1-32 controls.")
         checked = [validate(a) for a in actions]   # all checked before any moves
         _journal(checked)
+        # The morning's first press stops the music and the sunrise and does
+        # nothing else, so the meetings stay up (Chris, 2026-10-28). A volume
+        # press only stops the music's rise.
+        if self.hands.alarm_off and self.hands.alarm_off(
+                all(a["type"] == "volume" for a in checked)):
+            press = self.activity.press("bedroom", checked, via) if self.activity else None
+            last = {"ok": True, "message": "Alarm off"}
+            if press:
+                press.done(last)
+            return last
         last: dict = {"ok": True, "message": "Sent."}
         # The slider's levels touch nothing a press touches, so they never
         # wait behind one: an app that is opening must not hold the volume.

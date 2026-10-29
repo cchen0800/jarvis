@@ -459,6 +459,32 @@ def play_show(query: str, device: str = "") -> dict:
             "device": dev or "active"}
 
 
+def find_playlists(query: str, limit: int = 10) -> list[dict]:
+    """Spotify's playlists for a search, best first: {name, uri, owner}."""
+    if devmode.faking("music"):
+        return [{"name": f"{query.title()} {n}", "uri": f"spotify:playlist:dev{n}",
+                 "owner": "dev"} for n in range(1, 4)]
+    found = _call("GET", "/search", query={
+        "q": query, "type": "playlist", "limit": limit})
+    items = [x for x in ((found.get("playlists") or {}).get("items") or []) if x]
+    return [{"name": x.get("name") or "", "uri": x["uri"],
+             "owner": (x.get("owner") or {}).get("display_name") or ""}
+            for x in items if x.get("uri")]
+
+
+def play_uri(uri: str, device: str = "", name: str = "") -> dict:
+    """Play one playlist or album by its Spotify address, on one speaker
+    (the wake up's music, homectl/wake.py)."""
+    claim("play")
+    if devmode.faking("music"):
+        return devmode.spotify_play(name or uri, "playlist")
+    dev = _device_id(device or None)       # fails fast; see play()
+    _claim_speaker(device)
+    _call("PUT", "/me/player/play", body={"context_uri": uri},
+          query={"device_id": dev} if dev else {})
+    return {"ok": True, "playing": name or uri, "device": dev or "active"}
+
+
 def play_liked(device: str = "") -> dict:
     """Play Liked Songs.
 
