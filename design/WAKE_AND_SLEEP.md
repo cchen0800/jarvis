@@ -103,3 +103,68 @@ normal.
   the bedroom TV drops off the Wi-Fi, and Jarvis cannot reach it. Wake
   packets exist (`firetv.wake_packet`) but have never woken the real TV from
   deep sleep.
+
+## How the pieces talk (the build contract, 2026-10-28)
+
+Three parts are built at once, so they share these names exactly.
+
+### The server (`homectl/wake.py`, routes in `server.py`, owner-only)
+
+- `GET /wake` answers the alarm and where it is:
+  `{"ok": true, "on": true, "time": "08:35", "days": "weekdays",
+  "next": "2026-10-29T08:35:00-07:00" or null, "state": "idle"}`.
+  `state` is one of `idle`, `sunrise` (lights rising before the alarm),
+  `ringing` (music on, not stopped yet) and `showing` (stopped, the morning
+  screen still up).
+- `POST /wake {"on": false}` or `{"time": "07:45"}` changes it and answers
+  the same shape. The time is 24-hour `HH:MM`.
+- `POST /wake/start` is the phone's Morning press: the morning starts now,
+  with a one-minute sunrise. Answers `{"ok": true, "message": "Good morning"}`.
+- `POST /wake/stop` stops the music and the sunrise. Answers
+  `{"ok": true, "message": "Alarm off"}`.
+- `POST /night` is the whole Night: lights off, the TV's app closed, the
+  black frame at the dimmest, all music stopped. Answers
+  `{"ok": true, "message": "Good night", "alarm": "8:35"}`, with `alarm`
+  null when no alarm comes in the next 24 hours.
+
+### The morning screen (stage kind `morning`)
+
+The server shows it with `stage.show("morning", payload)`. The TV page gets
+it in `window.tvos.stage(s)` as `s.kind === "morning"` and `s.payload`. The
+page draws the clock itself. Every other line is in the payload, already
+written, and any field can be null:
+
+```json
+{
+  "greeting": "Good morning, Chris",
+  "date": "Thursday, October 29",
+  "ringing": true,
+  "sleep": "Slept 7 h 12 m",
+  "weather": {"now": 64, "text": "Sunny", "high": 74, "low": 58},
+  "music": "Bossa Nova Coffee",
+  "meetings": {"label": "Today",
+               "rows": [{"time": "10:00", "end": "10:30", "title": "Weekly team call",
+                         "video": "teams", "all_day": false, "past": false}],
+               "empty": "No meetings today", "stale": false},
+  "money": {"rows": [{"name": "Schwab", "amount": "$41,230"},
+                     {"name": "Robinhood", "amount": "$20,118"},
+                     {"name": "Wells Fargo", "amount": "$15,364"}],
+            "total": "$76,712", "change": "+$412", "pct": "+0.5%", "up": true}
+}
+```
+
+`money` is null on a weekend. A negative change uses a real minus sign
+("−$412"). The payload is sent again every few minutes with fresh numbers;
+the page must update in place, with no new entrance.
+
+### The phone (`web/remote.*`)
+
+- **The bedroom's first chip in the Lights row on Home** is Night: filled
+  deep blue, a moon and a few stars, and the alarm time ("8:35") when
+  `GET /wake` has a `next` within 24 hours. A tap sends `POST /night`.
+- **While Night is on** (the bedroom stage is black), the same chip is
+  Morning: warm amber with a sun. A tap sends `POST /wake/start`.
+- **Holding the room key** in the bedroom sends `POST /night` too. The
+  living room's hold is unchanged.
+- **Settings** has a Wake up row: a switch (`on`) and a time, both through
+  `POST /wake`, with "Weekdays" beside it.
