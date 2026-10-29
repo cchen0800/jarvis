@@ -438,7 +438,10 @@ panel") has the whole story.
 - **A TV is a screen a guest can see.** No amount of money, no drinks and no
   knee score reach it. Drinks and the knee never reach the model, and
   `_clean` drops a line with an amount in it. Put a new limit there, in
-  code, not in the prompt.
+  code, not in the prompt. One exception, by Chris's choice on
+  2026-10-28: the bedroom's weekday morning screen shows his Schwab,
+  Robinhood and Wells Fargo balances (`design/WAKE_AND_SLEEP.md`). Nothing
+  else on a TV, and nothing in "For you", shows money.
 - **The model has no room in reach.** It is asked through the brain's
   `personal` profile, which has no light, speaker or TV behind it. The
   plain background profile is not that: its tools are only unlisted, and it

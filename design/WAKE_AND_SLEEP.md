@@ -5,9 +5,10 @@ here is built yet. Each line says who chose it.
 
 ## Wake up
 
-**What starts it** (Chris, 2026-10-28): 8:35 every day, the same time as
-his phone alarm. A Morning press on the phone starts it early. He changes
-the time in the phone's Settings.
+**What starts it** (Chris, 2026-10-28): 8:35 on weekdays only, the same
+time as his phone alarm. He first said every day, then changed it to
+weekdays the same evening. A Morning press on the phone starts it early, on
+any day. He changes the time in the phone's Settings.
 
 **Lights** (Chris): a slow sunrise. It starts 20 minutes before the alarm
 (8:15): dim red, then warm, then bright white at 8:35.
@@ -31,8 +32,45 @@ acts as normal.
 **Meeting titles** (Chris): full titles, always, on the TV. He chose this
 over hiding them for guests.
 
-**Where the meetings come from:** `homectl/agenda.py`, built on its own
-branch on 2026-10-28. It merges all his calendars into one list.
+**Portfolio balances** (Chris, 2026-10-28): Schwab, Robinhood and Wells
+Fargo Trading, each with its balance, and how much the three together
+moved since the last market close. Weekdays only. This is the one place a
+dollar amount reaches a TV: the repo's rule is no money on a TV, and he
+made this exception for the bedroom's weekday morning only. A weekend
+Morning press shows no money. He did not ask to hide them for guests.
+
+- **Where the numbers come from:** FinHub on the Mini (`finance.db`). It
+  holds each account's positions from his last broker export (Robinhood
+  and Wells Fargo as of 10-16, Schwab 10-26 on 2026-10-28) and prices them
+  live from Yahoo (`investments.value_holdings`). So a balance is today's
+  price times the shares he held at his last import. A trade since then
+  is missing until he imports again.
+- **The move since the close** comes from each price's previous close, not
+  from a stored balance. At 8:35 the market has been open two hours.
+
+**Where the meetings come from:** `homectl/agenda.py` (2026-10-28) merges
+all his calendars into one list at `GET /agenda`. It fetches each calendar
+every 10 minutes, so a wake never waits on the network.
+
+- **The calendars:** Sherwood Outlook (cchen@sherwoodpartners.com),
+  EisnerAmper Outlook (christopher.chen@sherwoodea.com), and iCloud "Home".
+  No Google calendar was found.
+- **No app can read them for us.** Neither Graph app registration has
+  calendar rights (the Sherwood one has none, the EisnerAmper one has
+  Mail.Read and Sites.Selected only), and asking for more now goes through
+  EisnerAmper IT. So each calendar is a secret ICS link that Chris publishes.
+- **Chris's step:** in Outlook on the web, Settings > Calendar > Shared
+  calendars > Publish a calendar, "Can view titles and locations", copy the
+  ICS link. Do it once per mailbox. If EisnerAmper hides "Publish a
+  calendar", that calendar needs their IT.
+- **Where the links go:** the Mini's `~/apps/homectl/.env` as
+  `AGENDA_ICS_SHERWOOD`, `AGENDA_ICS_EA` and `AGENDA_ICS_HOME`, plus
+  `AGENDA_ME` (his two work addresses, so a meeting he declined is left
+  out). Then restart the server. Check a link first with
+  `.venv/bin/python -m homectl.agenda --check '<link>'`.
+- **Meetings stay out of `today.facts()`** on purpose: those facts feed the
+  TV's "For you" lines in both rooms' sight. The morning screen reads
+  `/agenda` directly.
 
 ## Go to sleep
 
