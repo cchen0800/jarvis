@@ -8099,7 +8099,11 @@ ROUTES = {
         "/stage/where": lambda q, b: _panel_where(),
         "/tvos/api/catalog": lambda q, b: tvos_mod.catalog(),
         "/remote/scenes": lambda q, b: {"ok": True, "scenes": remote_scenes.load()},
-        "/tvos/api/status": lambda q, b: dict(_tvos().status(), movie_look=_MOVIE.status(), **_tj_missed()),
+        # `night`: the bedroom screen is Night's black frame, so the phone's
+        # first Lights chip reads Morning on any phone (web/remote.js).
+        "/tvos/api/status": lambda q, b: dict(_tvos().status(), movie_look=_MOVIE.status(),
+                                              night=(stage.state() or {}).get("kind") == "black",
+                                              **_tj_missed()),
         "/tvos/api/volume": lambda q, b: _tvos_volume_read(),
         "/tvos/api/weather": lambda q, b: _tvos_weather(),
         "/tvos/api/standby": lambda q, b: _tvos_standby(),
