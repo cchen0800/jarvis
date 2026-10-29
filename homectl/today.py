@@ -87,8 +87,10 @@ def _tasks() -> list[str]:
 
 
 def _calendar(stamp: datetime) -> list[str]:
-    """The dates that matter without a calendar. Chris has no central
-    calendar yet (Outlook is work's), so these are the facts a roommate
+    """The dates that matter without a calendar. His meetings are in
+    agenda.py and stay out of this block on purpose: suggest.py reads these
+    facts for the TV's "For you", a guest can see a TV, and a meeting title
+    can name a client. These are the facts a roommate
     would know: pay lands on the 15th and the last day of the month, the
     Bilt rent day is the 1st and planned purchases wait for it, and Megan is
     usually over at the weekend, when the TV is hers."""

@@ -40,7 +40,7 @@ from homectl import net
 # IPv6 addresses with no route behind them, and Python tries those first.
 net.prefer_ipv4()
 
-from homectl import (ambient, attention, audio, cloud, config, convo, costs,
+from homectl import (agenda, ambient, attention, audio, cloud, config, convo, costs,
                      dashboard,
                      browse as browse_mod, devmode, fade, finhub, health,
                      journal,
@@ -8197,6 +8197,11 @@ ROUTES = {
         # Not /health: that is the unauthenticated liveness probe, and his
         # body is not.
         "/body": lambda q, b: health.run({"action": q.get("what", "today")}),
+        # Today's and tomorrow's meetings from all his calendars
+        # (homectl/agenda.py). The owner's only, like /body: a title can name
+        # a client. No guest list has it, and none may: ?titles=0 is the same
+        # rows with the words taken out, for a screen a guest can see.
+        "/agenda": lambda q, b: agenda.agenda(titles=q.get("titles") != "0"),
         "/recall": lambda q, b: journal.recall(q.get("q", ""),
                                                int(q.get("limit", "6"))),
         "/personal": lambda q, b: _personal_task({"action": "list"}),
@@ -9634,6 +9639,9 @@ def main() -> int:
     wallshow.recover_in_background()
     # Video sync left on in the living room: its PC hears it again.
     videosync.start()
+    # His calendars, fetched every ten minutes so /agenda never waits on a
+    # link. No AGENDA_ICS_ line in .env means no thread.
+    agenda.start()
     # The record of presses: a line for this start, then a look at the
     # bedroom's own stage state every few seconds. No TV is asked anything.
     _ACTIVITY.note("start")
