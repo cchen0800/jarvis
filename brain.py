@@ -388,16 +388,21 @@ async def ask_background(text: str, tools: bool = True, profile: str = "") -> st
                 await client.query(text)
                 last = ""
                 finished = False
+                why = ""
                 async for msg in client.receive_response():
                     if isinstance(msg, ResultMessage):
                         finished = not msg.is_error and msg.subtype == "success"
+                        why = f"{msg.subtype}: {str(getattr(msg, 'result', '') or '')[:160]}"
                     if isinstance(msg, AssistantMessage):
                         txt = " ".join(b.text for b in msg.content
                                        if isinstance(b, TextBlock)).strip()
                         if txt:
                             last = txt
                 if profile == "personal" and not finished:
-                    raise RuntimeError("preparation ended without a successful result")
+                    # Say why: on 2026-10-29 every personal ask had failed
+                    # for a while, and this line was all anyone could see.
+                    log(f"personal ask failed ({why})")
+                    raise RuntimeError(f"preparation ended without a successful result ({why})")
             log(f"background answered in {time.time() - t0:.1f}s: {last[:60]!r}")
             return last
         finally:
