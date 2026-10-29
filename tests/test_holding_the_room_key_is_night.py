@@ -165,8 +165,12 @@ class TheHoldOnThePhone(unittest.TestCase):
         self.js = (WEB / "remote.js").read_text()
 
     def test_a_hold_runs_night_for_the_room_on_the_key(self) -> None:
-        self.assertIn("const NIGHT_LOOK = {bedroom: 'night', living: 'living_room_off'};", self.js)
+        # Since 2026-10-28 the bedroom's hold is its own Night (POST /night,
+        # the same as the Night chip on Home). The living room keeps its look.
+        self.assertIn("const NIGHT_LOOK = {living: 'living_room_off'};", self.js)
         self.assertIn("roomHold = setTimeout(() => { roomHeld = true; haptic('strong'); goodNight(room); }, 600);", self.js)
+        night = self.js[self.js.index("async function goodNight(r)"):]
+        self.assertTrue(night.split("\n")[1].strip().startswith("if (r.key === 'bedroom') return night();"))
 
     def test_the_lift_after_a_hold_changes_no_room(self) -> None:
         click = self.js[self.js.index("roomKey.addEventListener('click'"):]

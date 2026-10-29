@@ -77,6 +77,10 @@
     <symbol id="i-paste" viewBox="0 0 24 24"><path d="M9 4h6v3H9z"/><path d="M15 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></symbol>
+    <!-- The bedroom's Night and Morning chips on Home: a moon and three
+         stars in their own colours, and a sun in the chip's ink. -->
+    <symbol id="i-night" viewBox="0 0 30 24"><path d="M17 13.3A6.8 6.8 0 0 1 8.1 4.4 6.8 6.8 0 1 0 17 13.3z" fill="#ffe7a3" stroke="none"/><g fill="#fff" stroke="none"><path d="M23 2.6Q23 6 26.4 6Q23 6 23 9.4Q23 6 19.6 6Q23 6 23 2.6z"/><path d="M27 11.4Q27 13.4 29 13.4Q27 13.4 27 15.4Q27 13.4 25 13.4Q27 13.4 27 11.4z"/><circle cx="21" cy="17.6" r="1.1"/></g></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.4" fill="currentColor" stroke="none"/><path d="M12 2.6v2.4M12 19v2.4M2.6 12H5M19 12h2.4M5.4 5.4l1.7 1.7M16.9 16.9l1.7 1.7M5.4 18.6l1.7-1.7M16.9 7.1l1.7-1.7"/></symbol>
     <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></symbol>
     <symbol id="i-gamepad" viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10.5" rx="5.25"/><path d="M7.5 10.2v4M5.5 12.2h4"/><path d="M15.4 13.6h.01M18 11h.01"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
@@ -542,6 +546,8 @@
          bedroom TV for two hours (2026-10-26). -->
     <h2>TV</h2>
     <div class="row" data-only="living" hidden><span>Screensaver starts when idle</span><button type="button" class="pill" id="idle">5 min</button></div>
+    <!-- The bedroom's alarm (design/WAKE_AND_SLEEP.md): the owner's only. -->
+    <div class="row" id="wake-row" data-only="bedroom" data-owner hidden><span class="lines"><span>Wake up</span><span class="note">Weekdays</span></span><span class="wake-set"><input type="time" id="wake-time" value="08:35" aria-label="Wake up time"><input type="checkbox" switch class="switch" id="wake-on" aria-label="Wake up"></span></div>
     <div class="row" data-only="bedroom" hidden><span class="lines"><span>Hands off the TV</span><span class="note">Jarvis cannot take the screen</span></span><input type="checkbox" switch class="switch" id="hands-off" aria-label="Hands off the TV"></div>
     <div class="row" data-only="bedroom" hidden><span class="lines"><span>Clock looks</span><span class="note">8:00, 18:00 and 22:00</span></span><input type="checkbox" switch class="switch" id="clock-looks" aria-label="Clock looks" data-setting="clock_looks"></div>
     <div class="row" data-only="bedroom" hidden><span class="lines"><span>Reminders</span><span class="note">Phone and For you</span></span><input type="checkbox" switch class="switch" id="reminders" aria-label="Reminders" data-setting="proactive"></div>

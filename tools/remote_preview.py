@@ -527,6 +527,69 @@ class PretendHands:
                           standby=self.saver_told)
 
 
+# The bedroom's wake up and Night (design/WAKE_AND_SLEEP.md, "How the pieces
+# talk"), pretended. The real routes reach the lights, the TV and the
+# HomePod. Here the alarm rings at the next 8:35 (or the time set), whatever
+# the day, so the phone always has a time to show. Night closes the pretend
+# TV's app, and Morning runs a sunrise of a minute. `asked` is every call,
+# for a robot to read at /preview/wake.
+WAKE = {"on": True, "time": "08:35", "sunrise_until": 0.0, "asked": []}
+
+
+def wake_answer() -> dict:
+    from datetime import datetime, timedelta
+    now = datetime.now().astimezone()
+    hour, minute = map(int, WAKE["time"].split(":"))
+    at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if at <= now:
+        at += timedelta(days=1)
+    return {"ok": True, "on": WAKE["on"], "time": WAKE["time"], "days": "weekdays",
+            "next": at.isoformat() if WAKE["on"] else None,
+            "state": "sunrise" if time.time() < WAKE["sunrise_until"] else "idle"}
+
+
+def wake_set(b: dict) -> dict:
+    WAKE["asked"].append({"route": "/wake", **b})
+    if "time" in b:
+        hour, _, minute = str(b["time"]).partition(":")
+        if not (hour.isdigit() and minute.isdigit() and len(hour) == len(minute) == 2
+                and int(hour) < 24 and int(minute) < 60):
+            raise ValueError("The time is HH:MM, 24-hour.")
+        WAKE["time"] = b["time"]
+    if "on" in b:
+        WAKE["on"] = bool(b["on"])
+    return wake_answer()
+
+
+def install_wake(hands: tvos.Hands) -> None:
+    def start(q, b):
+        WAKE["asked"].append({"route": "/wake/start"})
+        WAKE["sunrise_until"] = time.time() + 60
+        return {"ok": True, "message": "Good morning"}
+
+    def night(q, b):
+        WAKE["asked"].append({"route": "/night"})
+        WAKE["sunrise_until"] = 0.0
+        hands.home()
+        nxt = wake_answer()["next"]
+        alarm = None
+        if nxt:
+            hour, minute = map(int, nxt[11:16].split(":"))
+            alarm = f"{hour % 12 or 12}:{minute:02d}"
+        return {"ok": True, "message": "Good night", "alarm": alarm}
+
+    def seen(q, b):
+        if b.get("reset"):
+            WAKE.update(on=True, time="08:35", sunrise_until=0.0)
+            WAKE["asked"].clear()
+        return {"ok": True, "asked": list(WAKE["asked"])}
+    server.ROUTES["GET"]["/wake"] = lambda q, b: wake_answer()
+    server.ROUTES["POST"]["/wake"] = lambda q, b: wake_set(b)
+    server.ROUTES["POST"]["/wake/start"] = start
+    server.ROUTES["POST"]["/night"] = night
+    server.ROUTES["POST"]["/preview/wake"] = seen
+
+
 def main() -> None:
     p3 = PretendP3()
     gw.Gateway.from_file = staticmethod(lambda: p3)
@@ -543,6 +606,7 @@ def main() -> None:
     # from the real ones.
     hands = server._TVOS["remote"].hands
     server._tvos_shot = lambda: (SHOT, "") if hands.panel().get("open") else (None, "Open an app first.")
+    install_wake(hands)
     remote_scenes.FILE = Path(tempfile.mkdtemp()) / "remote_scenes.json"
     # The living room's own TV is the dev profile's pretend LG. This sets it
     # up for a look at each state: {"paired": false} is a TV not connected

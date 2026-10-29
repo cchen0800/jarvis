@@ -624,6 +624,16 @@ body[data-rest="off"] .rest-shade { opacity: .56; }
 /* Home's looks: a chip each, the look's colours in a dot (2026-10-28). */
 .home-look .stripe { display: flex; flex: none; width: 16px; height: 16px; border-radius: 50%; overflow: hidden; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .3); }
 .home-look .stripe i { flex: 1 1 0; }
+/* The bedroom's Night, first in that row (Chris, 2026-10-28: "very obvious
+   and stands out, maybe its fully shaded blue with stars and a moon"), and
+   the warm Morning that takes its place while the room sleeps. The alarm's
+   time sits after the word, a little lighter. No drop shadow: the row
+   scrolls sideways, so it would cut one off at the chip's foot. */
+.chips button.night { padding: 0 16px 0 10px; background: linear-gradient(135deg, #2f4ccc, #16207a 60%, #0f1652); border: 1px solid #8ea6ff; color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2); }
+.chips button.night .art { width: 30px; height: 24px; }
+.chips button.night .at { margin-left: -2px; font-weight: 500; color: rgba(214, 224, 255, .85); font-variant-numeric: tabular-nums; }
+.chips button.morning { padding: 0 16px 0 12px; background: linear-gradient(135deg, #ffd27a, #ffa040 70%, #f48a2c); border: 1px solid #ffe6b0; color: #3b1c00; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45); }
+.chips button.morning .art { width: 22px; height: 22px; stroke-width: 2.2; }
 .kill { --press: .85; position: absolute; top: -8px; right: -8px; width: 28px; height: 28px; border-radius: 14px; border: 2px solid rgba(16, 18, 26, .9); background: #ff8f7a; color: #1a0a08; display: flex; align-items: center; justify-content: center; }
 .kill .ic { width: 12px; height: 12px; stroke-width: 3.2; }
 
@@ -861,6 +871,11 @@ a.row.link { color: inherit; text-decoration: none; -webkit-tap-highlight-color:
 .lines { display: flex; flex-direction: column; gap: 2px; }
 .lines .note { font-size: 12px; color: rgba(255, 255, 255, .66); }
 .lines.across { flex-direction: row; justify-content: space-between; }
+/* Wake up: its time, then its switch. The phone draws the time its own way. */
+.wake-set { display: flex; align-items: center; gap: 10px; }
+.wake-set input[type="time"] { width: 104px; height: 40px; padding: 0; border: 0; background: transparent; color: var(--ink); color-scheme: dark; font-size: 16px; font-weight: 500; text-align: right; -webkit-user-select: text; user-select: text; }
+.wake-set input[type="time"]::-webkit-calendar-picker-indicator { display: none; }
+.wake-set input[type="time"]::-webkit-date-and-time-value { text-align: right; }
 input[type="range"]#speed, input[type="range"]#tv-bright { width: 100%; margin: 0; accent-color: var(--accent); }
 .scene-list { display: flex; flex-direction: column; }
 /* Island friends: an address, Add, and who is in. */

@@ -138,6 +138,10 @@
     looks: [], shows: null, pick: null, lightsErr: '', lightsRead: false, pending: null,
     opening: null, media: null, mediaAt: 0, mediaMiss: 0, again: false, vol: null, goodAt: 0});
   const st = {bedroom: blank(), living: blank()};
+  // The bedroom's wake up as GET /wake last said it (homectl/wake.py), or
+  // null when it did not answer. `wakeAsked`: read since Home came up.
+  // `wakeDue`: when that answer goes stale (a sunrise starts or ends).
+  let wake = null, wakeAsked = false, wakeDue = 0;
   if (BOOT.bedroom && typeof BOOT.bedroom === 'object') Object.assign(st.bedroom, {status: BOOT.bedroom, goodAt: Date.now()});
   const here = () => st[room.key];
   let panel = 'tv', pad = 'pointer', editing = false, typeTo = 'tv';
@@ -155,6 +159,9 @@
 
   // ------------------------------------------------------------ talking
   async function call(path, payload, {timeout = 12000} = {}) {
+    // Any press on the bedroom TV but the volume lifts Night's black frame
+    // (tvos.py run_all), and the phone's word that Night is on goes with it.
+    if (path === ROOMS.bedroom.api + '/actions' && payload?.actions?.some(a => a.type !== 'volume')) st.bedroom.nightSaid = null;
     // At home a TV press takes the Wi-Fi line (below). A press the line did
     // not take comes back here and goes through the door with its id, and
     // the Mini runs it once whichever way it arrived first.
@@ -685,6 +692,7 @@
     fullBase(s);
     saverHeld(s);
     homeHeld(s);
+    if (r.key === 'bedroom') nightHeld(s);
     volHear(r, s.status && s.status.volume);
     volWarm(r);
     const x = s.status, o = s.opening;
@@ -733,6 +741,21 @@
     if (!said) return;
     if (!x || s.opening || Date.now() > said.until || tvShows(x) !== said.was || (atHome(x) && !x.ultra && !x.game)) s.homeSaid = null;
     else s.status = {...x, app: null, title: 'Home', url: null, ultra: null, game: null};
+  }
+  // Night is on in the bedroom: its stage is the black frame. The phone
+  // keeps its own word from a Night or Morning press for six seconds. Then
+  // the status's `night` counts, once the Mini sends one. Before that, the
+  // phone's word stands until a press on the TV, or until the TV shows
+  // anything but Home.
+  function nightOn() {
+    const s = st.bedroom, said = s.nightSaid, x = s.status;
+    if (said && Date.now() < said.until) return said.on;
+    if (x && typeof x.night === 'boolean') return x.night;
+    return Boolean(said && said.on);
+  }
+  function nightHeld(s) {
+    const said = s.nightSaid, x = s.status;
+    if (said && Date.now() >= said.until && x && (!atHome(x) || x.ultra || x.game || x.ambient?.sleeping)) s.nightSaid = null;
   }
   // A press changes the TV a moment later, so the phone looks again soon
   // after it, instead of at the next three-second read.
@@ -908,7 +931,8 @@
   function paintFeatures() {
     const f = features(), known = Boolean(here().status);
     for (const n of $$('[data-needs]')) n.hidden = known && !f.has(n.dataset.needs);
-    for (const n of $$('[data-only]')) n.hidden = n.dataset.only !== room.key;
+    // A row marked data-owner is never on a guest's page.
+    for (const n of $$('[data-only]')) n.hidden = n.dataset.only !== room.key || (Boolean(LOCK) && 'owner' in n.dataset);
     // A TV with none of its own apps (Games, Island, Ultra scroll) gets no
     // empty section for them.
     const own = $$('#own-apps > button').some(b => !b.hidden);
@@ -1322,7 +1346,7 @@
       if (!here().looks.length) loadLooks();
     }
     if (next === 'tj') { paintTj(); loadTj(true); }
-    if (next === 'settings') { paintSettings(); paintTalk(); loadScenes(); readTv(); loadFriends(); loadRoomSwitches(); }
+    if (next === 'settings') { paintSettings(); paintTalk(); loadScenes(); readTv(); loadFriends(); loadRoomSwitches(); readWake(); }
     if (prev === 'settings' && next !== 'settings') talkLeave();
     if (next === 'tv') { poll(); readMediaSoon(0); takeShot(); }
     paintCredit();
@@ -1465,6 +1489,7 @@
     // The other room's faces start fresh: nothing shown over them, nothing
     // picked, and every list drawn again for this room.
     shown = ''; ultraPick = 'all'; homeKey = sceneKey = '';
+    wakeAsked = false;
     clearSearch();
     body.dataset.room = room.key;
     if (APP) try { APP.postMessage({room: room.key}); } catch { /* the app went away */ }
@@ -1516,12 +1541,11 @@
     playSplit($('.stage'), [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 320});
   }
   // Hold the key instead (Chris, 2026-10-14) and the room it shows goes to
-  // night: every light off and a light show stopped. The bedroom's Night
-  // look does that on the Mini and turns the TV black at its dimmest
-  // (presets.py; Chris, 2026-10-16: "everything needs to go dark"). A living
+  // night: every light off and a light show stopped. In the bedroom that is
+  // its Night, the same as the first chip on Home (night, below). A living
   // room look never reaches the TV, so the phone asks the P3 for the
   // screensaver itself, the way the Screensaver key does.
-  const NIGHT_LOOK = {bedroom: 'night', living: 'living_room_off'};
+  const NIGHT_LOOK = {living: 'living_room_off'};
   let roomHold = 0, roomHeld = false;
   const roomKey = $('#room-button');
   roomKey.addEventListener('pointerdown', () => {
@@ -1539,6 +1563,7 @@
     changeRoom(nextRoom().key);
   });
   async function goodNight(r) {
+    if (r.key === 'bedroom') return night();
     const s = st[r.key], a = s.status?.ambient;
     say('Good night');
     const jobs = [call('/presets/apply', {name: NIGHT_LOOK[r.key], room: r.lights}, {timeout: 30000})];
@@ -1556,6 +1581,83 @@
     if (!lightsOk) say(lit.status === 'rejected' ? lit.reason.message : 'Good night, but a light did not answer', true);
     else if (!tvOk) say(tv.status === 'rejected' ? tv.reason.message : failed(tv.value, 'The TV did not take the screensaver.'), true);
     pollSoon(500, 2000);
+  }
+  // The bedroom's Night (Chris, 2026-10-28) is a route of its own on the
+  // Mini (POST /night): every light off, the TV's app closed, the black
+  // frame at its dimmest, and all music stopped, Spotify on the HomePod
+  // too. Its chip on Home and a hold on the room key both send it. The chip
+  // turns to Morning at once, and the Mini's answer only corrects it.
+  async function night() {
+    const s = st.bedroom, was = s.nightSaid;
+    say('Good night');
+    s.nightSaid = {on: true, until: Date.now() + 6000};
+    paintHomeLooks();
+    try {
+      const out = await call('/night', {}, {timeout: 30000});
+      if (out.ok === false) throw new Error(failed(out, 'Night did not start.'));
+    } catch (e) { s.nightSaid = was; say(e.message, true); }
+    if (room.key === 'bedroom') { shown = ''; paintStatus(); rereadSoon(700); pollSoon(500, 2000); }
+    readWake();
+  }
+  // Morning, while the room sleeps: the wake up starts now, with a sunrise
+  // of a minute (POST /wake/start). The chip stays Morning through that
+  // sunrise, as for any sunrise, so it is drawn so at once.
+  async function morning() {
+    const s = st.bedroom, was = s.nightSaid;
+    say('Good morning');
+    s.nightSaid = {on: false, until: Date.now() + 6000};
+    if (wake) wake = {...wake, state: 'sunrise'};
+    paintHomeLooks();
+    try {
+      const out = await call('/wake/start', {}, {timeout: 30000});
+      if (out.ok === false) throw new Error(failed(out, 'The morning did not start.'));
+    } catch (e) { s.nightSaid = was; say(e.message, true); }
+    if (room.key === 'bedroom') pollSoon(500, 2000);
+    readWake();
+  }
+  // The bedroom's wake up, from GET /wake. Read when Home comes up, when
+  // Settings opens, after each press on it here, and once a moment the
+  // last answer named has passed (a sunrise starts or ends). Never on a
+  // clock of its own. A read that fails leaves a plain Night chip with no
+  // time, and Settings keeps what it showed.
+  const SUNRISE_MS = 20 * 60000;   // the sunrise starts 20 minutes before the alarm
+  async function readWake() {
+    if (LOCK) return;
+    wakeAsked = true; wakeDue = 0;
+    try { takeWake(await call('/wake')); }
+    catch { wake = null; }
+    paintWake();
+  }
+  function takeWake(out) {
+    if (!out || out.ok === false || typeof out.on !== 'boolean') throw new Error(failed(out || {}, 'The wake up did not answer.'));
+    wake = out;
+    const now = Date.now(), next = Date.parse(out.next || '') || 0;
+    const marks = [next - SUNRISE_MS, next];
+    // A Morning press rises for a minute, with no alarm close behind it.
+    if (out.state === 'sunrise' && !(next > now && next - now <= SUNRISE_MS)) marks.push(now + 65000);
+    const due = marks.filter(t => t > now);
+    wakeDue = due.length ? Math.min(...due) : 0;
+  }
+  // "8:35" when the alarm rings within a day, else ''. The time is the
+  // Mini's own clock, read off the answer, 12-hour with no AM or PM.
+  function alarmSoon(w = wake) {
+    const at = w && w.on ? Date.parse(w.next || '') : NaN, hm = /T(\d\d):(\d\d)/.exec(w?.next || '');
+    if (!hm || !(at > Date.now() && at - Date.now() <= 864e5)) return '';
+    return ((Number(hm[1]) % 12) || 12) + ':' + hm[2];
+  }
+  // The bedroom's first chip on Home: Night with the alarm's time, or
+  // Morning while the room sleeps or a sunrise runs. None anywhere else.
+  function nightChip() {
+    if (LOCK || room.key !== 'bedroom') return null;
+    if (nightOn() || wake?.state === 'sunrise') return {kind: 'morning', at: ''};
+    return {kind: 'night', at: alarmSoon()};
+  }
+  function paintWake() {
+    paintHomeLooks();
+    if (!wake) return;
+    $('#wake-on').checked = wake.on;
+    const t = $('#wake-time');
+    if (document.activeElement !== t && /^\d\d:\d\d$/.test(wake.time || '')) t.value = wake.time;
   }
   // The old Jarvis app, from Settings. Not on a page fixed to one room.
   if (LOCK) $('#app-link').hidden = true;
@@ -2796,6 +2898,8 @@
     const key = JSON.stringify([room.key, recent, resume, allApps, APPS.length, appsShut]);
     paintSceneChips();
     homeLightsRead();
+    // Home just came up, or the wake up's last answer went stale.
+    if (room.key === 'bedroom' && (faceWant !== 'home' || !wakeAsked || (wakeDue && Date.now() >= wakeDue))) readWake();
     paintHomeLooks();
     paintHomeThemes();
     if (key === homeKey) return;
@@ -5054,16 +5158,23 @@
     const all = $('#home-all-lights');
     all.textContent = !s.lightsRead || s.lights.some(l => l.on) ? 'All off' : 'All on';
     all.disabled = !s.lights.length;
-    const key = JSON.stringify([room.key, s.looks.map(p => [p.name, p.label, stripe(p)]), lit]);
+    // The bedroom's Night stands first, and the plain Night look steps out
+    // of this row for it (Lights still has it).
+    const n = nightChip(), looks = n ? s.looks.filter(p => p.name !== 'night') : s.looks;
+    const key = JSON.stringify([room.key, looks.map(p => [p.name, p.label, stripe(p)]), lit, n]);
     if (key === homeLooksKey) return;
     homeLooksKey = key;
-    refill($('#home-looks'), s.looks.map(p => {
+    const first = n && el('button', {type: 'button', class: 'home-look ' + n.kind, data: {mode: n.kind},
+      onclick: () => n.kind === 'night' ? night() : morning()},
+    icon(n.kind === 'night' ? 'night' : 'sun', 'art'), n.kind === 'night' ? 'Night' : 'Morning',
+    n.at ? el('span', {class: 'at'}, n.at) : null);
+    refill($('#home-looks'), [first, ...looks.map(p => {
       const b = el('button', {type: 'button', class: 'home-look', 'aria-pressed': String(lit === p.name), data: {look: p.name},
         onclick: () => applyLook(p, b)},
       el('span', {class: 'stripe', 'aria-hidden': 'true'}, ...stripe(p).map(c => el('i', {style: {background: c}}))),
       p.label || p.name.replace(/_/g, ' '));
       return b;
-    }));
+    })].filter(Boolean), n ? 1 : 0);
   }
   $('#home-lights').addEventListener('click', () => { haptic(); show('lights'); });
   async function applyLook(p, tile) {
@@ -6583,6 +6694,27 @@
       say((name === 'clock_looks' ? 'Clock looks ' : 'Reminders ') + (on ? 'on' : 'off'));
     } catch (err) { e.target.checked = !on; say(err.message, true); }
   });
+  // Wake up (homectl/wake.py): the bedroom's alarm, 8:35 on weekdays until
+  // Chris moves it. The switch and the time each go to POST /wake, which
+  // answers with the whole alarm. The time goes 24-hour, and the phone
+  // draws it its own way.
+  $('#wake-on').addEventListener('change', async e => {
+    const on = e.target.checked;
+    try {
+      takeWake(await call('/wake', {on}));
+      say(on ? 'Wake up on' : 'Wake up off');
+    } catch (err) { e.target.checked = !on; say(err.message, true); }
+    paintWake();
+  });
+  $('#wake-time').addEventListener('change', async e => {
+    const time = e.target.value.slice(0, 5), was = wake?.time;
+    if (!/^\d\d:\d\d$/.test(time) || time === was) return;
+    try {
+      takeWake(await call('/wake', {time}));
+      say('Wake up at ' + clock(time));
+    } catch (err) { if (was) e.target.value = was; say(err.message, true); }
+    paintWake();
+  });
   $('#speed').addEventListener('input', () => {
     speed = Number($('#speed').value);
     $('#speed-text').textContent = speed + '×';
@@ -6641,6 +6773,8 @@
     endTouches();
     if (document.hidden) { forget(); wifi.open = false; talkLeave(); volClose(); return; }
     wifiWake();
+    wakeAsked = false;     // Home reads the wake up again
+    if (panel === 'settings') readWake();
     // Back on the phone: read everything at once, so the face is right
     // before the thumb lands.
     poll(); paintWall(); readMediaSoon(300); takeShot();

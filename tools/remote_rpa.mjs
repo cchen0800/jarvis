@@ -16,7 +16,7 @@
 //          server with the real TV app behind it. tools/remote_real.py starts
 //          both and runs this; "YouTube" there is a test menu and a silent film.
 //
-//   node tools/remote_rpa.mjs [--only tv|phone|saver|games|slips] [--live] [--shots DIR] [--media FILE] [--css FILE] [--js FILE]
+//   node tools/remote_rpa.mjs [--only tv|phone|saver|games|slips|wake] [--live] [--shots DIR] [--media FILE] [--css FILE] [--js FILE]
 //   node tools/remote_rpa.mjs --real URL [--shots DIR]
 //
 // --media runs the TV part on another copy of media.js, such as the last
@@ -1511,6 +1511,198 @@ async function handsOffRow(browser, url) {
   }
 }
 
+// The bedroom's Night and Morning chip on Home, the room key's hold, and
+// Wake up in Settings (design/WAKE_AND_SLEEP.md, "How the pieces talk").
+// Chris, 2026-10-28: "make it so that it is very obvious and stands out,
+// maybe its fully shaded blue with stars and a moon". The pretend room
+// (tools/remote_preview.py) answers /wake, /wake/start and /night as the
+// contract says, with the alarm at the next 8:35 whatever the day.
+async function wakeChips(browser, dark = false) {
+  console.log(`\n== the phone, Night, Morning and Wake up${dark ? ', dark' : ''} (real taps on /remote and /living-room/)`);
+  const ctx = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+    colorScheme: dark ? 'dark' : 'light'});
+  await ctx.route('**/rtc/offer', route => route.fulfill({status: 200, contentType: 'application/json', body: '{"ok":true,"sdp":""}'}));
+  if (CSS) await ctx.route('**/remote.css*', route => route.fulfill({status: 200, contentType: 'text/css; charset=utf-8', body: readFileSync(CSS, 'utf8')}));
+  if (JS) await ctx.route('**/remote.js*', route => route.fulfill({status: 200, contentType: 'text/javascript; charset=utf-8', body: readFileSync(JS, 'utf8')}));
+  const base = `http://127.0.0.1:${PORT}`;
+  const errors = [], asked = [];
+  const pretend = async (reset = false) => (await (await fetch(base + '/preview/wake', {method: 'POST',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({reset})})).json()).asked;
+  await pretend(true);
+  // A page on Home, every request it makes written down.
+  const open = async path => {
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('request', r => {
+      const p = new URL(r.url()).pathname;
+      if (/^\/(wake|night|presets\/apply|tvos\/api\/actions)/.test(p)) asked.push({method: r.method(), path: p, body: r.postData() || ''});
+    });
+    await page.goto(base + path);
+    const face = () => page.evaluate(() => document.body.dataset.face);
+    // The living room rests on its screensaver after its own hold, below.
+    const start = await settledFace(async () => ({up: await face()}));
+    if (start === 'off' || start === 'screensaver') await doubleTap(page);
+    else if (start !== 'home') await page.locator('[data-home]:visible').first().tap();
+    for (const t0 = Date.now(); Date.now() - t0 < 8000 && await face() !== 'home';) await sleep(80);
+    await sleep(900);            // a face that came up by itself takes presses now
+    return page;
+  };
+  const chip = page => page.evaluate(() => {
+    const b = document.querySelector('#home-looks > button');
+    if (!b) return null;
+    const css = getComputedStyle(b), r = b.getBoundingClientRect();
+    return {mode: b.dataset.mode || '', text: [...b.childNodes].map(n => n.textContent.trim()).filter(Boolean).join(' '), fill: css.backgroundImage,
+      edge: css.borderTopColor, art: Boolean(b.querySelector('svg.art use[href="#i-night"], svg.art use[href="#i-sun"]')),
+      nightLook: document.querySelectorAll('#home-looks [data-look="night"]').length, inside: r.left >= 0 && r.right <= innerWidth};
+  });
+  const toast = page => page.evaluate(() => document.querySelector('#toast').hidden ? '' : document.querySelector('#toast-text').textContent);
+  const until = async (test, ms = 4000) => { for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(80)) if (await test()) return true; return false; };
+  const sent = (method, path) => asked.filter(a => a.method === method && a.path === path);
+  const shot = async (page, name) => {
+    if (!SHOTS) return;
+    await page.evaluate(() => document.querySelector('#home-looks-head').scrollIntoView({block: 'center'}));
+    await sleep(500);
+    await page.screenshot({path: join(SHOTS, `wake${dark ? '-dark' : ''}-${name}.png`)});
+  };
+  try {
+    // The bedroom: Night stands first, blue, with the alarm's time.
+    let page = await open('/remote');
+    ok(await until(async () => /8:35/.test((await chip(page))?.text || '')), 'the bedroom\'s first chip on Home is Night with the alarm\'s time', JSON.stringify(await chip(page)));
+    let c = await chip(page);
+    ok(c.mode === 'night' && /^Night 8:35$/.test(c.text) && /linear-gradient/.test(c.fill) && c.art && c.inside,
+      'it is a filled blue chip with a moon and stars, and it fits on the screen', JSON.stringify(c));
+    ok(c.nightLook === 0, 'the plain Night look steps out of the row for it', `${c.nightLook} left`);
+    await shot(page, '1-night');
+    // A tap sends Night, says so, and the chip turns to Morning at once.
+    asked.length = 0;
+    await page.locator('#home-looks [data-mode="night"]').tap();
+    ok(await until(async () => sent('POST', '/night').length === 1), 'a tap on Night sends POST /night', JSON.stringify(asked.map(a => a.path)));
+    ok(await until(async () => await toast(page) === 'Good night'), 'and says "Good night"', await toast(page));
+    ok(await until(async () => (await chip(page))?.mode === 'morning', 1000), 'the chip is Morning at once while the room sleeps', JSON.stringify(await chip(page)));
+    ok(!sent('POST', '/presets/apply').length, 'Night does not also apply the old Night look');
+    await shot(page, '2-morning');
+    // The Mini says nothing of the black yet, so the phone's word stands
+    // past its six seconds, and it reads /wake on no clock of its own.
+    await sleep(1500);
+    const reads = sent('GET', '/wake').length;
+    await sleep(5500);
+    c = await chip(page);
+    ok(c.mode === 'morning' && /^Morning$/.test(c.text), 'Morning stays after six seconds, with no word on the screen but "Morning"', JSON.stringify(c));
+    ok(sent('GET', '/wake').length === reads, 'Home does not read /wake again while it sits', `${sent('GET', '/wake').length - reads} more reads`);
+    // A press on the TV lifts the black, and the chip is Night again.
+    await page.tap('#home-key');
+    ok(await until(async () => (await chip(page))?.mode === 'night'), 'a press on the TV brings Night back', JSON.stringify(await chip(page)));
+    // Morning starts the wake up now.
+    await page.locator('#home-looks [data-mode="night"]').tap();
+    await until(async () => (await chip(page))?.mode === 'morning', 1000);
+    await sleep(800);            // the Night tap's own read of /wake lands
+    asked.length = 0;
+    await page.locator('#home-looks [data-mode="morning"]').tap();
+    const modes = new Set();
+    for (const t0 = Date.now(); Date.now() - t0 < 1500; await sleep(60)) modes.add((await chip(page))?.mode);
+    ok(sent('POST', '/wake/start').length === 1, 'a tap on Morning sends POST /wake/start', JSON.stringify(asked.map(a => a.path)));
+    ok(await until(async () => await toast(page) === 'Good morning'), 'and says "Good morning"', await toast(page));
+    ok(await until(async () => sent('GET', '/wake').length > 0) && (await chip(page))?.mode === 'morning' && [...modes].join() === 'morning',
+      'the sunrise it starts keeps the chip on Morning, with no blink to Night', [...modes].join(' then '));
+    await page.close();
+    await pretend(true);
+    // The room key's hold is the same Night in the bedroom.
+    page = await open('/remote');
+    asked.length = 0;
+    const touch = await ctx.newCDPSession(page);
+    const key = await page.locator('#room-button').boundingBox();
+    const kx = key.x + key.width / 2, ky = key.y + key.height / 2;
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: kx, y: ky}]});
+    await sleep(850);
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    ok(await until(async () => sent('POST', '/night').length === 1), 'holding the room key in the bedroom sends POST /night', JSON.stringify(asked.map(a => a.path)));
+    ok(!sent('POST', '/presets/apply').length && await page.evaluate(() => document.body.dataset.room) === 'bedroom',
+      'and no look, and the room stays the bedroom', JSON.stringify(asked.map(a => a.path)));
+    await page.tap('#home-key');
+    await until(async () => (await chip(page))?.mode === 'night');
+    // Wake up in Settings: the switch and the time each write /wake.
+    if (await page.locator('#mode-key').isVisible()) await page.tap('#mode-key');
+    await page.tap('[data-tab="settings"]');
+    ok(await until(async () => await page.locator('#wake-row').isVisible() && await page.locator('#wake-on').isChecked()),
+      'Settings has Wake up, switched on, with "Weekdays"', await page.locator('#wake-row').textContent());
+    ok(await page.inputValue('#wake-time') === '08:35', 'and the time reads 08:35', await page.inputValue('#wake-time'));
+    if (SHOTS) {
+      await page.evaluate(() => document.querySelector('#wake-row').scrollIntoView({block: 'center'}));
+      await sleep(500);
+      await page.screenshot({path: join(SHOTS, `wake${dark ? '-dark' : ''}-3-settings.png`)});
+    }
+    asked.length = 0;
+    await page.locator('#wake-on').tap();
+    ok(await until(async () => sent('POST', '/wake').some(a => JSON.parse(a.body).on === false)), 'the switch sends POST /wake {"on": false}', JSON.stringify(asked));
+    await page.locator('#wake-time').fill('07:45');
+    ok(await until(async () => sent('POST', '/wake').some(a => JSON.parse(a.body).time === '07:45')), 'a new time sends POST /wake {"time": "07:45"}', JSON.stringify(asked));
+    await page.locator('#wake-on').tap();
+    ok(await until(async () => sent('POST', '/wake').some(a => JSON.parse(a.body).on === true)), 'and the switch turns it on again', JSON.stringify(asked));
+    const saved = await pretend();
+    ok(saved.some(a => a.route === '/wake' && a.time === '07:45'), 'the room got the new time', JSON.stringify(saved));
+    // Home shows the new time.
+    if (await page.locator('#mode-key').isVisible()) await page.tap('#mode-key');
+    await page.tap('[data-tab="tv"]');
+    ok(await until(async () => /^Night 7:45$/.test((await chip(page))?.text || ''), 6000), 'Home\'s Night chip shows the new time', JSON.stringify(await chip(page)));
+    await page.close();
+    // A page that opens while the room sleeps learns it from the bedroom's
+    // status, `night: true`. The Mini does not send it yet (2026-10-28), so
+    // this robot adds it, to prove the phone reads it once it comes.
+    await pretend(true);
+    const night = async route => {
+      const r = await route.fetch(), body = await r.json();
+      await route.fulfill({response: r, json: {...body, night: true}});
+    };
+    await ctx.route('**/tvos/api/status', night);
+    page = await open('/remote');
+    ok(await until(async () => (await chip(page))?.mode === 'morning'), 'a bedroom status with `night` opens on Morning', JSON.stringify(await chip(page)));
+    await page.close();
+    await ctx.unroute('**/tvos/api/status', night);
+    // /wake that does not answer: a plain Night, never broken.
+    const isWake = u => new URL(u).pathname === '/wake';
+    const down = route => route.fulfill({status: 502, contentType: 'application/json', body: '{"ok":false,"error":"down"}'});
+    await ctx.route(isWake, down);
+    page = await open('/remote');
+    await sleep(800);
+    c = await chip(page);
+    ok(c && c.mode === 'night' && c.text === 'Night', 'with /wake down the chip is a plain Night, no time', JSON.stringify(c));
+    await page.close();
+    await ctx.unroute(isWake, down);
+    // The living room: no Night chip, no Wake up, and its hold is as before.
+    page = await open('/living-room/');
+    await sleep(1200);
+    c = await chip(page);
+    ok(!c || !c.mode, 'the living room has no Night chip', JSON.stringify(c));
+    if (await page.locator('#mode-key').isVisible()) await page.tap('#mode-key');
+    await page.tap('[data-tab="settings"]');
+    await sleep(600);
+    ok(!await page.locator('#wake-row').isVisible(), 'its Settings have no Wake up');
+    // Back to the TV screen: the double tap that wakes the TV below lands
+    // on the resting picture, which Settings would cover.
+    if (await page.locator('#mode-key').isVisible()) await page.tap('#mode-key');
+    await page.tap('[data-tab="tv"]');
+    await sleep(400);
+    asked.length = 0;
+    const lkey = await page.locator('#room-button').boundingBox();
+    const ltouch = await ctx.newCDPSession(page);
+    await ltouch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: lkey.x + lkey.width / 2, y: lkey.y + lkey.height / 2}]});
+    await sleep(850);
+    await ltouch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    ok(await until(async () => sent('POST', '/presets/apply').some(a => /living_room_off/.test(a.body))) && !sent('POST', '/night').length,
+      'and its hold applies its own night look, and never /night', JSON.stringify(asked.map(a => a.path + ' ' + a.body.slice(0, 60))));
+    // The hold put the living room on its screensaver. The checks after
+    // this one expect its Home, so it wakes again.
+    const lface = () => page.evaluate(() => document.body.dataset.face);
+    if (await until(async () => await lface() === 'screensaver', 6000)) await doubleTap(page);
+    ok(await until(async () => await lface() === 'home', 8000), 'a double tap wakes the living room again', await lface());
+    await page.close();
+    ok(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
+  } finally {
+    await pretend(true).catch(() => {});
+    await ctx.close();
+  }
+}
+
 async function saverFaces(browser, room, url) {
   console.log(`\n== the phone, the screensaver, ${room} (real taps on ${new URL(url).pathname})`);
   const ctx = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
@@ -2170,6 +2362,7 @@ async function phonePart() {
     if (ONLY === 'slips') { await phoneSlips(browser); return; }
     if (ONLY === 'dark') { await phoneRoom(browser, 'bedroom', '/remote', true); return; }
     if (ONLY === 'living') { await livingTv(browser); return; }
+    if (ONLY === 'wake') { await wakeChips(browser); await wakeChips(browser, true); return; }
     if (ONLY !== 'saver') {
       await phoneRoom(browser, 'bedroom', '/remote');
       await phoneRoom(browser, 'living', '/living-room/');
@@ -2182,6 +2375,8 @@ async function phonePart() {
     await saverFaces(browser, 'bedroom', `http://127.0.0.1:${PORT}/remote`);
     await saverFaces(browser, 'living', `http://127.0.0.1:${PORT}/living-room/`);
     await handsOffRow(browser, `http://127.0.0.1:${PORT}/remote`);
+    await wakeChips(browser);
+    await wakeChips(browser, true);
     if (SHOTS) await phoneRoom(browser, 'bedroom', '/remote', true);
   } finally { await browser.close(); proc.kill(); }
 }
@@ -2195,7 +2390,7 @@ if (REAL) {
     await saverFaces(browser, 'bedroom, the real TV app', REAL);
   } finally { await browser.close(); }
 } else {
-  if (!['phone', 'saver', 'games', 'slips', 'dark', 'living'].includes(ONLY)) { await tvPart(); if (LIVE) await livePart(); }
+  if (!['phone', 'saver', 'games', 'slips', 'dark', 'living', 'wake'].includes(ONLY)) { await tvPart(); if (LIVE) await livePart(); }
   if (ONLY !== 'tv') await phonePart();
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nevery check passed');
