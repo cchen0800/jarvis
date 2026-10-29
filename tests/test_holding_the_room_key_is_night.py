@@ -203,7 +203,7 @@ class TheTvPageStaysDark(unittest.TestCase):
         stage = self.js[self.js.index("      stage(s) {"):]
         stage = stage[:stage.index("\n      },")]
         self.assertIn("dark=s.kind==='black';", stage)
-        self.assertIn("if(dark && standbyOn) {standbyOn=false;", stage)
+        self.assertIn("if((dark || morningUp) && standbyOn) {standbyOn=false;", stage)
         self.assertIn("saver?.hide();", stage)
 
     def test_the_screensaver_never_starts_in_the_dark(self) -> None:

@@ -199,7 +199,7 @@
       syncPanel(s);
       window.tvos?.stage?.(s);
       // Prove what was drawn, so the room's report is a checked fact.
-      const screen=s.kind==='panel'?'panel':s.kind==='black'?'dark':'launcher';
+      const screen=s.kind==='panel'?'panel':s.kind==='black'?'dark':s.kind==='morning'?'morning':'launcher';
       const sig=s.version+'|'+screen;
       if(sig!==acked) {acked=sig;fetch('/stage/ack',{method:'POST',headers:{'Content-Type':'application/json',...(TOKEN?{Authorization:'Bearer '+TOKEN}:{})},
         body:JSON.stringify({version:s.version,kind:s.kind,screen,about:'tvos launcher',source:'tvos'})}).catch(()=>{});}

@@ -628,6 +628,9 @@
   // it is dark the screensaver closes and does not come back (Chris,
   // 2026-10-16: "so I can go to sleep without this bright TV facing me").
   let dark=false;
+  // The morning screen is up (see `morning` below). It lies over the home
+  // screen like Night's black frame, so the screensaver stays away too.
+  let morningUp=false;
   function activity() {
     lastActive=Date.now();
     if(!standbyOn) return;
@@ -637,7 +640,7 @@
     standbyOn=false;saverMovedAt=Date.now();clock();saver?.hide();focusFirst();sayStandby(true);
   }
   function startStandby(fresh=false) {
-    if(dark || standbyOn || !saver || !features.has('standby') || screenNow()?.dataset.screen!=='home') return;
+    if(dark || standbyOn || morningUp || !saver || !features.has('standby') || screenNow()?.dataset.screen!=='home') return;
     standbyOn=true;saverMovedAt=Date.now();clock();feedSaver();showPick(true);loadExtras(fresh);sayStandby(true);
   }
   // The phone remote shows its screensaver buttons while this is up, and
@@ -677,9 +680,9 @@
   // its own way in and out, and the wallpaper must not dim under it.
   const rest=()=>{stage?.classList.toggle('resting',panelUp);underRun();};
   // A theme runs under the home screen (standby.js, `rest`). It draws only
-  // while the home screen is what shows: an app over it, or the lights or
-  // More screen, stops it.
-  const underRun=()=>saver?.pause?.(panelUp || screenNow()?.dataset.screen!=='home');
+  // while the home screen is what shows: an app over it, the morning screen,
+  // or the lights or More screen, stops it.
+  const underRun=()=>saver?.pause?.(panelUp || morningUp || screenNow()?.dataset.screen!=='home');
   // Photos, music, headlines and the phone's wallpaper pick, from /standby.
   // At most once a minute while the screensaver shows, unless the phone has
   // just asked for it (`fresh`), and every five minutes otherwise, for the
@@ -758,6 +761,123 @@
         color:/^[0-9a-f]{6}$/i.test(l.color || '')?'#'+l.color:'#ffa757'}))});
   }
 
+  // ------------------------------------------------- the morning screen
+  // The weekday wake (design/WAKE_AND_SLEEP.md, "How the pieces talk"). At
+  // 8:35 the server shows stage kind `morning`, and this page lays it over
+  // everything: the time, the date, last night's sleep, the weather, the
+  // music, the day's meetings and, on a weekday, the money. Chris's rules
+  // for a new TV screen (2026-10-27): the time is the biggest thing, every
+  // word is in Geist, and no card, panel or blur sits behind a word. It
+  // comes up slowly, like a sunrise, and goes in half a second. The server
+  // sends it again every few minutes with fresh numbers, and then only the
+  // words change. The page draws the clock; every other line is the
+  // server's, already written, and a line that is null is gone.
+  const MORNING_ROWS=7;
+  let morningNode=null,morningParts={},morningMeetSig='',morningMoneySig='';
+  const words=v=>v==null || typeof v==='object'?'':String(v).trim();
+  // Set a line's words and hide it when it has none, so a missing line
+  // never leaves a gap. The same words again touch nothing.
+  const sayLine=(node,text,into=node)=>{if(into.textContent!==text) into.textContent=text;node.hidden=!text;};
+  // "64° now, sunny, high 74°", from whichever parts came.
+  function morningWeather(w) {
+    if(!w || typeof w!=='object') return words(w);
+    const deg=v=>v==null || v==='' || !Number.isFinite(Number(v))?'':Math.round(Number(v))+'°';
+    return cap([deg(w.now) && deg(w.now)+' now',words(w.text).toLowerCase(),deg(w.high) && 'high '+deg(w.high)].filter(Boolean).join(', '));
+  }
+  // A small eighth note at the music line. It bobs a while when the alarm
+  // rings (os.css, .ringing), then holds still.
+  function morningNote() {
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+    svg.setAttribute('class','mo-note');svg.setAttribute('viewBox','0 0 24 30');svg.setAttribute('aria-hidden','true');
+    path.setAttribute('d','M10 2h3c.4 3 2.6 4.6 5 6.2 2.2 1.5 3.6 3.8 2.6 7-.8-2.6-2.7-4.6-7.6-5.4V23.5c0 3.2-2.9 5.5-6.4 5.5-2.7 0-4.6-1.5-4.6-3.6 0-2.8 3-5 6.3-5 .6 0 1.2.1 1.7.2Z');
+    svg.append(path);return svg;
+  }
+  function morningBuild() {
+    const p=cls=>el('p',{class:cls});
+    const m=morningParts={greet:p('mo-greet'),time:p('mo-time js-time'),date:p('mo-date'),sleep:p('mo-line'),wx:p('mo-line'),
+      music:el('p',{class:'mo-line mo-music'},morningNote()),song:el('span'),head:p('mo-head'),meets:el('ol',{class:'mo-meets'}),
+      money:el('div',{class:'mo-money'}),accounts:el('ul',{class:'mo-accounts'}),total:p('mo-total'),sun:el('div',{class:'mo-sun'})};
+    m.music.append(m.song);m.money.append(m.accounts,m.total);
+    const node=el('div',{id:'morning',class:'morning',hidden:true},m.sun,
+      el('div',{class:'mo-body'},
+        el('div',{class:'mo-left'},m.greet,m.time,m.date,el('div',{class:'mo-lines'},m.sleep,m.wx,m.music)),
+        el('div',{class:'mo-right'},m.head,m.meets,m.money)));
+    // Below the remote's pointer, above everything else on the page.
+    stage.insertBefore(node,$('#tv-pointer'));
+    return node;
+  }
+  // The meetings: a time, then the title. Past ones are dimmer. With more
+  // than fit, the ones already over leave first, then the rest are counted.
+  function morningMeetings(m) {
+    const {head,meets}=morningParts;
+    const rows=(Array.isArray(m?.rows)?m.rows:[]).filter(r=>r && words(r.title));
+    const n=rows.length;
+    const named=words(m?.label);
+    sayLine(head,cap(!m?'':n?(named?named+', ':'')+n+(n===1?' meeting':' meetings'):words(m.empty)));
+    let list=rows.slice();
+    while(list.length>MORNING_ROWS && list[0].past) list.shift();
+    const more=list.length>MORNING_ROWS?list.length-(MORNING_ROWS-1):0;
+    if(more) list=list.slice(0,MORNING_ROWS-1);
+    const sig=JSON.stringify([list.map(r=>[r.all_day?'All day':words(r.time),words(r.title),!!r.past]),more]);
+    meets.hidden=!list.length;
+    if(sig===morningMeetSig) return;
+    morningMeetSig=sig;
+    meets.replaceChildren(...list.map(r=>el('li',{class:r.past?'past':''},
+      el('span',{class:'at'},r.all_day?'All day':words(r.time)),el('span',{class:'what'},words(r.title)))),
+      ...(more?[el('li',{class:'more'},el('span',{class:'at'}),el('span',{class:'what'},`and ${more} more`))]:[]));
+  }
+  // The money: each account and its balance, then the total and how far it
+  // moved since the last close ("Total $76,712, +$412 (+0.5%)"). Null on a
+  // weekend, and then the block is gone.
+  function morningMoney(money) {
+    const {money:box,accounts,total}=morningParts;
+    const rows=(Array.isArray(money?.rows)?money.rows:[]).filter(r=>r && words(r.name) && words(r.amount));
+    const sum=words(money?.total);
+    const moved=[words(money?.change),words(money?.pct) && `(${words(money.pct)})`].filter(Boolean).join(' ');
+    const sig=JSON.stringify([rows.map(r=>[words(r.name),words(r.amount)]),sum,moved,money?.up]);
+    box.hidden=!money || (!rows.length && !sum && !moved);
+    if(sig===morningMoneySig) return;
+    morningMoneySig=sig;
+    accounts.replaceChildren(...rows.map(r=>el('li',{},el('span',{},words(r.name)),el('span',{class:'amount'},words(r.amount)))));
+    accounts.hidden=!rows.length;
+    const way=money?.up===true?'up':money?.up===false?'down':'';
+    total.replaceChildren(...[sum && 'Total '+sum,sum && moved && ', ',moved && el('span',{class:way},moved)].filter(Boolean));
+    total.hidden=!sum && !moved;
+  }
+  function morningFill(s) {
+    const m=morningParts;
+    morningNode.classList.toggle('ringing',s.ringing===true);
+    sayLine(m.greet,words(s.greeting));
+    sayLine(m.date,words(s.date));
+    sayLine(m.sleep,words(s.sleep));
+    sayLine(m.wx,morningWeather(s.weather));
+    sayLine(m.music,words(s.music),m.song);
+    morningMeetings(s.meetings && typeof s.meetings==='object'?s.meetings:null);
+    morningMoney(s.money && typeof s.money==='object'?s.money:null);
+  }
+  // Up, down, or new words on the screen already up. Null takes it down.
+  function morning(payload) {
+    const want=payload!=null;
+    if(want) {
+      if(!morningNode) morningNode=morningBuild();
+      morningFill(typeof payload==='object'?payload:{});
+    }
+    if(want===morningUp) return;
+    morningUp=want;
+    // Coming or going, the screen changed under a person, so the idle
+    // clock starts again: Home is not covered by the screensaver the
+    // moment the morning lifts.
+    lastActive=Date.now();underRun();
+    if(!want) return fade(morningNode,false,0,500,0);
+    // A sunrise: the colour comes up over two seconds, gently at both
+    // ends, and the glow at the foot climbs into place a little slower.
+    const node=morningNode,leaving=node.classList.contains('is-leaving');
+    const from=leaving?Number(getComputedStyle(node).opacity) || 0:0;
+    node.classList.remove('is-leaving');node.hidden=false;clock();
+    play(node,'fade',[{opacity:from},{opacity:1}],{duration:calm()?400:2000,easing:'cubic-bezier(.45,0,.3,1)'});
+    if(!calm()) play(morningParts.sun,'rise',[{transform:'translateY(14%)',opacity:.3},{transform:'none',opacity:1}],{duration:2800,easing:'cubic-bezier(.3,.4,.25,1)'});
+  }
+
   async function display() {
     try {
       const result=await api('/display');
@@ -818,9 +938,12 @@
       // ('idle' is also how the server starts, so only 'black' means dark.)
       // The app's panel opening or closing is the launcher's cue to rest or
       // come back. The dark screen fades in slowly and lifts quickly.
+      // The weekday wake asks for the morning screen, which lies over
+      // everything the same way and closes the screensaver too.
       stage(s) {
         dark=s.kind==='black';
-        if(dark && standbyOn) {standbyOn=false;saverMovedAt=Date.now();saver?.hide();sayStandby(true);}
+        morning(s.kind==='morning'?s.payload || {}:null);
+        if((dark || morningUp) && standbyOn) {standbyOn=false;saverMovedAt=Date.now();saver?.hide();sayStandby(true);}
         fade($('#blackout'),dark,600,260,0);
         // An app that opens or closes is a person at the remote, so the idle
         // clock starts again. Presses inside an app never reach this page:

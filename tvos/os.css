@@ -174,6 +174,49 @@ body.under .mn-sky,body.under .mn-photo{display:none}
 /* night: the room asked for a dark screen. A faint clock, nothing else. */
 .blackout{position:absolute;inset:0;background:#000;display:flex;align-items:flex-end;justify-content:flex-start;padding:80px 88px;z-index:20}
 .blackout span{font-size:64px;letter-spacing:-.04em;color:rgb(255 252 225 / .16)}
+/* The morning screen (os.js, `morning`): the weekday wake. A sunrise of
+   colour, dusk at the top and warm amber at the foot, with every word flat
+   on it in Geist and the time the biggest thing (Chris, 2026-10-27: no
+   card, panel or blur behind any word). The colours mix in OKLab, because
+   plain RGB turns the middle of dusk-to-amber grey. The flat colour first
+   is for an engine that cannot draw that. Sized for a bed across the room. */
+@font-face{font-family:"Morning Geist";src:url(fonts/geist-latin.woff2) format("woff2");font-weight:100 900;font-display:block}
+.morning{position:absolute;inset:0;z-index:25;overflow:hidden;color:var(--ink);font-family:"Morning Geist",var(--sans);
+  background:#3d2840;background:linear-gradient(in oklab,#15162c 0%,#2e2445 34%,#6a3542 68%,#a24a2a 100%)}
+.mo-sun{position:absolute;left:-15%;right:-15%;bottom:-62%;height:110%;border-radius:50%;
+  background:radial-gradient(closest-side,rgb(255 168 92 / .5),rgb(255 132 82 / .16) 55%,rgb(255 132 82 / 0));
+  background:radial-gradient(closest-side in oklab,rgb(255 168 92 / .5),rgb(255 132 82 / .16) 55%,rgb(255 132 82 / 0))}
+.mo-body{position:absolute;inset:0;padding:0 128px;display:grid;grid-template-columns:minmax(0,1fr) 700px;column-gap:112px;align-content:center;align-items:start}
+.mo-left,.mo-right{display:flex;flex-direction:column;min-width:0}
+.morning p{margin:0}
+.mo-greet{font-size:42px;font-weight:500;letter-spacing:-.015em;color:rgb(255 252 225 / .8)}
+.mo-time{font-size:300px;font-weight:600;line-height:.86;letter-spacing:-.055em;margin:22px 0 0 -14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mo-date{font-size:56px;font-weight:500;letter-spacing:-.025em;margin-top:34px}
+.mo-lines{margin-top:52px;display:flex;flex-direction:column;gap:14px}
+.mo-line{font-size:40px;letter-spacing:-.01em;color:rgb(255 252 225 / .86);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mo-music{display:flex;align-items:center;gap:16px}
+.mo-music span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.mo-note{flex:none;width:28px;height:35px;fill:currentColor;opacity:.75}
+/* When the alarm rings, the note bobs slowly for about twenty seconds and
+   then holds still: nothing on the TV's own style loops forever (the bedroom
+   TV lagged under an endless drift on 2026-08-31). Transform only. */
+.morning.ringing .mo-note{animation:mo-note 2.6s ease-in-out 8}
+@keyframes mo-note{50%{transform:translateY(-7px)}}
+.mo-head{font-size:46px;font-weight:600;letter-spacing:-.025em}
+.mo-meets{list-style:none;margin:26px 0 0;padding:0;display:flex;flex-direction:column;gap:14px}
+.mo-meets li{display:flex;align-items:baseline;gap:28px;font-size:36px;letter-spacing:-.01em;white-space:nowrap}
+.mo-meets .at{flex:none;width:150px;font-variant-numeric:tabular-nums;color:rgb(255 252 225 / .68)}
+.mo-meets .what{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.mo-meets .past{opacity:.42}
+.mo-meets .more .what{color:rgb(255 252 225 / .62)}
+.mo-money{margin-top:62px}
+.mo-accounts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.mo-accounts li{display:flex;gap:28px;font-size:34px;letter-spacing:-.01em;color:rgb(255 252 225 / .82);white-space:nowrap}
+.mo-accounts li span:first-child{flex:none;width:250px}
+.mo-accounts .amount{font-variant-numeric:tabular-nums}
+.mo-total{margin-top:26px;font-size:38px;font-weight:600;letter-spacing:-.015em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mo-total .up{color:#c2f0cc}
+.mo-total .down{color:#ffc4b0}
 /* the remote's pointer on the launcher itself */
 .tv-pointer{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:3px solid var(--ink);background:rgb(240 122 82 / .85);box-shadow:0 0 0 2px rgb(0 0 0 / .55);z-index:30;pointer-events:none}
 
@@ -219,6 +262,7 @@ html[data-segue=back]::view-transition-new(root){animation-name:tv-new-in-back}
   .tile.is-focus .face,.tile:focus .face,.tile.row.is-focus .face,.tile.row:focus .face,.page .key.is-focus,.page .look-key.is-focus,.light-card-tv .swatch.is-focus,.chip.is-focus{transform:none}
   .tile::before,.tile.is-focus::before,.tile:focus::before,.tile.row.is-focus::before,.tile.row:focus::before{transform:none}
   .row-track,.mn-photo{transition:none}
+  .morning.ringing .mo-note{animation:none}
   .stage.resting>.screen{transform:none}
   body[data-view=tv] .screen{transition:opacity .2s linear}
   ::view-transition-old(root),html[data-segue=back]::view-transition-old(root){animation:tv-fade-out .16s linear both}
