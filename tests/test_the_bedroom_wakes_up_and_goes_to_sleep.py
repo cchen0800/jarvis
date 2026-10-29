@@ -361,6 +361,12 @@ class TheBalancesAreFinHubs(unittest.TestCase):
         self.assertEqual(got["change"], 50.0)                 # 10 x (250 - 245)
         self.assertEqual(got["pct"], round(50 / 2450 * 100, 2))
 
+    def test_a_coin_is_priced_as_its_dollar_pair(self) -> None:
+        # Yahoo's "BTC" is a fund. On 2026-10-28 that put Robinhood 2.9% off
+        # FinHub's own number until coins were asked for as BTC-USD.
+        self.assertEqual(finhub._ticker({"symbol": "BTC", "kind": "crypto"}), "BTC-USD")
+        self.assertEqual(finhub._ticker({"symbol": "VOO", "kind": "etf"}), "VOO")
+
 
 if __name__ == "__main__":
     unittest.main()

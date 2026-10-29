@@ -182,6 +182,12 @@ def _quote(symbol: str) -> tuple[float, float | None] | None:
     return price, _QUOTES[symbol][2]
 
 
+def _ticker(h: dict) -> str:
+    """Yahoo's name for a holding. A coin is its dollar pair there: Yahoo's
+    "BTC" is a fund, not Bitcoin (FinHub asks Coinbase instead)."""
+    return f"{h['symbol']}-USD" if h["kind"] == "crypto" else h["symbol"]
+
+
 def _tbill(h: dict, on: date) -> float | None:
     """FinHub's straight line from the price paid to face
     (investments.tbill_value)."""
@@ -223,7 +229,7 @@ def brokerages(on: date | None = None) -> dict:
             rows.append((short, holds, kept["amount"] if kept else None, cached))
     finally:
         conn.close()
-    wanted = sorted({h["symbol"] for _, holds, _, _ in rows for h in holds
+    wanted = sorted({_ticker(h) for _, holds, _, _ in rows for h in holds
                      if h["kind"] in FEED_KINDS})
     quotes: dict = {}
     if wanted:
@@ -234,7 +240,7 @@ def brokerages(on: date | None = None) -> dict:
     for short, holds, kept, cached in rows:
         value, moved, whole = 0.0, 0.0, bool(holds)
         for h in holds:
-            q = quotes.get(h["symbol"]) if h["kind"] in FEED_KINDS else None
+            q = quotes.get(_ticker(h)) if h["kind"] in FEED_KINDS else None
             if h["kind"] == "cash":
                 v = h["quantity"]
             elif h["kind"] == "tbill":
