@@ -919,14 +919,34 @@ class OnTheRealNetworkTests(_Wires):
         self.assertEqual(self.wire["color"].call_count, 1)
         self.assertEqual(self.wire["brightness"].call_count, 1)
 
-    def test_a_cloud_light_with_no_scene_gets_a_colour_now_and_then_and_never_a_stream(self) -> None:
-        with mock.patch.object(wallshow, "CLOUD_EACH_S", 0.3), mock.patch.object(wallshow, "CLOUD_GAP_S", 0.3):
+    def test_a_cloud_light_with_no_scene_gets_one_colour_and_keeps_it(self) -> None:
+        # Chris, 2026-10-28: the Arch lamp was "flickering non-stop". A new
+        # colour every 8 seconds, with no fade, is a hop he can see.
+        with mock.patch.object(wallshow, "CLOUD_EACH_S", 0.3), mock.patch.object(wallshow, "CLOUD_GAP_S", 0.1):
             self.play("aurora", 1.0)
         time.sleep(0.1)
         calls = self.wire["control"].call_args_list
-        self.assertTrue(2 <= len(calls) <= 5, len(calls))
-        self.assertTrue(all(c.args[:3] == ("C", "H6008", "color") for c in calls))
+        self.assertEqual(len(calls), 1, calls)
+        self.assertEqual(calls[0].args[:3], ("C", "H6008", "color"))
         self.assertFalse([c for c in self.wire["color"].call_args_list if c.args[0] is None])
+
+    def test_a_cloud_light_gets_one_colour_of_the_next_show_too(self) -> None:
+        run = wallshow._Run(LIVING, "aurora", 60.0)
+        run.fake = False
+        with wallshow._lock:
+            wallshow._runs[LIVING] = run
+        with mock.patch.object(wallshow, "CLOUD_EACH_S", 0.3), mock.patch.object(wallshow, "CLOUD_GAP_S", 0.1):
+            run.thread.start()
+            time.sleep(0.6)
+            wallshow.start("aurora", LIVING)        # the same show again: nothing new
+            time.sleep(0.4)
+            same = len(self.wire["control"].call_args_list)
+            wallshow.start("ember", LIVING)
+            time.sleep(0.6)
+            wallshow.stop()
+        colours = [c for c in self.wire["control"].call_args_list if c.args[2] == "color"]
+        self.assertEqual(same, 1)
+        self.assertEqual(len(colours), 2, colours)
 
     def test_the_cloud_is_left_alone_when_the_day_is_nearly_spent(self) -> None:
         self.wire["usage"].return_value = {"remaining": wallshow.CLOUD_FLOOR - 1}

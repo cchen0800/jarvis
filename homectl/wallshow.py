@@ -94,7 +94,11 @@ CROSS_S = 2.0           # one show fades into the next
 # The strip then wears the screen, and the lamps beside it the theme's row.
 SCREEN_FRESH_S = 0.5    # a screen frame older than this is the page gone quiet
 SCREEN_FADE_S = 1.0     # the strip glides from the show's colours to the screen's, and back
-CLOUD_EACH_S = 8.0      # one cloud light gets a new colour at most this often
+# A cloud light (the Arch lamp) gets one colour when a show starts and keeps
+# it. It took a new colour every 8 seconds before, and it jumps to each one
+# with no fade: at 10x the Arch lamp went blue, white, blue, and Chris called
+# it "flickering non-stop" (2026-10-28).
+CLOUD_EACH_S = 8.0      # the colour is the middle one of the show's next this many seconds
 CLOUD_GAP_S = 1.5       # and all the cloud lights together, one call per this
 CLOUD_FLOOR = 1500      # cloud calls left today below which a show spends no more
 # A Matter bulb (a lamp bulb) is fed the picture as a chain of fades that
@@ -967,6 +971,7 @@ class _Run:
         self.scores: list[dict] = []            # the show as a program, and where each light is in its loop
         self.score_due: float | None = None     # when the program is to be written again (a new speed, a new show)
         self.away: set[str] = set()             # cloud lights Govee says are off the Wi-Fi
+        self.held: set[str] = set()             # cloud lights that have their one colour of this show
         self.began = self.switched = time.time()
         self.until = self.began + seconds
         # Where the picture is: (seconds into the show when the speed was
@@ -1552,6 +1557,8 @@ class _Run:
         with self.mutex:
             back = [m for m in self.cast if m["name"] in self.yielded]
             staying = list(self.live)
+            if name != self.name:
+                self.held = set()   # a cloud light takes one colour of the new show
             self.was, self.fn, self.name = self.fn, SHOWS[name]["fn"], name
             self.switched, self.until = now, now + seconds
         if self.player is not None or self.scores:
@@ -1726,10 +1733,13 @@ class _Run:
                     devmode.show_frame(sim)
                 slow = [m for m in live if not m["fast"] and not m.get("matter")
                         and m["name"] in self.taken and m["name"] not in self.away
+                        and m["name"] not in self.held
                         and self.scened.get(m["name"]) != self.name]
                 if slow and now >= slow_at:
-                    slow_at = now + max(CLOUD_GAP_S, CLOUD_EACH_S / len(slow))
-                    self._cloud(slow[slow_i % len(slow)], t, now)
+                    slow_at = now + CLOUD_GAP_S
+                    member = slow[slow_i % len(slow)]
+                    self._cloud(member, t, now)
+                    self.held.add(member["name"])
                     slow_i += 1
                 tick += 1
                 self.frames = tick
