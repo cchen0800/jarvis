@@ -204,6 +204,36 @@ class KeySendTest(unittest.TestCase):
         # The forward it made is taken down again.
         self.assertIn(("forward", "--remove", f"tcp:{self.tv.port}"), self.adb_calls)
 
+    def test_a_start_stops_the_copies_left_on_the_tv_first(self):
+        # 2026-10-28: 33 copies on the living room TV ate its memory, and the
+        # TV dropped the PS5 every half minute.
+        order = []
+        self.sender._adb.side_effect = lambda *a, timeout=8: (
+            order.append(a[:2]), self.adb_calls.append(a),
+            f"{self.tv.port}\n" if a[:2] == ("forward", "tcp:0") else "")[-1]
+        self.popen.side_effect = lambda *a, **k: (order.append("start"), FakeProc())[-1]
+        self.started()
+        self.assertTrue(self.sender._alive())
+        sweep = ("shell", f"pkill -f '{keysend.LEFTOVER}'; true")
+        self.assertIn(sweep, self.adb_calls)
+        self.assertLess(order.index(sweep), order.index("start"))
+
+    def test_the_sweep_matches_the_program_and_not_its_own_shell(self):
+        program = ("app_process / com.genymobile.scrcpy.Server 5.0.1 scid=3c65325b"
+                   " log_level=warn tunnel_forward=true")
+        shell = f"sh -c pkill -f '{keysend.LEFTOVER}'; true"
+        self.assertRegex(program, keysend.LEFTOVER)
+        self.assertNotRegex(shell, keysend.LEFTOVER)
+
+    def test_a_sweep_that_fails_does_not_stop_the_start(self):
+        def adb(*args, timeout=8):
+            if args[0] == "shell":
+                raise RuntimeError("error: closed")
+            return f"{self.tv.port}\n" if args[:2] == ("forward", "tcp:0") else ""
+        self.sender._adb.side_effect = adb
+        self.started()
+        self.assertTrue(self.sender.send(["KEYCODE_HOME"]))
+
     def test_warm_starts_it_in_the_background(self):
         self.sender.warm()
         deadline = time.time() + 2

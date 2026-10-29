@@ -13,8 +13,11 @@ an adb forward, and it lands in milliseconds.
   trial, because the program stays running on a TV that is short of memory.
 - A fault never loses a key. `send()` answers False, and the caller sends
   the key the old way. Every caller already reads the TV back after a key.
-- The program on the TV ends by itself when its socket closes: a restart
-  of server.py, a TV that drops off the Wi-Fi, or `close()`.
+- The program on the TV does NOT end when its socket closes. A restart of
+  server.py and a TV that sleeps each left one copy running. On 2026-10-28
+  the living room TV held 33 copies (about 950 MB of its 1.8 GB), killed
+  its own HDMI player for memory, and dropped the PS5 every half minute.
+  So each start stops every copy left on the TV first (`_sweep`).
 - After a failed start it waits RETRY_S before it tries again, so a TV that
   refuses the program costs one try, not one per key.
 """
@@ -38,6 +41,9 @@ START_S = 8.0       # the program takes 1 to 3 s to start on these TVs
 ANSWER_S = 4.0      # from the connection to the program's first byte
 RETRY_S = 120.0
 SEND_S = 2.0
+# A copy of the program on the TV. The [S] keeps the pattern from matching
+# the shell line that carries it, which pkill would stop too.
+LEFTOVER = "com.genymobile.scrcpy.[S]erver"
 
 # Android's numbers for the keys this repo sends. A name not here goes the
 # old way, so a new key never breaks: it is only slow until it is listed.
@@ -224,8 +230,19 @@ class Sender:
         if there != str(size):
             self._adb("push", str(JAR), REMOTE, timeout=60)
 
+    def _sweep(self) -> None:
+        """Stop every copy of the program on the TV. One Sender per TV starts
+        it, so a copy there before a start is a leftover. A sweep that fails
+        never stops the start: the TV is then likely gone, and the start fails
+        on its own."""
+        try:
+            self._adb("shell", f"pkill -f '{LEFTOVER}'; true", timeout=8)
+        except Exception:
+            pass
+
     def _start(self) -> None:
         self._push()
+        self._sweep()
         # The Mini's pid in the top bits, so a program left on the TV can
         # be traced to the process that started it.
         scid = ((os.getpid() & 0xFFFF) << 15) | random.getrandbits(15)
