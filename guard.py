@@ -44,6 +44,12 @@ an alert needs `var/cam/armed`, which only he sets (the phone's Camera
 sheet, POST /cam/arm). Not armed is silent, whatever the guess says. Armed
 alerts on any movement, whatever the guess says. Away still labels the
 events in the report.
+
+A Teams call on the bedroom TV borrows the camera (2026-10-29). The TV app
+writes `var/cam/call` before Teams gets the camera and writes it again every
+15 seconds while the call runs (BurseStage/Sources/BurseStage/Calls.swift).
+While it is fresh, nothing is recorded. A file older than CALL_FRESH_S is a
+call that ended without saying so, and the recording comes back.
 """
 from __future__ import annotations
 
@@ -116,6 +122,7 @@ SNAP_JPG = ROOT / "snap.jpg"
 LIVE_JPG = ROOT / "live.jpg"
 STATUS_FILE = ROOT / "status.json"
 OFF_FILE = ROOT / "off"
+CALL_FILE = ROOT / "call"
 HOME_FILE = ROOT / "home"
 AWAY_FILE = ROOT / "away"
 ARMED_FILE = ROOT / "armed"
@@ -148,6 +155,7 @@ TICK_S = 0.5
 PRUNE_EVERY_S = 60.0
 PRESENCE_EVERY_S = 30.0
 STATUS_EVERY_S = 5.0
+CALL_FRESH_S = 60.0     # the TV app writes the call file every 15 s
 
 
 def log(msg: str) -> None:
@@ -614,7 +622,7 @@ class Recorder:
         self.next_try = 0.0
 
     def wanted(self) -> bool:
-        return not OFF_FILE.exists()
+        return not OFF_FILE.exists() and not on_call()
 
     def poll(self) -> None:
         if self.proc and self.proc.poll() is not None:
@@ -625,7 +633,8 @@ class Recorder:
             self.next_try = time.time() + wait
             log(f"ffmpeg exited {code}; next try in {wait:.0f}s")
         if not self.wanted():
-            self.stop("var/cam/off is set")
+            self.stop("var/cam/off is set" if OFF_FILE.exists()
+                      else "a call on the TV has the camera")
             return
         if self.proc is None and time.time() >= self.next_try:
             self.start()
@@ -733,6 +742,15 @@ def armed() -> bool:
     return ARMED_FILE.exists()
 
 
+def on_call(now: float | None = None) -> bool:
+    """A Teams call on the TV has the camera: the call file is fresh."""
+    try:
+        age = (now or time.time()) - CALL_FILE.stat().st_mtime
+    except OSError:
+        return False
+    return age < CALL_FRESH_S
+
+
 def may_alert(now: float, last_at: float, recent: list[float]) -> bool:
     """The throttle: one alert per cooldown, and a ceiling per hour.
 
@@ -792,9 +810,18 @@ def main() -> int:
     next_status = 0.0
     last_frame_mtime = 0
 
+    calling = False
+
     while not stopping:
         now = time.time()
         recorder.poll()
+        # The TV app waits for this status before Teams gets the camera, so
+        # it is written at once, not at the next 5 seconds.
+        if on_call(now) != calling:
+            calling = not calling
+            log("a call on the TV has the camera" if calling
+                else "the call is over; recording again")
+            next_status = 0.0
 
         if now >= next_presence:
             next_presence = now + PRESENCE_EVERY_S
@@ -860,6 +887,7 @@ def main() -> int:
                 "at": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "recording": growing(),
                 "off": OFF_FILE.exists(),
+                "call": calling,
                 "armed": armed(),
                 "ffmpeg_pid": recorder.proc.pid if recorder.proc else None,
                 "ffmpeg_failures": recorder.failures,

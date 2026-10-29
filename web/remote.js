@@ -86,6 +86,9 @@
   const APPS = Array.isArray(BOOT.apps) ? BOOT.apps : [];
   const GROUPS = Array.isArray(BOOT.groups) ? BOOT.groups : [];
   const BY_ID = Object.fromEntries(APPS.map(a => [a.id, a]));
+  // An app with `rooms` in apps.json is only in those rooms. Teams is the
+  // bedroom's only (2026-10-29): the living room is shared.
+  const inRoom = (a, r = room) => !a.rooms || a.rooms.includes(r.key);
   // The tiles under Apps before "All": the six he opens most (Chris,
   // 2026-10-28: "minimize the amount of apps shown"). Opens from the phone,
   // 2026-10-07 to 10-28: YouTube 82, Netflix 21, Prime Video 12, Instagram
@@ -2911,7 +2914,7 @@
     const grid = [];
     if (!allApps) for (const id of FIRST_APPS) grid.push(tile(BY_ID[id], false));
     else for (const g of GROUPS) {
-      const list = APPS.filter(a => a.group === g.id);
+      const list = APPS.filter(a => a.group === g.id && inRoom(a));
       if (!list.length) continue;
       grid.push(el('span', {class: 'app group-head'}, g.name));
       for (const a of list) grid.push(tile(a, false));
@@ -2919,7 +2922,7 @@
     $('#apps').replaceChildren(...grid);
     appear($('#apps'), !appsShut); appear($('#all-apps'), !appsShut);
     $('#apps-fold').setAttribute('aria-expanded', String(!appsShut));
-    $('#all-apps').textContent = allApps ? 'Fewer' : 'All ' + APPS.length;
+    $('#all-apps').textContent = allApps ? 'Fewer' : 'All ' + APPS.filter(a => inRoom(a)).length;
     $('#all-apps').setAttribute('aria-expanded', String(allApps));
   }
   $('#all-apps').addEventListener('click', () => { allApps = !allApps; homeKey = ''; paintHome(); });
@@ -5984,7 +5987,7 @@
     $('#scene-name').value = sc ? sc.name : '';
     fillLooks(sc?.look || '');
     if (!st[sceneRoom.key].looks.length) loadLooks(sceneRoom).then(() => { if (sceneSheet.open) fillLooks($('#scene-look').value); });
-    $('#scene-app').replaceChildren(option('', 'No app'), ...APPS.map(a => option(a.id, a.name)));
+    $('#scene-app').replaceChildren(option('', 'No app'), ...APPS.filter(a => inRoom(a, sceneRoom)).map(a => option(a.id, a.name)));
     $('#scene-app').value = sc?.app || '';
     $('#scene-resume').checked = sc ? sc.resume !== false : true;
     $('#scene-sleep').value = String(sc?.sleep || 0);

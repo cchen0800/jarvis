@@ -128,6 +128,15 @@ enum Config {
         windowSize == nil && (env("BURSE_HIDE_CURSOR") ?? "1") != "0"
     }
 
+    /// The camera recorder's folder (guard.py's var/cam). A call writes
+    /// `call` there so the recorder lets go of the camera (Calls.swift). A
+    /// laptop has no recorder and no folder, so nothing is written.
+    static var camDir: URL {
+        if let dir = env("BURSE_CAM_DIR") { return URL(fileURLWithPath: dir) }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("apps/homectl/var/cam")
+    }
+
     /// An explicitly set boolean, or nil to let the caller pick a default.
     /// Distinct from `env(...) != "0"` because "unset" and "set to false" are
     /// different answers when the default is not a constant.

@@ -5837,11 +5837,25 @@ def _video_is_playing() -> bool:
         return False        # never let the guard be the thing that breaks
 
 
+def _on_a_call() -> bool:
+    """The TV app says a Teams call has its camera or microphone
+    (BurseStage Calls.swift), in a report from the last 12 seconds."""
+    try:
+        row = json.loads((config.APP_DIR / "BurseStage" / "status.json").read_text())
+        return bool(row.get("call")) and time.time() - float(row.get("at") or 0) <= 12
+    except Exception:
+        return False
+
+
 def _sweep_once() -> str:
     """One pass of the lease rule. Returns what it did, so this is a thing a
     test can ask rather than a thing a test has to read the source of."""
     if not stage.expired():
         return "fresh"
+    if _on_a_call():
+        # A call is not idle, however long nobody presses anything.
+        stage.hold()
+        return "call"
     # Not while he is talking to it, and not mid-job. The wake screen has a
     # lease now, so this collects the circle as well as Burse's pages, and a
     # question Chris is halfway through asking must not send the screen home
@@ -7514,7 +7528,8 @@ def _remote_boot(only: str | None = None) -> str:
     apps = [{k: a[k] for k in ("id", "name", "group", "color", "ink") if k in a}
             | {"search": bool(a.get("search"))}
             | ({"arrows": True} if a.get("arrows") else {})
-            | ({"feed": True} if a.get("feed") else {}) for a in tvos_mod.APPS]
+            | ({"feed": True} if a.get("feed") else {})
+            | ({"rooms": a["rooms"]} if a.get("rooms") else {}) for a in tvos_mod.APPS]
     boot = {"apps": apps, "groups": tvos_mod.GROUPS, "scenes": remote_scenes.load()}
     if only:
         boot["scenes"] = [r for r in boot["scenes"] if r["room"] == only]

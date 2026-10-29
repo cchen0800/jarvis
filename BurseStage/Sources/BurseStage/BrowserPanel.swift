@@ -113,6 +113,8 @@ final class BrowserPanel: NSView {
     private let glass = NSVisualEffectView()
     private let page = NSView()
     let chrome = PanelChrome(frame: .zero)
+    /// Teams calls: who gets the camera, and the recorder let go (Calls.swift).
+    let calls: Calls
     private(set) var place = PanelPlace()
     private(set) var isShowing = false
     /// When the closed app was parked behind Home: its page kept, its sound
@@ -241,6 +243,7 @@ final class BrowserPanel: NSView {
         // 2026-10-03).
         cfg.preferences.tabFocusesLinks = true
         web = WKWebView(frame: .zero, configuration: cfg)
+        calls = Calls(web: web)
         // Safari's own words, not WebKit's bare ones. A WKWebView introduces
         // itself without "Version/x Safari/x", and Amazon answers that with
         // an "unsupported browser" page before anything else can happen. The
@@ -429,8 +432,12 @@ final class BrowserPanel: NSView {
             // second, with no load. Another page: the parked one is paused
             // first, so its sound cannot come back while the new one loads.
             parkedAt = nil
-            if let url, Self.samePlace(web.url, url) {
+            // A parked call comes back from any Teams address: the app's own
+            // is its front door, and the call is on another page.
+            if let url, Self.samePlace(web.url, url)
+                || calls.live && Calls.isCallSite(web.url) && Calls.isCallSite(url) {
                 web.setAllMediaPlaybackSuspended(false) {}
+                calls.back()
                 Log.say("panel: the parked app is back")
                 let target = want.rect(in: container)
                 if firstTime {
@@ -552,6 +559,7 @@ final class BrowserPanel: NSView {
     func hide() {
         guard isShowing else { return }
         isShowing = false
+        calls.leave()
         reveal = nil
         wanted = nil
         wheelStop(read: false)
@@ -1353,6 +1361,14 @@ extension BrowserPanel: WKUIDelegate {
                  completionHandler: @escaping @MainActor @Sendable (Bool) -> Void) {
         Log.say("panel declined a confirm: \(message.prefix(80))")
         completionHandler(false)
+    }
+
+    /// The camera and the microphone: Teams only, and only once the
+    /// recorder has let go of the camera (Calls.swift).
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void) {
+        calls.decide(origin: origin, type: type, decisionHandler)
     }
 }
 

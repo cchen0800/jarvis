@@ -298,15 +298,21 @@ def catalog() -> dict:
 
 
 def app_for(url: str) -> str | None:
-    """Which app a page belongs to, by its host, or None."""
+    """Which app a page belongs to, by its host, or None.
+
+    `hosts` in apps.json are the other addresses an app moves to by itself.
+    Teams opens at teams.microsoft.com and may end up on
+    teams.cloud.microsoft. Without them a second tap on Teams read as a
+    different page and reloaded it, which ends a call."""
     from urllib.parse import urlparse
     host = (urlparse(url or "").hostname or "").removeprefix("www.")
     if not host:
         return None
     for app in APPS:
         h = (urlparse(app["url"]).hostname or "").removeprefix("www.")
-        if host == h or host.endswith("." + h):
-            return app["id"]
+        for site in (h, *app.get("hosts", ())):
+            if host == site or host.endswith("." + site):
+                return app["id"]
     return None
 
 

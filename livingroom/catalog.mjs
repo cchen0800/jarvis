@@ -5,8 +5,10 @@ import { readFileSync, existsSync } from 'node:fs';
 const sharedFile=new URL('../tvos/apps.json',import.meta.url);
 // A standalone P3 package carries the same catalogue beside this module.
 const shared=JSON.parse(readFileSync(existsSync(sharedFile)?sharedFile:new URL('./apps.json',import.meta.url),'utf8'));
-export const groups=shared.groups;
-export const catalog=shared.apps;
+// An app with `rooms` is only in those rooms. Teams is the bedroom's only:
+// this room is shared, and a call is his.
+export const catalog=shared.apps.filter(s=>!s.rooms || s.rooms.includes('living'));
+export const groups=shared.groups.filter(g=>catalog.some(s=>s.group===g.id));
 
 const norm = text => text.toLowerCase().replace(/\+/g,' plus ').replace(/[^a-z0-9]+/g,' ').trim();
 const ASK = '^(?:hey jarvis[, ]+|jarvis[, ]+)?';

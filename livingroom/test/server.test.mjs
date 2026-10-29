@@ -7,10 +7,13 @@ import { join } from 'node:path';
 import http from 'node:http';
 import { createApp, Pairing, validateAction, backPlan } from '../server.mjs';
 import { Browser } from '../browser.mjs';
-import { catalog, command } from '../catalog.mjs';
+import { catalog, command, groups } from '../catalog.mjs';
 
 test('service launches and YouTube searches resolve without guessing URLs',()=> {
   assert.equal(catalog.length,33);assert.equal(new Set(catalog.map(s=>s.id)).size,33);
+  // Teams is the bedroom's only (`rooms` in apps.json): this room is shared.
+  assert.ok(!catalog.some(s=>s.id==='teams'));assert.ok(!groups.some(g=>g.id==='calls'));
+  assert.throws(()=>command('Open Teams'));
   assert.deepEqual(command('Open Uber Eats'),{type:'launch',service:'ubereats'});
   assert.deepEqual(command('Open HBO Max'),{type:'launch',service:'hbo'});
   assert.deepEqual(command('Open Disney Plus'),{type:'launch',service:'disney'});

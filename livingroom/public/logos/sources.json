@@ -294,5 +294,13 @@
   "artwork": "wordmark in brand colours, no artwork; replace with the official tile when one is sourced",
   "retrieved": "2026-10-25",
   "tile": "ubereats.svg"
+ },
+ {
+  "id": "teams",
+  "source": "drawn here",
+  "page": "",
+  "artwork": "wordmark in brand colours, no artwork; replace with the official tile when one is sourced",
+  "retrieved": "2026-10-29",
+  "tile": "teams.svg"
  }
 ]

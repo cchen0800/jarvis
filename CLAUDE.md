@@ -504,6 +504,14 @@ moves while it is armed. Stdlib only and no homectl import, like
   other outputs starve behind it. That was the "camera has no clock" day.
 - **`touch var/cam/off`** stops recording outright. That is the switch to
   reach for when the answer to "is the camera on" has to be no.
+- **A Teams call borrows the camera.** Since 2026-10-29 Teams is a bedroom
+  app, for calls (`rooms` in `tvos/apps.json`). The TV app writes
+  `var/cam/call` before Teams gets the StreamCam and again every 15 s, and
+  `guard.py` records nothing while it is under a minute old
+  (`BurseStage/Sources/BurseStage/Calls.swift`). Only Teams gets the camera
+  or the microphone in the TV app. The TV app is signed with no identity,
+  so each rebuild loses its camera and microphone grant, and macOS asks
+  again on the TV at the next call.
   `var/cam/home` and `var/cam/away` force the presence guess either way.
 - **No alert unless Chris arms it.** Since 2026-10-12 the home or away guess
   sends nothing: it had called him out for two days while he sat in the
