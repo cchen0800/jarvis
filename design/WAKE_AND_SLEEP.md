@@ -1,7 +1,7 @@
 # Wake up and go to sleep, in the bedroom
 
-Chris and Claude are designing this together, starting 2026-10-28. Nothing
-here is built yet. Each line says who chose it.
+Chris and Claude designed this together on 2026-10-28, and it was built the
+same night. Each line says who chose it. "How it is built" is at the end.
 
 ## Wake up
 
@@ -168,3 +168,46 @@ the page must update in place, with no new entrance.
   living room's hold is unchanged.
 - **Settings** has a Wake up row: a switch (`on`) and a time, both through
   `POST /wake`, with "Weekdays" beside it.
+
+## How it is built (2026-10-28)
+
+- **The alarm** runs in the server (`homectl/wake.py`, one thread, a look
+  every 15 s). It uses the old alarm's settings (`alarm`, `alarm_time`,
+  `alarm_days`). The voice era's `ambient.wake_tick` no longer runs, and the
+  voice switch (`var/power.json`) no longer stops the alarm.
+- **It rings only into a dark bedroom.** A lit room with no Night on means
+  Chris is up. A server back more than 15 minutes after the alarm lets the
+  day go; the day is stamped (`wake_rang_on`) so a restart never rings twice.
+- **The sunrise** sends every bedroom light (all three are Govee LAN lights,
+  so they glide) to deep red at 1%, then glides to amber at 35% and to warm
+  white at 100% at the alarm. It stamps `last_manual_at`, so the clock's
+  8:00 Deep Work look stays out of it.
+- **The TV** is taken only when it is not his (`firetv.his_screen`). With a
+  Fire TV app on a lit panel the morning paints behind it, silent, and a
+  press is his. The TV lock (Megan) leaves the TV and the music out; the
+  lights still rise.
+- **The music** plays on the Mini's own Spotify ("mac chen de marco mini",
+  `WAKE_MUSIC_DEVICE` or `SPOTIFY_DEVICE`), whose sound reaches the TV over
+  HDMI. The TV's volume starts at a quarter of its level and rises over three
+  minutes. It stops itself after an hour.
+- **The playlist** is picked during the sunrise. The room's model (the
+  `personal` profile, the same Claude that runs OpenClaw, with no room in
+  reach) writes a search; a list of searches is the floor; a playlist heard
+  in the last 14 days is skipped (`var/wake_music.json`). OpenClaw, or
+  anyone, can set the day's pick with `POST /wake/music {"uri", "name"}`.
+- **A press stops it.** The phone's presses reach `wake.press` through
+  `tvos.Remote.run_all` (`Hands.alarm_off`). The Fire TV's own remote is read
+  from the TV's `mLastUserActivityTime` every 4 s while it rings. A volume
+  press only stops the rise. The next press lifts the morning screen
+  (`_tvos_lift_black`) and acts as normal.
+- **The morning screen** goes home by itself three hours after it went up
+  (its stage lease), and its numbers are sent again every 3 minutes.
+- **The balances** come from `finhub.brokerages`: the shares from his last
+  broker export at Yahoo's price now, a coin as its dollar pair (BTC-USD), a
+  T-bill on FinHub's straight line, and an unpriced account at its last saved
+  balance. Checked on 2026-10-28 against FinHub's own saved numbers: Schwab
+  and Wells Fargo 0.00% apart, Robinhood 0.02% (its coins moved).
+- **Night** (`wake.night`) is the Night look (lights off, black frame at the
+  dimmest, the TV moved off a Fire TV app) plus `spotify.pause`. The voice's
+  "good night" and ctrl+option+X still apply the Night look only, with its
+  15-minute glide.
