@@ -227,6 +227,12 @@ every row in order, `--since 3h` and `--room living` narrow it.
   "not for Jarvis" verdict is logged, never acted on, and every failure
   falls through. `var/jev.jsonl` says what it guessed; `tools/jev_report.py`
   reads it. No `TYPESAFE_API_KEY` in `.env` means it is off.
+- **A program left running on a Fire TV costs its HDMI.** Each TV has
+  1.8 GB. On 2026-10-28, 33 leftover copies of the fast keys program
+  (`homectl/keysend.py`) starved the living room TV. It killed its own
+  HDMI player, and the PS5 dropped off the screen every half minute.
+  Whatever Jarvis starts on a TV, Jarvis must stop. When a TV leaves an
+  input with no press, run `tools/tv_health.py` on the Mini first.
 
 ## The living room lamps and light shows
 

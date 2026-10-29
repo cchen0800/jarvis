@@ -234,6 +234,60 @@ class KeySendTest(unittest.TestCase):
         self.started()
         self.assertTrue(self.sender.send(["KEYCODE_HOME"]))
 
+    def test_the_tidy_script_keeps_its_own_copy_and_stops_the_rest(self):
+        script = keysend.tidy_script(0x3d09d21e)
+        self.assertIn(f"pgrep -f '{keysend.LEFTOVER}'", script)
+        self.assertIn("grep -q 'scid=3d09d21e'", script)
+        self.assertIn("|| { kill $p && echo stopped $p; }", script)
+        self.assertIn("/proc/meminfo", script)
+        self.assertTrue(script.rstrip().endswith("true"), "a quiet pgrep is not a failure")
+
+    def tidy_answer(self, out):
+        def adb(*args, timeout=8):
+            self.adb_calls.append(args)
+            if args[0] == "shell" and "pgrep" in args[1]:
+                return out
+            return f"{self.tv.port}\n" if args[:2] == ("forward", "tcp:0") else ""
+        self.sender._adb.side_effect = adb
+
+    def test_tidy_counts_what_it_stopped_and_reads_the_memory(self):
+        self.started()
+        self.tidy_answer("stopped 16226\nstopped 16228\nMemAvailable:     527632 kB\n"
+                         "SwapFree:         477936 kB\n")
+        with mock.patch("sys.stderr") as err:
+            self.assertEqual(self.sender.tidy(), 2)
+        self.assertEqual(self.sender.strays, 2)
+        self.assertEqual(self.sender.memory, {"available_mb": 515, "swap_free_mb": 466})
+        self.assertIn("stopped 2 leftover", "".join(c.args[0] for c in err.write.call_args_list))
+        self.assertTrue(self.sender._alive(), "its own copy keeps running")
+
+    def test_tidy_says_when_the_tv_is_short_of_memory(self):
+        self.started()
+        self.tidy_answer("MemAvailable: 387236 kB\nSwapFree: 0 kB\n")
+        with mock.patch("sys.stderr") as err:
+            self.assertEqual(self.sender.tidy(), 0)
+        self.assertIn("short of memory", "".join(c.args[0] for c in err.write.call_args_list))
+
+    def test_tidy_before_any_start_asks_nothing(self):
+        self.assertIsNone(self.sender.tidy())
+        self.assertEqual(self.adb_calls, [])
+
+    def test_a_running_program_tidies_once_per_tidy_s(self):
+        self.started()
+        self.tidy_answer("MemAvailable: 527632 kB\nSwapFree: 477936 kB\n")
+        tidies = lambda: sum(1 for a in self.adb_calls if a[0] == "shell" and "pgrep" in a[1])
+        self.sender.warm()
+        time.sleep(0.05)
+        self.assertEqual(tidies(), 0, "not right after the start: the sweep just ran")
+        self.sender._tidied_at -= keysend.TIDY_S
+        self.sender.warm()
+        deadline = time.time() + 2
+        while tidies() == 0 and time.time() < deadline:
+            time.sleep(0.01)
+        self.sender.warm()
+        time.sleep(0.05)
+        self.assertEqual(tidies(), 1)
+
     def test_warm_starts_it_in_the_background(self):
         self.sender.warm()
         deadline = time.time() + 2

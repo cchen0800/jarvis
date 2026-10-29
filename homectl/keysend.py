@@ -17,7 +17,9 @@ an adb forward, and it lands in milliseconds.
   server.py and a TV that sleeps each left one copy running. On 2026-10-28
   the living room TV held 33 copies (about 950 MB of its 1.8 GB), killed
   its own HDMI player for memory, and dropped the PS5 every half minute.
-  So each start stops every copy left on the TV first (`_sweep`).
+  So each start stops every copy left on the TV first (`_sweep`), and a
+  running program checks the TV every TIDY_S for any copy but its own
+  (`tidy`). A copy found there is a new leak, and the log says so.
 - After a failed start it waits RETRY_S before it tries again, so a TV that
   refuses the program costs one try, not one per key.
 """
@@ -44,6 +46,10 @@ SEND_S = 2.0
 # A copy of the program on the TV. The [S] keeps the pattern from matching
 # the shell line that carries it, which pkill would stop too.
 LEFTOVER = "com.genymobile.scrcpy.[S]erver"
+TIDY_S = 600.0
+# The living room TV's own killer starts on its apps when free swap falls
+# under 215 MB (its log, 2026-10-28). Its HDMI player is one of those apps.
+SWAP_LOW_MB = 210
 
 # Android's numbers for the keys this repo sends. A name not here goes the
 # old way, so a new key never breaks: it is only slow until it is listed.
@@ -98,6 +104,15 @@ def command(scid: int) -> str:
             " cleanup=false power_on=false clipboard_autosync=false")
 
 
+def tidy_script(scid: int) -> str:
+    """For the TV's own shell: stop each copy of the program whose line does
+    not carry this scid, then print the TV's free memory."""
+    return (f"for p in $(pgrep -f '{LEFTOVER}'); do"
+            f" tr '\\0' ' ' < /proc/$p/cmdline | grep -q 'scid={scid:08x}'"
+            " || { kill $p && echo stopped $p; }; done;"
+            " grep -E '^(MemAvailable|SwapFree):' /proc/meminfo; true")
+
+
 class Sender:
     def __init__(self, adb: str, serial: str, label: str):
         self.adb = adb
@@ -108,10 +123,15 @@ class Sender:
         self._sock: socket.socket | None = None
         self._proc: subprocess.Popen | None = None
         self._port: int | None = None
+        self._scid: int | None = None
         self._failed_at = 0.0
+        self._tidying = threading.Lock()
+        self._tidied_at = 0.0
         self.error = ""
         self.sent = 0
         self.starts = 0
+        self.strays = 0
+        self.memory: dict = {}
 
     # ------------------------------------------------------------ the API
 
@@ -156,6 +176,7 @@ class Sender:
         # The link itself, not the process: an adb shell can outlive the
         # socket it carried, and then nothing would ever start it again.
         if self._alive():
+            self._tidy_soon()
             return
         if not self._warming.acquire(blocking=False):
             return
@@ -174,7 +195,50 @@ class Sender:
 
     def state(self) -> dict:
         return {"running": self._alive(), "sent": self.sent, "starts": self.starts,
-                "error": self.error}
+                "strays": self.strays, "memory": self.memory, "error": self.error}
+
+    def tidy(self) -> int | None:
+        """Stop every copy of the program on the TV but this one, and read the
+        TV's free memory. Answers how many processes it stopped, or None when
+        it could not ask. The start's sweep should leave none to stop."""
+        scid = self._scid
+        if scid is None:
+            return None
+        try:
+            out = self._adb("shell", tidy_script(scid), timeout=8)
+        except Exception:
+            return None
+        stopped = 0
+        for line in out.splitlines():
+            parts = line.split()
+            if parts[:1] == ["stopped"]:
+                stopped += 1
+            elif len(parts) >= 2 and parts[0] in ("MemAvailable:", "SwapFree:") and parts[1].isdigit():
+                key = "available_mb" if parts[0] == "MemAvailable:" else "swap_free_mb"
+                self.memory[key] = int(parts[1]) // 1024
+        if stopped:
+            self.strays += stopped
+            print(f"keysend {self.label}: stopped {stopped} leftover processes on the TV",
+                  file=sys.stderr)
+        if self.memory.get("swap_free_mb", SWAP_LOW_MB) < SWAP_LOW_MB:
+            print(f"keysend {self.label}: the TV is short of memory"
+                  f" ({self.memory['swap_free_mb']} MB swap free) and may drop an input",
+                  file=sys.stderr)
+        return stopped
+
+    def _tidy_soon(self) -> None:
+        if time.time() - self._tidied_at < TIDY_S:
+            return
+        if not self._tidying.acquire(blocking=False):
+            return
+        self._tidied_at = time.time()
+
+        def run():
+            try:
+                self.tidy()
+            finally:
+                self._tidying.release()
+        threading.Thread(target=run, daemon=True, name=f"keysend-tidy-{self.label}").start()
 
     # ------------------------------------------------------------ the link
 
@@ -246,6 +310,9 @@ class Sender:
         # The Mini's pid in the top bits, so a program left on the TV can
         # be traced to the process that started it.
         scid = ((os.getpid() & 0xFFFF) << 15) | random.getrandbits(15)
+        self._scid = scid
+        # The first tidy waits a full TIDY_S: the sweep has just run.
+        self._tidied_at = time.time()
         self._proc = subprocess.Popen(
             [self.adb, "-s", self.serial, "shell", command(scid)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
