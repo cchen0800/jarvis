@@ -21,12 +21,13 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Info.plist "$APP/Contents/Info.plist"
 cp "$BIN" "$APP/Contents/MacOS/BurseStage"
 
-# Ad-hoc, like JarvisAgent.app and BurseAgent.app. TCC will hold a grant against
-# the bundle id even unsigned by a real identity; what it will not do is hold one
-# against a bare executable, which is the whole reason this is a bundle.
+# With the app's own certificate (signing.sh), so a rebuild keeps the camera
+# and microphone grants. Ad hoc on a machine without it, where every rebuild
+# is a new app to macOS and asks again. A bundle either way: TCC holds no
+# grant against a bare executable.
 echo "==> signing"
-codesign --force --deep -s - "$APP"
-codesign -dvv "$APP" 2>&1 | grep -E "Identifier|Signature" || true
+./signing.sh sign "$APP"
+codesign -dvv "$APP" 2>&1 | grep -E "Identifier|Authority|Signature" || true
 
 if [[ "$1" == "install" ]]; then
   PLIST="$HOME/Library/LaunchAgents/com.chris.burse-stage.plist"

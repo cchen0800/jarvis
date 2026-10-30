@@ -208,9 +208,12 @@ every row in order, `--since 3h` and `--room living` narrow it.
 ## The traps that are invisible in the code
 
 - **`swift build` is not enough.** `BurseStage.app` goes stale and you test
-  yesterday's binary. Run `BurseStage/build.sh`. A rebuild is also a new
-  ad-hoc identity, so it loses the microphone grant; `launchctl kickstart -k`
-  keeps it.
+  yesterday's binary. Run `BurseStage/build.sh`. Since 2026-10-30 it signs
+  with the TV app's own certificate (`BurseStage/signing.sh`, made once on
+  the Mini), so a rebuild keeps the camera and microphone grants. A machine
+  without the certificate signs ad hoc, and there every rebuild is a new app
+  that asks again. Check with `codesign -dvv BurseStage.app`: the Mini says
+  `Authority=Burse Stage`, not `Signature=adhoc`.
 - **`var/` is gitignored, so it does not deploy.** The trained wake verifier
   must be copied to the Mini by hand after every retrain.
 - **Never re-initialise PortAudio.** `ears.py` and `speech.py` share a
@@ -504,15 +507,15 @@ moves while it is armed. Stdlib only and no homectl import, like
   other outputs starve behind it. That was the "camera has no clock" day.
 - **`touch var/cam/off`** stops recording outright. That is the switch to
   reach for when the answer to "is the camera on" has to be no.
+  `var/cam/home` and `var/cam/away` force the presence guess either way.
 - **A Teams call borrows the camera.** Since 2026-10-29 Teams is a bedroom
   app, for calls (`rooms` in `tvos/apps.json`). The TV app writes
   `var/cam/call` before Teams gets the StreamCam and again every 15 s, and
   `guard.py` records nothing while it is under a minute old
   (`BurseStage/Sources/BurseStage/Calls.swift`). Only Teams gets the camera
-  or the microphone in the TV app. The TV app is signed with no identity,
-  so each rebuild loses its camera and microphone grant, and macOS asks
-  again on the TV at the next call.
-  `var/cam/home` and `var/cam/away` force the presence guess either way.
+  or the microphone in the TV app. macOS asks once, on the TV, for each;
+  the grant survives a rebuild only while the app is signed with its own
+  certificate (the `swift build` trap, above).
 - **No alert unless Chris arms it.** Since 2026-10-12 the home or away guess
   sends nothing: it had called him out for two days while he sat in the
   room. `var/cam/armed` is the only switch. The phone's Camera sheet sets it
