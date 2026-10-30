@@ -38,8 +38,10 @@ test('The effect list is closed, and only what the page takes goes on',()=> {
   assert.deepEqual(voice.peaks,[0.5,1,0]);
   assert.match(validateFx({kind:'burst',name:'hearts'}).id,/^[a-f0-9]{12}$/,'a send with no id gets one');
   assert.deepEqual(validateFx({id:'ab12',kind:'volume',level:142.6,muted:'yes',url:'x'}),{id:'ab12',kind:'volume',level:100,muted:false,quiet:true},'a level is clamped');
+  assert.deepEqual(validateFx({id:'ab12',kind:'answer',heard:' what  time ',text:'It is seven.',url:'x'}),{id:'ab12',kind:'answer',heard:'what time',text:'It is seven.',quiet:true},'an answer is text only, and quiet');
   for(const bad of [null,[],{kind:'open',url:'https://evil.example'},{kind:'burst',name:'lasers'},{kind:'sound',name:'../x'},
     {kind:'message',text:''},{kind:'volume'},{kind:'volume',level:'loud'},{kind:'message',text:'x'.repeat(121)},{kind:'echo',word:'',emoji:''},{kind:'echo',word:'x'.repeat(25)},
+    {kind:'answer',text:''},{kind:'answer',text:'x'.repeat(601)},{kind:'answer',heard:'x'.repeat(161),text:'ok'},{kind:'answer',text:7},
     {kind:'intercom',voice:'opera',seconds:2,clip:{b64:clip(1)}},{kind:'intercom',voice:'normal',seconds:2,clip:{b64:'<script>alert(1)</script>'.repeat(4)}},
     {kind:'intercom',voice:'normal',seconds:2,clip:{url:'https://evil.example/a.wav'}},{kind:'intercom',voice:'normal',seconds:99,clip:{b64:clip(1)}}])
     assert.throws(()=>validateFx(bad),JSON.stringify(bad)?.slice(0,80));
@@ -52,7 +54,7 @@ test('The shared script is found, and running it twice is safe',()=> {
   const run=new Function('window','document','performance','requestAnimationFrame',script+'\n;return window.jarvisFx;');
   const first=run(window,document,{now:()=>0},()=>0);
   assert.equal(run(window,document,{now:()=>0},()=>0),first,'the second run keeps the first');
-  assert.deepEqual(first.status(),{v:3,audio:'none',layers:0,voices:0});
+  assert.deepEqual(first.status(),{v:4,audio:'none',layers:0,voices:0});
   assert.deepEqual(first.stop(),{ok:true,layers:0,voices:0},'a stop with nothing playing is nothing');
 });
 
@@ -128,7 +130,7 @@ test('real browser: the voice plays from the home page, and an effect draws over
   // At home: the page draws, and its sound runs with no tap.
   assert.deepEqual(await post({id:'a1',kind:'intercom',voice:'robot',seconds:2,peaks:[0.2,1,0.6],clip:{b64:clip(2)}}),[200,{ok:true}]);
   await sleep(700);
-  assert.deepEqual(await on(browser.homeId,state),{v:3,audio:'running',layers:1,voices:1,canvas:true});
+  assert.deepEqual(await on(browser.homeId,state),{v:4,audio:'running',layers:1,voices:1,canvas:true});
   assert.deepEqual(await post({id:'a1',kind:'intercom',voice:'robot',seconds:2,peaks:[1],clip:{b64:clip(2)}}),[200,{ok:true}],'the same send again is taken');
   assert.equal(await on(browser.homeId,'window.jarvisFx.status().layers'),1,'and plays once');
   assert.deepEqual(await post({id:'a2',kind:'intercom',voice:'normal',seconds:2,clip:{b64:Buffer.from('not a sound file at all, only words '.repeat(4)).toString('base64')}}),
@@ -142,7 +144,7 @@ test('real browser: the voice plays from the home page, and an effect draws over
   // Stop, the way the Mini asks for it: everything ends at once.
   const stop=()=>fetch(base+'/api/fx/stop',{method:'POST',headers:{Origin:base,'Content-Type':'application/json','X-Jarvis-Remote':'1','X-Jarvis-Gateway':KEY},body:'{}'}).then(async r=>[r.status,await r.json()]);
   assert.deepEqual(await stop(),[200,{ok:true}]);
-  assert.deepEqual(await on(browser.homeId,state),{v:3,audio:'running',layers:0,voices:0,canvas:false},'the picture and the voice are gone, and the canvas left the page');
+  assert.deepEqual(await on(browser.homeId,state),{v:4,audio:'running',layers:0,voices:0,canvas:false},'the picture and the voice are gone, and the canvas left the page');
   await sleep(700);
   assert.equal(await on(browser.homeId,'window.jarvisFx.status().layers'),0,'and nothing that was waiting its turn starts after');
   assert.deepEqual(await post({id:'b10',kind:'burst',name:'confetti'}),[200,{ok:true}],'the next effect plays as usual');
@@ -155,20 +157,20 @@ test('real browser: the voice plays from the home page, and an effect draws over
   await browser.navigate(base+'/remote');await sleep(800);
   assert.deepEqual(await post({id:'c1',kind:'burst',name:'hearts'}),[200,{ok:true}]);
   await sleep(500);
-  assert.deepEqual(await on(browser.mediaId,state),{v:3,audio:'none',layers:1,voices:0,canvas:true},'the app page draws and makes no sound');
-  assert.deepEqual(await on(browser.homeId,state),{v:3,audio:'running',layers:0,voices:0,canvas:false},'the home page makes the sound and draws nothing');
+  assert.deepEqual(await on(browser.mediaId,state),{v:4,audio:'none',layers:1,voices:0,canvas:true},'the app page draws and makes no sound');
+  assert.deepEqual(await on(browser.homeId,state),{v:4,audio:'running',layers:0,voices:0,canvas:false},'the home page makes the sound and draws nothing');
   // Stop with an app in front: the app's page stops drawing too.
   assert.deepEqual(await stop(),[200,{ok:true}]);
   await sleep(300);
-  assert.deepEqual(await on(browser.mediaId,state),{v:3,audio:'none',layers:0,voices:0,canvas:false},'the app page stopped drawing');
+  assert.deepEqual(await on(browser.mediaId,state),{v:4,audio:'none',layers:0,voices:0,canvas:false},'the app page stopped drawing');
   // The volume bar (Chris, 2026-10-27): drawn over the app, one bar however
   // many levels come, and no sound anywhere.
   for(const [i,level] of [30,34,38].entries()) assert.deepEqual(await post({id:'v'+i,kind:'volume',level}),[200,{ok:true}]);
   await sleep(300);
-  assert.deepEqual(await on(browser.mediaId,state),{v:3,audio:'none',layers:1,voices:0,canvas:true},'one bar over the app, and no sound');
+  assert.deepEqual(await on(browser.mediaId,state),{v:4,audio:'none',layers:1,voices:0,canvas:true},'one bar over the app, and no sound');
   assert.equal(await on(browser.homeId,'window.jarvisFx.status().voices'),0,'the home page made no sound for it');
   await sleep(2800);
-  assert.deepEqual(await on(browser.mediaId,state),{v:3,audio:'none',layers:0,voices:0,canvas:false},'the bar goes by itself');
+  assert.deepEqual(await on(browser.mediaId,state),{v:4,audio:'none',layers:0,voices:0,canvas:false},'the bar goes by itself');
   await browser.homePage({park:true});
 });
 

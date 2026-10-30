@@ -5538,9 +5538,11 @@
   // 16 kHz mono samples, so nothing between here and the TV has to decode
   // anything. It opens inside the first press (the browser asks then), stays
   // warm for twenty seconds after a message, and is let go after that: iOS
-  // shows an orange dot for as long as a page holds it.
+  // shows an orange dot for as long as a page holds it. Two buttons hold it:
+  // the intercom's, and Ask on the top row. `mic.ui` is the one held now:
+  // its button, how it says what is happening, and how it goes back to rest.
   const mic = {stream: null, ctx: null, src: null, tap: null, parts: [], samples: 0, carry: new Float32Array(0),
-    held: false, live: false, busy: false, downAt: 0, idle: 0, level: 0};
+    held: false, live: false, busy: false, downAt: 0, idle: 0, level: 0, ui: null};
   function micResample(chunk, rate) {
     if (rate === TALK_RATE) {
       const out = new Int16Array(chunk.length);
@@ -5579,15 +5581,15 @@
     const tap = new AudioWorkletNode(ctx, 'tap');
     tap.port.onmessage = ev => {
       if (!mic.held) return;
-      if (mic.samples >= TALK_RATE * TALK_MAX_S) { talkSay('That is the limit. Let go to send', true); return; }
+      if (mic.samples >= TALK_RATE * TALK_MAX_S) { mic.ui.say('That is the limit. Let go to send', true); return; }
       const pcm = micResample(ev.data, ctx.sampleRate);
       mic.parts.push(pcm); mic.samples += pcm.length;
       // The first samples are the moment the microphone is really open.
-      if (!mic.live) { mic.live = true; talkSay('Listening'); }
+      if (!mic.live) { mic.live = true; mic.ui.say('Listening'); }
       let sum = 0;
       for (const v of ev.data) sum += v * v;
       mic.level += (Math.min(1, Math.sqrt(sum / ev.data.length) * 6) - mic.level) * 0.5;
-      talkHold.style.setProperty('--level', mic.level.toFixed(2));
+      mic.ui.button.style.setProperty('--level', mic.level.toFixed(2));
     };
     const src = ctx.createMediaStreamSource(stream);
     src.connect(guard); guard.connect(tap);
@@ -5601,86 +5603,161 @@
     try { mic.ctx.close(); } catch { /* already closed */ }
     Object.assign(mic, {stream: null, ctx: null, src: null, tap: null, carry: new Float32Array(0)});
   }
-  async function talkDown() {
+  // A hold starts: the button lights, and the microphone opens.
+  async function micDown(ui) {
     if (mic.busy || mic.held) return;
     clearTimeout(mic.idle); mic.idle = 0;
-    Object.assign(mic, {parts: [], samples: 0, carry: new Float32Array(0), held: true, live: false, downAt: Date.now(), level: 0});
-    talkHold.classList.add('on');
-    talkHold.setAttribute('aria-pressed', 'true');
-    talkSay(mic.stream ? 'Listening' : 'One moment');
+    Object.assign(mic, {parts: [], samples: 0, carry: new Float32Array(0), held: true, live: false, downAt: Date.now(), level: 0, ui});
+    ui.button.classList.add('on');
+    ui.button.setAttribute('aria-pressed', 'true');
+    ui.say(mic.stream ? 'Listening' : 'One moment');
     try { await micOpen(); }
     catch (e) {
       mic.held = false;
-      talkHold.classList.remove('on'); talkHold.setAttribute('aria-pressed', 'false');
-      talkSay(e.name === 'NotAllowedError' ? 'The microphone is blocked for this site' : e.message || 'No microphone', true, 5000);
+      ui.button.classList.remove('on'); ui.button.setAttribute('aria-pressed', 'false');
+      ui.say(e.name === 'NotAllowedError' ? 'The microphone is blocked for this site' : e.message || 'No microphone', true, 5000);
     }
   }
-  async function talkUp() {
-    if (!mic.held) return;
-    mic.held = false;
-    const heldFor = Date.now() - mic.downAt;
-    talkHold.classList.remove('on'); talkHold.setAttribute('aria-pressed', 'false');
-    talkHold.style.setProperty('--level', '0');
+  // The button goes back to rest, and the microphone stays warm a while.
+  function micIdle(ui) {
+    ui.button.classList.remove('on'); ui.button.setAttribute('aria-pressed', 'false');
+    ui.button.style.setProperty('--level', '0');
     if (mic.stream) for (const t of mic.stream.getAudioTracks()) t.enabled = false;
     mic.idle = setTimeout(micRelease, TALK_IDLE_MS);
-    if (heldFor < TALK_MIN_MS || !mic.samples) { talkSay('Hold it down while you talk', true, 2500); return; }
+  }
+  // The hold ends: the clip, or null when it was too short to send.
+  function micUp() {
+    if (!mic.held) return null;
+    mic.held = false;
+    const heldFor = Date.now() - mic.downAt, ui = mic.ui;
+    micIdle(ui);
+    if (heldFor < TALK_MIN_MS || !mic.samples) { ui.say('Hold it down while you talk', true, 2500); return null; }
     const pcm = new Int16Array(mic.samples);
     let at = 0;
     for (const part of mic.parts) { pcm.set(part, at); at += part.length; }
     mic.parts = [];
+    return pcm;
+  }
+  // A hold that ends with nothing sent: the clip is thrown away.
+  function micDrop() {
+    if (!mic.held) return;
+    mic.held = false; mic.parts = []; mic.samples = 0;
+    micIdle(mic.ui);
+    mic.ui.rest();
+  }
+  // The page went away: any hold ends, and the microphone is let go at once.
+  function micLeave() { micDrop(); micRelease(); }
+  // One clip to the Mini, and its answer. Both buttons post the same way.
+  async function micPost(url, pcm, timeout) {
+    const headers = {'Content-Type': 'application/octet-stream', 'X-Jarvis-Remote': '1'};
+    if (TOKEN) headers.Authorization = 'Bearer ' + TOKEN;
+    let r;
+    try {
+      r = await fetch(url, {method: 'POST', credentials: 'same-origin', cache: 'no-store', headers, body: pcm.buffer, signal: AbortSignal.timeout(timeout)});
+    } catch (e) {
+      throw new Error(e && e.name === 'TimeoutError' ? 'No answer in time. Try again.' : 'No connection. Check the Wi-Fi.');
+    }
+    let out = {};
+    try { out = await r.json(); } catch { /* not JSON */ }
+    return answered(r.status, out);
+  }
+  // A button that records while it is held, and calls `up` when it is let
+  // go. A finger that slides off at once meant to scroll, so that hold
+  // sends nothing.
+  function holdToTalk(ui, up) {
+    const b = ui.button;
+    tapsOnDown.add(b);
+    if (BUZZ) arm(b);
+    let from = null;
+    b.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      try { b.setPointerCapture(e.pointerId); } catch { /* an old browser */ }
+      from = {x: e.clientX, y: e.clientY, at: performance.now()};
+      haptic('strong'); micDown(ui);
+    });
+    b.addEventListener('pointermove', e => {
+      if (!mic.held || mic.ui !== ui || !from || performance.now() - from.at > TALK_SLIDE_MS) return;
+      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > TALK_SLIDE_PX) micDrop();
+    });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => { if (mic.ui === ui) up(); });
+    // A keyboard or VoiceOver press has no "held": one press starts, the next sends.
+    b.addEventListener('click', e => { if (e.detail === 0) { if (mic.held) up(); else micDown(ui); } });
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  }
+
+  const talkUi = {button: talkHold, say: talkSay, rest: () => talkSay('Hold to talk')};
+  async function talkUp() {
+    const pcm = micUp();
+    if (!pcm) return;
     mic.busy = true; talkHold.classList.add('busy');
     talkSay('Sending');
     try {
-      const headers = {'Content-Type': 'application/octet-stream', 'X-Jarvis-Remote': '1'};
-      if (TOKEN) headers.Authorization = 'Bearer ' + TOKEN;
-      let r;
-      try {
-        talkSent(talkTo || room.key);
-        r = await fetch(`/intercom?to=${encodeURIComponent(talkTo || room.key)}&voice=${encodeURIComponent(talkVoice)}`,
-          {method: 'POST', credentials: 'same-origin', cache: 'no-store', headers, body: pcm.buffer, signal: AbortSignal.timeout(25000)});
-      } catch (e) {
-        throw new Error(e && e.name === 'TimeoutError' ? 'No answer in time. Try again.' : 'No connection. Check the Wi-Fi.');
-      }
-      let out = {};
-      try { out = await r.json(); } catch { /* not JSON */ }
-      out = answered(r.status, out);
+      talkSent(talkTo || room.key);
+      const out = await micPost(`/intercom?to=${encodeURIComponent(talkTo || room.key)}&voice=${encodeURIComponent(talkVoice)}`, pcm, 25000);
       if (out.ok === false) throw new Error(failed(out, 'The TV did not play it.'));
       talkSay(out.message || 'Played', Boolean(out.partial), 5000);
       say(out.message || 'Played', Boolean(out.partial));
     } catch (e) { talkSay(e.message, true, 6000); say(e.message, true); }
     finally { mic.busy = false; talkHold.classList.remove('busy'); }
   }
-  // A hold that ends with nothing sent: the clip is thrown away.
-  function talkDrop() {
-    if (!mic.held) return;
-    mic.held = false; mic.parts = []; mic.samples = 0;
-    talkHold.classList.remove('on'); talkHold.setAttribute('aria-pressed', 'false');
-    talkHold.style.setProperty('--level', '0');
-    if (mic.stream) for (const t of mic.stream.getAudioTracks()) t.enabled = false;
-    mic.idle = setTimeout(micRelease, TALK_IDLE_MS);
-    talkSay('Hold to talk');
+  // Leaving Settings ends the intercom's hold, and lets the microphone go.
+  function talkLeave() { if (mic.held && mic.ui !== talkUi) return; micLeave(); }
+  // Settings scrolls, and the button is in the way of a thumb.
+  holdToTalk(talkUi, talkUp);
+
+  // =============================================================== Ask
+  // Hold the key on the top row, say it, let go (Chris, 2026-10-29: voice
+  // back, from the phone, with no microphone in the room). The clip goes to
+  // POST /listen with the room this remote is on. The Mini's ear writes it
+  // down, the same router as the voice answers it, and a light or a look
+  // with no room named means this room. The answer shows here, and on the
+  // room's TV when it is worth seeing (server.py _answer_on_tv). Not on a
+  // guest's remote: the answer can reach every room.
+  const askKey = $('#ask'), askCard = $('#ask-card');
+  askKey.hidden = Boolean(LOCK);
+  let askTimer = 0;
+  function askShow({heard = '', text = '', note = '', bad = false, stay = 0}) {
+    clearTimeout(askTimer);
+    setText($('#ask-heard'), heard ? '“' + heard + '”' : '');
+    setText($('#ask-text'), text);
+    const n = $('#ask-note');
+    n.textContent = note; n.hidden = !note;
+    askCard.classList.toggle('bad', bad);
+    if (askCard.hidden) {
+      askCard.hidden = false;
+      play(askCard, [{opacity: 0, transform: 'translateY(-6px)'}, {opacity: 1, transform: 'none'}], {duration: 220});
+    }
+    if (stay) askTimer = setTimeout(askHide, stay);
   }
-  // Leaving Settings ends a hold, and lets the microphone go at once.
-  function talkLeave() { talkDrop(); micRelease(); }
-  tapsOnDown.add(talkHold);
-  if (BUZZ) arm(talkHold);
-  // Settings scrolls, and the button is in the way of a thumb. A finger that
-  // slides off at once meant to scroll, so that hold sends nothing.
-  let talkFrom = null;
-  talkHold.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
-    try { talkHold.setPointerCapture(e.pointerId); } catch { /* an old browser */ }
-    talkFrom = {x: e.clientX, y: e.clientY, at: performance.now()};
-    haptic('strong'); talkDown();
-  });
-  talkHold.addEventListener('pointermove', e => {
-    if (!mic.held || !talkFrom || performance.now() - talkFrom.at > TALK_SLIDE_MS) return;
-    if (Math.hypot(e.clientX - talkFrom.x, e.clientY - talkFrom.y) > TALK_SLIDE_PX) talkDrop();
-  });
-  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) talkHold.addEventListener(t, () => talkUp());
-  // A keyboard or VoiceOver press has no "held": one press starts, the next sends.
-  talkHold.addEventListener('click', e => { if (e.detail === 0) { if (mic.held) talkUp(); else talkDown(); } });
-  talkHold.addEventListener('contextmenu', e => e.preventDefault());
+  function askHide() { clearTimeout(askTimer); askCard.hidden = true; }
+  askCard.addEventListener('click', () => { if (!mic.held && !mic.busy) askHide(); });
+  const askUi = {button: askKey, say: (text, bad = false, rest = 0) => askShow({text, bad, stay: rest}), rest: askHide};
+  // What the TV said about the card, when it is worth a line: kept off for
+  // money or health, a TV that is off, or one that could not draw it.
+  function askTvNote(tv) {
+    if (!tv || tv.skipped && !tv.private) return '';
+    if (tv.private) return tv.message || '';
+    if (tv.ok) return tv.partial ? tv.message || '' : '';
+    return failed(tv, '');
+  }
+  async function askUp() {
+    const pcm = micUp();
+    if (!pcm) return;
+    mic.busy = true; askKey.classList.add('busy');
+    askShow({text: 'Thinking'});
+    try {
+      const out = await micPost(`/listen?room=${encodeURIComponent(room.key)}&show=1`, pcm, 45000);
+      const answer = String(out.answer || '').trim();
+      if (out.ok === false || !answer) {
+        askShow({heard: out.heard || '', text: failed(out, 'That did not work.'), bad: true, stay: 8000});
+        return;
+      }
+      askShow({heard: out.heard || '', text: answer, note: askTvNote(out.tv),
+        stay: Math.min(30000, 6000 + answer.split(' ').length * 350)});
+    } catch (e) { askShow({text: e.message, bad: true, stay: 8000}); }
+    finally { mic.busy = false; askKey.classList.remove('busy'); }
+  }
+  holdToTalk(askUi, askUp);
 
   // ======================================================== the wallpaper
   // One picture per room. In the living room it is what the TV shows when
@@ -6774,7 +6851,7 @@
   setInterval(() => readMedia(), 4000);
   document.addEventListener('visibilitychange', () => {
     endTouches();
-    if (document.hidden) { forget(); wifi.open = false; talkLeave(); volClose(); return; }
+    if (document.hidden) { forget(); wifi.open = false; micLeave(); volClose(); return; }
     wifiWake();
     wakeAsked = false;     // Home reads the wake up again
     if (panel === 'settings') readWake();

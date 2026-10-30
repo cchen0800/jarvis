@@ -128,6 +128,27 @@ body[data-open="none"] .haze, .resting .haze { opacity: 0; }
 .top { position: fixed; top: calc(var(--top) + 2px); left: 16px; right: 16px; display: flex; align-items: center; gap: 10px; pointer-events: none; }
 .top > * { pointer-events: auto; }
 #power { flex: none; margin-left: auto; }
+/* Ask sits just left of the power key, and takes the gap before it. */
+#ask { flex: none; margin-left: auto; position: relative; touch-action: none; -webkit-touch-callout: none; --level: 0; }
+#ask:not([hidden]) + #power { margin-left: 0; }
+#ask .talk-ring { inset: -5px; }
+#ask.on { background: var(--accent); color: var(--white); }
+#ask.on .talk-ring { opacity: .9; }
+#ask.busy { color: var(--accent); }
+#ask.busy .ic { animation: ask-wait 1.1s ease-in-out infinite; }
+@keyframes ask-wait { 50% { opacity: .35; } }
+#ask > .buzz { touch-action: none; }
+/* The answer: under the top row, over whatever face is showing. */
+/* Denser than the glass: an answer is read, so the page under it must not
+   show through, on any wallpaper. */
+.ask-card { position: fixed; left: 16px; right: 16px; top: calc(var(--top) + 58px); z-index: 18; max-height: 46vh; overflow-y: auto; padding: 14px 16px; border-radius: 22px; display: flex; flex-direction: column; gap: 6px; background: rgba(16, 18, 26, .9); }
+.ask-card[hidden] { display: none; }
+.ask-card p { margin: 0; }
+.ask-heard { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.ask-heard:empty { display: none; }
+.ask-text { font-size: 17px; font-weight: 600; line-height: 1.35; color: var(--ink); white-space: pre-line; }
+.ask-card.bad .ask-text { color: var(--bad); }
+.ask-note { font-size: 12px; color: var(--ink-3); }
 /* Now: no card, one row (Chris, 2026-10-26). The app's logo, a small line
    with the room and anything to know, and the app's name with a caret that
    turns over while the apps are up. Plain words over the picture, with a
@@ -1031,8 +1052,8 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
   .back-tag { max-width: 130px; }
 }
 @media (min-width: 560px) {
-  .stage, .top, .foot { max-width: 440px; margin: 0 auto; }
-  .stage, .top, .foot { left: 0; right: 0; }
+  .stage, .top, .foot, .ask-card { max-width: 440px; margin: 0 auto; }
+  .stage, .top, .foot, .ask-card { left: 0; right: 0; }
   .panel.typing { left: calc(50% - 220px); right: calc(50% - 220px); }
   /* The column has air on both sides here, so Home and its rows end at the
      column's edges, and still nothing inside is wider than the face. */
@@ -1056,7 +1077,7 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
   .panel:not(.tv) { grid-area: 1 / 2; align-self: start; }
   .panel.leaving:not(.typing) { left: calc(var(--col) + var(--gap)); }
   .panel.typing { position: static; max-height: 100%; }
-  .top, .foot, .rest { right: calc(var(--col) + var(--gap)); }
+  .top, .foot, .rest, .ask-card { right: calc(var(--col) + var(--gap)); }
   /* The bar stays under the left column. The screens sit open over the
      right column, every name shown, and no TV: it never leaves. So the
      screen key steps out. */

@@ -590,7 +590,35 @@ def install_wake(hands: tvos.Hands) -> None:
     server.ROUTES["POST"]["/preview/wake"] = seen
 
 
+ASK = {"heard": "what's on tonight", "answer": "The Lakers play the Suns at 7:30 on ESPN. "
+       "After that, the new episode of Severance is up on Apple TV."}
+
+
+def install_ask() -> None:
+    """Ask (the phone's top row) with no ear and no model behind it. A held
+    key hears ASK["heard"] (POST /preview/ask {"heard", "answer"} changes
+    it). The fast lanes are the real ones, on the dev profile's pretend
+    lights; anything they do not take gets ASK["answer"] as if a model said
+    it, so the TV card is sent too."""
+    from homectl import listen
+
+    listen.transcribe = lambda pcm, timeout=None: ASK["heard"]
+
+    def ask(heard, speak=True, speaker=None, by="voice"):
+        said = server._fast_intent(heard, speak=False, by=by)
+        if said is not None:
+            return {"ok": True, "source": "fast-path", "question": heard, "answer": said}
+        return {"ok": True, "source": "warm-brain", "question": heard, "answer": ASK["answer"]}
+    server.ask = ask
+
+    def set_ask(q, b):
+        ASK.update({k: str(b[k]) for k in ("heard", "answer") if k in b})
+        return dict(ASK)
+    server.ROUTES["POST"]["/preview/ask"] = set_ask
+
+
 def main() -> None:
+    install_ask()
     p3 = PretendP3()
     gw.Gateway.from_file = staticmethod(lambda: p3)
     gw.PUBLIC_ORIGIN = f"http://127.0.0.1:{PORT}"

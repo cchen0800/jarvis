@@ -216,7 +216,14 @@ Chris can stop thinking about him.
   the only speech model in the house, and the sentence then goes through the
   same `/ask` router the Talk screen's text box uses. HTTP on purpose: the
   ear's port is Tailscale-only, and this works from anywhere through the one
-  public door.
+  public door. Since 2026-10-29 the phone remote's **Ask** key (top row,
+  beside power) is this button, in both rooms. It sends `room=` (the room
+  the remote is on): a light or a look with no room named means that room
+  (`config.asked_from`), and from the living room the bedroom's TV, screen
+  and music lanes are skipped and the model is told the room. `show=1` puts
+  a model's answer on that room's TV as a card (`tvos/fx.js`, kind
+  `answer`), unless it names money or health (`suggest.private`). The
+  owner's only: not on a guest's remote, not in `REMOTE_PATHS`.
 - **brain.py** (`127.0.0.1:18134`) - one warm Claude Agent SDK session
   (haiku). No-tool answers in ~2 s. Recycles after 30 min idle or 40 turns.
 - **mcp_server.py** - MCP tools for the brain: lights, scenes, say, tv,

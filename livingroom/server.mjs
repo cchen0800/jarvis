@@ -365,6 +365,13 @@ export function validateFx(fx) {
   if(fx.kind==='burst' && FX_BURSTS.includes(fx.name)) return {id,kind:'burst',name:fx.name};
   if(fx.kind==='sound' && FX_SOUNDS.includes(fx.name)) return {id,kind:'sound',name:fx.name};
   if(fx.kind==='volume' && Number.isFinite(fx.level)) return {id,kind:'volume',level:Math.max(0,Math.min(100,Math.round(fx.level))),muted:fx.muted===true,quiet:true};
+  // Jarvis's answer to the phone's Ask button (homectl/fx.py answer()).
+  if(fx.kind==='answer') {
+    const flat=v=>typeof v==='string'?v.replace(/\s+/g,' ').trim():'';
+    const heard=flat(fx.heard),text=flat(fx.text);
+    if(!text || text.length>600 || heard.length>160) throw new Error('Invalid answer.');
+    return {id,kind:'answer',heard,text,quiet:true};
+  }
   throw new Error('Unsupported effect.');
 }
 const linkName=url=>{const id=appFor(url);return id?catalog.find(s=>s.id===id).name:new URL(url).hostname.replace(/^www\./,'');};

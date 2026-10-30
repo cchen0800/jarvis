@@ -20,6 +20,8 @@ What a spec can be:
 - burst: confetti, fireworks, hearts or balloons over whatever is on.
 - sound: one of the soundboard's sounds. Each one is made in the page from
   plain tones and noise, so no sound file is stored or sent.
+- answer: what Jarvis answered to the phone's Ask button, as a card at the
+  bottom of the screen. Made here only (answer()), never by the phone.
 
 And one thing that is not a spec: Stop. It ends whatever is playing in a
 room, on the screen, in the speakers and on the lights, and the lights go
@@ -144,6 +146,26 @@ def intercom(measured: dict, voice: str = "normal") -> dict:
         raise ValueError("Pick a voice: " + ", ".join(VOICES) + ".")
     return _stamp({"kind": "intercom", "voice": voice,
                    "seconds": measured["seconds"], "peaks": measured["peaks"]})
+
+
+ANSWER_HEARD_MAX = 160
+ANSWER_MAX = 600
+
+
+def answer(heard: str, text: str) -> dict:
+    """The card for an answer to the phone's Ask button: what he said, small,
+    and the answer under it, at the bottom of the TV until it has been read.
+    No sound, and quiet in every page: he is holding the phone that asked,
+    and the TV may be playing something. ValueError for an empty answer."""
+    heard = " ".join(str(heard or "").split())
+    text = " ".join(str(text or "").split())
+    if not text:
+        raise ValueError("There is no answer to show.")
+    if len(heard) > ANSWER_HEARD_MAX:
+        heard = heard[:ANSWER_HEARD_MAX - 1].rstrip() + "…"
+    if len(text) > ANSWER_MAX:
+        text = text[:ANSWER_MAX - 1].rstrip() + "…"
+    return _stamp({"kind": "answer", "heard": heard, "text": text, "quiet": True})
 
 
 def volume(level, muted: bool = False) -> dict:

@@ -1,6 +1,7 @@
 """Shared config and paths."""
 from __future__ import annotations
 
+import contextvars
 import fcntl
 import json
 import os
@@ -171,15 +172,44 @@ _EVERYWHERE_WORDS = frozenset(_norm_light(w) for w in (
     "the house", "house", "whole house", "the whole house"))
 
 
+# The room Chris is asking from, for one request. The phone's Ask button
+# sends the room its remote is on (POST /listen?room=living), and server.py
+# holds it here while that one question runs. A ContextVar, so it lives in
+# the request's own thread and no other: a press in the bedroom at the same
+# moment still means the bedroom. Nothing else sets it, so every other door
+# means the bedroom when no room is named, as before.
+_HERE: contextvars.ContextVar[str] = contextvars.ContextVar("here", default=DEFAULT_ROOM)
+
+
+def here() -> str:
+    """The room the current question came from. The bedroom unless a phone
+    said otherwise (asked_from)."""
+    return _HERE.get()
+
+
+@contextmanager
+def asked_from(room: str | None):
+    """Answer one question as if it was said in `room`: a light, a look or
+    "all" with no room named means that room. "Everywhere" is not a place
+    to stand, so it means the bedroom here."""
+    where = resolve_room(room) if room else DEFAULT_ROOM
+    token = _HERE.set(DEFAULT_ROOM if where == EVERYWHERE else where)
+    try:
+        yield _HERE.get()
+    finally:
+        _HERE.reset(token)
+
+
 def resolve_room(name: str | None) -> str:
     """A spoken room name to the one this code uses.
 
-    Nothing said means the default room, and so does a room name nobody
-    recognises: guessing a different room is worse than answering about the
-    one Chris is standing in. Only the words listed above reach every room.
+    Nothing said means the room Chris is in (here(), the bedroom unless the
+    phone said otherwise), and so does a room name nobody recognises:
+    guessing a different room is worse than answering about the one he is
+    standing in. Only the words listed above reach every room.
     """
     if not name:
-        return DEFAULT_ROOM
+        return here()
     want = _norm_light(name)
     if want in _EVERYWHERE_WORDS:
         return EVERYWHERE
@@ -189,7 +219,7 @@ def resolve_room(name: str | None) -> str:
     for room in rooms():
         if _norm_light(room) in want or want in _norm_light(room):
             return room
-    return DEFAULT_ROOM
+    return here()
 
 
 def light_hidden(name: str) -> bool:

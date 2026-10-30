@@ -112,8 +112,18 @@
       <span class="now-title"><span class="now-name" id="now-title" role="status">Connecting…</span><svg class="ic s14 heavy now-go" aria-hidden="true"><use href="#i-down"/></svg></span>
     </span>
   </button>
+  <!-- Ask: hold, say it, let go. Jarvis answers here, and on this room's
+       TV when the answer is worth seeing (POST /listen). Not on a guest's
+       remote. -->
+  <button type="button" id="ask" class="glass round ask-key" aria-label="Ask Jarvis" aria-pressed="false"><i class="talk-ring" aria-hidden="true"></i><svg class="ic s20" aria-hidden="true"><use href="#i-mic"/></svg></button>
   <button type="button" id="power" class="glass round" aria-label="TV power" aria-haspopup="dialog"><svg class="ic s20" aria-hidden="true"><use href="#i-power"/></svg></button>
 </header>
+<!-- What Jarvis heard and what he answered. A tap puts it away. -->
+<div id="ask-card" class="ask-card glass" role="status" aria-live="polite" hidden>
+  <p class="ask-heard" id="ask-heard"></p>
+  <p class="ask-text" id="ask-text"></p>
+  <p class="ask-note" id="ask-note" hidden></p>
+</div>
 
 <main class="stage">
   <!-- TV: the face, then what plays (the small player). -->

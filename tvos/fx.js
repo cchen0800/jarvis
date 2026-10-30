@@ -20,6 +20,7 @@
 //   {kind:'burst', name}       confetti, fireworks, hearts, balloons
 //   {kind:'sound', name}       airhorn, rimshot, trombone, applause, crickets
 //   {kind:'volume', level, muted}   the TV's volume as a bar, top right, no sound
+//   {kind:'answer', heard, text}    Jarvis's answer to the phone's Ask button, a card at the bottom, no sound
 // and two switches the sender adds: draw:false (sound only: an app covers
 // this page) and quiet:true (picture only: this is the app's page, and the
 // home page makes the sound). An echo's `speak` is apart from both: the
@@ -34,7 +35,7 @@
 //   time here and change it there.
 (() => {
   'use strict';
-  const V = 3;
+  const V = 4;
   if (window.jarvisFx && window.jarvisFx.v >= V) return;
   // An older copy in this page is stopped first: this one cannot reach what
   // that one drew.
@@ -530,6 +531,65 @@
     return life;
   }
 
+  // Jarvis's answer to the phone's Ask button: a card at the bottom, what he
+  // said in small letters and the answer under it, up long enough to read.
+  // No sound: he holds the phone that asked, and the TV may be playing. One
+  // card only: a new answer takes the place of the one that is up.
+  let ans = null;
+  function drawAnswer(spec) {
+    const heard = String(spec.heard || ''), text = String(spec.text || '');
+    const words = text.split(' ').length;
+    const life = clamp(5 + words * 0.32, 8, 24);
+    if (ans && layers.includes(ans.layer)) {
+      // The old card goes in a quarter second, under the new one.
+      const age = (performance.now() - ans.layer.t0) / 1000;
+      ans.layer.life = Math.min(ans.layer.life, age + 0.25);
+    }
+    const me = {lines: null, size: 46, fitted: 0};
+    ans = me;
+    const w = 1320, padX = 64, padY = 44;
+    add(life, (c, t) => {
+      const L = me.layer, x = (W - w) / 2;
+      if (me.fitted !== W) {
+        // The largest letters that fit in five lines.
+        for (me.size = 46; me.size >= 32; me.size -= 2) {
+          c.font = `500 ${me.size}px ${FONT}`;
+          me.lines = []; let line = '';
+          for (const word of text.split(' ')) {
+            const next = line ? line + ' ' + word : word;
+            if (line && c.measureText(next).width > w - padX * 2) { me.lines.push(line); line = word; } else line = next;
+          }
+          me.lines.push(line);
+          if (me.lines.length <= 5) break;
+        }
+        if (me.lines.length > 5) me.lines = [...me.lines.slice(0, 4), me.lines[4] + '…'];
+        me.fitted = W;
+      }
+      const gap = me.size * 1.3, top = heard ? 46 : 0;
+      const h = padY * 2 + top + gap * (me.lines.length - 1) + me.size;
+      const up = easeOut(t / 0.45) * clamp((L.life - t) / 0.4), y = H - (h + 72) * up + 24 * (1 - up);
+      c.globalAlpha = clamp(up * 1.4);
+      c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = 40; c.shadowOffsetY = 12;
+      c.fillStyle = 'rgba(16,18,24,.94)';
+      round(c, x, y, w, h, 40); c.fill();
+      c.shadowColor = 'transparent';
+      c.strokeStyle = 'rgba(255,255,255,.14)'; c.lineWidth = 2;
+      round(c, x, y, w, h, 40); c.stroke();
+      c.textAlign = 'left'; c.textBaseline = 'top';
+      if (heard) {
+        c.font = `500 30px ${FONT}`;
+        let said = '“' + heard + '”';
+        while (said.length > 4 && c.measureText(said).width > w - padX * 2) said = said.slice(0, -3) + '…';
+        c.fillStyle = 'rgba(255,255,255,.55)';
+        c.fillText(said, x + padX, y + padY);
+      }
+      c.font = `500 ${me.size}px ${FONT}`; c.fillStyle = '#ffffff';
+      me.lines.forEach((l, i) => c.fillText(l, x + padX, y + padY + top + i * gap));
+    });
+    me.layer = layers[layers.length - 1];
+    return life;
+  }
+
   // The volume bar: a small pill at the top right with the level the TV
   // read back, so a press on the phone shows on the screen it changed.
   // One bar only: a new level moves the bar that is up and keeps it up,
@@ -703,6 +763,11 @@
     }
     if (kind === 'volume') {
       if (draw) drawVolume(spec);
+      return {ok: true, audio: 'quiet'};
+    }
+    if (kind === 'answer') {
+      if (!spec.text) return {ok: false, why: 'no answer came with it'};
+      if (draw) drawAnswer(spec);
       return {ok: true, audio: 'quiet'};
     }
     return {ok: false, why: 'this TV page does not know that effect'};

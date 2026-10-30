@@ -2105,6 +2105,134 @@ def _wake_greeting() -> str:
     return text or "I'm up. What are we doing?"
 
 
+def _light_lanes(q: str, the: str, bedroom: bool = True) -> str | None:
+    """The lights lanes: on and off, a colour, a level, dimmer or brighter,
+    and mixed colours. "All" with no room named is the room he is asking
+    from (config.here), so the same words work in either room. Returns the
+    short answer, or None when the sentence is not about the lights."""
+    import re as _re
+    m = (_re.fullmatch(FAST_FILLER + r"(?:turn |switch |power )?" + the +
+                       r"lights? ?(?:all )?(on|off)(?: please)?", q) or
+         _re.fullmatch(FAST_FILLER + r"(?:turn|switch|power) ?(on|off) ?" + the +
+                       r"lights?(?: please)?", q))
+    if m:
+        lights.set_light("all", on=(m.group(1) == "on"))
+        return f"Lights {m.group(1)}."
+
+    # The colour is whatever he said, handed to parse_colour rather than picked
+    # from a list of words baked into this regex. That list was 17 names, so
+    # "make the lights turquoise" fell through to the model and came back as a
+    # coin flip. Anything parse_colour cannot read falls through to the rules
+    # below (brightness, dim/brighten) and then to the model, as before.
+    m = _re.fullmatch(FAST_FILLER + r"(?:turn |make |set |change )?" + the +
+                      r"lights? ?(?:to |into )?([a-z0-9# ,]+?)(?: please)?", q)
+    if m:
+        want = m.group(1).strip()
+        try:
+            lights.parse_colour(want)
+        except ValueError:
+            want = None
+        if want:
+            lights.set_light("all", on=True, color=want)
+            return f"{want.capitalize()}."
+
+    m = _re.fullmatch(
+        FAST_FILLER + r"(?:set |change )?" + the +
+        r"(?:lights? brightness ?(?:to |at )?"
+        r"|lights? (?:to |at )"
+        r"|brightness ?(?:to |at )?)(\d{1,3}|" + _LEVEL_WORD_RE + r") ?"
+        r"(?:%|percent)?"
+        r"(?: please)?", q)
+    if m:
+        level = _brightness_level(m.group(1))
+        if level == 0:
+            # Govee's brightness range starts at one. In room language zero
+            # percent means dark, so make it a real power-off instead of
+            # silently turning every light on at one percent.
+            lights.set_light("all", on=False)
+            return "Lights off."
+        lights.set_light("all", on=True, brightness=level)
+        return f"Brightness {level}."
+
+    # "Dim the lights" is a level; "make the lights brighter" is a step, and
+    # for three weeks only the first one was a lane. The second cost 9.1s
+    # through the model on 2026-09-01 and came back as a coin flip. A step
+    # needs somewhere to step from, and the cached room line already carries
+    # it, so this costs no extra call to a bulb.
+    m = (_re.fullmatch(FAST_FILLER + r"(dim|brighten|darken) " + the +
+                       r"lights?(?: please)?", q) or
+         _re.fullmatch(FAST_FILLER + r"(?:make |turn |set |get )?" + the +
+                       r"lights? (?:all |a bit |a little |a lot |much |way )*"
+                       r"(dimmer|darker|brighter|dim|bright)(?: please)?", q))
+    if m:
+        word = m.group(1)
+        up = word.startswith("bright")
+        if word in ("dim", "bright", "brighten", "darken"):
+            level = 90 if up else 25
+        else:
+            # The cached room line is the bedroom's. Elsewhere a step
+            # starts from the plain level, as when the line is stale.
+            now = _room_brightness() if bedroom else None
+            level = (90 if up else 25) if now is None else max(
+                5, min(100, now + (25 if up else -25)))
+        lights.set_light("all", on=True, brightness=level)
+        return f"Brightness {level}."
+
+    if _re.fullmatch(FAST_FILLER + r"(?:make |turn |set |give me )?" + the +
+                     r"lights? ?(?:all )?(?:different|random|rainbow) "
+                     r"colou?rs?(?: please)?", q):
+        import random as _rnd
+        pool = [c for c in lights.NAMED_COLOURS
+                if c not in ("white", "coolwhite", "warm")]
+        picks = _rnd.sample(pool, k=3)
+        i = 0
+        for t in lights.inventory():
+            try:
+                lights.set_light(t["name"], on=True, color=picks[i % len(picks)])
+                i += 1
+            except Exception:
+                pass
+        return "Mixed it up: " + ", ".join(picks[:i]) + "."
+    return None
+
+
+def _fast_elsewhere(q: str, the: str, room: str) -> str | None:
+    """The lanes for a question asked from a room that is not the bedroom
+    (the living room's Ask button): its lights, its looks by name, and
+    "everything off" or "goodnight" as its Off look. Nothing here reaches the
+    bedroom's TV, screen or music; a sentence that is not one of these goes
+    to the model, which is told which room he is in."""
+    import re as _re
+    said = _light_lanes(q, the, bedroom=False)
+    if said is not None:
+        return said
+    looks = presets.all_presets(room)
+    if (_re.fullmatch(FAST_FILLER + r"(?:turn |shut |switch |power )?"
+                      r"(?:off )?(?:everything|it all|all of it|the whole room)"
+                      r"(?: off)?(?: please)?", q) and "off" in q) \
+            or voice_intents.bedtime_lane(q) == "night":
+        off = next((p for p in looks if p["label"].strip().lower() == "off"
+                    or p["name"].endswith("_off")), None)
+        if off is None:
+            lights.set_light("all", on=False, room=room)
+            return "Everything off."
+        presets.apply(off["name"], room=room)
+        return "Everything off."
+    # A look by its own name: "movie", "put on hangout", "chill mode". Exact
+    # names only, as for the living room lane in the bedroom: the fuzzy match
+    # is the model's, which can ask.
+    m = _re.fullmatch(FAST_FILLER + r"(?:set |apply |start |play |put on )?(?:the )?"
+                      r"(?:living room )?(?P<said>[a-z ]+?)(?: in the living room)?"
+                      r"(?: scene| mode| look| time| lights)?(?: please)?", q)
+    if m:
+        want = m.group("said").strip()
+        for preset in looks:
+            if want in (preset["label"].strip().lower(), preset["name"].replace("_", " ")):
+                out = presets.apply(preset["name"], room=room)
+                return f"{out.get('label') or preset['label']}."
+    return None
+
+
 def _fast_intent(question: str, speak: bool = True,
                  by: str = "voice") -> str | None:
     """Execute unambiguous room commands directly. Returns the short answer,
@@ -2121,11 +2249,20 @@ def _fast_intent(question: str, speak: bool = True,
     # "tv". Spelling is the ear's problem, so it is fixed once, here.
     q = _re.sub(r"\bt (?:v|vee)\b|\btee ve+\b", "tv", q)
     the = r"(?:the |all |all of |my )*"
+    # Asked from the living room's remote (config.asked_from). The lights
+    # lanes below follow the room on their own, because "all" with no room
+    # named is the room he is in. Every lane that works the bedroom's TV, its
+    # screen, its music or its own lights by name is the bedroom's only, and
+    # is skipped: "TV off" said on the couch must never turn off the bedroom.
+    bedroom = config.here() == config.DEFAULT_ROOM
 
     if q in ("what time is it", "what is the time", "tell me the time"):
         return "It is " + time.strftime("%I:%M %p").lstrip("0") + "."
     if q in ("what is today s date", "what date is it", "what is the date today"):
         return time.strftime("Today is %A, %B %d.").replace(" 0", " ")
+
+    if not bedroom:
+        return _fast_elsewhere(q, the, config.here())
 
     if q in ("previous answer", "show the previous answer", "go back to the previous answer"):
         return _answer_action({"action": "previous"})["said"]
@@ -2203,14 +2340,6 @@ def _fast_intent(question: str, speak: bool = True,
             _panel_zoom({"level": level})
             return ""
 
-    m = (_re.fullmatch(FAST_FILLER + r"(?:turn |switch |power )?" + the +
-                       r"lights? ?(?:all )?(on|off)(?: please)?", q) or
-         _re.fullmatch(FAST_FILLER + r"(?:turn|switch|power) ?(on|off) ?" + the +
-                       r"lights?(?: please)?", q))
-    if m:
-        lights.set_light("all", on=(m.group(1) == "on"))
-        return f"Lights {m.group(1)}."
-
     # "Match the TV", "tv glow on", "stop following the screen": the light
     # behind the TV takes the colour of the picture. A setting, flipped here.
     m = (_re.fullmatch(FAST_FILLER + r"(?:turn |switch |put )?(?:the )?(?:tv |television |screen )?"
@@ -2260,78 +2389,9 @@ def _fast_intent(question: str, speak: bool = True,
         except ValueError as e:
             return str(e)
 
-    # The colour is whatever he said, handed to parse_colour rather than picked
-    # from a list of words baked into this regex. That list was 17 names, so
-    # "make the lights turquoise" fell through to the model and came back as a
-    # coin flip. Anything parse_colour cannot read falls through to the rules
-    # below (brightness, dim/brighten) and then to the model, as before.
-    m = _re.fullmatch(FAST_FILLER + r"(?:turn |make |set |change )?" + the +
-                      r"lights? ?(?:to |into )?([a-z0-9# ,]+?)(?: please)?", q)
-    if m:
-        want = m.group(1).strip()
-        try:
-            lights.parse_colour(want)
-        except ValueError:
-            want = None
-        if want:
-            lights.set_light("all", on=True, color=want)
-            return f"{want.capitalize()}."
-
-    m = _re.fullmatch(
-        FAST_FILLER + r"(?:set |change )?" + the +
-        r"(?:lights? brightness ?(?:to |at )?"
-        r"|lights? (?:to |at )"
-        r"|brightness ?(?:to |at )?)(\d{1,3}|" + _LEVEL_WORD_RE + r") ?"
-        r"(?:%|percent)?"
-        r"(?: please)?", q)
-    if m:
-        level = _brightness_level(m.group(1))
-        if level == 0:
-            # Govee's brightness range starts at one. In room language zero
-            # percent means dark, so make it a real power-off instead of
-            # silently turning every light on at one percent.
-            lights.set_light("all", on=False)
-            return "Lights off."
-        lights.set_light("all", on=True, brightness=level)
-        return f"Brightness {level}."
-
-    # "Dim the lights" is a level; "make the lights brighter" is a step, and
-    # for three weeks only the first one was a lane. The second cost 9.1s
-    # through the model on 2026-09-01 and came back as a coin flip. A step
-    # needs somewhere to step from, and the cached room line already carries
-    # it, so this costs no extra call to a bulb.
-    m = (_re.fullmatch(FAST_FILLER + r"(dim|brighten|darken) " + the +
-                       r"lights?(?: please)?", q) or
-         _re.fullmatch(FAST_FILLER + r"(?:make |turn |set |get )?" + the +
-                       r"lights? (?:all |a bit |a little |a lot |much |way )*"
-                       r"(dimmer|darker|brighter|dim|bright)(?: please)?", q))
-    if m:
-        word = m.group(1)
-        up = word.startswith("bright")
-        if word in ("dim", "bright", "brighten", "darken"):
-            level = 90 if up else 25
-        else:
-            now = _room_brightness()
-            level = (90 if up else 25) if now is None else max(
-                5, min(100, now + (25 if up else -25)))
-        lights.set_light("all", on=True, brightness=level)
-        return f"Brightness {level}."
-
-    if _re.fullmatch(FAST_FILLER + r"(?:make |turn |set |give me )?" + the +
-                     r"lights? ?(?:all )?(?:different|random|rainbow) "
-                     r"colou?rs?(?: please)?", q):
-        import random as _rnd
-        pool = [c for c in lights.NAMED_COLOURS
-                if c not in ("white", "coolwhite", "warm")]
-        picks = _rnd.sample(pool, k=3)
-        i = 0
-        for t in lights.inventory():
-            try:
-                lights.set_light(t["name"], on=True, color=picks[i % len(picks)])
-                i += 1
-            except Exception:
-                pass
-        return "Mixed it up: " + ", ".join(picks[:i]) + "."
+    said = _light_lanes(q, the)
+    if said is not None:
+        return said
 
     m = (_re.fullmatch(FAST_FILLER + r"(?:turn |switch |power )?(?:the )?tv "
                        r"(on|off)(?: please)?", q) or
@@ -3097,6 +3157,16 @@ def _ask_route(question: str, speak: bool = True,
     """Route one spoken question: brief, fast lanes, Burse, warm brain, cold
     CLI, queue, in that order."""
     import re as _re
+    # Asked from the living room's remote: the models are told so, with the
+    # question, because their light tool means the bedroom when no room is
+    # named. Jev is skipped there: its lanes run the bedroom's music and TV.
+    room = config.here()
+    elsewhere = room != config.DEFAULT_ROOM
+    where = (f"\n\n(Chris is asking from the {room} phone remote. \"The "
+             f"lights\" and a look mean the {room}: use apply_scene with "
+             f"room=\"{room}\", or name the {room}'s lights. Leave the "
+             f"bedroom's TV, music and lights alone unless he names the "
+             f"bedroom.)") if elsewhere else ""
     # The ambient brief waits for Chris to stir, so every voice turn is a stir.
     config.update_state(last_voice_at=time.time())
     plain = _re.sub(r"\s+", " ", _re.sub(r"[^a-z0-9% ]", " ",
@@ -3126,7 +3196,7 @@ def _ask_route(question: str, speak: bool = True,
     # the lights, the music or the TV runs here, and anything else, or any
     # failure, goes to the brain exactly as before. It cannot silence him.
     try:
-        guessed = _jev_intent(question)
+        guessed = None if elsewhere else _jev_intent(question)
     except Exception:
         guessed = None
     clock.mark("jev")
@@ -3163,14 +3233,14 @@ def _ask_route(question: str, speak: bool = True,
                 + _today_context())
     except Exception:
         live = ""
-    warm = _WarmStream(question + live, clock,
+    warm = _WarmStream(question + where + live, clock,
                        clock.give(ASK_TIMEOUT, floor=6.0), speak, speaker)
     warm.start()
 
     answer = None
     burse_cap = clock.give(BURSE_TIMEOUT, floor=5.0)
     if burse_cap is not None:
-        answer = _ask_burse(question, cap=burse_cap)
+        answer = _ask_burse(question + where, cap=burse_cap)
     clock.mark("burse")
     if answer:
         warm.discard()
@@ -3248,7 +3318,7 @@ def _ask_route(question: str, speak: bool = True,
             allowed = ",".join(t for t in allowed.split(",")
                                if not t.startswith("mcp__home"))
             sealed = True
-        cmd = [binary, "-p", question + live,
+        cmd = [binary, "-p", question + where + live,
                "--model", "claude-haiku-4-5-20251001",  # voice favours latency
                "--output-format", "text",
                "--append-system-prompt", VOICE_SYSTEM_PROMPT,
@@ -7669,6 +7739,43 @@ def _fx_pattern(spec: dict, room: str) -> str | None:
     return spec.get("name")
 
 
+# The answers worth a card on the TV: what a model or the brief said. A
+# quick command's answer is the room changing ("Lights off."), which the
+# room already shows, and a failure ("not logged in") is the phone's to say.
+ANSWER_SOURCES = ("brief", "burse", "warm-brain", "warm-brain-partial", "claude-local")
+
+
+def _listen_room(said) -> str:
+    """The room an Ask came from, as the effects name it: "bedroom" or
+    "living". Anything else is the bedroom, as before rooms were sent."""
+    return "living" if str(said or "").strip().lower() in ("living", "living room") else "bedroom"
+
+
+def _answer_on_tv(heard: str, result: dict, room: str) -> dict:
+    """The answer to the phone's Ask button as a card on that room's TV
+    (tvos/fx.js), and what the TV said. A TV is a screen a guest can see, so
+    an answer that names money, drinks or a knee score stays on the phone
+    (suggest.private, the same rule as "For you")."""
+    text = str(result.get("answer") or "").strip()
+    if not text or result.get("source") not in ANSWER_SOURCES:
+        return {"ok": False, "skipped": True}
+    if suggest.private(heard + " " + text):
+        return {"ok": False, "skipped": True, "private": True,
+                "message": "Kept off the TV: it is about money or health."}
+    try:
+        out = _fx_send(fx_mod.answer(heard, text), room)
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+    # A TV page from before the answer card refuses it by kind: the P3
+    # until its files are copied, the bedroom until the Jarvis app restarts.
+    old = ("Unsupported effect", "Invalid effect", "does not know that effect")
+    for key in ("error", "message"):
+        if any(w in str(out.get(key, "")) for w in old):
+            out[key] = ("The " + fx_mod.ROOM_NAMES[room] + " TV shows answers "
+                        "after its next update.")
+    return out
+
+
 def _bedroom_misses() -> str | None:
     """Why nobody in the bedroom sees or hears the Mini right now, or None.
     The TV is the Mini's screen and its speaker, so a TV that is off or on
@@ -9363,6 +9470,13 @@ class Handler(BaseHTTPRequestHandler):
         # microphone off, nothing in the bedroom is listening, and Chris can
         # still say a sentence by holding a button.
         if method == "POST" and path == "/listen":
+            if self._proxied() and self.headers.get("X-Jarvis-Remote") != "1" \
+                    and not self.headers.get("Authorization"):
+                # Through the public door the Google cookie signs the
+                # request, so only a page of ours may post a voice: another
+                # site cannot add either header.
+                self._drain()
+                return self._reply(403, {"ok": False, "error": "Use the Jarvis remote."})
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0:
                 return self._reply(400, {"ok": False,
@@ -9393,12 +9507,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(200, {
                     "ok": False, "heard": "",
                     "error": "nothing was said; hold the button while you talk"})
+            # The room the phone's remote is on (the Ask button sends it).
+            # A light or a look with no room named means that room.
+            room = _listen_room(query.get("room"))
             try:
-                result = ask(heard, speak=speak)
+                with config.asked_from(fx_mod.ROOM_NAMES[room]):
+                    result = ask(heard, speak=speak)
             except Exception as e:
                 return self._reply(200, {"ok": False, "heard": heard,
-                                         "error": str(e)})
-            return self._reply(200, {**result, "heard": heard})
+                                         "room": room, "error": str(e)})
+            out = {**result, "heard": heard, "room": room}
+            if query.get("show") in ("1", "true", "yes"):
+                out["tv"] = _answer_on_tv(heard, result, room)
+            return self._reply(200, out)
 
         # The intercom (homectl/fx.py). The phone posts what it recorded
         # while the button was down, the same raw 16 kHz PCM hold-to-talk
