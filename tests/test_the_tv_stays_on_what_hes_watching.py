@@ -180,7 +180,7 @@ class TurningTheTvOnIsNotARequest(unittest.TestCase):
     """The watcher that caused this. It polled every 5 s and, the moment the
     TV came on by any means, flipped it to HDMI 2 and put his face up."""
 
-    def _one_wake(self, watching: bool):
+    def _one_wake(self, watching: bool, kind: str = "idle"):
         """Drive the watcher through exactly one off -> on edge, then stop it.
 
         The sleeps in order: the poll before the "off" reading, the poll before
@@ -192,7 +192,7 @@ class TurningTheTvOnIsNotARequest(unittest.TestCase):
         with patch.object(server.firetv, "his_screen", return_value=watching), \
              patch.object(server, "_ensure_stage") as ensure, \
              patch.object(server, "_TV_ACT_AT", 0.0), \
-             patch.object(server.stage, "state", return_value={"kind": "idle"}), \
+             patch.object(server.stage, "state", return_value={"kind": kind}), \
              patch.object(server.stage, "show",
                           side_effect=lambda *a, **k: seen.update(
                               stage=seen["stage"] + 1)), \
@@ -214,6 +214,47 @@ class TurningTheTvOnIsNotARequest(unittest.TestCase):
         ensure, seen = self._one_wake(watching=False)
         ensure.assert_called_once()
         self.assertEqual(seen["stage"], 1)
+
+    def test_night_stays_black_when_the_tv_seems_to_come_on(self) -> None:
+        """2026-10-30, 01:31: one bad read of a TV short of memory looked
+        like the TV coming on, and Home went up over Night. The screensaver
+        lit the bedroom until he woke at 5."""
+        ensure, seen = self._one_wake(watching=False, kind="black")
+        ensure.assert_not_called()
+        self.assertEqual(seen["stage"], 0, "Night's black frame stays")
+
+    def test_the_morning_screen_stays_too(self) -> None:
+        ensure, seen = self._one_wake(watching=False, kind="morning")
+        ensure.assert_not_called()
+        self.assertEqual(seen["stage"], 0)
+
+
+class ANoisyReadIsNotAnOffTv(unittest.TestCase):
+    """A TV short of memory can answer without its screen line. That is
+    not a dark panel: it is a read to make again."""
+
+    def _read(self, out: str, again):
+        with patch.object(firetv.devmode, "faking", return_value=False), \
+             patch.object(firetv, "_adb", return_value=out), \
+             patch.object(firetv._FAST, "warm"), \
+             patch.dict(firetv._MAC, {"learned": True}), \
+             patch.object(firetv, "awake", return_value=again) as asked:
+            return firetv.read(), asked
+
+    def test_a_missing_screen_line_is_asked_again(self) -> None:
+        got, asked = self._read("  mResumedActivity: x\ninputId: HW5\n", again=True)
+        asked.assert_called_once()
+        self.assertTrue(got["awake"])
+
+    def test_no_answer_the_second_time_is_unknown_not_off(self) -> None:
+        got, _ = self._read("", again=None)
+        self.assertIsNone(got["awake"])
+        self.assertFalse(got["reachable"])
+
+    def test_a_real_off_is_still_off(self) -> None:
+        got, asked = self._read("mScreenState=OFF\n", again=True)
+        asked.assert_not_called()
+        self.assertFalse(got["awake"])
 
 
 if __name__ == "__main__":

@@ -355,6 +355,15 @@ def read() -> dict:
         _learn_mac()
     lines = out.splitlines()
     screen = "\n".join(l for l in lines if "mScreenState" in l)
+    if not screen:
+        # An answer with no screen line is not "off". A TV short of memory
+        # drops part of its answer, and one such read at 01:31 on 2026-10-30
+        # looked like the TV going off and on again. Ask once more.
+        lit = awake()
+        if lit is None:
+            return {"reachable": False, "awake": None, "on": None,
+                    "can_wake": True, "error": "the TV's answer had no screen state"}
+        screen = f"mScreenState={'ON' if lit else 'OFF'}"
     top = next((l for l in lines if "ResumedActivity" in l), "")
     session = next((l for l in lines if "inputId:" in l), "")
     return _picture(screen, top, session)

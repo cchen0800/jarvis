@@ -211,3 +211,12 @@ the page must update in place, with no new entrance.
   dimmest, the TV moved off a Fire TV app) plus `spotify.pause`. The voice's
   "good night" and ctrl+option+X still apply the Night look only, with its
   15-minute glide.
+- **Nothing but a person lifts Night** (fixed 2026-10-30). That night the
+  screensaver came on at 01:31 with no press, and he woke to it at 5. The
+  cause: the bedroom TV was nearly out of memory, one read of it came back
+  without its screen line, and `firetv.read` took that as "the TV is off".
+  The next read said "on", so the server's TV-on rule (`_tv_wake_worker`)
+  put Home over Night's black frame, and the screensaver followed. The TV
+  had not slept in four days. Now a read with no screen line is asked
+  again, and the TV-on rule leaves the black frame and the morning screen
+  alone. It writes a line with the time to `homectl.log` either way.

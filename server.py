@@ -6184,6 +6184,16 @@ def _tv_wake_worker() -> None:
             # sooner answers with whatever was on last night, and Netflix
             # looks like an empty screen worth taking.
             time.sleep(TV_SETTLE_SECONDS)
+            # Night's black frame and the morning screen stay until a person
+            # lifts them (a press, the alarm). On 2026-10-30 at 01:31 a TV
+            # short of memory gave one bad read, it looked like the TV coming
+            # on, and this rule put Home over Night: the screensaver lit the
+            # bedroom until he woke at 5. The TV had not slept in four days.
+            kind = (stage.state() or {}).get("kind")
+            if kind in ("black", "morning"):
+                print(f'{time.strftime("%d/%b/%Y %H:%M:%S")} tv wake protocol: '
+                      f'the TV came on during {kind}; left it', file=sys.stderr)
+                continue
             if firetv.his_screen():
                 continue         # Netflix, YouTube, another socket: his.
             # An app on the Mini's input is his too, unless its time ran out
@@ -6197,6 +6207,8 @@ def _tv_wake_worker() -> None:
                     and time.time() - played < TV_ON_KEEPS_APP_S):
                 print("tv wake protocol: the TV came on with an app open; left it", file=sys.stderr)
                 continue
+            print(f'{time.strftime("%d/%b/%Y %H:%M:%S")} tv wake protocol: '
+                  f'the TV came on; Home put up over {kind}', file=sys.stderr)
             with _closing_because("tv-on rule"):
                 stage.show("face")
             _ensure_stage()          # this marks the action as Jarvis's own
