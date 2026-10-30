@@ -174,6 +174,38 @@ class TheModelIsToldTheRoom(unittest.TestCase):
         jev.assert_called_once()
 
 
+class ALoginThatRanOutIsNotAnAnswer(unittest.TestCase):
+    """2026-10-29, live on the Mini: "what is the capital of Japan" came back
+    as "Failed to authenticate: OAuth session expired and could not be
+    refreshed", source warm-brain, so the TV card would have shown it."""
+
+    def _route(self, said: str) -> dict:
+        warm = mock.Mock(first_delta=0.1, elapsed=0.1, error=None)
+        warm.close.return_value = (said, None, False)
+        with mock.patch.object(server, "_fast_intent", return_value=None), \
+                mock.patch.object(server, "_jev_intent", return_value=None), \
+                mock.patch.object(server, "_ask_burse", return_value=None), \
+                mock.patch.object(server, "_WarmStream", return_value=warm), \
+                mock.patch.object(server, "_room_snapshot", return_value="ok"), \
+                mock.patch.object(server, "_screen_line", return_value=""), \
+                mock.patch.object(server, "_today_context", return_value=""), \
+                mock.patch.object(server, "_schedule_room_snapshot_refresh"), \
+                mock.patch.object(server.config, "update_state"):
+            return server._ask_route("what is the capital of japan", speak=False)
+
+    def test_it_is_said_as_the_fault_it_is(self) -> None:
+        out = self._route("Failed to authenticate: OAuth session expired and could not be refreshed")
+        self.assertEqual((out["source"], out["answer"]), ("not-logged-in", server.NOT_LOGGED_IN))
+        sent = []
+        with mock.patch.object(server, "_fx_send", side_effect=lambda *a, **k: sent.append(a) or {}):
+            self.assertTrue(server._answer_on_tv("what is the capital of japan", out, "bedroom")["skipped"])
+        self.assertEqual(sent, [])
+
+    def test_a_real_answer_still_comes_through(self) -> None:
+        out = self._route("Tokyo.")
+        self.assertEqual((out["source"], out["answer"]), ("warm-brain", "Tokyo."))
+
+
 class TheAnswerOnTheTv(unittest.TestCase):
 
     def _show(self, result: dict, room: str = "living", heard: str = "what is on tonight"):

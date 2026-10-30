@@ -822,6 +822,14 @@ VOICE_ALLOWED_TOOLS = "Read,Glob,Grep,WebSearch,WebFetch,mcp__home"
 NOT_LOGGED_IN = ("Claude on the Mac Mini is not logged in. "
                  "Run claude on the Mini once and use the login command.")
 
+# The warm brain hands its error back as its text when its login has run out
+# (2026-10-29: "Failed to authenticate: OAuth session expired and could not
+# be refreshed" came back as the answer to "what is the capital of Japan").
+# That text is a fault, not an answer: it must not be read out or put on a TV.
+_BRAIN_LOGIN_FAILED = re.compile(
+    r"^\s*(?:failed to authenticate|not logged in|invalid api key|"
+    r"oauth (?:session|token) (?:has )?expired)", re.I)
+
 
 def _logged_in() -> bool:
     """Cheap check, so a voice query fails in milliseconds instead of hanging."""
@@ -3260,6 +3268,14 @@ def _ask_route(question: str, speak: bool = True,
     warm.wait()
     text, spoken, fragment = warm.close()
     clock.mark("warm-brain")
+    if text and _BRAIN_LOGIN_FAILED.search(text):
+        # Said as the fault it is. The cold CLI shares the login, so it is
+        # not tried: that would only add its wait to the same answer.
+        print(f"ask: the brain is not logged in ({text[:80]!r})", file=sys.stderr)
+        config.update_state(claude_unavailable_at=time.time())
+        spoken = speech.say(NOT_LOGGED_IN, speaker=speaker) if speak else None
+        return {"ok": True, "source": "not-logged-in", "question": question,
+                "answer": NOT_LOGGED_IN, "spoken": spoken, "spent": clock.trail()}
     print(f"warm stream first={warm.first_delta!r}s "
           f"total={warm.elapsed:.2f}s", file=sys.stderr)
     if text:
