@@ -72,7 +72,12 @@ the knots kind of morph shape a little more ... bulging or twisting". The knots 
 (tools/knots.js, written into the page), so the living room PC can draw
 them sharp. The lights in both rooms slide through six of the flower's
 colours from the left lamp to the right one (data/knots.json,
-homectl/themebeats.py).
+homectl/themebeats.py). Then, 2026-10-30, once Puff flower was the reel
+recreated: "I want the same exact type of animation". So the knots wear the
+flower's new colour rule and its numbers, and a tube melts into itself where
+it passes over (tools/knots.js, REEL). Then: "The shape of the knots needs
+to move", so each knot opens and shuts with the flower's petals and turns
+right round.
 
     python3 tools/glow_themes.py            write the pages
     python3 tools/glow_themes.py --entries  also print their themes.js rows
@@ -400,13 +405,12 @@ def sky_glsl() -> str:
 
 
 def knots_script() -> str:
-    """The page's call to knots.js: the frame's shared shader code with
-    the Bloom look in it, and the hour's clock."""
-    glsl = SHADERS["common"] + BLOOM
-    assert "`" not in glsl
-    return ("// The three knots, real 3D models (tools/knots.js) in Puff flower's look,\n"
+    """The page's call to knots.js, on the hour's clock. The knots carry
+    their own colour rule, the reel's (tools/knots.js), so they need none
+    of the frame's shader code."""
+    return ("// The three knots, real 3D models (tools/knots.js) in the reel's colours,\n"
             "// on the clock of the hour, as the lamps keep it.\n"
-            f"Knots.start(`{glsl}`, t => fixed ? (at + t) % 3600 : hour());\n")
+            "Knots.start(t => fixed ? (at + t) % 3600 : hour());\n")
 
 
 # Soft knots is the night side of the look: its dots wear pale colours.
@@ -423,11 +427,27 @@ SCRIPT["99-soft-knots"] = lambda: NIGHT_INKS + DOT_CLOCK + knots_script()
 # thing once. "For you" is drawn by the theme, flat, not by the TV in its
 # box: data-for-you="own" tells the TV (tvos/standby.js) to send its lines
 # here and keep its panel away.
+# Chris, 2026-10-30: "Put the time on the left side and put stuff on the
+# right side". The clay time stands at the left (CLAY_CLOCK) and every word
+# is in one column at the right, on one left edge (COL_X, COL_W).
+# Chris, 2026-10-31: "round the time with more stuff, you know, like news
+# and a bigger expanded forecast". The weather goes round the time, on its
+# left edge (LEFT, LEFT_W): now above it, the next days below it. The same
+# day the next twelve hours went and the days shrank to five ("too much
+# weather", "condense the weather more so it is not as long"). The column at
+# the right is the date, For you, four stories and the song.
+LEFT, LEFT_W = 96, 1028
+COL_X, COL_W = 1200, 624
 CLAY_STYLE = (
-    ".fr-top{left:96px;top:72px}\n"
+    f".fr-top{{left:{COL_X}px;top:72px}}\n"
+    # The ground is one flat grey (Chris, 2026-10-30: "more of a flat color,
+    # like grey almost black"), so no fade under the words: light words read
+    # on it as they are.
+    ".fr-shade{display:none}\n"
     # The page's own clock keeps its place over the clay one, with a clear
-    # fill: the TV's home screen still reads its type and its ink.
-    ".fr-clock{position:absolute;left:40px;top:250px;font-family:var(--ui-font);font-size:360px;font-weight:700;"
+    # fill: the TV's home screen still reads its type and its ink. It sits
+    # in .fr-top, so it reaches back left to the clay time.
+    f".fr-clock{{position:absolute;left:{LEFT - COL_X}px;top:{372 - 72}px;font-family:var(--ui-font);font-size:230px;font-weight:700;"
     "letter-spacing:-.04em;line-height:1;-webkit-text-fill-color:transparent;text-shadow:none;pointer-events:none}\n"
     ".fr-ampm{display:none}\n"
     ".fr-date{margin:0;font-size:40px;font-weight:600;letter-spacing:-.02em;color:var(--ink);text-shadow:none}\n"
@@ -435,73 +455,123 @@ CLAY_STYLE = (
     ".cc{color:var(--ink);font-family:var(--ui-font)}\n"
     ".cc-muted{color:var(--muted)}\n"
     ".cc-label{font-size:17px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}\n"
-    ".cc-fy{position:absolute;right:96px;top:72px;width:560px;display:flex;flex-direction:column;gap:16px}\n"
-    ".cc-fy:not(.on){display:none}\n"
+    ".cc .fr-ic{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}\n"
+    # Above the time: the weather now. The next twelve hours stood under it
+    # for a day, then went (Chris, 2026-10-31: "too much weather").
+    f".cc-sky{{position:absolute;left:{LEFT}px;top:72px;width:{LEFT_W}px}}\n"
+    ".cc-now{display:flex;align-items:flex-end;gap:20px}\n"
+    # The temperature now is the biggest word, and still well under the
+    # time: a third of the digits' height (Chris, 2026-10-27: "I want the
+    # time to be the main thing").
+    ".cc-temp{font-size:72px;font-weight:600;letter-spacing:-.04em;line-height:.8}\n"
+    ".cc-now-words{display:flex;flex-direction:column;gap:4px}\n"
+    ".cc-sky-name{font-size:30px;font-weight:600;letter-spacing:-.02em;line-height:1}\n"
+    ".cc-sky-sub{font-size:21px;color:var(--muted)}\n"
+    # Below the time: the next five days, in narrow columns, so the row ends
+    # well short of the column (Chris, 2026-10-31: "condense the weather more
+    # so it is not as long"). Today's high and low are in the line above.
+    # Each day's bar is its low to its high, on the days' own scale, in the
+    # reel's blue to its pink.
+    f".cc-week{{position:absolute;left:{LEFT}px;bottom:72px;display:grid;grid-template-columns:repeat(5,104px);column-gap:32px}}\n"
+    ".cc-wd{display:flex;flex-direction:column;align-items:flex-start}\n"
+    ".cc-wd-name{font-size:19px;color:var(--muted)}\n"
+    ".cc-wd .fr-ic{width:32px;height:32px;margin-top:10px}\n"
+    ".cc-wd-t{display:flex;align-items:baseline;gap:8px;margin-top:10px;font-size:27px;font-weight:600;letter-spacing:-.02em}\n"
+    ".cc-wd-t .cc-muted{font-size:20px;font-weight:400}\n"
+    ".cc-bar{position:relative;align-self:stretch;height:5px;margin-top:12px;border-radius:3px;background:rgb(246 244 251 / .12)}\n"
+    ".cc-fill{position:absolute;top:0;bottom:0;border-radius:3px;background:linear-gradient(90deg,#3958f2,#fe7190)}\n"
+    ".cc-rain{min-height:18px;margin-top:8px;font-size:16px;color:var(--muted)}\n"
+    # The column: For you from just under the date, then the news, the song
+    # at the foot. Groups are 48px apart, the lines in a group 24px or less.
+    f".cc-col{{position:absolute;left:{COL_X}px;top:176px;bottom:72px;width:{COL_W}px;display:flex;flex-direction:column;gap:48px}}\n"
+    ".cc-fy{display:flex;flex-direction:column;gap:16px}\n"
+    ".cc-fy:not(.on),.cc-news:not(.on){display:none}\n"
     ".cc-fy-rows{display:flex;flex-direction:column;gap:20px}\n"
     ".cc-fy-row{display:flex;flex-direction:column;gap:4px}\n"
     ".cc-fy-title{font-size:27px;line-height:1.18;font-weight:600;letter-spacing:-.015em;text-wrap:pretty}\n"
     ".cc-fy-body{font-size:21px;line-height:1.28;color:var(--muted);text-wrap:pretty}\n"
-    ".cc-news{position:absolute;left:96px;bottom:72px;width:940px;display:flex;flex-direction:column;gap:10px;"
-    "transition:opacity .9s ease,transform .9s ease}\n"
+    ".cc-news{display:flex;flex-direction:column;gap:16px;transition:opacity .9s ease,transform .9s ease}\n"
     ".cc-news.out{opacity:0;transform:translateY(16px)}\n"
-    ".cc-title{font-size:40px;line-height:1.18;font-weight:500;letter-spacing:-.015em;text-wrap:pretty}\n"
-    ".cc-wx{position:absolute;right:96px;bottom:72px;display:flex;flex-direction:column;align-items:flex-end;gap:12px;text-align:right}\n"
-    ".cc-now{font-size:40px;font-weight:600;letter-spacing:-.02em}\n"
-    ".cc-days{display:flex;gap:26px;font-size:22px}\n"
-    ".cc-day{display:flex;align-items:center;gap:8px;white-space:nowrap}\n"
-    ".cc-day .fr-ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}\n"
-    ".cc-np{font-size:22px;color:var(--muted)}\n"
-    ".cc-np:empty,.cc-days:empty{display:none}\n")
-CLAY_WORDS = r"""// The words, flat on the picture: For you, the story in full, the weather
-// with the coming days, and the song. The date is the frame's own.
-const words = document.createElement('div');
+    ".cc-stories{display:flex;flex-direction:column;gap:24px}\n"
+    ".cc-story{display:flex;flex-direction:column;gap:8px}\n"
+    ".cc-src{font-size:15px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}\n"
+    ".cc-title{font-size:26px;line-height:1.22;font-weight:500;letter-spacing:-.015em;text-wrap:pretty}\n"
+    ".cc-np{margin-top:auto;font-size:22px;color:var(--muted)}\n"
+    ".cc-np:empty{display:none}\n")
+CLAY_WORDS = r"""// The words, flat on the picture: the weather round the time (now above
+// it, the next five days below), and at the right For you, the news and the song.
+// The date is the frame's own.
+const words = document.createElement('div'), el = Frame.el;
 words.className = 'cc';
-words.innerHTML = '<div class="cc-fy"><div class="cc-label">For you</div><div class="cc-fy-rows"></div></div>'
-  + '<div class="cc-news"><div class="cc-label cc-src"></div><div class="cc-title"></div></div>'
-  + '<div class="cc-wx"><div class="cc-now"></div><div class="cc-days"></div><div class="cc-np"></div></div>';
+words.innerHTML = '<div class="cc-sky"><div class="cc-now"><div class="cc-temp"></div><div class="cc-now-words">'
+  + '<div class="cc-sky-name"></div><div class="cc-sky-sub"></div></div></div></div>'
+  + '<div class="cc-week"></div>'
+  + '<div class="cc-col"><div class="cc-fy"><div class="cc-label">For you</div><div class="cc-fy-rows"></div></div>'
+  + '<div class="cc-news"><div class="cc-label">News</div><div class="cc-stories"></div></div>'
+  + '<div class="cc-np"></div></div>';
 document.querySelector('.fr-overlay').append(words);
-const $ = q => words.querySelector(q), news = $('.cc-news');
-let swap = null;
-const tell = h => { $('.cc-src').textContent = [h.source, h.ago].filter(Boolean).join(' · '); $('.cc-title').textContent = h.title || ''; };
+const $ = q => words.querySelector(q), news = $('.cc-news'), col = $('.cc-col');
+// Four stories when they fit, each in full. A long For you or a long story
+// can push the last ones past the song, so those stay out.
+const fit = () => {
+  const all = [...$('.cc-stories').children];
+  for (const n of all) n.style.display = '';
+  for (let k = all.length - 1; k > 0 && col.scrollHeight > col.clientHeight + 1; k--) all[k].style.display = 'none';
+};
+const tell = list => {
+  $('.cc-stories').replaceChildren(...list.map(h => el('div', 'cc-story',
+    el('div', 'cc-src', [h.source, h.ago].filter(Boolean).join(' · ')), el('div', 'cc-title', h.title))));
+  fit();
+};
+let swap = null, lead = '';
 Frame.onData((data, changed) => {
-  if (changed.has('headline') && data.headline) {
-    if (!$('.cc-title').textContent) tell(data.headline);
+  if (changed.has('headlines') || changed.has('headline')) {
+    // A TV from before 2026-10-31 sends one story only: then that one.
+    const many = (data.headlines || []).filter(h => h && h.title);
+    const list = (many.length ? many : [data.headline]).filter(h => h && h.title).slice(0, 4);
+    news.classList.toggle('on', list.length > 0);
+    const top = list.length ? list[0].title : '';
+    if (!lead || top === lead) tell(list);
     else {
-      // The old story sinks away and the new one rises in its place.
+      // The list turns: it sinks away and comes back one story on.
       news.classList.add('out');
       clearTimeout(swap);
-      swap = setTimeout(() => { tell(data.headline); news.classList.remove('out'); }, 900);
+      swap = setTimeout(() => { tell(list); news.classList.remove('out'); }, 900);
     }
+    lead = top;
   }
   if (changed.has('weather')) {
-    const w = data.weather || {};
-    $('.cc-now').textContent = [w.temp != null ? Math.round(w.temp) + '° ' + (w.sky || '') : '', w.where || ''].filter(Boolean).join(' · ');
-    $('.cc-days').replaceChildren(...Frame.days(4).map(d => {
-      const n = document.createElement('span');
-      n.className = 'cc-day';
-      const lo = document.createElement('span');
-      lo.className = 'cc-muted';
-      lo.textContent = d.low + '°';
-      n.append(d.name + ' ', Frame.dayIcon(d.kind), ' ' + d.high + '°', lo);
-      return n;
+    const w = data.weather || {}, num = Number.isFinite;
+    $('.cc-temp').textContent = num(w.temp) ? Math.round(w.temp) + '°' : '';
+    $('.cc-sky-name').textContent = w.sky || '';
+    $('.cc-sky-sub').textContent = [w.where, num(w.high) ? 'High ' + Math.round(w.high) + '°' : '',
+      num(w.low) ? 'Low ' + Math.round(w.low) + '°' : ''].filter(Boolean).join(' · ');
+    const week = Frame.days(5);
+    const lo = Math.min(...week.map(d => d.low)), span = Math.max(1, Math.max(...week.map(d => d.high)) - lo);
+    $('.cc-week').replaceChildren(...week.map(d => {
+      // The fill shows its own slice of one blue to pink line across the days.
+      const a = (d.low - lo) / span * 100, b = Math.max(4, (d.high - d.low) / span * 100), fill = el('div', 'cc-fill');
+      Object.assign(fill.style, {left: a + '%', width: b + '%', backgroundSize: 10000 / b + '% 100%',
+        backgroundPosition: (b >= 100 ? 0 : a / (100 - b) * 100) + '% 0'});
+      return el('div', 'cc-wd', el('div', 'cc-wd-name', d.name), Frame.dayIcon(d.kind, d.night),
+        el('div', 'cc-wd-t', d.high + '°', el('span', 'cc-muted', d.low + '°')), el('div', 'cc-bar', fill),
+        el('div', 'cc-rain', d.rain >= 20 ? d.rain + '% rain' : ''));
     }));
   }
   if (changed.has('music')) {
     const m = data.music;
     $('.cc-np').textContent = m && m.track ? '♪ ' + m.track + (m.artist ? ' · ' + m.artist : '') : '';
+    fit();
   }
   if (changed.has('forYou')) {
     const list = (data.forYou || []).slice(0, 3);
     $('.cc-fy').classList.toggle('on', list.length > 0);
     $('.cc-fy-rows').replaceChildren(...list.map(x => {
-      const row = document.createElement('div'), t = document.createElement('div');
-      row.className = 'cc-fy-row';
-      t.className = 'cc-fy-title';
-      t.textContent = x.title;
-      row.append(t);
-      if (x.body) { const b = document.createElement('div'); b.className = 'cc-fy-body'; b.textContent = x.body; row.append(b); }
+      const row = el('div', 'cc-fy-row', el('div', 'cc-fy-title', x.title));
+      if (x.body) row.append(el('div', 'cc-fy-body', x.body));
       return row;
     }));
+    fit();
   }
 });
 """
@@ -523,11 +593,15 @@ CLAY_CLOCK = r"""
   const frozen = Frame.still !== null;
   const now = t => new Date(frozen ? born + skew + t * 1000 : Date.now() + skew);
   // The digits stand close and overlap, like joined handwriting; each one
-  // lies a little in front of the one before (z).
-  const BIG = 430, SMALL = 300;          // a digit's height, with its tube
+  // lies a little in front of the one before (z). The time stands at the
+  // left, from LEFT, the words in a column at the right (Chris,
+  // 2026-10-30: "Put the time on the left side and put stuff on the right
+  // side"), so it is under two thirds of its old size (430 and 300): the
+  // widest time, 11:00:00, then ends 70px or so short of the column.
+  const BIG = 264, SMALL = 185;          // a digit's height, with its tube
   const TALL = Clay.TALL;                // that height, in the digits' own units
   const ADV = BIG / TALL * .8, COLON = BIG / TALL * .42, SADV = SMALL / TALL * .8, SCOLON = SMALL / TALL * .42;
-  const width = 4 * ADV + COLON + SCOLON + 2 * SADV, x0 = (1920 - width) / 2, y = 520;
+  const LEFT = 96, x0 = LEFT, y = 487;    // halfway between the weather now and the days
   const sy = y + (BIG - SMALL) / 2, sx = x0 + 4 * ADV + COLON + SCOLON;
   const at = k => x0 + ADV * k + ADV / 2 + (k >= 2 ? COLON : 0);
   const colon = (x, cy, gap, size, z, hue) => [
@@ -547,8 +621,11 @@ CLAY_CLOCK = r"""
     const h = d.getHours() % 12 || 12, m = String(d.getMinutes()).padStart(2, '0'), s = String(d.getSeconds()).padStart(2, '0');
     return [h >= 10 ? '1' : '', String(h % 10), m[0], m[1], s[0], s[1]];
   };
-  // With one hour digit the clock moves half a digit over, to stay in the middle.
-  const shift = d => (d.getHours() % 12 || 12) < 10 ? -ADV / 2 : 0;
+  // With one hour digit the clock moves left, so it starts where a 1 does.
+  // Not a whole digit: a 1 is narrow and most digits reach further left
+  // (measured 2026-10-30, 2 to 9 at a whole digit came out 7 to 49px left of
+  // the 1), so .86 of one puts the middle of them on the 1's edge.
+  const shift = d => (d.getHours() % 12 || 12) < 10 ? -.86 * ADV : 0;
   const clay = Clay.start(`#GLSL`, {slots, text, shift, keep: q.has('keep')});
   window.clayClock = {clay, now};
   Frame.loop(t => clay.draw(t, now(t)));

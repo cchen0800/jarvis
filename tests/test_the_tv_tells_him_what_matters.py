@@ -389,7 +389,7 @@ class ThePagesDrawThem(unittest.TestCase):
         self.assertIn("width:560px", wide)
 
     def test_a_theme_gets_the_days_to_show_itself(self) -> None:
-        self.assertIn("wind:w.wind,days:nextDays()}", self.saver)
+        self.assertIn("wind:w.wind,days:nextDays(6),hours:nextHours()}", self.saver)
         frame = (ROOT / "design" / "screensavers" / "frame.js").read_text()
         for part in ("function days(n = 4)", "days, daysLine, dayIcon,", "document.documentElement.dataset.days = '1';"):
             self.assertIn(part, frame)

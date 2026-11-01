@@ -401,6 +401,119 @@ To make a new variation:
    `STYLE`, `DOT_CLOCK` in `SCRIPT`, ink "dark" and Fredoka 500 in its row.
 5. Put the new row at the end of `themes.js` by hand, and look at the shots.
 
+## Soft knots in the reel's colours (99, 2026-10-30)
+
+Chris, 2026-10-30, once Puff flower was the reel recreated: "I want the same
+exact type of animation. You gotta transform that one to this one." So the
+knots left the Bloom look above and took the flower's new colour rule. The
+shapes, the places, the bulge and twist, the hour's clock, the night ground
+and the lamps did not change.
+
+- **The rule:** each point is a place on the flower's loop of ten colours.
+  The place is a colour place that slides, plus a span times how far the
+  surface is turned from the camera, plus a little along the tube. So the
+  middle of a tube is one colour and the bands step out to its edges, as on
+  the flower's stem and petals. No lamp, no shine, no crease shadow. Only
+  the inside of the hollow end is darker.
+- **The numbers:** `REEL` in `tools/knots.js`, copied from the flower's
+  fitted `D` (`tools/puff_flower.js`): the ten colours, where each starts,
+  the ease, the falloff power, the petals' span, and in each fitted row the
+  petals' average colour place and the span's swell.
+- **The motion:** the colour place slides as the reel's petals do, in surges
+  and pauses, 5 loops every 10.34 s (the flower's .8 pace, made 3600 / 348
+  so it divides the hour). The surge reaches the open end 1.2 s after the
+  rounded end (`WAVE`), so it runs along the tube the way the flower's
+  petals take their turn. The three knots play the round a third apart, so
+  they never wear the same colours at once.
+- **The melt:** where a tube passes over itself, the front part melts into
+  the part behind over 24 pixels on a picture 1842 tall (`SOFT`), as on the
+  flower; against the ground the edge stays sharp. Each frame draws the
+  knots three times: the nearest surface's distance, then the surface just
+  behind it, then the screen. A pixel's distance in from a tube's edge
+  comes from how far the surface is turned from the camera, so no search
+  is needed. In headless Chrome on the Mac, drawn back to back, the knots
+  alone made about 700 frames a second before and 470 after at 1920x1080
+  (350 and 245 at 4K); the page still shows its 60. Not yet measured on the
+  living room PC.
+- **What does not match:** the flower's dark colours (wine, near black,
+  navy) sit on a pale ground there; on the knots' night ground they sink
+  into it, so while a dark band passes, part of a knot fades out.
+
+## Soft knots that open, shut and turn (99, 2026-10-30)
+
+Chris, on the clip of the colour change: "The shape of the knots needs to
+move." The colour moved, but the old spin and bulges read as still.
+
+- **Opens and shuts like the flower.** The knot's centre line stands up to
+  30% farther from its middle (`LOOSE`), so its loops grow, then pull back
+  in tight. The tube keeps its thickness. It follows the flower's own petal
+  turns (`REEL.flip`, fitted from the reel): open where the petals lie
+  flat, tight where they shut into a bud. That is four times a round, in the
+  reel's surges and pauses. The change runs along the tube with the colour,
+  1.2 s from the rounded end to the open one, so the whole knot's size
+  swings between 1.01 and 1.29 of its tight size. (Changed the same day:
+  twice a round now, see the next section.)
+- **Turns right round.** Each knot turns once every 40 s, so it shows all
+  its sides, and tips .35 radians toward you and away every 30 s. The three
+  are a third of a turn apart. Both divide the hour. (Now 120 s and 60 s,
+  see the next section.)
+- **Not tied to the colour's surges.** On the reel the petals' turns and
+  the colour's surges barely line up (0.03), so the shape keeps moving while
+  the colour pauses. The other way, the knot opening with each colour
+  surge, is in the clip `out/soft-knots-alt.mp4` in the work folder: it
+  moves in bursts, then everything stops at once.
+- **Never meets itself or the others.** A strand opened in the wave comes
+  no nearer another than 1.41 tube units (they touch at 1.32). Each ring's
+  bulge is now capped by its own nearest strand over the whole round, as
+  well as the smoothed one. Turning right round, the knots had to get
+  smaller to keep apart: `FIT` .72, was .8. Over every quarter second of the
+  hour the three stay at least .06 apart (3% of the screen's height), and
+  the middle one reaches .79 of the half height.
+- **Speed.** Headless Chrome on the Mac still shows 60 at 4K. Drawn back to
+  back the knots alone made 234 a second at 4K after, 220 before (smaller
+  knots cover fewer pixels), and 504 and 493 at 1920x1080.
+- **Checks:** `test_no_strand_ever_meets_another` runs `Knots.spine()` in
+  node: 120 moments of a round for each knot, every second of the hour for
+  the three.
+
+## Soft knots in the reel's rhythm (99, 2026-10-30)
+
+Chris, on the clip of the knots opening and shutting: "slow down the knots,
+Study the cadence of the original reel, mirror that, we want an ethereal
+rythmn". So the knots were measured against the reel, second by second.
+
+- **How it was measured.** Optical flow (how far each pixel moves from one
+  frame to the next) over the thing alone, in its own size a second. Compare
+  only at the same pixel size: the reel's head is about 805 px across, a
+  knot about 520 px, and the same motion reads very differently at other
+  sizes. A surge is a run above 30% of the top speed; a rest is the dip
+  between two.
+- **What the reel does.** It moves in breaths. At the flower's .8 pace a
+  surge comes every 3.1 s, eases in over about 1.1 s and out over 1.1 s,
+  then the picture rests at a fifth of its top speed. The petals stop almost
+  dead in the bud (a turn of 2.1 past flat) four times a round, and hold
+  near the end of the round. The flower on the TV: a surge every 3.2 s.
+- **What the knots did.** At their fastest they moved 35% faster than the
+  flower on the TV, with twice the reel's jolts (sudden changes of speed)
+  and an uneven beat. They opened and shut once a petal surge, so twice as
+  often as the flower moves; the old ease snapped them open in about a
+  quarter second; and turning right round every 40 s kept them moving
+  between surges. About half their motion was the colour.
+- **What changed.** `open()`: a knot opens over one surge and shuts over
+  the next, with an even ease, and rests where the petals rest. `TURN` 120
+  s and `TILT` 60 s. `POUR` .6: the colour falls 3 loops a round, not 5, in
+  the same surges and rests. `PACE` .7: the knots play the reel at .7 of
+  its pace (the flower plays at .8), 11.80 s a round (3600 / 305), so a
+  knot moves about as often as the flower.
+- **Result.** Over 30 s, each knot now moves every 2.9 to 3.4 s (3.2 s on
+  average, the same as the flower on the TV), eases in and out over about
+  1.8 s (the flower 1.1 s), and rests at a sixth to a fifth of its top
+  speed. Its top speed is .15 to .20 of its size a second: about half of
+  before (.32 to .41) and a third under the flower on the TV (.27). Sudden
+  changes of speed went down by about a quarter. In the work folder:
+  `out/soft-knots-before-now.mp4` (12 s, before on the left) and
+  `out/knots-speed.png`.
+
 ## His pictures, moving on their own pixels (99, 2026-10-26)
 
 Chris sent two pictures: a couple on a green hill under a sky whose tree is
@@ -549,3 +662,130 @@ The TVs are a Mac Mini (Safari's engine) and a small Windows PC (Chrome on Intel
 - **Use `Frame.loop`**, never your own `requestAnimationFrame`, so a hidden page stops drawing.
 - **Load nothing from the internet** except Google Fonts and the libraries on cdnjs. No pictures from other sites. The one exception is Live LA (88), whose whole point is two live public pictures.
 - **Keep bright pixels moving.** A still white shape for hours marks the panel.
+
+## Soft knots, dimmed for the night ground (99, 2026-10-30)
+
+Chris: "they look too bright, the knots, like they have too much light on
+them". The shader has no light at all, so this was measured, not guessed.
+
+- **What the numbers showed.** The knots wear the reel's exact colours, at
+  about its lightness (middle 49 to 55 of 100 against the reel's 54). The
+  difference is the ground. The reel's flower is darker than its pale ground
+  (ground 85); the knots are about ten times lighter than their night ground
+  (ground 5). On a dark ground the pale colours (cream, pale blue, pink)
+  read as light shining on the knot.
+- **What changed.** `DIM` 3.5: each colour keeps 1 / (1 + 3.5 times its
+  light) of its light. Pale colours keep about 40%, strong ones about 60%,
+  dark ones 85%, so the navy and maroon still show. An even cut to 55% was
+  tried and dropped: it darkened the darks as much and looked muddy.
+- **Result.** Over three moments, the lightest tenth of a knot falls from 70
+  to 48, the middle from 55 to 42, the darkest tenth from 22 to 20.
+
+## Soft knots painted like the reel, not lit (99, 2026-10-30)
+
+Chris, with a frame of the reel: "i feel like they look too 3d the original
+flower is beautiful because it has like a 2d element while maintiang 3d
+shape with a nice gradient and slight grain against the flower ... it is
+not shiny or reflective of light in appearance".
+
+- **What the flower fit says.** The fit to his recording gives each kind of
+  shape its own colour rule. A petal's colour moves .226 of the loop from
+  its middle to its edge (and that swells and shrinks). The stem, the
+  reel's only tube, moves .035 across its width (`kf[3]`) and changes
+  mostly along its length (.105 over the stem). The knots are tubes but
+  wore the petal rule, six times the stem's change across.
+- **What the pictures showed.** Measured straight across tubes (centre
+  line to edge, in fifths of the radius), the colour moved 3, 5, 11, 18, 34
+  on the knots and 1, 3, 5, 11, 21 on the reel's stem: nearly twice as
+  much, bunched at the edges, with a thin bright line at the rim. That is
+  how a round, shiny tube looks. The earlier dim made it worse. Dimmed
+  plainly, the pale colours turned grey: 28% of a knot was grey against
+  13% of the reel, and a grey middle with coloured edges reads as shine.
+- **Grain.** The reel's flower carries a fine speckle and its ground none.
+  The knots page was the other way round: grain on the ground, none on
+  the knots.
+- **What changed.** `REEL.across` .0352, the stem's span, for every point
+  (the petals' span and its swell, `wide`, are gone from knots.js).
+  `dim()` lowers only the lightness, in OKLab, so the colours stay clean.
+  `GRAIN`: the knots wear the ground's grain, one speck a pixel at 1080.
+- **Result.** Across a tube the colour now moves 2, 2, 3, 6, 14: a little
+  flatter than the reel's stem, with no rim line. Grey parts 13%, as the
+  reel. Lightness is unchanged from the dim (middle 42, lightest tenth 48).
+- **Tried and dropped.** Keeping the petal rule with clean colour and grain
+  still had the rim bands. An in-between span (.1) had them too.
+- **Then "a tad more definition".** Chris: "add a tad more definition to
+  it, just a little more 3d definiton, then a slight gradient". `ACROSS`
+  (its own constant now, out of `REEL`) went from .035 to .075. Measured
+  across tubes, .035 was a little flatter than the reel's stem in his
+  recording; .075 matches it (2.8, 5.6, 10.7 from 20% to 80% of the way
+  out, against the stem's 2.6, 5.3, 10.6). Each tube now falls softly in
+  colour toward its edges. .1 brings the bright rim line back.
+
+## Clay clock painted like the knots (99, 2026-10-30)
+
+Chris, after the knots: "better, try it on the clock now". The clock wore
+the older lit look (`bloomTone`: a lamp from the upper right, darker
+creases where a tube passes near itself, lavender on tops that face up,
+and a pale edge), in the older colour loop.
+
+- **What changed.** The digits take the knots' rule: the reel's ten fitted
+  colours (`LOOK`, the same numbers as `REEL` in tools/knots.js), run along
+  each stroke as before (`RUN`), plus `ACROSS` .075 across the tube, then
+  `DIM` 3.5 on the light only (OKLab), and the page's grain as before. The
+  lamp, the creases (`creases()` is gone), the lavender and the pale edge
+  are gone. The hollow end still goes dark inside (`a_ao` now holds only
+  that). The floor shadows stay: they are on the floor, part of the view
+  from above.
+- **What it costs.** With no crease shading, a digit that crosses itself in
+  one colour reads less clearly, most where dark colours meet (wine, near
+  black, navy on the dark ground).
+- **Tests.** test_clay_clock checks the knots' numbers are the clock's
+  numbers and that no lamp, crease or lavender comes back.
+- **Then a flat ground.** Chris: "make the background more of a flat color,
+  like grey almost black". The ground shader (`Clay clock` in
+  tools/glow_themes.json) is one flat #141414: no drifting glows, no grain
+  (the reel's ground is clean; the grain is on the digits). The fade the
+  frame lays under the words is off for this theme (`.fr-shade`), so the
+  ground is the same grey edge to edge. The phone posters are now plain
+  grey, since the digits hide under the home screen (the poster tool says
+  "looks blank"; that is expected).
+- **Then the time on the left.** Chris: "Put the time on the left side and
+  put stuff on the right side". The clay time starts at the left margin
+  (`LEFT` 96) at 264 tall (seconds 185, the same seven tenths), and every
+  word is in one column at `COL_X` 1200, 624 wide, on one left edge: the
+  date and For you at the top, the story and the weather at the foot
+  (`.cc-col`, `.cc-foot`). Measured over 11:00:00 (the widest) the time ends
+  76px short of the column. With one hour digit the time moves .86 of a
+  digit left, not a whole one: a 1 is narrow, and 2 to 9 then land 64 to
+  111px in, around the two-digit 1 at 88. The headline went to 32px and
+  the weather days to 20px so the days fit the column.
+- **Then the forecast round the time, and more news** (2026-10-31). Chris:
+  "round the time with more stuff, you know, like news and a bigger
+  expanded forecast". Above the time: the temperature now (72px, the
+  biggest word, still a third of the digits) and the next twelve hours.
+  Below it: today and the six days after, each with its low to high as a
+  bar on the week's own scale, in the reel's blue to pink. At the right:
+  the date, For you, four stories in full, the song at the foot. A story
+  that does not fit (a long For you) stays out whole; it is never cut
+  short. The time moved down to y 555, so it sits between the hours and
+  the week: measured 152px clear above and 149px below, and 74px short of
+  the column at its widest.
+- **The data for it.** The TV only passed four days and one story. Now the
+  server (`_tvos_weather`) and the living room bridge (`ambient`) pass seven
+  days and the next twelve hours, `tvos/standby.js` sends a theme six days,
+  the hours and the story on show with the three after it (`headlines`),
+  and `frame.js` has `Frame.hours()`, `Frame.days()` up to six, a moon for
+  a clear night hour, and the `headlines` part. On a TV that has not got
+  the new `standby.js` yet the clock shows its one story and four days,
+  and no sample story ever reaches a TV.
+- **Then less weather** (2026-10-31). Chris: "too much weather". The
+  twelve hours went; the weather now stays above the time and the week
+  below it. The time moved up to y 475, halfway between them: measured
+  227px clear above and 224px below. The TVs still send the hours
+  (`Frame.hours()`), so they can come back without a TV change.
+- **Then shorter** (2026-10-31). Chris: "condense the weather more so it
+  is not as long". Five days, not seven: the Today column went (its high
+  and low are in the line above), and each day is a 104px column, 32px
+  apart, in smaller type. The row is 648px long, not 1028, and 158px tall,
+  not 184. The time moved to y 487 to stay halfway: 237px clear above,
+  239px below.

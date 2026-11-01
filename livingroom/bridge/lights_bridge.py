@@ -122,7 +122,7 @@ def upstream(path, token, body=None):
     req = urllib.request.Request("http://127.0.0.1:18130" + path, data=payload,
                                  headers={"Authorization": "Bearer " + token,
                                           "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=6 if path in ("/weather", "/music", "/tvos/api/headlines") else 18) as response:
+    with urllib.request.urlopen(req, timeout=6 if path in ("/weather?days=7", "/music", "/tvos/api/headlines") else 18) as response:
         return json.load(response)
 
 
@@ -257,18 +257,22 @@ def ambient(call):
     out = {"ok": True, "weather": None, "wallpapers": [], "music": None, "headlines": [], "layouts": {},
            "themePrefs": {"favorites": [], "deleted": []}}
     try:
-        w = call("/weather", None)
+        w = call("/weather?days=7", None)
         now, day = w.get("now") or {}, (w.get("days") or [{}])[0]
         if w.get("ok") and type(now.get("temp")) in (int, float):
             num = lambda v: v if type(v) in (int, float) else None
-            # Today and the four days after it, for the screensaver's forecast panel.
+            # Today and the six days after it, and the next twelve hours, for
+            # the screensaver's forecast panel and a theme's own forecast.
             days = [{"date": str(d.get("date", ""))[:10], "high": num(d.get("high")), "low": num(d.get("low")),
                      "sky": str(d.get("sky", ""))[:40], "rain": num(d.get("rain"))}
-                    for d in (w.get("days") or [])[:5] if isinstance(d, dict)]
+                    for d in (w.get("days") or [])[:7] if isinstance(d, dict)]
+            hours = [{"at": str(h.get("at", ""))[:16], "temp": num(h.get("temp")),
+                      "sky": str(h.get("sky", ""))[:40], "rain": num(h.get("rain"))}
+                     for h in (w.get("hours") or [])[:12] if isinstance(h, dict)]
             out["weather"] = {"temp": now["temp"], "sky": str(now.get("sky", ""))[:40],
                               "high": day.get("high"), "low": day.get("low"), "at": w.get("at"),
                               "fresh": bool(w.get("fresh")), "place": str(w.get("place", ""))[:80],
-                              "days": days}
+                              "days": days, "hours": hours}
     except Exception:
         pass
     try:

@@ -7312,17 +7312,20 @@ def _tvos_look(body: dict) -> dict:
 
 def _tvos_weather() -> dict:
     """Now, for the home screen's weather card: the room's own forecast.
-    `days` is today and the four days after it, for the screensaver's
-    forecast panel (tvos/standby.js)."""
-    got = weather.forecast(5)
+    `days` is today and the six days after it, `hours` the next twelve, for
+    the screensaver's forecast panel and a theme's own forecast
+    (tvos/standby.js). Chris, 2026-10-31: "a bigger expanded forecast"."""
+    got = weather.forecast(7)
     if not got.get("now"):
         return {"ok": False, "error": got.get("why") or "no forecast"}
     days = [{k: d.get(k) for k in ("date", "high", "low", "sky", "rain")}
-            for d in (got.get("days") or [])[:5] if isinstance(d, dict)]
+            for d in (got.get("days") or [])[:7] if isinstance(d, dict)]
+    hours = [{k: h.get(k) for k in ("at", "temp", "sky", "rain")}
+             for h in (got.get("hours") or [])[:12] if isinstance(h, dict)]
     today = days[0] if days else {}
     return {"ok": True, "temp": got["now"].get("temp"), "sky": got["now"].get("sky"),
             "wind": got["now"].get("wind"), "high": today.get("high"), "low": today.get("low"),
-            "days": days}
+            "days": days, "hours": hours}
 
 
 # How many real stories the screensaver turns through.

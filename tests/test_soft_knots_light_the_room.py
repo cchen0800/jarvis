@@ -10,9 +10,18 @@ all the lights for both rooms". Then, 2026-10-27: "make this the same color
 and exact style of the rose ... i like this style and want to make
 variations of the flower like this knot".
 
-What these hold. The page is Puff flower's look: its pale ground, its dark
-words and dot clock, and its ten colours running along each knot
-(tools/bloom_look.glsl). The lights keep the slide: six of the flower's
+Then, 2026-10-30, after Puff flower became the Eternal Bloom reel recreated:
+"I want the same exact type of animation. You gotta transform that one to
+this one."
+
+What these hold. The knots wear the reel's colour rule, the numbers fitted
+for Puff flower (tools/puff_flower.js): a loop of ten colours, the middle
+of each tube one colour and the bands stepping out to its edges, sliding in
+the reel's surges, and a front part melting into the part behind it while
+the outer edge stays sharp. Each knot opens and shuts with the flower's
+petals and turns right round, and no strand ever meets another. The ground
+is night, with light words and a pale dot clock. The lights keep the slide:
+six of the flower's
 colours (data/knots.json) cross from the left lamp to the right one, a stop
 every 100 s, ten minutes in all, on the hour's clock. Every lamp bulb plays
 the one round, started when the stop reaches its lamp at its height, so a
@@ -30,6 +39,7 @@ from __future__ import annotations
 import colorsys
 import json
 import re
+import subprocess
 import time
 import unittest
 from pathlib import Path
@@ -41,6 +51,7 @@ from homectl import lampprog, lamps, themebeats, wallshow
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "design" / "screensavers" / "99-soft-knots.html"
 KNOTS_JS = ROOT / "tools" / "knots.js"
+FLOWER_JS = ROOT / "tools" / "puff_flower.js"
 FLOWER_PAGE = ROOT / "design" / "screensavers" / "99-puff-flower.html"
 BLOOM = ROOT / "tools" / "bloom_look.glsl"
 DATA = themebeats.KNOTS
@@ -65,6 +76,16 @@ def apart(a, b) -> float:
 
 def far(a, b) -> int:
     return max(abs(x - y) for x, y in zip(a, b))
+
+
+def reel() -> dict:
+    """The knots' REEL numbers, read out of tools/knots.js."""
+    js = KNOTS_JS.read_text()
+    text = js[js.index("const REEL = {") + len("const REEL = "):js.index("\n  };", js.index("const REEL = {")) + 4]
+    text = re.sub(r"\b([a-z]+):", r'"\1":', text)
+    text = re.sub(r"(?<=[\[\s,:-])\.(\d)", r"0.\1", text)
+    text = re.sub(r",\s*([\]}])", r"\1", text)
+    return json.loads(text)
 
 
 class EachLampWearsItsEdgeTests(unittest.TestCase):
@@ -215,12 +236,92 @@ class ThePageIsTheFlowersLookTests(unittest.TestCase):
         self.page = PAGE.read_text()
         self.flower = FLOWER_PAGE.read_text()
 
-    def test_the_knots_wear_the_bloom_look(self) -> None:
-        """The same module as the flower, colour running along the tube."""
+    def test_the_knots_wear_the_reels_colour_rule(self) -> None:
+        """A place on the loop: the colour place, plus the stem's span times
+        how far the surface is turned from the camera. No lamp, no shine. The
+        pale colours are dimmed most, so on the night ground they do not look
+        lit (Chris, 2026-10-30: "like they have too much light on them"), and
+        only their light falls, not their colour, so they do not turn grey.
+        The knots wear the ground's grain."""
+        js = KNOTS_JS.read_text()
+        self.assertIn("vec3 col=loopc(v_x.x+v_x.y*ring(c))*v_x.z;", self.page)
+        self.assertIn("${f3(ACROSS)},a_dark,a_cut);", self.page)
+        # A tube's colour changes a little across it, as the reel's stem's
+        # does: far less than a petal's .226, more than the fit's flat .035.
+        across = float(re.search(r"const ACROSS = ([\d.]+);", js).group(1))
+        self.assertTrue(.035 <= across < .1, across)
+        self.assertIn("col=srgb(dim(col,pow(1.+${f3(DIM)}*dot(col,vec3(.2126,.7152,.0722)),-1./3.)));", self.page)
+        self.assertIn("gl_FragColor=vec4(col+${f3(2. * GRAIN)}*speck(),1.);}`;", self.page)
+        # The same grain as the ground's: (h - .5) * .07 * .29.
+        self.assertIn("const GRAIN = .07 * .29 / 2;", js)
+        self.assertIn("grain()*.29", self.page)
+        dim = float(re.search(r"const DIM = ([\d.]+);", js).group(1))
+        # A pale cream keeps under half its light; a navy keeps over 80%.
+        self.assertLess(1 / (1 + dim * .45), .5)
+        self.assertGreater(1 / (1 + dim * .05), .8)
+        self.assertIn("float ring(float c){return pow(max(acos(clamp(c,0.,.9999))/1.5707963,1e-6),u_look.x);}", self.page)
+        for light in ("bloomTone", "bloomShade", "normalize(vec3(.35,.55,.75))"):
+            self.assertNotIn(light, js, light)
+        # The ground still wears the Bloom module's night.
         self.assertIn(BLOOM.read_text(), self.page)
-        self.assertIn("vec3 c=bloomTone(v_s*", self.page)
-        self.assertIn("-t*BLOOM_SPEED,n,rd,v_ao);", self.page)
-        self.assertIn("vec3 bloomTone(float x,vec3 n,vec3 rd,float ao){", self.flower)
+
+    def test_the_numbers_are_the_flowers(self) -> None:
+        """The ten colours, their places, the ease, the falloff and each
+        row's colour place: Puff flower's fitted numbers."""
+        got = reel()
+        self.assertEqual(len(got["col"]), 10)
+        self.assertEqual(got["pos"][0], 0)
+        self.assertEqual(got["pos"], sorted(got["pos"]))
+        self.assertEqual(len(got["place"]), len(got["flip"]))
+        if not FLOWER_JS.exists():
+            self.skipTest("tools/puff_flower.js is not in this checkout yet")
+        D = json.loads(re.search(r"const D = (\{.*\});", FLOWER_JS.read_text()).group(1))
+        np_, rows = D["np"], D["frames"]
+        i_ph = 6 + np_
+        for mine, theirs in zip(got["col"], D["col"]):
+            for a, b in zip(mine, theirs):
+                self.assertAlmostEqual(a, b, places=3)
+        for a, b in zip(got["pos"], D["pos"]):
+            self.assertAlmostEqual(a, b, places=3)
+        self.assertAlmostEqual(got["smooth"], D["smooth"], places=3)
+        self.assertAlmostEqual(got["gam"], D["gam"], places=3)
+        self.assertEqual(got["rows"], D["fps"])
+        self.assertEqual(D["speed"], 0.8)
+        self.assertEqual(len(got["place"]), len(rows))
+        for k, row in enumerate(rows):
+            self.assertAlmostEqual(got["place"][k], sum(row[i_ph:i_ph + np_]) / np_, places=2, msg=k)
+
+    def test_the_colour_round_joins_and_divides_the_hour(self) -> None:
+        """The reel's round at .7 of its pace (11.81 s, slower than the
+        flower's .8), made 3600 / 305 so the hour starting again is not seen;
+        one round on, the place has fallen whole loops, so the join is a step
+        like any other, and it still falls whole loops at the slower pour."""
+        got = reel()
+        js = KNOTS_JS.read_text()
+        self.assertIn("const LOOP = 3600 / Math.round(3600 / (REEL.place.length / REEL.rows / PACE));", js)
+        pace = float(re.search(r"const PACE = ([\d.]+);", js).group(1))
+        self.assertTrue(.6 <= pace <= .8, pace)
+        pour = float(re.search(r"const POUR = ([\d.]+);", js).group(1))
+        self.assertAlmostEqual(pour * got["drop"], round(pour * got["drop"]), places=6)
+        self.assertGreaterEqual(round(pour * got["drop"]), 1)
+        flower = len(got["place"]) / got["rows"] / pace
+        loop = 3600 / round(3600 / flower)
+        self.assertLess(abs(loop - flower) / flower, .005)
+        steps = [abs(b - a) for a, b in zip(got["place"], got["place"][1:])]
+        self.assertLessEqual(abs(got["place"][0] - got["drop"] - got["place"][-1]), max(steps))
+        self.assertEqual(got["drop"], int(got["drop"]))
+
+    def test_a_front_part_melts_and_the_outer_edge_stays_sharp(self) -> None:
+        """"make the merge not as obvious": 24 pixels on a picture 1842 tall,
+        as on the flower. A part melts only into the part behind it, never
+        into the ground."""
+        js = KNOTS_JS.read_text()
+        self.assertIn("const SOFT = 24;", js)
+        self.assertIn("SOFT * H / 1842", js)
+        self.assertIn("col=(col*s+B.rgb*w2)/max(s+w2,1e-4);", js)
+        # The part behind is the nearest past the nearest, never a tube's far side.
+        self.assertIn("if(u_pass<1.5){if(c<=0.||v_x.w>.5||z<=near+1e-4)discard;}", js)
+        self.assertIn("antialias: true", js)
 
     def test_the_ground_is_night(self) -> None:
         """"like a night mode type of thing": one deep ink blue, darker than
@@ -246,8 +347,7 @@ class ThePageIsTheFlowersLookTests(unittest.TestCase):
 
     def test_the_page_counts_the_pcs_clock(self) -> None:
         self.assertIn("Date.now() % 3600000", self.page)
-        self.assertIn("Knots.start(`", self.page)
-        self.assertIn("t => fixed ? (at + t) % 3600 : hour()", self.page)
+        self.assertIn("Knots.start(t => fixed ? (at + t) % 3600 : hour());", self.page)
 
     def test_the_knots_are_in_the_page_not_beside_it(self) -> None:
         """The TVs' servers hand out only the theme files they know."""
@@ -310,6 +410,60 @@ class TheKnotsTests(unittest.TestCase):
         left, right = min(range(3), key=lambda k: xs[k]), max(range(3), key=lambda k: xs[k])
         self.assertLess(ys[left], 0)    # low on the left
         self.assertGreater(ys[right], 0)  # high on the right, clear of the clock
+
+    def test_the_knot_opens_and_shuts_as_the_flower_does(self) -> None:
+        """"The shape of the knots needs to move" (2026-10-30): the loops stand
+        30% farther out where the flower's petals lie open, with the petals'
+        own turns, and the round of turns joins: two whole turns a round."""
+        loose = float(re.search(r"const LOOSE = ([\d.]+), BUD = ([\d.]+);", self.js).group(1))
+        self.assertTrue(.25 <= loose <= .35, loose)
+        self.assertIn("vec3 c=a_c*(1.+${f3(LOOSE)}*mix(u_open[i],u_open[i+1],u));", self.js)
+        flip = reel()["flip"]
+        self.assertEqual(len(flip), len(reel()["place"]))
+        steps = [abs(b - a) for a, b in zip(flip, flip[1:])]
+        self.assertLessEqual(abs(flip[0] + 4 * 3.141592653589793 - flip[-1]), max(steps))
+        # The knot turns right round and tips on periods that divide the hour (above).
+        self.assertIn("ry(q.turn + q.way * TAU * s / TURN + q.ph)", self.js)
+        if FLOWER_JS.exists():
+            D = json.loads(re.search(r"const D = (\{.*\});", FLOWER_JS.read_text()).group(1))
+            for k, row in enumerate(D["frames"]):
+                self.assertAlmostEqual(flip[k], sum(row[6:6 + D["np"]]) / D["np"], places=2, msg=k)
+
+    def test_no_strand_ever_meets_another(self) -> None:
+        """At 120 moments of a round no strand of a knot meets another, bulges
+        and all, and at every second of the hour the three knots stay apart on
+        the screen and the middle one stays inside it (tools/knots.js spine())."""
+        script = """
+global.window = {};
+eval(require('fs').readFileSync(%s, 'utf8'));
+const K = window.Knots, mesh = K.build(), Rt = mesh.tube, last = mesh.line.length - 1;
+const apart = Math.ceil(3 * Rt / (mesh.length / last));
+let self = 1e9, each = 1e9, reach = 0;
+for (let k = 0; k < 120; k++) {
+  const t = k * K.LOOP / 120;
+  const q = mesh.line.map((p, i) => p.map(v => v * (1 + K.LOOSE * K.reel(t - K.WAVE * i / last)[1])));
+  for (let i = 0; i <= last; i += 2) for (let j = i + apart + 1; j <= last; j += 2) {
+    const d = Math.hypot(q[i][0] - q[j][0], q[i][1] - q[j][1], q[i][2] - q[j][2]);
+    self = Math.min(self, d - Rt * (2 + K.GROW * (mesh.room[i] + mesh.room[j])));
+  }
+}
+for (let s = 0; s < 3600; s += 1) {
+  const sp = K.KNOTS.map(q => K.spine(q, s, mesh, 6));
+  for (const [a, b] of [[0, 1], [1, 2], [0, 2]]) for (const p of sp[a]) for (const r of sp[b])
+    each = Math.min(each, Math.hypot(p.x - r.x, p.y - r.y) - p.r - r.r);
+  for (const p of sp[1]) reach = Math.max(reach, Math.abs(p.y) + p.r);
+}
+console.log(JSON.stringify({self, each, reach}));
+""" % json.dumps(str(KNOTS_JS))
+        try:
+            out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=240)
+        except FileNotFoundError:
+            self.skipTest("no node")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        got = json.loads(out.stdout)
+        self.assertGreater(got["self"], 0)       # a strand never meets another, in the knot's own units
+        self.assertGreater(got["each"], .03)     # the knots stay apart, in screen units (2 high)
+        self.assertLess(got["reach"], 1)         # the middle knot never leaves the screen
 
 
 class TheShowHandsEachLampItsSideTests(unittest.TestCase):

@@ -24,9 +24,12 @@
 
   The digits are real 3D models (a mesh), not a shader that searches every
   pixel for the shape, so the living room PC draws them sharp at the
-  screen's own pixels. Only a digit that is changing is built again, and
-  its creases (ambient occlusion) are worked out once for each digit and
-  blended through the change.
+  screen's own pixels. Only a digit that is changing is built again.
+
+  They are painted like the knots, not lit (Chris, 2026-10-30, on the
+  knots: "it is not shiny or reflective of light in appearance", then "try
+  it on the clock now"): the reel's ten colours run along each tube, and
+  change only a little across it. No lamp, no creases, no shine.
 
   tools/glow_themes.py writes this file into the theme's page.
   Clay.start(glsl, slots) draws in a canvas of its own over the theme's
@@ -151,39 +154,9 @@
     // loop to the other and ends at its waist, so each loop runs out and
     // back and all three meet in one colour.
     const col = p.map((_, i) => { const u = i / (N - 1); return WAY[key] === 0 ? (1 - Math.cos(2 * TAU * u)) / 2 : u; });
-    return {p, ao: creases(p), col};
+    return {p, col};
   }
 
-  // ------------------------------------------------------------ the creases
-  // Where the tube passes close to itself (a crease, ambient occlusion),
-  // for each point and each way round it, measured once for each digit.
-  function creases(p) {
-    const c = [], step = 6;
-    for (let i = 0; i < N; i += step) c.push(i);
-    const out = new Float32Array(N * AROUND);
-    const len = [0];
-    for (let i = 1; i < N; i++) len.push(len[i - 1] + dist(p[i], p[i - 1]));
-    for (let i = 0; i < N; i++) {
-      const [, A, B] = frame(p, i);
-      for (let k = 0; k < AROUND; k++) {
-        const a = TAU * k / AROUND, d = ring(A, B, a);
-        let occ = 0, weight = 1;
-        for (let h = 1; h <= 4; h++) {
-          const o = R + R * (.1 + .32 * h), q = [p[i][0] + d[0] * o, p[i][1] + d[1] * o, p[i][2] + d[2] * o];
-          let best = 9;
-          for (const j of c) {
-            if (Math.abs(len[j] - len[i]) < 3 * R) continue;
-            const dd = dist(q, p[j]) - R;
-            if (dd < best) best = dd;
-          }
-          occ += (o - R - Math.min(o - R, best)) / R * weight;
-          weight *= .7;
-        }
-        out[i * AROUND + k] = Math.max(0, Math.min(1, 1 - .55 * occ));
-      }
-    }
-    return out;
-  }
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   // The way along the line at point i, and two ways across it: A in the
   // digit's plane, B toward you. The line never runs straight at you, so
@@ -207,7 +180,7 @@
   const DOT = (() => {
     const p = [];
     for (let i = 0; i < N; i++) p.push([0, (i / (N - 1) - .5) * .02, 0]);
-    return {p, ao: new Float32Array(N * AROUND).fill(1), col: p.map(() => .5)};
+    return {p, col: p.map(() => .5)};
   })();
 
   // ------------------------------------------------------------ the change
@@ -261,7 +234,7 @@
     let v = 0;
     // A ring: its centre, the frame there, its radius, its normal as so much
     // straight out (nr) and so much along the line (nt), the point it
-    // belongs to, and how open it is (shade, or the digit's creases).
+    // belongs to, and how dark it is: 1 out in the open, less in the hollow.
     const put = (c, F, rad, nr, nt, i, shade) => {
       const [T, A, B] = F;
       for (let k = 0; k < AROUND; k++) {
@@ -269,10 +242,7 @@
         for (let q = 0; q < 3; q++) pos[v * 3 + q] = c[q] + d[q] * rad;
         const n = [d[0] * nr + T[0] * nt, d[1] * nr + T[1] * nt, d[2] * nr + T[2] * nt], nl = Math.hypot(...n) || 1;
         for (let q = 0; q < 3; q++) nrm[v * 3 + q] = n[q] / nl;
-        if (shade === undefined) {
-          const ka = l.a ? l.a.ao[i * AROUND + k] : 1, kb = l.b ? l.b.ao[i * AROUND + k] : 1;
-          ao[v] = ka + (kb - ka) * l.k[i];
-        } else ao[v] = shade;
+        ao[v] = shade ?? 1;
         s[v] = l.c[i];
         v++;
       }
@@ -323,13 +293,27 @@
     return o;
   };
 
-  // Puff flower's look (tools/bloom_look.glsl, in glsl), worn as the knots
-  // wear it: the flower's ten colours run along the tube in long bands, from
-  // the stroke's round start to its open end, and slide on, so a colour
-  // pours out of the hollow end. RUN is how much of the colour loop one
-  // digit holds, end to end: about half, so a digit shows three or four
-  // wide bands, as a knot's strand does.
+  // The knots' look (tools/knots.js): the reel's ten colours run along the
+  // tube in long bands, from the stroke's round start to its open end, and
+  // slide on, so a colour pours out of the hollow end. RUN is how much of
+  // the colour loop one digit holds, end to end: about half, so a digit
+  // shows three or four wide bands, as a knot's strand does.
   const RUN = .5;
+  // The reel's colours, as the knots wear them (tools/knots.js, REEL): the
+  // ten colours (screen values), where each starts on the loop, the ease
+  // from one to the next, and how fast the colour crowds toward an edge.
+  const LOOK = {
+    col: [[.2216, .3443, .9482], [.5941, .6868, .88], [.7138, .7027, .546], [.2469, .5447, .1021], [.8437, .6222, .6364],
+      [.9972, .4425, .5642], [.8839, .1004, .218], [.3363, .1189, .2152], [.1101, .1241, .2075], [.1537, .2426, .6416]],
+    pos: [0, .0592, .1376, .2736, .4262, .5077, .587, .6751, .7711, .8853],
+    smooth: .7989, gam: 1.4557,
+  };
+  // As on the knots: ACROSS, how much of the loop lies between a tube's
+  // middle and its edge (the reel's stem, as it looks in his recording); DIM,
+  // how much the pale colours are dimmed on the dark ground, the light only,
+  // not the colour, so nothing turns grey.
+  const ACROSS = .075, DIM = 3.5;
+  const lin = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
   const VERT = `attribute vec3 a_pos;attribute vec3 a_nrm;attribute float a_ao;attribute float a_s;
 uniform mat3 u_rot;uniform vec3 u_off;uniform float u_scale;uniform mat4 u_proj;
 varying vec3 v_n;varying vec3 v_p;varying float v_ao;varying float v_s;
@@ -337,16 +321,29 @@ void main(){vec3 w=u_rot*(a_pos*u_scale)+u_off;v_p=w;v_n=u_rot*a_nrm;v_ao=a_ao;v
 gl_Position=u_proj*vec4(w-vec3(0.,0.,${CAM.toFixed(1)}),1.);}`;
 
 
-  const FRAG = glsl => `precision highp float;uniform float u_time;uniform vec2 u_res;uniform float u_hue;
+  // u_col: the ten colours in linear light, each with its place on the loop.
+  // v_ao: how dark the hollow end is there (1 out in the open).
+  const FRAG = glsl => `precision highp float;uniform float u_time;uniform vec2 u_res;uniform float u_hue;uniform vec4 u_col[10];
 ${glsl}
-// No shape to march here: the mesh carries its own creases (v_ao).
+// The Bloom code asks for a shape; the mesh needs none.
 float map(vec3 p){return 1.;}
 varying vec3 v_n;varying vec3 v_p;varying float v_ao;varying float v_s;
+// A place on the loop of ten colours, in linear light.
+vec3 loopc(float x){x=fract(x);
+vec4 a=u_col[9];a.w-=1.;vec4 b=u_col[0];
+for(int j=0;j<10;j++){vec4 p=u_col[j];if(p.w<=x){a=p;b=j<9?u_col[j+1]:vec4(u_col[0].xyz,1.);}}
+float w=clamp((x-a.w)/max(b.w-a.w,1e-5),0.,1.);w+=${LOOK.smooth.toFixed(4)}*(w*w*(3.-2.*w)-w);
+return mix(a.xyz,b.xyz,w);}
+// 0 where the surface faces the camera squarely, 1 at its edge.
+float ring(float c){return pow(max(acos(clamp(c,0.,.9999))/1.5707963,1e-6),${LOOK.gam.toFixed(4)});}
+// The colour c with its lightness times q and its colour kept (OKLab).
+vec3 dim(vec3 c,float q){vec3 m=pow(max(vec3(dot(c,vec3(.4122214708,.5363325363,.0514459929)),dot(c,vec3(.2119034982,.6806995451,.1073969566)),dot(c,vec3(.0883024619,.2817188376,.6299787005))),0.),vec3(1./3.));
+m+=(q-1.)*dot(m,vec3(.2104542553,.7936177850,-.0040720468));m=m*m*m;
+return vec3(dot(m,vec3(4.0767416621,-3.3077115913,.2309699292)),dot(m,vec3(-1.2684380046,2.6097574011,-.3413193965)),dot(m,vec3(-.0041960863,-.7034186147,1.7076147010)));}
 void main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;
 vec3 n=normalize(v_n),rd=normalize(v_p-vec3(0.,0.,${CAM.toFixed(1)}));
-vec3 c=bloomTone(v_s+u_hue-t*BLOOM_SPEED,n,rd,v_ao);
-// A soft pale edge, so the dark bands still stand off the dark ground.
-c+=BLOOM_LAV*.2*pow(1.-clamp(dot(n,-rd),0.,1.),2.4);
+vec3 c=loopc(v_s+u_hue-t*BLOOM_SPEED+${ACROSS.toFixed(4)}*ring(dot(n,-rd)))*v_ao;
+c=dim(c,pow(1.+${DIM.toFixed(4)}*dot(c,vec3(.2126,.7152,.0722)),-1./3.));
 gl_FragColor=vec4(bloomScreen(c)+grain()*.29,1.);}`;
 
   // ------------------------------------------------------------ the clock
@@ -383,6 +380,7 @@ gl_FragColor=vec4(bloomScreen(c)+grain()*.29,1.);}`;
     g.bufferData(g.ELEMENT_ARRAY_BUFFER, INDEX, g.STATIC_DRAW);
     const U = name => g.getUniformLocation(prog, name);
     const uRot = U('u_rot'), uOff = U('u_off'), uScale = U('u_scale'), uProj = U('u_proj'), uT = U('u_time'), uR = U('u_res'), uHue = U('u_hue');
+    g.uniform4fv(U('u_col'), LOOK.col.flatMap((c, j) => [lin(c[0]), lin(c[1]), lin(c[2]), LOOK.pos[j]]));
     g.enable(g.DEPTH_TEST);
 
     // The floor's shadow under each digit: a soft dark patch on the floor
@@ -577,30 +575,46 @@ void main(){float d=length(v_q);float a=u_dark*(1.-smoothstep(.15,1.,d));gl_Frag
 .gw-title{font-size:42px;line-height:1.16;font-weight:500;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .gw-wx,.gw-np{font-size:22px;letter-spacing:.02em;color:var(--muted)}
 .gw-np:empty{display:none}
-.fr-top{left:96px;top:72px}
-.fr-clock{position:absolute;left:40px;top:250px;font-family:var(--ui-font);font-size:360px;font-weight:700;letter-spacing:-.04em;line-height:1;-webkit-text-fill-color:transparent;text-shadow:none;pointer-events:none}
+.fr-top{left:1200px;top:72px}
+.fr-shade{display:none}
+.fr-clock{position:absolute;left:-1104px;top:300px;font-family:var(--ui-font);font-size:230px;font-weight:700;letter-spacing:-.04em;line-height:1;-webkit-text-fill-color:transparent;text-shadow:none;pointer-events:none}
 .fr-ampm{display:none}
 .fr-date{margin:0;font-size:40px;font-weight:600;letter-spacing:-.02em;color:var(--ink);text-shadow:none}
 .fr-home .clay{display:none}
 .cc{color:var(--ink);font-family:var(--ui-font)}
 .cc-muted{color:var(--muted)}
 .cc-label{font-size:17px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
-.cc-fy{position:absolute;right:96px;top:72px;width:560px;display:flex;flex-direction:column;gap:16px}
-.cc-fy:not(.on){display:none}
+.cc .fr-ic{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.cc-sky{position:absolute;left:96px;top:72px;width:1028px}
+.cc-now{display:flex;align-items:flex-end;gap:20px}
+.cc-temp{font-size:72px;font-weight:600;letter-spacing:-.04em;line-height:.8}
+.cc-now-words{display:flex;flex-direction:column;gap:4px}
+.cc-sky-name{font-size:30px;font-weight:600;letter-spacing:-.02em;line-height:1}
+.cc-sky-sub{font-size:21px;color:var(--muted)}
+.cc-week{position:absolute;left:96px;bottom:72px;display:grid;grid-template-columns:repeat(5,104px);column-gap:32px}
+.cc-wd{display:flex;flex-direction:column;align-items:flex-start}
+.cc-wd-name{font-size:19px;color:var(--muted)}
+.cc-wd .fr-ic{width:32px;height:32px;margin-top:10px}
+.cc-wd-t{display:flex;align-items:baseline;gap:8px;margin-top:10px;font-size:27px;font-weight:600;letter-spacing:-.02em}
+.cc-wd-t .cc-muted{font-size:20px;font-weight:400}
+.cc-bar{position:relative;align-self:stretch;height:5px;margin-top:12px;border-radius:3px;background:rgb(246 244 251 / .12)}
+.cc-fill{position:absolute;top:0;bottom:0;border-radius:3px;background:linear-gradient(90deg,#3958f2,#fe7190)}
+.cc-rain{min-height:18px;margin-top:8px;font-size:16px;color:var(--muted)}
+.cc-col{position:absolute;left:1200px;top:176px;bottom:72px;width:624px;display:flex;flex-direction:column;gap:48px}
+.cc-fy{display:flex;flex-direction:column;gap:16px}
+.cc-fy:not(.on),.cc-news:not(.on){display:none}
 .cc-fy-rows{display:flex;flex-direction:column;gap:20px}
 .cc-fy-row{display:flex;flex-direction:column;gap:4px}
 .cc-fy-title{font-size:27px;line-height:1.18;font-weight:600;letter-spacing:-.015em;text-wrap:pretty}
 .cc-fy-body{font-size:21px;line-height:1.28;color:var(--muted);text-wrap:pretty}
-.cc-news{position:absolute;left:96px;bottom:72px;width:940px;display:flex;flex-direction:column;gap:10px;transition:opacity .9s ease,transform .9s ease}
+.cc-news{display:flex;flex-direction:column;gap:16px;transition:opacity .9s ease,transform .9s ease}
 .cc-news.out{opacity:0;transform:translateY(16px)}
-.cc-title{font-size:40px;line-height:1.18;font-weight:500;letter-spacing:-.015em;text-wrap:pretty}
-.cc-wx{position:absolute;right:96px;bottom:72px;display:flex;flex-direction:column;align-items:flex-end;gap:12px;text-align:right}
-.cc-now{font-size:40px;font-weight:600;letter-spacing:-.02em}
-.cc-days{display:flex;gap:26px;font-size:22px}
-.cc-day{display:flex;align-items:center;gap:8px;white-space:nowrap}
-.cc-day .fr-ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.cc-np{font-size:22px;color:var(--muted)}
-.cc-np:empty,.cc-days:empty{display:none}
+.cc-stories{display:flex;flex-direction:column;gap:24px}
+.cc-story{display:flex;flex-direction:column;gap:8px}
+.cc-src{font-size:15px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.cc-title{font-size:26px;line-height:1.22;font-weight:500;letter-spacing:-.015em;text-wrap:pretty}
+.cc-np{margin-top:auto;font-size:22px;color:var(--muted)}
+.cc-np:empty{display:none}
 </style></head><body>
 <script src="frame.js" data-id="99-clay-clock" data-name="Clay clock" data-for-you="own"></script>
 <script>
@@ -617,11 +631,13 @@ float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n(p);p=p*2.03+vec2(1
 vec3 pal(float x,vec3 a,vec3 b,vec3 c,vec3 d){return a+b*cos(6.28318*(c*x+d));}
 float grain(){return (h(floor(gl_FragCoord.xy*1080./r.y)+fract(t*7.)*91.)-.5)*.07;}
 vec2 P(){return (v-.5)*vec2(r.x/r.y,1.);}
-// Clay clock: the ground behind the clay digits. Chris, 2026-10-27: "make
-// the background darker in like a gradient, a beautiful ... dark something".
-// A near black navy, with three soft lights drifting slowly over it: indigo
-// at the top left, wine at the bottom right, a deep teal below. Dark enough
-// for light words, and the clay keeps a pale edge (tools/clay_clock.js).
+// Clay clock: the ground behind the clay digits. Chris, 2026-10-30: "make
+// the background more of a flat color, like grey almost black". One flat
+// grey, #141414, with no glow and no grain: the reel's ground is flat and
+// clean too (its speckle measured under a tenth of the flower's), and the
+// grain is on the digits. (2026-10-27 it was a near black navy with three soft
+// lights drifting over it: "make the background darker in like a gradient,
+// a beautiful ... dark something".)
 // The Bloom look: a soft object filled with wide bands of strong colour.
 // Measured on 2026-10-26 from two frames of "Eternal Bloom" (teknosis_sis,
 // made in Cinema 4D). Every pixel of those frames is one saturated colour
@@ -729,68 +745,86 @@ const float BLOOM_OUT=1.1,BLOOM_ACROSS=.194,BLOOM_STEM=.212,BLOOM_SPEED=.1;
 
 // No shape to march here.
 float map(vec3 p){return 1.;}
-vec3 glow(vec2 p,vec2 at,float wide,vec3 c){vec2 d=p-at;return c*exp(-wide*dot(d,d));}
-void scene(){vec2 p=P();float T=t*.02;
-vec3 c=vec3(.0025,.003,.009);
-c+=glow(p,vec2(-.6+.25*sin(T*1.3),.32+.14*cos(T)),1.6,vec3(.024,.014,.1));
-c+=glow(p,vec2(.62+.2*cos(T*.9),-.28+.18*sin(T*1.1)),2.,vec3(.075,.006,.034));
-c+=glow(p,vec2(.08*sin(T*.7),-.66+.1*cos(T*1.7)),2.6,vec3(.003,.034,.046));
-gl_FragColor=vec4(bloomScreen(c)+grain()*.22,1.);}
+void scene(){gl_FragColor=vec4(vec3(20./255.),1.);}
 void main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;scene();}
 `);
 const at = Number(new URLSearchParams(location.search).get('at') || 0);
 Frame.loop(t => s.draw(t * 1.0 + 851 + at));
 
-// The words, flat on the picture: For you, the story in full, the weather
-// with the coming days, and the song. The date is the frame's own.
-const words = document.createElement('div');
+// The words, flat on the picture: the weather round the time (now above
+// it, the next five days below), and at the right For you, the news and the song.
+// The date is the frame's own.
+const words = document.createElement('div'), el = Frame.el;
 words.className = 'cc';
-words.innerHTML = '<div class="cc-fy"><div class="cc-label">For you</div><div class="cc-fy-rows"></div></div>'
-  + '<div class="cc-news"><div class="cc-label cc-src"></div><div class="cc-title"></div></div>'
-  + '<div class="cc-wx"><div class="cc-now"></div><div class="cc-days"></div><div class="cc-np"></div></div>';
+words.innerHTML = '<div class="cc-sky"><div class="cc-now"><div class="cc-temp"></div><div class="cc-now-words">'
+  + '<div class="cc-sky-name"></div><div class="cc-sky-sub"></div></div></div></div>'
+  + '<div class="cc-week"></div>'
+  + '<div class="cc-col"><div class="cc-fy"><div class="cc-label">For you</div><div class="cc-fy-rows"></div></div>'
+  + '<div class="cc-news"><div class="cc-label">News</div><div class="cc-stories"></div></div>'
+  + '<div class="cc-np"></div></div>';
 document.querySelector('.fr-overlay').append(words);
-const $ = q => words.querySelector(q), news = $('.cc-news');
-let swap = null;
-const tell = h => { $('.cc-src').textContent = [h.source, h.ago].filter(Boolean).join(' · '); $('.cc-title').textContent = h.title || ''; };
+const $ = q => words.querySelector(q), news = $('.cc-news'), col = $('.cc-col');
+// Four stories when they fit, each in full. A long For you or a long story
+// can push the last ones past the song, so those stay out.
+const fit = () => {
+  const all = [...$('.cc-stories').children];
+  for (const n of all) n.style.display = '';
+  for (let k = all.length - 1; k > 0 && col.scrollHeight > col.clientHeight + 1; k--) all[k].style.display = 'none';
+};
+const tell = list => {
+  $('.cc-stories').replaceChildren(...list.map(h => el('div', 'cc-story',
+    el('div', 'cc-src', [h.source, h.ago].filter(Boolean).join(' · ')), el('div', 'cc-title', h.title))));
+  fit();
+};
+let swap = null, lead = '';
 Frame.onData((data, changed) => {
-  if (changed.has('headline') && data.headline) {
-    if (!$('.cc-title').textContent) tell(data.headline);
+  if (changed.has('headlines') || changed.has('headline')) {
+    // A TV from before 2026-10-31 sends one story only: then that one.
+    const many = (data.headlines || []).filter(h => h && h.title);
+    const list = (many.length ? many : [data.headline]).filter(h => h && h.title).slice(0, 4);
+    news.classList.toggle('on', list.length > 0);
+    const top = list.length ? list[0].title : '';
+    if (!lead || top === lead) tell(list);
     else {
-      // The old story sinks away and the new one rises in its place.
+      // The list turns: it sinks away and comes back one story on.
       news.classList.add('out');
       clearTimeout(swap);
-      swap = setTimeout(() => { tell(data.headline); news.classList.remove('out'); }, 900);
+      swap = setTimeout(() => { tell(list); news.classList.remove('out'); }, 900);
     }
+    lead = top;
   }
   if (changed.has('weather')) {
-    const w = data.weather || {};
-    $('.cc-now').textContent = [w.temp != null ? Math.round(w.temp) + '° ' + (w.sky || '') : '', w.where || ''].filter(Boolean).join(' · ');
-    $('.cc-days').replaceChildren(...Frame.days(4).map(d => {
-      const n = document.createElement('span');
-      n.className = 'cc-day';
-      const lo = document.createElement('span');
-      lo.className = 'cc-muted';
-      lo.textContent = d.low + '°';
-      n.append(d.name + ' ', Frame.dayIcon(d.kind), ' ' + d.high + '°', lo);
-      return n;
+    const w = data.weather || {}, num = Number.isFinite;
+    $('.cc-temp').textContent = num(w.temp) ? Math.round(w.temp) + '°' : '';
+    $('.cc-sky-name').textContent = w.sky || '';
+    $('.cc-sky-sub').textContent = [w.where, num(w.high) ? 'High ' + Math.round(w.high) + '°' : '',
+      num(w.low) ? 'Low ' + Math.round(w.low) + '°' : ''].filter(Boolean).join(' · ');
+    const week = Frame.days(5);
+    const lo = Math.min(...week.map(d => d.low)), span = Math.max(1, Math.max(...week.map(d => d.high)) - lo);
+    $('.cc-week').replaceChildren(...week.map(d => {
+      // The fill shows its own slice of one blue to pink line across the days.
+      const a = (d.low - lo) / span * 100, b = Math.max(4, (d.high - d.low) / span * 100), fill = el('div', 'cc-fill');
+      Object.assign(fill.style, {left: a + '%', width: b + '%', backgroundSize: 10000 / b + '% 100%',
+        backgroundPosition: (b >= 100 ? 0 : a / (100 - b) * 100) + '% 0'});
+      return el('div', 'cc-wd', el('div', 'cc-wd-name', d.name), Frame.dayIcon(d.kind, d.night),
+        el('div', 'cc-wd-t', d.high + '°', el('span', 'cc-muted', d.low + '°')), el('div', 'cc-bar', fill),
+        el('div', 'cc-rain', d.rain >= 20 ? d.rain + '% rain' : ''));
     }));
   }
   if (changed.has('music')) {
     const m = data.music;
     $('.cc-np').textContent = m && m.track ? '♪ ' + m.track + (m.artist ? ' · ' + m.artist : '') : '';
+    fit();
   }
   if (changed.has('forYou')) {
     const list = (data.forYou || []).slice(0, 3);
     $('.cc-fy').classList.toggle('on', list.length > 0);
     $('.cc-fy-rows').replaceChildren(...list.map(x => {
-      const row = document.createElement('div'), t = document.createElement('div');
-      row.className = 'cc-fy-row';
-      t.className = 'cc-fy-title';
-      t.textContent = x.title;
-      row.append(t);
-      if (x.body) { const b = document.createElement('div'); b.className = 'cc-fy-body'; b.textContent = x.body; row.append(b); }
+      const row = el('div', 'cc-fy-row', el('div', 'cc-fy-title', x.title));
+      if (x.body) row.append(el('div', 'cc-fy-body', x.body));
       return row;
     }));
+    fit();
   }
 });
 
@@ -807,11 +841,15 @@ Frame.onData((data, changed) => {
   const frozen = Frame.still !== null;
   const now = t => new Date(frozen ? born + skew + t * 1000 : Date.now() + skew);
   // The digits stand close and overlap, like joined handwriting; each one
-  // lies a little in front of the one before (z).
-  const BIG = 430, SMALL = 300;          // a digit's height, with its tube
+  // lies a little in front of the one before (z). The time stands at the
+  // left, from LEFT, the words in a column at the right (Chris,
+  // 2026-10-30: "Put the time on the left side and put stuff on the right
+  // side"), so it is under two thirds of its old size (430 and 300): the
+  // widest time, 11:00:00, then ends 70px or so short of the column.
+  const BIG = 264, SMALL = 185;          // a digit's height, with its tube
   const TALL = Clay.TALL;                // that height, in the digits' own units
   const ADV = BIG / TALL * .8, COLON = BIG / TALL * .42, SADV = SMALL / TALL * .8, SCOLON = SMALL / TALL * .42;
-  const width = 4 * ADV + COLON + SCOLON + 2 * SADV, x0 = (1920 - width) / 2, y = 520;
+  const LEFT = 96, x0 = LEFT, y = 487;    // halfway between the weather now and the days
   const sy = y + (BIG - SMALL) / 2, sx = x0 + 4 * ADV + COLON + SCOLON;
   const at = k => x0 + ADV * k + ADV / 2 + (k >= 2 ? COLON : 0);
   const colon = (x, cy, gap, size, z, hue) => [
@@ -831,8 +869,11 @@ Frame.onData((data, changed) => {
     const h = d.getHours() % 12 || 12, m = String(d.getMinutes()).padStart(2, '0'), s = String(d.getSeconds()).padStart(2, '0');
     return [h >= 10 ? '1' : '', String(h % 10), m[0], m[1], s[0], s[1]];
   };
-  // With one hour digit the clock moves half a digit over, to stay in the middle.
-  const shift = d => (d.getHours() % 12 || 12) < 10 ? -ADV / 2 : 0;
+  // With one hour digit the clock moves left, so it starts where a 1 does.
+  // Not a whole digit: a 1 is narrow and most digits reach further left
+  // (measured 2026-10-30, 2 to 9 at a whole digit came out 7 to 49px left of
+  // the 1), so .86 of one puts the middle of them on the 1's edge.
+  const shift = d => (d.getHours() % 12 || 12) < 10 ? -.86 * ADV : 0;
   const clay = Clay.start(`float t; vec2 r; vec2 v;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+1.),f.x),f.y);}

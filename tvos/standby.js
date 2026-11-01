@@ -639,14 +639,24 @@
     // high, the low, the sky and the chance of rain. A forecast kept from
     // yesterday starts on yesterday, so only the days after today count.
     const dayStamp=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-    function nextDays() {
+    function nextDays(n=4) {
       const now=new Date(),today=dayStamp(now);
       const days=(data.weather?.days||[]).filter(d=>d && Number.isFinite(d.high) && Number.isFinite(d.low) && (!d.date || d.date>=today));
-      return days.slice(1,5).map((d,i)=>{
+      return days.slice(1,1+n).map((d,i)=>{
         const [y,m,dd]=String(d.date||'').split('-').map(Number);
         const date=y?new Date(y,m-1,dd):new Date(now.getFullYear(),now.getMonth(),now.getDate()+i+1);
         return {name:date.toLocaleDateString('en-US',{weekday:'short'}),high:Math.round(d.high),low:Math.round(d.low),sky:cap(d.sky||''),rain:Math.round(Number(d.rain)||0)};
       });
+    }
+    // The next twelve hours, from the one we are in, for a theme's own
+    // forecast: {hour: 0 to 23, temp, sky, rain}. The server's hours are
+    // read once in a while, so the ones gone by are left out.
+    function nextHours() {
+      const now=new Date(),from=new Date(now.getFullYear(),now.getMonth(),now.getDate(),now.getHours()).getTime();
+      return (data.weather?.hours||[]).map(h=>{
+        const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2})/.exec(String(h?.at||''));
+        return m && Number.isFinite(h.temp)?{at:new Date(+m[1],+m[2]-1,+m[3],+m[4]),temp:Math.round(h.temp),sky:cap(h.sky||''),rain:Math.round(Number(h.rain)||0)}:null;
+      }).filter(h=>h && h.at.getTime()>=from).slice(0,12).map(h=>({hour:h.at.getHours(),temp:h.temp,sky:h.sky,rain:h.rain}));
     }
     let daysSaid='';
     function drawWeather() {
@@ -931,12 +941,15 @@
     // The room as a theme's cards want it (design/screensavers/frame.js).
     function room() {
       const m=data.music,h=data.headlines.length?data.headlines[story%data.headlines.length]:null,w=data.weather;
+      const told=h=>({source:h.source||'',ago:ago(h.at),title:h.title});
       const at=m?.duration_ms?((m.progress_ms||0)+Math.max(0,Date.now()-(m.at||Date.now()/1000)*1000))/m.duration_ms:0;
       return {room:data.room,
-        weather:w?{temp:w.temp,low:w.low,sky:cap(w.sky),wind:w.wind,days:nextDays()}:null,
+        weather:w?{temp:w.temp,high:w.high,low:w.low,sky:cap(w.sky),wind:w.wind,days:nextDays(6),hours:nextHours()}:null,
         music:m?.track?{track:m.track,artist:m.artist||'',art:m.art||'',progress:Math.min(1,at)}:null,
         lights:data.lights.slice(0,3).map(l=>({key:l.key,name:l.name,on:Boolean(l.on),color:l.color,value:lightValue(l)})),
-        headline:h?{source:h.source||'',ago:ago(h.at),title:h.title,photo:h.photo||''}:null,
+        headline:h?{...told(h),photo:h.photo||''}:null,
+        // The story on show and the three after it, for a theme that lists the news.
+        headlines:[0,1,2,3].slice(0,data.headlines.length).map(i=>told(data.headlines[(story+i)%data.headlines.length])),
         forYou:forYouList().map(x=>({kind:FY_KINDS.includes(x.kind)?x.kind:'idea',title:x.title,body:typeof x.body==='string'?x.body:''}))};
     }
     // A theme made from a picture takes a layout (where its words stand):

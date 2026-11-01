@@ -41,18 +41,41 @@ class ThePageTests(unittest.TestCase):
         self.assertIn(CLAY_JS.read_text(), self.page)
         self.assertNotIn('src="clay_clock.js"', self.page)
 
-    def test_the_clay_wears_the_bloom_look(self) -> None:
+    def test_the_clay_is_painted_like_the_knots(self) -> None:
+        """The reel's colours, run along the tube and changed a little across
+        it, with the knots' numbers. No lamp, no creases, no pale edge
+        (Chris, 2026-10-30: "try it on the clock now")."""
+        js = CLAY_JS.read_text()
         self.assertIn(BLOOM.read_text(), self.page)
-        self.assertIn("bloomTone(v_s+u_hue-t*BLOOM_SPEED,n,rd,v_ao)", CLAY_JS.read_text())
+        self.assertIn("loopc(v_s+u_hue-t*BLOOM_SPEED+${ACROSS.toFixed(4)}*ring(dot(n,-rd)))*v_ao", js)
+        for light in ("bloomTone", "bloomShade", "bloomLight", "BLOOM_LAV", "creases("):
+            self.assertNotIn(light, js, light)
+        knots = (ROOT / "tools" / "knots.js").read_text()
+        for name in ("ACROSS", "DIM"):
+            mine = re.search(r"\b%s = ([\d.]+)" % name, js).group(1)
+            theirs = re.search(r"const %s = ([\d.]+);" % name, knots).group(1)
+            self.assertEqual(float(mine), float(theirs), name)
+        look = js[js.index("const LOOK = {"):js.index("};", js.index("const LOOK = {"))]
+        reel = knots[knots.index("const REEL = {"):knots.index("place:", knots.index("const REEL = {"))]
+        for key, shape in (("col", r"\[\[.*?\]\]"), ("pos", r"\[[^\]]*\]")):
+            grab = lambda t: re.sub(r"\s", "", re.search(key + ": (" + shape + ")", t, re.S).group(1))
+            self.assertEqual(grab(look), grab(reel), key)
+        for key in ("smooth", "gam"):
+            self.assertEqual(re.search(key + r": ([\d.]+)", look).group(1), re.search(key + r": ([\d.]+)", reel).group(1), key)
 
     def test_every_word_is_geist_and_light_on_the_dark_ground(self) -> None:
         self.assertIn('--ui-font:"Geist"', self.page)
         self.assertIn("--ink:#f6f4fb", self.page)
 
     def test_no_word_sits_in_a_box(self) -> None:
-        """No card, panel, blur or background behind any of the theme's words."""
+        """No card, panel, blur or background behind any of the theme's words.
+        The week's bars (cc-bar, cc-fill) are no box: they hold no word, they
+        are each day's low to high (2026-10-31)."""
         style = self.page[self.page.index("<style>"):self.page.index("</style>")]
         for rule in re.findall(r"\.cc[\w-]*\{[^}]*\}", style):
+            if rule.startswith((".cc-bar{", ".cc-fill{")):
+                self.assertNotIn("backdrop-filter", rule)
+                continue
             for word in ("background", "backdrop-filter", "blur(", "border-radius", "box-shadow"):
                 self.assertNotIn(word, rule, rule)
 
@@ -61,13 +84,27 @@ class ThePageTests(unittest.TestCase):
         self.assertIn("changed.has('forYou')", self.page)
 
     def test_each_thing_is_said_once(self) -> None:
-        """The frame's cards stay hidden; the theme writes the story, the weather and the song once."""
+        """The frame's cards stay hidden; the theme writes the news, the weather and the song once."""
         self.assertIn(".fr-cards{display:none}", self.page)
-        for part in ("cc-title", "cc-now", "cc-days", "cc-np", "cc-fy-rows"):
+        for part in ("cc-stories", "cc-now", "cc-week", "cc-np", "cc-fy-rows"):
             self.assertEqual(self.page.count('class="%s"' % part), 1, part)
 
+    def test_no_hours_row(self) -> None:
+        """The next twelve hours went after a day (Chris, 2026-10-31: "too
+        much weather"): the weather now above the time, the week below."""
+        self.assertNotIn("cc-hour", self.page)
+
+    def test_five_short_days(self) -> None:
+        """Then the days went to five narrow columns, today's high and low
+        only in the line above (Chris, 2026-10-31: "condense the weather
+        more so it is not as long")."""
+        self.assertIn("const week = Frame.days(5);", self.page)
+        self.assertIn("grid-template-columns:repeat(5,104px)", self.page)
+        self.assertNotIn("'Today'", self.page)
+
     def test_the_whole_story_shows(self) -> None:
-        """The story in full: no line limit on the headline."""
+        """Each story in full: no line limit on a headline. A story that does
+        not fit stays out whole (fit), it is never cut short."""
         rule = re.search(r"\.cc-title\{[^}]*\}", self.page).group(0)
         self.assertNotIn("line-clamp", rule)
 
@@ -75,7 +112,10 @@ class ThePageTests(unittest.TestCase):
         big = int(re.search(r"const BIG = (\d+), SMALL = (\d+);", self.page).group(1))
         small = int(re.search(r"const BIG = (\d+), SMALL = (\d+);", self.page).group(2))
         fonts = [int(n) for n in re.findall(r"\.cc[\w-]*\{[^}]*font-size:(\d+)px", self.page)]
-        self.assertGreater(min(big, small), 5 * max(fonts))
+        # Since 2026-10-31 the forecast goes round the time ("a bigger expanded
+        # forecast"): its temperature now is the biggest word, still under two
+        # fifths of the seconds' height. Before, every word was under a fifth.
+        self.assertGreater(min(big, small), 2.5 * max(fonts))
 
     def test_the_seconds_stand_on_the_same_floor(self) -> None:
         self.assertIn("const sy = y + (BIG - SMALL) / 2", self.page)
@@ -125,7 +165,20 @@ class TheTVLetsATheme(unittest.TestCase):
     """data-for-you="own": the TV sends the lines and keeps its panel away."""
 
     def test_the_frame_carries_for_you(self) -> None:
-        self.assertIn("const PARTS = ['weather', 'music', 'lights', 'headline', 'forYou'];", FRAME_JS.read_text())
+        self.assertIn("const PARTS = ['weather', 'music', 'lights', 'headline', 'headlines', 'forYou'];", FRAME_JS.read_text())
+
+    def test_no_sample_story_reaches_a_tv(self) -> None:
+        """On a TV the list of stories starts empty: a TV from before
+        2026-10-31 sends none, and the theme then shows the one story it does."""
+        frame = FRAME_JS.read_text()
+        self.assertIn("data.headlines = window.parent !== window ? [] : fourFrom(0);", frame)
+        page = (ROOT / "design" / "screensavers" / (ID + ".html")).read_text()
+        self.assertIn("const list = (many.length ? many : [data.headline])", page)
+
+    def test_the_tv_sends_the_week_the_hours_and_four_stories(self) -> None:
+        js = STANDBY_JS.read_text()
+        self.assertIn("days:nextDays(6),hours:nextHours()", js)
+        self.assertIn("headlines:[0,1,2,3].slice(0,data.headlines.length).map(", js)
 
     def test_no_sample_line_reaches_a_tv(self) -> None:
         """On a TV For you starts empty: a TV page that sends none shows none."""

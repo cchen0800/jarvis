@@ -169,17 +169,20 @@ class ScopedBridge(unittest.TestCase):
         seen = []
         def call(path, body):
             seen.append((path, body))
-            if path == "/weather":
+            if path == "/weather?days=7":
                 return {"ok": True, "now": {"temp": 61, "sky": "clear"}, "days": [{"low": 52}],
+                        "hours": [{"at": "2026-10-31T16:00", "temp": 61, "sky": "clear", "rain": 0, "token": "private"}] * 14,
                         "fresh": True, "token": "private"}
             return {"playing": True, "track": "Track", "artist": "Artist", "art": "https://i.scdn.co/image/example",
                     "progress_ms": 1000, "uri": "private", "context_uri": "private"}
         with tempfile.TemporaryDirectory() as folder, patch.object(bridge.Path, "home", return_value=Path(folder)), patch.object(bridge, "track_duration", return_value=180000):
             result = bridge.handle({"action": "ambient"}, call)
-        self.assertEqual(seen, [("/weather", None), ("/music", {"action": "current"}),
+        self.assertEqual(seen, [("/weather?days=7", None), ("/music", {"action": "current"}),
                                 ("/tvos/api/headlines", None)])
         self.assertEqual(result["weather"]["temp"], 61)
         self.assertNotIn("token", result["weather"])
+        # The next twelve hours ride along for the Clay clock's forecast (2026-10-31).
+        self.assertEqual(result["weather"]["hours"], [{"at": "2026-10-31T16:00", "temp": 61, "sky": "clear", "rain": 0}] * 12)
         self.assertEqual(result["music"]["duration_ms"], 180000)
         self.assertNotIn("uri", result["music"])
         self.assertNotIn("context_uri", result["music"])
@@ -196,7 +199,7 @@ class ScopedBridge(unittest.TestCase):
                 {"from": "bing", "src": "https://evil.example/private"},
                 {"from": "bing", "src": "http://www.bing.com/insecure"}]}))
             def call(path, body):
-                if path == "/weather":
+                if path == "/weather?days=7":
                     raise RuntimeError("private diagnostic")
                 return {"playing": True, "art": "https://evil.example/private"}
             result = bridge.handle({"action": "ambient"}, call)

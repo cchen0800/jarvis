@@ -18,9 +18,12 @@
 
   The digits are real 3D models (a mesh), not a shader that searches every
   pixel for the shape, so the living room PC draws them sharp at the
-  screen's own pixels. Only a digit that is changing is built again, and
-  its creases (ambient occlusion) are worked out once for each digit and
-  blended through the change.
+  screen's own pixels. Only a digit that is changing is built again.
+
+  They are painted like the knots, not lit (Chris, 2026-10-30, on the
+  knots: "it is not shiny or reflective of light in appearance", then "try
+  it on the clock now"): the reel's ten colours run along each tube, and
+  change only a little across it. No lamp, no creases, no shine.
 
   tools/glow_themes.py writes this file into the theme's page.
   Clay.start(glsl, slots) draws in a canvas of its own over the theme's
@@ -145,39 +148,9 @@
     // loop to the other and ends at its waist, so each loop runs out and
     // back and all three meet in one colour.
     const col = p.map((_, i) => { const u = i / (N - 1); return WAY[key] === 0 ? (1 - Math.cos(2 * TAU * u)) / 2 : u; });
-    return {p, ao: creases(p), col};
+    return {p, col};
   }
 
-  // ------------------------------------------------------------ the creases
-  // Where the tube passes close to itself (a crease, ambient occlusion),
-  // for each point and each way round it, measured once for each digit.
-  function creases(p) {
-    const c = [], step = 6;
-    for (let i = 0; i < N; i += step) c.push(i);
-    const out = new Float32Array(N * AROUND);
-    const len = [0];
-    for (let i = 1; i < N; i++) len.push(len[i - 1] + dist(p[i], p[i - 1]));
-    for (let i = 0; i < N; i++) {
-      const [, A, B] = frame(p, i);
-      for (let k = 0; k < AROUND; k++) {
-        const a = TAU * k / AROUND, d = ring(A, B, a);
-        let occ = 0, weight = 1;
-        for (let h = 1; h <= 4; h++) {
-          const o = R + R * (.1 + .32 * h), q = [p[i][0] + d[0] * o, p[i][1] + d[1] * o, p[i][2] + d[2] * o];
-          let best = 9;
-          for (const j of c) {
-            if (Math.abs(len[j] - len[i]) < 3 * R) continue;
-            const dd = dist(q, p[j]) - R;
-            if (dd < best) best = dd;
-          }
-          occ += (o - R - Math.min(o - R, best)) / R * weight;
-          weight *= .7;
-        }
-        out[i * AROUND + k] = Math.max(0, Math.min(1, 1 - .55 * occ));
-      }
-    }
-    return out;
-  }
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   // The way along the line at point i, and two ways across it: A in the
   // digit's plane, B toward you. The line never runs straight at you, so
@@ -201,7 +174,7 @@
   const DOT = (() => {
     const p = [];
     for (let i = 0; i < N; i++) p.push([0, (i / (N - 1) - .5) * .02, 0]);
-    return {p, ao: new Float32Array(N * AROUND).fill(1), col: p.map(() => .5)};
+    return {p, col: p.map(() => .5)};
   })();
 
   // ------------------------------------------------------------ the change
@@ -255,7 +228,7 @@
     let v = 0;
     // A ring: its centre, the frame there, its radius, its normal as so much
     // straight out (nr) and so much along the line (nt), the point it
-    // belongs to, and how open it is (shade, or the digit's creases).
+    // belongs to, and how dark it is: 1 out in the open, less in the hollow.
     const put = (c, F, rad, nr, nt, i, shade) => {
       const [T, A, B] = F;
       for (let k = 0; k < AROUND; k++) {
@@ -263,10 +236,7 @@
         for (let q = 0; q < 3; q++) pos[v * 3 + q] = c[q] + d[q] * rad;
         const n = [d[0] * nr + T[0] * nt, d[1] * nr + T[1] * nt, d[2] * nr + T[2] * nt], nl = Math.hypot(...n) || 1;
         for (let q = 0; q < 3; q++) nrm[v * 3 + q] = n[q] / nl;
-        if (shade === undefined) {
-          const ka = l.a ? l.a.ao[i * AROUND + k] : 1, kb = l.b ? l.b.ao[i * AROUND + k] : 1;
-          ao[v] = ka + (kb - ka) * l.k[i];
-        } else ao[v] = shade;
+        ao[v] = shade ?? 1;
         s[v] = l.c[i];
         v++;
       }
@@ -317,13 +287,27 @@
     return o;
   };
 
-  // Puff flower's look (tools/bloom_look.glsl, in glsl), worn as the knots
-  // wear it: the flower's ten colours run along the tube in long bands, from
-  // the stroke's round start to its open end, and slide on, so a colour
-  // pours out of the hollow end. RUN is how much of the colour loop one
-  // digit holds, end to end: about half, so a digit shows three or four
-  // wide bands, as a knot's strand does.
+  // The knots' look (tools/knots.js): the reel's ten colours run along the
+  // tube in long bands, from the stroke's round start to its open end, and
+  // slide on, so a colour pours out of the hollow end. RUN is how much of
+  // the colour loop one digit holds, end to end: about half, so a digit
+  // shows three or four wide bands, as a knot's strand does.
   const RUN = .5;
+  // The reel's colours, as the knots wear them (tools/knots.js, REEL): the
+  // ten colours (screen values), where each starts on the loop, the ease
+  // from one to the next, and how fast the colour crowds toward an edge.
+  const LOOK = {
+    col: [[.2216, .3443, .9482], [.5941, .6868, .88], [.7138, .7027, .546], [.2469, .5447, .1021], [.8437, .6222, .6364],
+      [.9972, .4425, .5642], [.8839, .1004, .218], [.3363, .1189, .2152], [.1101, .1241, .2075], [.1537, .2426, .6416]],
+    pos: [0, .0592, .1376, .2736, .4262, .5077, .587, .6751, .7711, .8853],
+    smooth: .7989, gam: 1.4557,
+  };
+  // As on the knots: ACROSS, how much of the loop lies between a tube's
+  // middle and its edge (the reel's stem, as it looks in his recording); DIM,
+  // how much the pale colours are dimmed on the dark ground, the light only,
+  // not the colour, so nothing turns grey.
+  const ACROSS = .075, DIM = 3.5;
+  const lin = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
   const VERT = `attribute vec3 a_pos;attribute vec3 a_nrm;attribute float a_ao;attribute float a_s;
 uniform mat3 u_rot;uniform vec3 u_off;uniform float u_scale;uniform mat4 u_proj;
 varying vec3 v_n;varying vec3 v_p;varying float v_ao;varying float v_s;
@@ -331,16 +315,29 @@ void main(){vec3 w=u_rot*(a_pos*u_scale)+u_off;v_p=w;v_n=u_rot*a_nrm;v_ao=a_ao;v
 gl_Position=u_proj*vec4(w-vec3(0.,0.,${CAM.toFixed(1)}),1.);}`;
 
 
-  const FRAG = glsl => `precision highp float;uniform float u_time;uniform vec2 u_res;uniform float u_hue;
+  // u_col: the ten colours in linear light, each with its place on the loop.
+  // v_ao: how dark the hollow end is there (1 out in the open).
+  const FRAG = glsl => `precision highp float;uniform float u_time;uniform vec2 u_res;uniform float u_hue;uniform vec4 u_col[10];
 ${glsl}
-// No shape to march here: the mesh carries its own creases (v_ao).
+// The Bloom code asks for a shape; the mesh needs none.
 float map(vec3 p){return 1.;}
 varying vec3 v_n;varying vec3 v_p;varying float v_ao;varying float v_s;
+// A place on the loop of ten colours, in linear light.
+vec3 loopc(float x){x=fract(x);
+vec4 a=u_col[9];a.w-=1.;vec4 b=u_col[0];
+for(int j=0;j<10;j++){vec4 p=u_col[j];if(p.w<=x){a=p;b=j<9?u_col[j+1]:vec4(u_col[0].xyz,1.);}}
+float w=clamp((x-a.w)/max(b.w-a.w,1e-5),0.,1.);w+=${LOOK.smooth.toFixed(4)}*(w*w*(3.-2.*w)-w);
+return mix(a.xyz,b.xyz,w);}
+// 0 where the surface faces the camera squarely, 1 at its edge.
+float ring(float c){return pow(max(acos(clamp(c,0.,.9999))/1.5707963,1e-6),${LOOK.gam.toFixed(4)});}
+// The colour c with its lightness times q and its colour kept (OKLab).
+vec3 dim(vec3 c,float q){vec3 m=pow(max(vec3(dot(c,vec3(.4122214708,.5363325363,.0514459929)),dot(c,vec3(.2119034982,.6806995451,.1073969566)),dot(c,vec3(.0883024619,.2817188376,.6299787005))),0.),vec3(1./3.));
+m+=(q-1.)*dot(m,vec3(.2104542553,.7936177850,-.0040720468));m=m*m*m;
+return vec3(dot(m,vec3(4.0767416621,-3.3077115913,.2309699292)),dot(m,vec3(-1.2684380046,2.6097574011,-.3413193965)),dot(m,vec3(-.0041960863,-.7034186147,1.7076147010)));}
 void main(){t=u_time;r=u_res;v=gl_FragCoord.xy/u_res;
 vec3 n=normalize(v_n),rd=normalize(v_p-vec3(0.,0.,${CAM.toFixed(1)}));
-vec3 c=bloomTone(v_s+u_hue-t*BLOOM_SPEED,n,rd,v_ao);
-// A soft pale edge, so the dark bands still stand off the dark ground.
-c+=BLOOM_LAV*.2*pow(1.-clamp(dot(n,-rd),0.,1.),2.4);
+vec3 c=loopc(v_s+u_hue-t*BLOOM_SPEED+${ACROSS.toFixed(4)}*ring(dot(n,-rd)))*v_ao;
+c=dim(c,pow(1.+${DIM.toFixed(4)}*dot(c,vec3(.2126,.7152,.0722)),-1./3.));
 gl_FragColor=vec4(bloomScreen(c)+grain()*.29,1.);}`;
 
   // ------------------------------------------------------------ the clock
@@ -377,6 +374,7 @@ gl_FragColor=vec4(bloomScreen(c)+grain()*.29,1.);}`;
     g.bufferData(g.ELEMENT_ARRAY_BUFFER, INDEX, g.STATIC_DRAW);
     const U = name => g.getUniformLocation(prog, name);
     const uRot = U('u_rot'), uOff = U('u_off'), uScale = U('u_scale'), uProj = U('u_proj'), uT = U('u_time'), uR = U('u_res'), uHue = U('u_hue');
+    g.uniform4fv(U('u_col'), LOOK.col.flatMap((c, j) => [lin(c[0]), lin(c[1]), lin(c[2]), LOOK.pos[j]]));
     g.enable(g.DEPTH_TEST);
 
     // The floor's shadow under each digit: a soft dark patch on the floor

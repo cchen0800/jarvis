@@ -53,10 +53,13 @@
                        Never below 1, never above 4, never more than 4K.
     Frame.data         the weather, music, lights, headline and forYou
                        (up to three {kind, title, body}): sample
-                       data alone, the room's real data on a TV
+                       data alone, the room's real data on a TV.
+                       headlines is the story on show and the three after
+                       it, [{source, ago, title}], for a theme that lists
+                       the news (Chris, 2026-10-31: "more stuff, like news")
     Frame.onData(fn)   runs fn(data, changed) when any of it changes;
                        `changed` is a Set of the parts that did ('headline',
-                       'weather', 'music', 'lights', 'forYou', 'home'). It runs once
+                       'headlines', 'weather', 'music', 'lights', 'forYou', 'home'). It runs once
                        at once, with every part in `changed`, so a theme
                        builds and updates through the same code. A living
                        theme does its news animation here: the old story
@@ -64,7 +67,7 @@
     Frame.sky(w)       {kind, night, wind} from a weather reading: kind is
                        one of clear, cloud, rain, snow, fog, storm
     Frame.days(n)      the next n days (four when n is left out, and never
-                       more): [{name: 'Tue', high: 72, low: 58, sky: 'Clear',
+                       more than six): [{name: 'Tue', high: 72, low: 58, sky: 'Clear',
                        kind: 'clear', rain: 0}], whole numbers, rain in
                        percent. [] when the forecast has not come. A theme
                        shows these days in its own weather, in its own type:
@@ -75,8 +78,13 @@
     Frame.daysLine(o)  the same days as one line of text, for a theme whose
                        weather is a line: "Tue 72° · Wed 70° · Thu 66°".
                        o = {n, sep, low} (low: true adds each low, "72/58°")
-    Frame.dayIcon(kind)  a small line drawing of a sky as an SVG node, 24
-                       units square, in the text's colour (class fr-ic)
+    Frame.hours(n)     the next n hours (twelve at most), from the one we
+                       are in: [{name: 'Now', hour: 16, temp: 68, sky: 'Clear',
+                       kind: 'clear', night: false, rain: 0}], then '5 PM' and
+                       on. [] when the hours have not come.
+    Frame.dayIcon(kind, night)  a small line drawing of a sky as an SVG node,
+                       24 units square, in the text's colour (class fr-ic);
+                       a clear sky at night is a moon
     Frame.home         true while the theme runs under the TV's home screen
                        (the clock and cards are hidden then; the scene goes
                        on, and the news still arrives inside it)
@@ -131,13 +139,23 @@
     return n;
   };
 
-  // The sample forecast: the four days after today, by name.
-  const sampleDays = [[72, 58, 'Clear', 0], [70, 57, 'Partly cloudy', 10], [66, 55, 'Rain', 60], [69, 56, 'Clear', 0]].map(([high, low, sky, rain], i) => {
+  // The sample forecast: the six days after today, by name, and twelve
+  // hours from the one we are in (from ?time's hour, when a picture asks for
+  // a time, so the hours agree with the clock in it).
+  const sampleDays = [[72, 58, 'Clear', 0], [70, 57, 'Partly cloudy', 10], [66, 55, 'Rain', 60], [69, 56, 'Clear', 0],
+    [74, 59, 'Clear', 0], [71, 58, 'Partly cloudy', 20]].map(([high, low, sky, rain], i) => {
     const d = new Date(); d.setDate(d.getDate() + i + 1);
     return {name: d.toLocaleDateString('en-US', {weekday: 'short'}), high, low, sky, rain};
   });
+  const hour0 = /^\d{1,2}:/.test(params.get('time') || '') ? parseInt(params.get('time'), 10) % 24 : new Date().getHours();
+  const curve = hour => 5 * Math.cos((hour - 15) / 24 * 2 * Math.PI);   // the sample's high stays 72
+  const sampleHours = Array.from({length: 12}, (_, i) => {
+    const hour = (hour0 + i) % 24;
+    return {hour, temp: Math.round(68 + curve(hour) - curve(hour0)),
+            sky: hour >= 2 && hour < 9 ? 'Partly cloudy' : 'Clear', rain: hour >= 4 && hour < 7 ? 10 : 0};
+  });
   const data = {
-    weather: {temp: 68, low: 58, sky: 'Clear', where: 'West LA', days: sampleDays},
+    weather: {temp: 68, high: 72, low: 58, sky: 'Clear', where: 'West LA', days: sampleDays, hours: sampleHours},
     music: {track: 'Midnight City', artist: 'M83', progress: .42},
     lights: [
       {name: 'Lamp', on: true, value: '62%', color: '#ffb36b'},
@@ -165,7 +183,13 @@
     {source: 'Reuters', ago: '35 min ago', title: 'Scientists Confirm the Moon Is Still Up There, Doing Fine'},
     {source: 'The Guardian', ago: '1 hr ago', title: 'City Council Votes to Make Tuesdays Slightly Longer'},
     {source: 'Bloomberg', ago: '3 hr ago', title: 'Markets Rally After Someone Finally Says the Quiet Part Out Loud'},
+    {source: 'AP', ago: '4 hr ago', title: 'Local Dog Elected to Neighborhood Watch, Promises More Walks'},
   ];
+  // The story on show and the three after it, as the TV sends them. On a
+  // TV none until it does: a TV from before 2026-10-31 never sends them, and
+  // made-up stories must not stay on a shared screen.
+  const fourFrom = k => [0, 1, 2, 3].map(i => SAMPLE_HEADLINES[(k + i) % SAMPLE_HEADLINES.length]);
+  data.headlines = window.parent !== window ? [] : fourFrom(0);
 
   // ------------------------------------------------------------ the stage
   const stage = el('div', 'fr-stage');
@@ -562,7 +586,7 @@
   // A theme that is alive hears every change through onData. Each part is
   // compared as text, so a post that says the same thing fires nothing.
   const dataFns = [];
-  const PARTS = ['weather', 'music', 'lights', 'headline', 'forYou'];
+  const PARTS = ['weather', 'music', 'lights', 'headline', 'headlines', 'forYou'];
   const seen = Object.fromEntries(PARTS.map(k => [k, JSON.stringify(data[k] ?? null)]));
   function fire(changed) {
     if (!changed.size) return;
@@ -604,8 +628,10 @@
     storm: ['M7 15.5h10.2a4.3 4.3 0 0 0 .5-8.57A6 6 0 0 0 6.1 8 3.8 3.8 0 0 0 7 15.5z', 'M12.5 17l-2 3h3l-2 3'],
     snow: ['M7 15.5h10.2a4.3 4.3 0 0 0 .5-8.57A6 6 0 0 0 6.1 8 3.8 3.8 0 0 0 7 15.5z', 'M8 19h.01M12 19h.01M16 19h.01M10 22h.01M14 22h.01'],
     fog: ['M7 15.5h10.2a4.3 4.3 0 0 0 .5-8.57A6 6 0 0 0 6.1 8 3.8 3.8 0 0 0 7 15.5z', 'M5 19h14M7.5 22h9'],
+    moon: ['M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z'],
   };
-  function dayIcon(kind) {
+  function dayIcon(kind, night) {
+    if (night && kind === 'clear') kind = 'moon';
     const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('class', 'fr-ic ' + kind);
@@ -618,9 +644,16 @@
     // about the weather out, so nothing is said twice.
     document.documentElement.dataset.days = '1';
     const list = Array.isArray(data.weather && data.weather.days) ? data.weather.days : [];
-    return list.filter(d => d && Number.isFinite(Number(d.high)) && Number.isFinite(Number(d.low))).slice(0, Math.max(0, Math.min(4, n))).map(d => (
+    return list.filter(d => d && Number.isFinite(Number(d.high)) && Number.isFinite(Number(d.low))).slice(0, Math.max(0, Math.min(6, n))).map(d => (
       {name: String(d.name || '').slice(0, 3), high: Math.round(d.high), low: Math.round(d.low), sky: String(d.sky || ''),
        kind: sky({sky: d.sky}).kind, rain: Math.round(Number(d.rain) || 0)}));
+  }
+  function hours(n = 12) {
+    const list = Array.isArray(data.weather && data.weather.hours) ? data.weather.hours : [];
+    return list.filter(h => h && Number.isFinite(Number(h.temp)) && Number.isInteger(h.hour) && h.hour >= 0 && h.hour < 24)
+      .slice(0, Math.max(0, Math.min(12, n))).map((h, i) => (
+        {name: i === 0 ? 'Now' : (h.hour % 12 || 12) + (h.hour < 12 ? ' AM' : ' PM'), hour: h.hour, temp: Math.round(h.temp),
+         sky: String(h.sky || ''), kind: sky({sky: h.sky}).kind, night: h.hour < 6 || h.hour >= 18, rain: Math.round(Number(h.rain) || 0)}));
   }
   const daysLine = ({n = 4, sep = ' · ', low = false} = {}) =>
     days(n).map(d => d.name + ' ' + d.high + (low ? '/' + d.low : '') + '°').join(sep);
@@ -770,7 +803,7 @@
   // Alone in a browser: the sample stories take turns, so the news
   // animation can be watched without a TV.
   let sample = 0;
-  const turn = () => { sample++; set({headline: SAMPLE_HEADLINES[sample % SAMPLE_HEADLINES.length]}); };
+  const turn = () => { sample++; set({headline: SAMPLE_HEADLINES[sample % SAMPLE_HEADLINES.length], headlines: fourFrom(sample)}); };
   if (!framed && !params.has('quiet')) setInterval(turn, 15000);
 
   window.Frame = {
@@ -785,7 +818,7 @@
     remote(fn) { keyFn = fn; tellKeys(); },
     take(mode) { if (mode !== keyMode) { keyMode = mode; tellKeys(); } },
     nextStory() { if (framed) post({story: 1}); else turn(); },
-    days, daysLine, dayIcon,
+    days, daysLine, dayIcon, hours,
     face(clock, text) { ownFace = clock ? {clock, text: text || clock} : null; typeSoon(); },
     sky,
     gl,
