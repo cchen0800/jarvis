@@ -90,8 +90,19 @@ def _link_down(code: int, out: str, err: str) -> bool:
     adb says its own troubles on stderr. What the TV answered (`out`) is
     never searched for these words: an app named "offline" on the screen is
     not a dead link.
+
+    A negative code is adb killed before it ran. On 2026-11-01 every helper
+    the server started crashed from 03:18 on (see `_spawn_check` in
+    server.py), each call came back empty with no words, and an empty read
+    is "off": the phone showed a lit TV as off and Turn on failed all day.
+
+    The TV writes "Failed to write while dumping service" when the grep
+    after a dumpsys stops reading early. That is the TV, not adb.
     """
-    said = err.lower()
+    if code < 0:
+        return True
+    said = "\n".join(l for l in err.lower().splitlines()
+                     if "failed to write while dumping" not in l)
     if ("offline" in said or "not found" in said or "no route" in said
             or "cannot connect" in said or "no devices" in said
             or "daemon not running" in said):

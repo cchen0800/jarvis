@@ -155,7 +155,10 @@ def _run(*args: str, timeout: float = TIMEOUT) -> tuple[int, str]:
 
 def _down(code: int, out: str) -> bool:
     """True when adb did not reach the TV at all. A shell command that only
-    found nothing (grep exits 1) reached it."""
+    found nothing (grep exits 1) reached it. A negative code is adb killed
+    before it ran (firetv._link_down)."""
+    if code < 0:
+        return True
     low = out.lower()
     return any(w in low for w in ("device offline", "not found", "unauthorized", "no devices",
                                   "failed to connect", "connection refused", "closed",

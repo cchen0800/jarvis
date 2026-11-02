@@ -5982,6 +5982,37 @@ def _lease_sweeper() -> None:
             print(f"lease sweeper: {e}", file=sys.stderr)
 
 
+SPAWN_CHECK_S = 30.0
+
+
+def _spawn_check() -> None:
+    """Restart this server when it can no longer start a helper.
+
+    On 2026-11-01 the Mini's network dropped for a moment at 03:18. From
+    then on every program this process started (adb, above all) crashed
+    before it ran: macOS's network code crashes the child of a fork once
+    the network has changed under a process with many threads ("crashed on
+    child side of fork pre-exec", 77 crash reports that day). Both TVs read
+    as off and Turn on failed for eighteen hours, until a restart. A new
+    process is fine, so one that fails this twice in a row exits, and
+    launchd starts a fresh one in a few seconds."""
+    bad = 0
+    while True:
+        time.sleep(SPAWN_CHECK_S)
+        try:
+            code = subprocess.run(["/usr/bin/true"], timeout=10).returncode
+        except Exception:
+            continue                    # busy or slow is not this fault
+        bad = bad + 1 if code < 0 else 0
+        if bad < 2:
+            continue
+        print(f'{time.strftime("%d/%b/%Y %H:%M:%S")} spawn check: helpers die '
+              f'before they run (signal {-code}); restarting', file=sys.stderr, flush=True)
+        if config.ENV.get("JARVIS_PROFILE") == "dev":
+            return                      # nothing restarts a dev run
+        os._exit(1)
+
+
 def _screen_data() -> dict:
     st = config.read_state()
     word = st.get("last_announce") or {}
@@ -9816,6 +9847,7 @@ def main() -> int:
     threading.Thread(target=_tv_wake_worker, daemon=True).start()
     threading.Thread(target=echo_mod.prewarm, daemon=True).start()
     threading.Thread(target=_lease_sweeper, daemon=True).start()
+    threading.Thread(target=_spawn_check, daemon=True).start()
     threading.Thread(target=_airmusic_boot, daemon=True).start()
     if not devmode.faking("feeder"):
         threading.Thread(target=_feeder_watch, daemon=True).start()
