@@ -362,7 +362,18 @@ shaped it over one evening:
 Chris, 2026-10-27, of Soft knots: "make this the same color and exact style
 of the rose ... i like this style and want to make variations of the flower
 like this knot". So the flower's look is one piece of code that any shape
-can wear. Puff flower and Soft knots wear it now.
+can wear. Soft knots and Clay clock wear it now. Puff flower wore it first,
+but since 2026-10-29 it is the reel recreated ("no recreate it, i want to do
+this for other type of abstract animations"): 12 oval petals that flip
+about their middles, a flat core and a stem, fitted frame by frame to
+Chris's recording (`tools/recreate/`), and coloured by which way each point
+of the surface faces, through a loop of colours. The page stretches the
+reel's 10.3 seconds to a 15 second loop (Chris, 2026-11-03): the flower
+spins as it opens, then lies open while every petal flips over once more
+and a wave of flips runs from its left side to its right. Its colours are
+drawn about 7% darker than the fit ("a little too shiny").
+`tools/recreate/export.py` writes `tools/puff_flower.glsl` and
+`tools/puff_flower.js`; never edit those two by hand.
 
 - **The colours:** `tools/bloom_look.glsl`. Ten colours in a loop (blue,
   periwinkle, cream, green, pink, pink red, red, wine, near black, navy),

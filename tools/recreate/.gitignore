@@ -1,0 +1,10 @@
+data/
+out/
+__pycache__/
+# Fits are working files; only the theme's own fit is kept.
+ck/*
+!ck/O1.json
+!ck/O1.pt
+!ck/O1_table.npy
+# Sharp frames pulled from the reel, made again from the recording.
+x10_*.png

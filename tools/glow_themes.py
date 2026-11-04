@@ -50,11 +50,14 @@ in code so we can recreate this". tools/bloom_look.glsl is that look,
 measured from two frames of the reel. Wide bands of six strong colours sit
 on the object and move; the light only makes a colour brighter or dimmer;
 tops that face up go pale lavender. A shader that says #BLOOM gets it, and
-lights a point with bloomTone() or bloomShade(). Puff flower (99) is the
-first to use it. Its page (the dark words, Fredoka, the clock of round dots)
-is BLOOM_HEAD, BLOOM_STYLE and DOT_CLOCK below, so a new shape in the look
-takes the whole style in a line (design/screensavers/README.md, "The Bloom
-look").
+lights a point with bloomTone() or bloomShade(). Puff flower (99) was the
+first to use it. Since 2026-10-29 it is the reel recreated: shapes and a
+colour rule fitted to every frame of Chris's recording ("no recreate it, i
+want to do this for other type of abstract animations"), in
+tools/puff_flower.glsl and tools/puff_flower.js. Its page (the dark words,
+Fredoka, the clock of round dots) is BLOOM_HEAD, BLOOM_STYLE and DOT_CLOCK
+below, so a new shape in the look takes the whole style in a line
+(design/screensavers/README.md, "The Bloom look").
 
 Chris, 2026-10-26, with a picture of a pale blue clay knot: "lets make
 another theme like this with another chiller gradient in the background that
@@ -162,7 +165,7 @@ THEMES = [
      "The TV is an opening to the sky, one calm colour, and the lamps light the room a colour that sets it off, like a James Turrell sky room.",
      ("Instrument Serif", 400), "light", ["ff9a48", "ff6b8c", "ffb87a", "ff7057", "db52c7"], 1.0),
     ("99-puff-flower", "Puff flower", "Puff flower", "Shapes", "shape / soft",
-     "Three puffy flowers stand across the screen and bloom in turn, each colour climbing a stem and opening out through the petals, and the time is a grid of dark dots.",
+     "One puffy flower flips its petals over in waves as bands of colour run through them, recreated from the Eternal Bloom reel, and the time is a grid of dark dots.",
      ("Fredoka", 500), "dark", ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"], 1.0),
     ("99-soft-knots", "Soft knots", "Soft knots", "Super", "super / soft",
      "Three soft knots turn slowly on a night ground in Puff flower's colours, bulging and twisting as each colour pours along the tube, while every light in both rooms slides through the same colours from one lamp to the other.",
@@ -214,7 +217,8 @@ HEAD = {"99-soft-knots": BLOOM_HEAD + "<script>\n" + (ROOT / "tools" / "knots.js
 STYLE = {"99-soft-knots": BLOOM_STYLE + (
     ".gw{top:80px;bottom:auto;max-width:640px;gap:14px}\n"
     ".gw-title{font-size:34px}\n"),
-         "99-puff-flower": BLOOM_STYLE}
+         # The story stops short of the flower's stem, which comes down the middle.
+         "99-puff-flower": BLOOM_STYLE + ".gw{max-width:740px}\n"}
 DOT_CLOCK = r"""
 // The time as a grid of round dots. A dot stands wherever the digits cover
 // most of its cell, so a stroke is about four dots across.
@@ -285,10 +289,15 @@ DOT_CLOCK = r"""
   document.fonts.addEventListener?.('loadingdone', () => { key = ''; draw(last); });
 })();
 """
-SCRIPT = {"99-puff-flower": DOT_CLOCK}
+# Puff flower's moving numbers: the shapes fitted to each frame of Chris's
+# recording, and what turns one moment into the shader's shapes. Written by
+# the fitting tools into tools/puff_flower.js (and the shader into
+# tools/puff_flower.glsl); in the page, not beside it, since the TVs' servers
+# hand out only the theme files they know.
+SCRIPT = {"99-puff-flower": lambda: DOT_CLOCK + (ROOT / "tools" / "puff_flower.js").read_text()}
 # Where "For you" may stand, for a theme whose subject is not in the middle:
-# Puff flower's three flowers stand across the screen and its clock at the
-# bottom right, so the panel waits at the top right. Soft knots has its
+# Puff flower's flower stands in the middle and its clock at the bottom
+# right, so the panel waits at the top right. Soft knots has its
 # words at the top left and its clock at the bottom right, so the panel
 # stands over the left knot, which runs off the screen anyway.
 FOR_YOU = {"99-soft-knots": "left,bottom", "99-puff-flower": "right,top"}
@@ -636,7 +645,9 @@ SCRIPT["99-clay-clock"] = lambda: CLAY_CLOCK.replace("#GLSL", SHADERS["common"] 
 
 def shader(name: str) -> str:
     row = SHADERS["shaders"][name]
-    src = row["src"].replace("void main(){", "void scene(){", 1)
+    # A long shader lives in a file of its own in tools/, named by "file".
+    src = (ROOT / "tools" / row["file"]).read_text() if "file" in row else row["src"]
+    src = src.replace("void main(){", "void scene(){", 1)
     if "\n#CLOUDS\n" in src:
         src = src.replace("\n#CLOUDS\n", "\n" + cloud_glsl() + "\n", 1)
     if "\n#SKYSPACE\n" in src:

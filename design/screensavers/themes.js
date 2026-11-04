@@ -705,7 +705,7 @@ window.THEMES = [
   "name": "Puff flower",
   "group": "Shapes",
   "family": "shape / soft",
-  "pitch": "Three puffy flowers stand across the screen and bloom in turn, each colour climbing a stem and opening out through the petals, and the time is a grid of dark dots.",
+  "pitch": "One puffy flower flips its petals over in waves as bands of colour run through them, recreated from the Eternal Bloom reel, and the time is a grid of dark dots.",
   "lights": ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"]
  },
  {
