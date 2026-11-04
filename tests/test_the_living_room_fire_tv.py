@@ -600,3 +600,24 @@ class WhatTheIdleRuleReads(Base):
         self.assertEqual(got["input"], "HDMI_3")
         self.assertTrue(got["playing"])
         self.assertEqual(got["signal"], {"HDMI_1": 2, "HDMI_3": 0})
+
+
+class TheRealInputLines(Base):
+    """`dumpsys tv_input` as the living room TV printed it on 2026-11-04
+    01:54, asleep: the PC's socket connected (0), the PS5's and HDMI 1's
+    devices asleep (1)."""
+
+    LINES = (
+        "    com.mediatek.tis/.HdmiInputService/HW3: info: TvInputInfo{id=com.mediatek.tis/.HdmiInputService/HW3, "
+        "pkg=com.mediatek.tis, service=com.mediatek.tis.HdmiInputService}; state: 0\n"
+        "    com.mediatek.tis/.HdmiInputService/HW4: info: TvInputInfo{id=com.mediatek.tis/.HdmiInputService/HW4, "
+        "pkg=com.mediatek.tis, service=com.mediatek.tis.HdmiInputService}; state: 1\n"
+        "    com.mediatek.tis/.HdmiInputService/HW2: info: TvInputInfo{id=com.mediatek.tis/.HdmiInputService/HW2, "
+        "pkg=com.mediatek.tis, service=com.mediatek.tis.HdmiInputService}; state: 1\n"
+        "    com.mediatek.tis/.CompositeInputService/HW5: info: TvInputInfo{id=x}; state: 2\n")
+
+    def test_each_socket_reads_its_state(self):
+        out = "  mScreenState=ON\n  mWakefulness=Awake\n" + self.LINES
+        with patch.object(livingtv, "_run", lambda *a, **k: (0, out)):
+            got = livingtv.use_read()
+        self.assertEqual(got["signal"], {"HDMI_1": 1, "HDMI_2": 0, "HDMI_3": 1})
