@@ -76,7 +76,9 @@ try {
   await phone.goto(`${BASE}/remote`);
   const up = () => phone.evaluate(() => [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join());
   for (let t = Date.now(); Date.now() - t < 10000 && !['off', 'home', 'island'].includes(await up()); ) await sleep(100);
-  if (await up() === 'off') await phone.tap('#turn-on');   // the pretend TV starts off
+  // The pretend TV starts off. The phone shows Home then (2026-11-03), and
+  // the power key turns the TV on.
+  if (await phone.evaluate(() => document.body.dataset.face) === 'off') await phone.tap('#power');
   if (await up() !== 'island') {                           // and the island may be up from a run before
     await phone.waitForFunction(() => { const b = document.querySelector('#open-island'); return b && !b.hidden && !b.closest('[hidden]'); },
       null, {timeout: 15000});

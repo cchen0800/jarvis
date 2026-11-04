@@ -77,7 +77,7 @@ class ThePhoneHasTheGames(unittest.TestCase):
         # The pointer does nothing in a game, so the game pad has no key
         # for it. Since 2026-10-26 the Pointer key lives inside the faces
         # that use it, not in the bar.
-        game = html[html.index('data-face="game"'):html.index("<!-- Screensaver:")]
+        game = html[html.index('data-face="game"'):html.index("<!-- Offers over the player")]
         self.assertNotIn("data-pad-open", game)
         self.assertNotIn('id="pad-key"', html)
         # The phone stops asking the page for a video while a game is up.
@@ -88,7 +88,7 @@ class ThePhoneHasTheGames(unittest.TestCase):
 
     def test_the_words_on_the_pad_are_plain(self) -> None:
         html = page("remote.html")
-        face = html[html.index('data-face="game"'):html.index("<!-- Screensaver:")]
+        face = html[html.index('data-face="game"'):html.index("<!-- Offers over the player")]
         self.assertEqual(re.findall(r">([A-Za-z ]+)</button>", face), ["OK", "Pause", "Games"])
 
 

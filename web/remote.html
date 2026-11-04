@@ -15,15 +15,14 @@
 <title>Remote</title>
 <link rel="stylesheet" href="/remote.css?v=__REMOTE_VERSION__">
 <script src="/island-map.js?v=__REMOTE_VERSION__" defer></script>
-<script src="/motion.js?v=__REMOTE_VERSION__" defer></script>
 <script src="/remote.js?v=__REMOTE_VERSION__" defer></script>
 </head>
 <!--
   The phone remote for both rooms. The top row says what is on the TV (tap
-  it for the apps). Under it is the face: the buttons for what is on (Off,
-  Home, the pad, YouTube's list, a feed, Music, Ultra or Screensaver). A
-  video that plays adds a small player over the bar, and a tap on it opens
-  the whole player. One bar at the bottom: the screen key (TV, Lights, TJ,
+  it for the apps). Under it is the face: the buttons for what is on (Home,
+  the pad, YouTube's list, a feed, Music or Ultra; Home while the TV is off
+  or on its screensaver). A video that plays adds a small player over the
+  bar, and a tap on it opens the whole player. One bar at the bottom: the screen key (TV, Lights, TJ,
   Settings) with Back beside it, Home on its own, then the volume and the
   room key. Back says where it goes. Design (2026-10-26):
   https://claude.ai/artifact/AuWje9c4apn5KfRSWCqxZF.
@@ -94,9 +93,17 @@
 </svg>
 
 <div class="wall" aria-hidden="true"><img id="wall-a" alt=""><img id="wall-b" alt=""></div>
+<script>
+  // The room's last picture, up before the first paint, so the page never
+  // opens on black while its poster comes through the tunnel (remote.js,
+  // keepWall, keeps it).
+  try {
+    const b = document.body, k = JSON.parse(localStorage.getItem('remote.wallKeep') || '{}')[b.dataset.lock || b.dataset.room];
+    if (k && /^data:image\/jpeg;base64,[\w+/=]+$/.test(k.keep)) document.querySelector('.wall').style.setProperty('--keep', 'url("' + k.keep + '")');
+  } catch (e) { /* no storage: the plain dark background */ }
+</script>
 <div class="haze" aria-hidden="true"></div>
 <div class="scrim" aria-hidden="true"></div>
-<div class="rest-shade" aria-hidden="true"></div>
 <h1 class="sr-only" id="page-title">Remote</h1>
 
 <header class="top">
@@ -129,11 +136,9 @@
   <!-- TV: the face, then what plays (the small player). -->
   <section class="panel tv" data-panel="tv" aria-label="TV remote">
     <div class="faces" id="faces">
-      <!-- Off: the TV is dark (bedroom) or the P3 does not answer. Its
-           page is the whole screen (#rest, below). -->
-      <div class="face face-off" data-face="off" hidden></div>
-
-      <!-- Home: the apps. Also what Now opens on any other face. -->
+      <!-- Home: the apps. Also what Now opens on any other face, and what
+           the phone shows while the TV is off or on its screensaver: the
+           top row says which, and the bar stays (Chris, 2026-11-03). -->
       <div class="face face-home" data-face="home" hidden>
         <form class="search glass" id="search-form" role="search">
           <svg class="ic s18" aria-hidden="true"><use href="#i-search"/></svg>
@@ -396,10 +401,6 @@
           <button type="button" class="glass key" id="game-list">Games</button>
         </div>
       </div>
-
-      <!-- Screensaver: the TV shows a theme. Its page is the whole screen
-           too (#rest, below). -->
-      <div class="face face-saver" data-face="screensaver" hidden></div>
     </div>
 
     <!-- Offers over the player: Skip when the site shows one (an intro, an
@@ -588,17 +589,6 @@
     </form>
   </section>
 </main>
-
-<!-- The TV asleep: its screensaver, or the TV off. The whole screen is the
-     theme's picture and one line, "Double tap to wake" (Chris, 2026-10-26:
-     "nothing but the theme and text "double tap to wake" no time no items
-     to press"). A double tap anywhere wakes the TV, or turns it on. The two
-     buttons are for VoiceOver and a keyboard; a finger never sees them. -->
-<section class="rest" id="rest" aria-label="TV asleep">
-  <p class="rest-note" id="off-note" role="status"></p>
-  <button type="button" class="sr-only" id="wake" data-press>Wake the TV</button>
-  <button type="button" class="sr-only" id="turn-on"><span id="turn-on-text">Turn on</span></button>
-</section>
 
 <div id="credit" class="credit" hidden><strong id="credit-title"></strong><span id="credit-line"></span><span id="credit-tv" class="tv-line"></span></div>
 <!-- The volume slider. It opens over the dock's volume key the moment the

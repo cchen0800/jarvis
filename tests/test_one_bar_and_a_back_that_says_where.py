@@ -132,11 +132,11 @@ class TheStrip(unittest.TestCase):
         self.assertIn('<button type="button" class="home-key" id="home-key"', strip)
         self.assertIn("color: var(--accent); border: 1.5px solid", CSS)
 
-    def test_a_wake_fades_the_strip_in_around_home(self) -> None:
-        # The glass fades on its own, so it never goes clear, and comes with
-        # Home and the two groups instead of popping in.
-        self.assertIn("fm([keyStrip], {transform: ['scale(.96)', 'none'], opacity: [0, 1]}", JS)
-        self.assertIn("fm([keyStrip], {transform: ['none', 'scale(.96)'], opacity: [1, 0]}, {seen: true,", JS)
+    def test_the_strip_stays_while_the_tv_sleeps(self) -> None:
+        # Until 2026-11-03 the strip folded into Home while the TV slept.
+        # Now it never leaves (tests/test_the_remote_stays_awake.py).
+        self.assertNotIn("keyStrip", JS)
+        self.assertNotIn(".resting", CSS)
 
     def test_the_two_groups_take_half_the_strip_each(self) -> None:
         # So Home stays in the middle whatever Back's name is, and Back is
@@ -243,4 +243,6 @@ class TheOffFaceIsOneButton(unittest.TestCase):
         self.assertNotIn('id="wake-apps"', HTML)
         self.assertNotIn("Turn on and open", HTML)
         self.assertNotIn("$('#wake-apps')", JS)
-        self.assertIn('id="turn-on"', HTML)
+        # Since 2026-11-03 there is no Off face at all: the power key turns
+        # an off TV on (tests/test_the_remote_stays_awake.py).
+        self.assertNotIn('id="turn-on"', HTML)

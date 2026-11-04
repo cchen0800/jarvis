@@ -694,6 +694,8 @@
     finally { polling[r.key] = false; }
     fullBase(s);
     saverHeld(s);
+    // A theme stepped to with the keyboard is named until the TV wakes.
+    if (!s.status?.ambient?.sleeping) lastTheme[r.key] = null;
     homeHeld(s);
     if (r.key === 'bedroom') nightHeld(s);
     volHear(r, s.status && s.status.volume);
@@ -793,20 +795,25 @@
     return b && Date.now() / 1000 - b.since < 90 ? b : null;
   }
   // A press is over when the TV agrees, gives up, or the clock runs out.
+  // It answers true when a Turn on ended with the TV still dark.
   function settleTv(r) {
-    const s = st[r.key], tv = s.tv || {}, busy = Boolean(tv.busy);
+    const s = st[r.key], tv = s.tv || {}, busy = Boolean(tv.busy), was = s.pending;
     if (s.pending && (Date.now() > s.pending.until || (!busy && tvIsOn(tv, r) === s.pending.on)
       || (s.pending.on && !busy && tv.wake === 'failed'))) s.pending = null;
     if (s.pendingInput && (Date.now() > s.pendingInput.until
       || (!busy && tvInput(tv, r) === s.pendingInput.to))) s.pendingInput = null;
+    return Boolean(was && was.on && !s.pending && !tvIsOn(tv, r));
   }
   function takeTv(r, tv) {
     if (!tv) return;
     const s = st[r.key];
     if (r.key === 'bedroom' && tv.lock) s.lock = tv.lock;
     s.tv = tv;
-    settleTv(r);
+    const dark = settleTv(r);
     if (room !== r) return;
+    // The top row says "It did not turn on" from now on. The toast says
+    // what to try, once, at the moment it failed.
+    if (dark) say('The TV did not turn on. Try its own remote once.', true);
     paintStatus();
     if (panel === 'settings') paintSettings();
   }
@@ -848,15 +855,16 @@
   }
 
   // ------------------------------------------------------------ the faces
-  // The TV tab wears the face for what is on the TV: Off, Home, an app
-  // (Browse, YouTube or a feed), Music, Ultra or Screensaver. Each one
-  // keeps only the buttons that work there (Chris, 2026-10-02: "a custom
-  // remote page for each app so it is tailored and not cluttered").
+  // The TV tab wears the face for what is on the TV: Home, an app
+  // (Browse, YouTube or a feed), Music or Ultra. Each one keeps only the
+  // buttons that work there (Chris, 2026-10-02: "a custom remote page for
+  // each app so it is tailored and not cluttered"). Off and Screensaver
+  // show Home, and the top row says which it is.
   function tvOff() {
     const s = here(), tv = s.tv, going = tvGoing(s);
-    // An Off shows Off at the press. A wake keeps the Off face, with
-    // "Waking…" on its button, until the TV says it is on: the faces of a
-    // lit TV on a dark one were the remote saying something untrue.
+    // An Off shows Off at the press. A wake keeps Off, with "Waking the
+    // TV…" in the top row, until the TV says it is on: the faces of a lit
+    // TV on a dark one were the remote saying something untrue.
     if (going && going.what !== 'input') return true;
     // A bedroom TV off the Wi-Fi is asleep: Turn on wakes it with a wake
     // packet (homectl/firetv.py).
@@ -911,6 +919,9 @@
     const f = faceNow();
     return !f || f === 'off' ? 'off' : f === 'screensaver' || f === 'home' ? f : 'busy';
   };
+  // The faces that show Home on the phone: Home itself, the screensaver
+  // and the TV off.
+  const homeFace = () => face === 'home' || face === 'screensaver' || face === 'off';
   function paintStatus() {
     const s = here(), ok = Boolean(s.status && s.status.connected);
     if (st.bedroom.status) tjAlert(tjMissedNow());
@@ -925,6 +936,8 @@
     const p = $('#power');
     p.classList.toggle('on', awake);
     p.classList.toggle('off', told && !awake);
+    // It pulses while the TV turns on or off, as the sheet's key does.
+    p.classList.toggle('waking', Boolean(s.pending));
     p.setAttribute('aria-label', room.name + ' TV' + (told ? ', ' + (awake ? 'on' : 'off') : ''));
     paintFeatures();
     paintFace();
@@ -990,7 +1003,12 @@
     // The open player goes when its video does.
     if (shown === 'player' && !videoOn()) shown = under;
     padForApp();
-    const want = shown === 'apps' ? 'home' : shown === 'pad' ? 'browse' : shown === 'player' ? 'video' : face;
+    // A TV on its screensaver, or off, keeps Home on the phone: the apps,
+    // the lights, the top row and the bar (Chris, 2026-11-03: "remove the
+    // tap to wake, allow the menu bar in the bottom of the screen so that
+    // way we can change the lights to either room"). The top row says what
+    // the TV is doing. Home or an app wakes it, and the power key turns it on.
+    const want = shown === 'apps' || homeFace() ? 'home' : shown === 'pad' ? 'browse' : shown === 'player' ? 'video' : face;
     body.dataset.face = face;
     body.dataset.shown = shown;
     // The pad's X, when the pad is up over another face.
@@ -1008,7 +1026,6 @@
       } else if (n.dataset.face === 'browse') endTouches();
     }
     if (want === 'home') paintHome();
-    else if (want === 'off') paintOff();
     else if (want === 'browse') paintBrowse();
     else if (want === 'feed') paintFeed();
     else if (want === 'tube') paintTube();
@@ -1030,7 +1047,6 @@
     paintComments();
     islandOnFace(want === 'island');
     faceWant = want;
-    paintRest(want);
   }
   // Skip (an intro, an ad) and the Movie look, over the player. Gone with
   // the video.
@@ -1085,7 +1101,9 @@
     const tv = here().tv;
     if (!tv) return '';
     // An app of the Fire TV's own that has no name here reads "unknown".
-    if (room.key === 'bedroom') return tv.awake && tv.showing && !/mac mini/i.test(tv.showing)
+    // A TV the Mini cannot reach and has no way to wake may be unplugged.
+    if (room.key === 'bedroom') return tv.reachable === false && !tv.can_wake ? 'The TV is not answering'
+      : tv.awake && tv.showing && !/mac mini/i.test(tv.showing)
       ? 'The TV is on ' + (tv.showing === 'unknown' ? 'another app' : tv.showing) : '';
     if (tv.paired && tv.reachable === false && tv.on == null) return 'The TV is not answering';
     // The LG: only once it has said which input is the Jarvis PC.
@@ -1107,16 +1125,22 @@
     const sleep = sleepText();
     const tv = s.tv;
     const elsewhere = elsewhereText();
+    // The living room P3 that does not answer says what to do about it.
+    const lost = room.key === 'living' ? 'Start Jarvis on its desktop' : '';
     if (!x) {
       title = s.err ? (room.key === 'living' ? 'P3 not answering' : 'Not connected') : 'Connecting…';
-      sub = room.key === 'living' ? '' : s.err;
+      sub = room.key === 'living' ? (s.err ? lost : '') : s.err;
     } else if (s.pending) {
       title = s.pending.on ? 'Waking the TV…' : 'Turning the TV off…';
     } else if (face === 'off') {
       // The badge keeps the TV: the power key is beside it on the same row,
-      // and two power marks side by side read as two power keys.
+      // and two power marks side by side read as two power keys. A TV in
+      // deep sleep off the Wi-Fi is a TV that is off, not one that does
+      // not answer: the bedroom's wakes with a wake packet (can_wake).
       title = !x.connected ? (room.key === 'living' ? 'P3 not answering' : 'Not connected') : 'TV is off';
-      sub = !x.connected ? (x.why || '') : tv && tv.reachable === false && tv.on !== false ? 'The TV is not answering' : '';
+      sub = !x.connected ? (x.why || lost)
+        : tv && tv.wake === 'failed' ? 'It did not turn on'
+        : tv && tv.reachable === false && tv.on !== false && !(tv.can_wake && room.key === 'bedroom') ? 'The TV is not answering' : '';
     } else if (face === 'ultra') {
       a = BY_ID[x.ultra.service === 'reels' ? 'instagram' : 'tiktok'] || null;
       title = 'Ultra scroll';
@@ -1144,12 +1168,12 @@
   $('#now').addEventListener('click', () => {
     // From another screen the tap brings the TV back, with the apps up.
     if (!tvOpen()) {
-      if (face !== 'home') shown = 'apps';
+      if (!homeFace()) shown = 'apps';
       show('tv'); paintFace(); paintNow();
       return;
     }
     // At home the apps are already up: the tap goes to the search box.
-    if (face === 'home' && !shown) { $('#search').focus(); return; }
+    if (homeFace() && !shown) { $('#search').focus(); return; }
     shown = shown === 'apps' ? '' : 'apps';
     paintFace(); paintNow();
   });
@@ -1353,7 +1377,6 @@
     if (prev === 'settings' && next !== 'settings') talkLeave();
     if (next === 'tv') { poll(); readMediaSoon(0); takeShot(); }
     paintCredit();
-    paintRest(faceWant);
     boxes.forEach(arrive);
   }
 
@@ -2866,6 +2889,9 @@
     const action = {type: 'launch', service: id};
     if (query) action.query = query; else if (resume) action.resume = true; else if (fresh) action.fresh = true;
     if (!send(action)) return;
+    // An app opened over the screensaver wakes the TV and opens (both TVs
+    // do), so the phone shows the app at once, not Home until the TV says.
+    if (s.status?.ambient?.sleeping) saverSaid(false, s);
     s.opening = {app: id, until: Date.now() + 9000};
     s.media = null; s.mediaMiss = 0; shown = '';
     speedOff();
@@ -2885,6 +2911,7 @@
   function openLink(text) {
     const s = here();
     if (!send({type: 'open', url: text})) return;
+    if (s.status?.ambient?.sleeping) saverSaid(false, s);
     s.opening = {app: null, link: true, was: s.status?.url || '', until: Date.now() + 9000};
     s.media = null; shown = '';
     paintStatus();
@@ -3857,25 +3884,11 @@
     onPress(b, () => send({type: 'key', key}), key !== 'enter' && key !== 'back');
   }
 
-  // ------------------------------------------------------------- Off face
-  // The TV is dark, or the living room's P3 does not answer. The page is
-  // the picture, darker, and a double tap turns the TV on (the TV asleep,
-  // below).
-  const noP3 = () => room.key === 'living' && !here().status?.connected;
-  function paintOff() {
-    const lost = noP3(), waking = !lost && tvGoing(here())?.what === 'on';
-    $('#turn-on-text').textContent = lost ? 'Try again' : waking ? 'Turning on' : 'Turn on';
-  }
-  function turnOnNow() {
-    if (noP3()) { say('Asking the P3 again'); poll(); return; }
-    tvPower(true);
-  }
-  $('#turn-on').addEventListener('click', turnOnNow);
-
-  // ------------------------------------------------------ Screensaver face
-  // The keyboard's left and right walk the same ring the TV's left and
-  // right keys walk (the built-in scenes, then the themes). The TV answers
-  // with where it landed. Wake lands on the apps.
+  // ---------------------------------------------------------- Screensaver
+  // While the TV shows its screensaver the phone shows Home, and the top
+  // row names the theme. The keyboard's left and right walk the same ring
+  // the TV's left and right keys walk (the built-in scenes, then the
+  // themes). The TV answers with where it landed.
   const lastTheme = {bedroom: null, living: null};
   const saverName0 = id => (SAVERS.find(x => x[0] === id) || [null, 'Screensaver'])[1];
   const themeLabel = id => /^\d\d-/.test(id) ? id.slice(3).replace(/-/g, ' ').replace(/^./, c => c.toUpperCase())
@@ -3892,13 +3905,10 @@
     } catch (e) { say(e.message, true); }
     pollSoon(300);
   }
-  // Wake acts the moment the finger goes down, and Home with its apps
-  // comes up under the finger at once. The click of that same tap must not
-  // open whatever app is now under it (2026-10-09: it opened one in 4 of 4
-  // tries), so the click the finger makes when it lifts is eaten. A hold
-  // that opens a sheet is the same: the lift's click lands on the sheet's
-  // shade and closes it (a scene chip, 2026-10-21). eatLift() eats the
-  // click of the touch on the glass now, and a new touch ends it.
+  // A hold that opens a sheet must not let its own lift close it: the
+  // lift's click lands on the sheet's shade (a scene chip, 2026-10-21).
+  // eatLift() eats the click of the touch on the glass now, and a new
+  // touch ends it.
   let eatClickUntil = 0, eatOnLift = false;
   const eatLift = () => { eatOnLift = true; eatClickUntil = performance.now() + 10000; };
   window.addEventListener('pointerdown', () => { eatOnLift = false; eatClickUntil = 0; }, true);
@@ -3906,197 +3916,9 @@
     if (eatOnLift) { eatOnLift = false; eatClickUntil = performance.now() + 900; }
   }, true);
   window.addEventListener('click', e => {
-    if (performance.now() > eatClickUntil || e.target.closest?.('#wake')) return;
+    if (performance.now() > eatClickUntil) return;
     eatClickUntil = 0; e.preventDefault(); e.stopImmediatePropagation();
   }, true);
-  $('#wake').addEventListener('pointerdown', e => { if (e.button === 0) eatLift(); }, true);
-  function wakeNow() {
-    const s = here(), r = room;
-    lastTheme[r.key] = null;
-    if (s.status?.ambient) saverSaid(false, s);
-    paintStatus();
-    if (r.key === 'living') call(r.api + '/wake', {}).catch(e => say(e.message, true)).finally(() => pollSoon(200, 1200));
-    else { send({type: 'key', key: 'escape'}); pollSoon(400, 1500); }
-  }
-  onPress($('#wake'), wakeNow);
-
-  // ------------------------------------------------------ the TV asleep
-  // While the TV shows its screensaver, or is off, the remote's TV screen
-  // is the theme's picture and one line of words, nothing to press (#rest,
-  // remote.css). Chris, 2026-10-26: "the first screen should be nothing but
-  // the theme and text "double tap to wake" no time no items to press, just
-  // double tap to wake and have a nice very smooth animation to wake it",
-  // then "use a framer motion animation". So every move here is Framer
-  // Motion (web/motion.js): its spring and its stagger, played by the
-  // browser's own animation engine.
-  // The wake: the words gather into Home, Home grows out of them, Back and
-  // the volume slide out from behind it, the top row drops in, Home's rows
-  // rise, and the picture settles. The sleep plays it the other way.
-  const Fm = window.Motion;
-  let rest = 'awake', restRoom = '', restOpen = false, restKnown = false;
-  let restTap = null, restDown = null, restGen = 0;
-  const topParts = () => [...$('.top').children];
-  function paintRest(want) {
-    const open = tvOpen();
-    const next = !open ? 'awake' : want === 'off' ? 'off' : want === 'screensaver' ? 'saver' : 'awake';
-    paintNote(next);
-    // The page's first second and a half arrives whole: the face it opens
-    // with is a guess, and the TV's first answer can change it.
-    const was = rest, first = !restRoom || !restKnown || performance.now() < 1500, otherRoom = restRoom !== room.key, cameBack = open && !restOpen;
-    restRoom = room.key; restOpen = open; restKnown = Boolean(want);
-    if (next === was && !otherRoom) return;
-    rest = next; restTap = restDown = null;
-    // A new room, the page coming up, or the TV screen coming back on a
-    // phone arrives whole. So does off to the screensaver: the page stays
-    // the picture.
-    if (!Fm || calm.matches || first || otherRoom || cameBack || document.hidden || (was !== 'awake' && next !== 'awake')) { restAt(next); return; }
-    if (was === 'awake') restSleep(next); else restWake();
-  }
-  // The one line: how to wake it, or what the TV is doing when it is not
-  // simply asleep. "Double tap" is a span a letter, so each letter can
-  // move on its own, and a word stays whole on a line.
-  function paintNote(kind) {
-    // Awake, the page is out of sight and keeps its words, so they can
-    // leave as it goes.
-    if (kind === 'awake') return;
-    const note = $('#off-note'), s = here(), lost = noP3(), living = room.key === 'living';
-    const waking = kind === 'off' && !lost && tvGoing(s)?.what === 'on';
-    const text = kind === 'saver' ? 'Double tap to wake'
-      : lost ? (s.err || s.status?.why || 'The living room P3 is not answering. Start Jarvis on its desktop.')
-      // Hands off refuses Turn on, and this page has no Settings to lift it.
-      : handsOff() ? 'Hands off the TV is on, so the phone cannot turn the TV on. Use its own remote.'
-      : waking ? 'Turning on…' : s.tv?.wake === 'failed' ? 'The TV did not turn on. Try its own remote once.'
-      : !living && s.tv?.reachable === false && !s.tv?.can_wake ? 'The TV is not answering. It may be unplugged.'
-      : 'Double tap to turn on';
-    const hint = text.startsWith('Double tap');
-    const word = w => el('span', {class: 'word'}, ...[...w].map(c => el('span', {class: 'ch'}, c)));
-    if (note.textContent !== text) note.replaceChildren(...(hint ? text.split(' ').flatMap((w, i) => i ? [' ', word(w)] : [word(w)]) : [text]));
-    note.classList.toggle('waking', waking);
-    note.classList.toggle('hint', hint);
-  }
-  // A node a move holds: what it had inline, put back when the move ends.
-  // Motion leaves a move's last frame written on the node, and that would
-  // beat the stylesheet from then on (a press, the resting page).
-  const restHeld = new Map();
-  const HELD = ['transform', 'opacity', 'filter', 'visibility', 'z-index'];
-  function letGo(n) {
-    const had = restHeld.get(n);
-    if (!had) return;
-    restHeld.delete(n);
-    HELD.forEach((p, i) => had[i] ? n.style.setProperty(p, had[i]) : n.style.removeProperty(p));
-  }
-  // One Framer Motion spring on each node, bounce 0 unless asked. A fade
-  // never bounces. seen keeps a node on screen while it leaves, when the
-  // stylesheet has already hidden it; top puts it over its neighbours.
-  function fm(nodes, frames, {seen = false, top = false, delay = 0, ...how} = {}) {
-    nodes = nodes.filter(n => n && n.animate);
-    if (!Fm) return;
-    const gen = restGen;
-    nodes.forEach((n, i) => {
-      if (!restHeld.has(n)) restHeld.set(n, HELD.map(p => n.style.getPropertyValue(p)));
-      if (seen) n.style.visibility = 'visible';
-      if (top) n.style.zIndex = '2';
-      const go = {type: Fm.spring, bounce: 0, ...how, delay: typeof delay === 'function' ? delay(i, nodes.length) : delay};
-      Fm.animate(n, frames, {...go, opacity: {...go, bounce: 0}}).then(() => { if (gen === restGen) letGo(n); });
-    });
-  }
-  // Stop every move at once, and give each node back what it had.
-  function restStill() {
-    restGen++;
-    for (const n of restHeld.keys()) for (const a of n.getAnimations()) a.cancel();
-    [...restHeld.keys()].forEach(letGo);
-  }
-  function restAt(kind) {
-    restStill();
-    body.dataset.rest = kind;
-    body.classList.toggle('resting', kind !== 'awake');
-    if (kind !== 'awake') { setMenu(false); volClose(); }
-  }
-  // Home's rows, top to bottom, and each tile of its grids. A row that
-  // holds glass gives its glass pieces instead (faders): glass in a fading
-  // box goes clear.
-  function homeRows() {
-    const out = [], add = n => { if (n && !n.hidden && n.getClientRects().length) out.push(...faders(n)); };
-    add($('#search-form'));
-    for (const n of $('#home-body').children) {
-      if (n.matches('.app-grid')) for (const t of [...n.children].slice(0, 18)) add(t);
-      else add(n);
-    }
-    return out.slice(0, 32);
-  }
-  const middle = n => { const r = n.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; };
-  const letters = () => [...$('#off-note').querySelectorAll('.ch')];
-  // How far a node is from Home: where the words gather, and where Back
-  // and the volume hide.
-  const toHome = n => { const h = middle($('#home-key')), m = middle(n); return {x: h.x - m.x, y: h.y - m.y}; };
-  const sides = () => [$('.keys-left'), $('#keys-right')];
-  // The strip's glass fades on its own, around Home and the two groups.
-  const keyStrip = $('#key-strip');
-  // Sleep: Back and the volume slide in behind Home, Home shrinks away,
-  // the top row lifts off and the picture leans in. Then the words come
-  // out of where Home was, the middle letters first.
-  function restSleep(kind) {
-    const home = $('#home-key'), chars = letters();
-    const away = sides().map(toHome), from = chars.map(toHome);
-    restAt(kind);
-    sides().forEach((n, i) => fm([n], {transform: ['none', `translateX(${away[i].x}px) scale(.5)`], opacity: [1, 1, 0]}, {seen: true, visualDuration: .38}));
-    fm([home], {transform: ['none', 'scale(.3)'], opacity: [1, 0]}, {seen: true, top: true, visualDuration: .36, delay: .12});
-    fm([keyStrip], {transform: ['none', 'scale(.96)'], opacity: [1, 0]}, {seen: true, visualDuration: .34, delay: .1});
-    fm(topParts(), {transform: ['none', 'translateY(-16px)'], opacity: [1, 0]}, {seen: true, visualDuration: .36, delay: Fm.stagger(.03)});
-    fm([$('.wall')], {transform: ['none', 'scale(1.04)']}, {visualDuration: 1.8});
-    const out = Fm.stagger(.022, {from: 'center', startDelay: .34});
-    chars.forEach((c, i) => fm([c], {transform: [`translate(${from[i].x}px, ${from[i].y}px) scale(.2)`, 'none'],
-      opacity: [0, 1, 1], filter: ['blur(4px)', 'blur(0px)']}, {visualDuration: .6, bounce: .15, delay: out(i, chars.length)}));
-    if (!chars.length) fm([$('#off-note')], {transform: ['translateY(10px)', 'none'], opacity: [0, 1]}, {visualDuration: .7, delay: .34});
-  }
-  // Wake: the words gather into Home, the middle letters first. Home grows
-  // out of them with a small spring, Back and the volume slide out from
-  // behind it, the top row drops in, Home's rows rise out of a blur, and
-  // the picture settles back.
-  function restWake() {
-    const home = $('#home-key'), chars = letters(), note = $('#off-note');
-    restAt('awake');
-    const to = chars.map(toHome), away = sides().map(toHome);
-    const gather = Fm.stagger(.014, {from: 'center'});
-    chars.forEach((c, i) => fm([c], {transform: ['none', `translate(${to[i].x}px, ${to[i].y}px) scale(.2)`],
-      opacity: [1, 1, 0], filter: ['blur(0px)', 'blur(3px)']}, {seen: true, visualDuration: .42, delay: gather(i, chars.length)}));
-    if (!chars.length) fm([note], {transform: ['none', 'translateY(-8px)'], opacity: [1, 0]}, {seen: true, visualDuration: .35});
-    fm([$('.wall')], {transform: ['scale(1.04)', 'none']}, {visualDuration: 1.2});
-    fm([keyStrip], {transform: ['scale(.96)', 'none'], opacity: [0, 1]}, {visualDuration: .45, delay: .14});
-    fm([home], {transform: ['scale(.3)', 'none'], opacity: [0, 1]}, {top: true, visualDuration: .5, bounce: .28, delay: .2});
-    sides().forEach((n, i) => fm([n], {transform: [`translateX(${away[i].x}px) scale(.5)`, 'none'], opacity: [0, 1]},
-      {visualDuration: .55, bounce: .18, delay: .32}));
-    fm(topParts(), {transform: ['translateY(-20px)', 'none'], opacity: [0, 1]}, {visualDuration: .5, bounce: .12, delay: Fm.stagger(.05, {startDelay: .24})});
-    if (faceWant === 'home') {
-      const rows = homeRows();
-      rows.forEach((n, i) => fm([n], {transform: ['translateY(28px) scale(.96)', 'none'], opacity: [0, 1],
-        ...(n.matches('.glass') || n.querySelector('.glass') ? {} : {filter: ['blur(6px)', 'blur(0px)']})},
-        {visualDuration: .55, bounce: .1, delay: Math.min(.66, .34 + i * .028)}));
-    }
-  }
-  // Two taps within 0.4 s and 48 px of each other are a double tap. It
-  // acts the moment the second finger goes down, and that touch's click is
-  // eaten (eatLift), so the app that comes up under the finger does not
-  // open. One tap only nudges the words: a ripple runs along them.
-  const restBox = $('#rest');
-  restBox.addEventListener('pointerdown', e => {
-    if (rest === 'awake' || e.button !== 0) return;
-    const at = {x: e.clientX, y: e.clientY, t: performance.now()}, prev = restTap;
-    restDown = at;
-    if (!prev || at.t - prev.t > 400 || Math.hypot(at.x - prev.x, at.y - prev.y) > 48) return;
-    restTap = restDown = null;
-    eatLift(); haptic();
-    if (rest === 'saver') wakeNow(); else turnOnNow();
-  });
-  restBox.addEventListener('pointerup', e => {
-    const d = restDown; restDown = null;
-    if (!d || rest === 'awake') return;
-    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 12 && performance.now() - d.t < 500) {
-      restTap = d;
-      if (!calm.matches) fm(letters(), {transform: ['none', 'translateY(-6px)', 'none']}, {type: null, duration: .42, ease: 'easeInOut', delay: Fm?.stagger(.018)});
-    } else restTap = null;
-  });
-  restBox.addEventListener('pointercancel', () => { restDown = null; });
 
   // ------------------------------------------------------------- scenes
   // One button for an evening (homectl/remote_scenes.py): a look, an app and
@@ -5802,18 +5624,67 @@
       if (id === 'photos' || posterId(id)) return id;
     return choice().saver;
   }
-  const noPoster = new Set();
+  // A picture that did not load is tried again a minute later: through the
+  // tunnel one can time out and come the next time. A blank one (below)
+  // stays out until the page loads again.
+  const noPoster = new Map();
+  const missing = src => (noPoster.get(src) || 0) > Date.now();
   function posterWall() {
     const id = saverShown(), p = id === 'photos' ? null : posterId(id);
     if (!p) return null;
     const big = '/tvos/themes/posters/' + p + (innerHeight > innerWidth ? '-tall' : '') + '.jpg';
-    // A poster not made yet falls back to the tile the Settings page shows.
+    // A poster that does not come falls back to its small tile, then to
+    // the picture the Settings page shows.
+    const tile = '/tvos/themes/posters/' + p + '-tile.jpg';
     const small = /^\d\d-/.test(p) ? '/tvos/themes/thumbs/' + p + '.jpg' : p.startsWith('smiski') ? '/tvos/video/' + p + '.jpg' : '';
-    const src = noPoster.has(big) ? small : big;
-    if (!src || noPoster.has(src)) return null;
+    const src = [big, tile, small].find(u => u && !missing(u));
+    if (!src) return null;
     return {id: 'saver:' + src, phone: src, sample: src, own: true, saver: id, from: 'saver', title: saverLabel(id)};
   }
+  // The last picture this phone showed for each room, kept small in its
+  // own storage (Chris, 2026-11-03: the background is "sometimes just
+  // black"). remote.html puts it up before the first paint, and it lies
+  // under the real picture (--keep, remote.css). So a poster that is slow
+  // through the tunnel, or does not come, shows the room's last picture.
+  // Until the room's pick is known (/wallpapers), the phone asks for that
+  // same picture again, not a guess that changes a second later.
+  const keptWalls = store.get('wallKeep', {}), wallBox = $('.wall');
+  let wallsRead = false, wornKeep = '';
+  function wearKept() {
+    const k = keptWalls[room.key]?.keep;
+    const want = typeof k === 'string' && /^data:image\/jpeg;base64,[\w+/=]+$/.test(k) ? k : '';
+    if (want === wornKeep) return;
+    wornKeep = want;
+    if (want) wallBox.style.setProperty('--keep', 'url("' + want + '")'); else wallBox.style.removeProperty('--keep');
+  }
+  // The picture that just came, drawn 64 px wide and cut to the screen's
+  // shape. One dark colour from edge to edge is a theme shot that drew
+  // nothing (99-clay-clock's posters, 2026-11-03), so it answers 'blank'
+  // and is not kept. Another site's photo cannot be read here, so it is
+  // never kept.
+  function keepWall(w, img) {
+    try {
+      const W = 64, H = Math.round(W * innerHeight / Math.max(1, innerWidth));
+      const c = el('canvas', {width: W, height: H}), g = c.getContext('2d', {willReadFrequently: true});
+      const k = Math.max(W / img.naturalWidth, H / img.naturalHeight), dw = img.naturalWidth * k, dh = img.naturalHeight * k;
+      g.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      const d = g.getImageData(0, 0, W, H).data;
+      let lo = 255, hi = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const y = (d[i] * 2 + d[i + 1] * 5 + d[i + 2]) / 8;
+        if (y < lo) lo = y;
+        if (y > hi) hi = y;
+      }
+      if (hi - lo < 6 && hi < 72) return 'blank';
+      keptWalls[room.key] = {src: w.phone, title: w.title || '', saver: w.saver || '', keep: c.toDataURL('image/jpeg', .7)};
+      store.set('wallKeep', keptWalls);
+      wearKept();
+    } catch { /* another site's photo */ }
+    return '';
+  }
   function currentWall() {
+    const k = keptWalls[room.key];
+    if (!wallsRead && k?.src && !missing(k.src)) return {id: 'saver:' + k.src, phone: k.src, sample: k.src, own: true, saver: k.saver, from: 'saver', title: k.title};
     return posterWall() || photoWall();
   }
   async function loadWalls() {
@@ -5824,6 +5695,7 @@
       themes = got.themes || [];
       layouts = got.layouts || {};
       if (got.prefs) prefs = got.prefs;
+      wallsRead = true;
     } catch { /* keep what we have */ }
     paintWall();
     if (panel === 'settings') paintSettings();
@@ -5833,15 +5705,18 @@
   function paintWall() {
     const w = currentWall();
     paintCredit(w);
+    wearKept();
     if (!w || w.id === shownWall) return;
     shownWall = w.id;
     const imgs = [$('#wall-a'), $('#wall-b')], next = imgs[1 - layer];
     next.onload = () => {
       if (shownWall !== w.id) return;
+      // A blank poster is no picture: the next one in line is tried.
+      if (w.own && keepWall(w, next) === 'blank') { noPoster.set(w.phone, Infinity); shownWall = null; paintWall(); return; }
       imgs[layer].classList.remove('on'); next.classList.add('on'); layer = 1 - layer;
     };
     next.onerror = () => {
-      if (w.own) noPoster.add(w.phone);
+      if (w.own) noPoster.set(w.phone, Date.now() + 60000);
       if (shownWall === w.id) { shownWall = null; if (w.own) paintWall(); }
     };
     next.src = w.phone;
@@ -6200,7 +6075,20 @@
     $('#tv-bright-row').hidden = living && (!tv || tv.paired !== true);
     paintSleep();
   }
+  // A TV that is off turns on at one tap of the power key: the double tap
+  // on the TV-asleep page did that until 2026-11-03. On a TV that is on, or
+  // on its way, the key opens the sheet.
+  function offNow() {
+    const s = here();
+    return Boolean(s.tv) && !tvGoing(s) && !tvIsOn(s.tv) && tvOff();
+  }
+  // Hands off refuses Turn on, so the phone says why instead of sending it.
+  function turnOn() {
+    if (handsOff()) { say('Hands off the TV is on, so the phone cannot turn the TV on. Switch it off in Settings.', true); return; }
+    tvPower(true);
+  }
   $('#power').addEventListener('click', () => {
+    if (offNow()) { turnOn(); return; }
     openSheet(tvSheet);
     paintTvSheet();
     readTv();
@@ -6258,8 +6146,8 @@
     } catch (e) { s.pending = null; paintStatus(); say(e.message, true); readTv(r); }
   }
   $('#tv-power').addEventListener('click', () => {
-    const s = here();
-    tvPower(!(s.pending ? s.pending.on : tvIsOn(s.tv)));
+    const s = here(), on = !(s.pending ? s.pending.on : tvIsOn(s.tv));
+    if (on) turnOn(); else tvPower(false);
   });
   // The TV asks to allow Jarvis on its own screen, once, and waits a minute.
   $('#tv-pair').addEventListener('click', async () => {

@@ -329,9 +329,14 @@ class PretendP3:
                 else:
                     self.island.append(a)
                 continue
+            # A press that goes somewhere new (an app, a link, Home) wakes
+            # the screen and goes; any other press only wakes it, as on the
+            # real P3 (livingroom/server.mjs). The phone shows Home while the
+            # TV sleeps, so its first tap is often an app.
             if self.ambient["sleeping"] and kind not in ("standby", "ambient_settings"):
                 self.ambient["sleeping"] = False
-                return {"ok": True, "woke": True, "message": "Living room is awake."}
+                if kind not in ("launch", "open", "ultra", "home", "game"):
+                    return {"ok": True, "woke": True, "message": "Living room is awake."}
             if kind in ("home", "ultra", "launch", "open", "standby", "lightsync"):
                 self.game, self.fast, self.comments = None, False, False
             if kind == "game":

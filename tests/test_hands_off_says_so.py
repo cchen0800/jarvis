@@ -57,13 +57,16 @@ class TheTopRowSaysHandsOff(unittest.TestCase):
         self.assertLess(fn.index("handsOff()"), fn.index("setText($('#now-sub')"))
         self.assertGreater(fn.index("handsOff()"), fn.rindex("} else {"))
 
-    def test_the_off_page_says_why_a_double_tap_cannot_turn_it_on(self) -> None:
-        # The lock refuses Turn on, and the TV-off page has no bar to reach
-        # Settings, so the one line there says so.
-        i = JS.index("function paintNote(kind) {")
-        note = JS[i:i + 1600]
-        self.assertIn(": handsOff() ? 'Hands off the TV is on, so the phone cannot turn the TV on. Use its own remote.'", note)
-        self.assertLess(note.index("handsOff()"), note.index("waking ? 'Turning on…'"))
+    def test_turn_on_says_why_it_cannot(self) -> None:
+        # The lock refuses Turn on. The power key and the sheet's key both
+        # go through turnOn, which says why instead of sending a press the
+        # Mini would refuse in words he would not follow.
+        i = JS.index("function turnOn() {")
+        fn = JS[i:i + 300]
+        self.assertIn("if (handsOff()) { say('Hands off the TV is on, so the phone cannot turn the TV on. Switch it off in Settings.', true); return; }", fn)
+        self.assertLess(fn.index("handsOff()"), fn.index("tvPower(true);"))
+        self.assertIn("if (offNow()) { turnOn(); return; }", JS)
+        self.assertIn("if (on) turnOn(); else tvPower(false);", JS)
 
     def test_the_lock_comes_with_each_read_of_the_tv(self) -> None:
         self.assertIn("if (r.key === 'bedroom' && tv.lock) s.lock = tv.lock;", JS)
