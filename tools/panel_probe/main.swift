@@ -86,6 +86,20 @@ import WebKit
 // move ever has hold of an app.
 // WebKit shows faults here that Chrome hides, so this is the check that
 // counts for the bedroom TV.
+//
+// theme-watchdog.json runs the screensaver's watchdog (tvos/standby.js)
+// over a theme in WebKit: the theme beats and its pixels are read, a lost
+// WebGL picture comes back in place, one that stays lost is reloaded, a dark
+// theme by design is left alone, and a black or silent theme is reloaded
+// and then the flow of light stands in. Its test themes are in
+// tests/fixtures/themes, so the server is the test's own:
+//
+//   .venv/bin/python -c "import functools,http.server;from tests.test_a_black_theme_heals_itself import Themes,ROOT;http.server.ThreadingHTTPServer(('127.0.0.1',18191),functools.partial(Themes,directory=str(ROOT))).serve_forever()" &
+//   PROBE_SEEN=1 /tmp/panel_probe "http://127.0.0.1:18191/tests/fixtures/pages/theme-watchdog.html?beat=400&silent=2500" tools/panel_probe/theme-watchdog.json /tmp/shots tvos/media.js
+//
+// Measured 2026-11-04 on the M5 laptop: every case as above, and 30 frames
+// a second. Without PROBE_SEEN on a locked screen the page is hidden, its
+// beats say run: false, and the watchdog rightly finds no fault.
 
 let SOFT = ProcessInfo.processInfo.environment["PROBE_SOUND"] == "soft"
 // Muted by default. "soft" leaves the sound on at 1 percent, to try a play

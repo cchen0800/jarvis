@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>No picture</title>
+<!-- A picture theme whose picture never arrives (the server answered 404):
+     the loop runs, and the screen stays dark. -->
+<link rel="stylesheet" href="frame.css">
+<body>
+<script src="frame.js" data-id="92-test-no-picture" data-name="No picture"></script>
+<script>
+const img = document.createElement('img');
+img.src = 'pictures/never-made.jpg';
+img.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+Frame.scene.append(img);
+Frame.loop(() => {});
+</script>

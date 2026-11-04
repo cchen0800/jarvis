@@ -1,0 +1,84 @@
+[
+ {
+  "until": "window.saver && window.opened",
+  "timeout": 15,
+  "what": "the test page is ready"
+ },
+ {
+  "js": "(()=>{saver.show({scene:'12-moon-sea'});return 'shown';})()",
+  "as": "moon sea"
+ },
+ {
+  "wait": 3
+ },
+ {
+  "js": "(()=>{const h=saver.health();return {beats:h.beats,last:h.last,faults:h.faults.length,webgl:Boolean(themeCanvas()&&themeCanvas().getContext('webgl'))};})()",
+  "as": "moon sea: beats"
+ },
+ {
+  "js": "(()=>{themeFrame().dataset.mark='first';const c=themeCanvas(),g=c.getContext('webgl'),ext=g.getExtension('WEBGL_lose_context');window.restored=0;c.addEventListener('webglcontextrestored',()=>{restored++;});c.addEventListener('webglcontextlost',()=>setTimeout(()=>ext.restoreContext(),50),{once:true});ext.loseContext();return Boolean(ext);})()",
+  "as": "moon sea: lose the picture, ask it back"
+ },
+ {
+  "wait": 3
+ },
+ {
+  "js": "(()=>{const h=saver.health();return {restored,same_frame:themeFrame().dataset.mark==='first',last:h.last,faults:h.faults.map(f=>f.why+'/'+f.did),losses:beats.reduce((a,b)=>a+b.losses,0)};})()",
+  "as": "moon sea: after it came back"
+ },
+ {
+  "js": "(()=>{const c=themeCanvas(),g=c.getContext('webgl');g.getExtension('WEBGL_lose_context').loseContext();return 'lost';})()",
+  "as": "moon sea: lose it for good"
+ },
+ {
+  "wait": 3
+ },
+ {
+  "js": "(()=>{const h=saver.health();return {new_frame:themeFrame().dataset.mark!=='first',last:h.last,faults:h.faults.map(f=>f.why+'/'+f.did)};})()",
+  "as": "moon sea: after the reload"
+ },
+ {
+  "js": "(()=>{faults.length=0;beats.length=0;saver.show({scene:'96-test-dark'});return 'shown';})()",
+  "as": "dark by design"
+ },
+ {
+  "wait": 4
+ },
+ {
+  "js": "(()=>({blank:beats.map(b=>b.blank),faults:faults.length}))()",
+  "as": "dark by design: blank on each beat"
+ },
+ {
+  "js": "(()=>{faults.length=0;beats.length=0;saver.show({scene:'94-test-lines'});return 'shown';})()",
+  "as": "lines on black"
+ },
+ {
+  "wait": 4
+ },
+ {
+  "js": "(()=>({blank:beats.map(b=>b.blank),faults:faults.length}))()",
+  "as": "lines on black: blank on each beat"
+ },
+ {
+  "js": "(()=>{faults.length=0;beats.length=0;saver.show({scene:'97-test-black'});return 'shown';})()",
+  "as": "black by fault"
+ },
+ {
+  "wait": 4
+ },
+ {
+  "js": "(()=>({faults:faults.map(f=>f.why+'/'+f.did),scene:saver.where().scene}))()",
+  "as": "black by fault: what the watchdog did"
+ },
+ {
+  "js": "(()=>{faults.length=0;beats.length=0;saver.show({scene:'98-test-silent'});return 'shown';})()",
+  "as": "silent"
+ },
+ {
+  "wait": 6
+ },
+ {
+  "js": "(()=>({faults:faults.map(f=>f.why+'/'+f.did),scene:saver.where().scene}))()",
+  "as": "silent: what the watchdog did"
+ }
+]

@@ -2224,6 +2224,11 @@
           document.body.classList.toggle("under", Boolean(id));
         },
         onEdge: stripFrame,
+        // A theme that stopped drawing (tvos/standby.js, the watchdog). This
+        // PC's server writes one line for it in its log.
+        onThemeFault(info) {
+          api("/api/standby/fault", { fault: info }).catch(() => {});
+        },
       }) || null;
     restKept();
     setInterval(sayStandby, 2500);

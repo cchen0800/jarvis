@@ -14,6 +14,9 @@ harness for that: open a page, run a script, take a picture, click a point.
 
 `Chrome.available()` says whether the binary is on this machine; tests skip
 without it rather than fail.
+
+`Chrome(webgl=True)` draws with this machine's graphics, so a page has
+WebGL: the screensaver's themes need it. The default has none.
 """
 from __future__ import annotations
 
@@ -33,8 +36,9 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 class Chrome:
     """One headless Chrome with one tab, gone when the block ends."""
 
-    def __init__(self, size: tuple[int, int] = (1920, 1080)) -> None:
+    def __init__(self, size: tuple[int, int] = (1920, 1080), webgl: bool = False) -> None:
         self.size = size
+        self.webgl = webgl
         self.proc: subprocess.Popen | None = None
         self.ws_url = ""
         self._id = 0
@@ -47,7 +51,9 @@ class Chrome:
     def __enter__(self) -> "Chrome":
         self._tmp = tempfile.TemporaryDirectory(prefix="jarvis-headless-")
         self.proc = subprocess.Popen(
-            [CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars",
+            [CHROME, "--headless=new",
+             *(["--use-angle=metal", "--enable-unsafe-swiftshader"] if self.webgl else ["--disable-gpu"]),
+             "--hide-scrollbars",
              "--mute-audio", "--no-first-run", "--remote-debugging-port=0",
              f"--user-data-dir={self._tmp.name}",
              f"--window-size={self.size[0]},{self.size[1]}", "about:blank"],

@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Dark by design</title>
+<!-- A night scene that is almost black by design, the way Nostromo (18)
+     is: thin lines on a flat ground of rgb(6,6,9), and almost every pixel
+     is that ground. The watchdog read Nostromo as a black screen once
+     (2026-11-04). It must not take this for one. -->
+<link rel="stylesheet" href="frame.css">
+<body>
+<script src="frame.js" data-id="96-test-dark" data-name="Dark by design"></script>
+<script>
+const W = 1920, H = 1080, K = Frame.pixels(W, H);
+const c = document.createElement('canvas');
+c.width = Math.round(W * K); c.height = Math.round(H * K);
+c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+Frame.scene.append(c);
+const g = c.getContext('2d');
+g.setTransform(K, 0, 0, K, 0, 0);
+Frame.loop(t => {
+  g.fillStyle = 'rgb(6,6,9)';
+  g.fillRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(255,176,0,.7)';
+  g.lineWidth = 1.4;
+  g.beginPath();
+  g.arc(1440 + Math.sin(t * .3) * 20, 352, 236, 0, Math.PI * 2);
+  g.stroke();
+});
+</script>

@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The watchdog over a theme</title>
+<!-- The real screensaver (tvos/standby.js) with its watchdog, its clock
+     sped up by the address: ?beat=400 (ms between beats), ?silent=2500 (ms
+     of silence that is a fault) and ?bench=3000 (ms the flow stands in).
+     The themes are a list of our own: real ones from design/screensavers
+     and the test ones in tests/fixtures/themes, served at /tvos/themes/
+     by the test's server. ?all keeps the real list of every theme. -->
+<link rel="stylesheet" href="../../../tvos/standby.css">
+<style>html,body{margin:0;height:100%;background:#08080c;overflow:hidden}</style>
+<body>
+<script>
+  if(!location.search.includes('all')) window.THEMES=[{id:'12-moon-sea',name:'Moon sea'},{id:'44-three-candles',name:'Three candles'},{id:'92-test-no-picture',name:'No picture'},{id:'93-test-throws',name:'Throws'},{id:'94-test-lines',name:'Lines on black'},{id:'95-test-old',name:'Old frame'},
+    {id:'96-test-dark',name:'Dark by design'},{id:'97-test-black',name:'Black by fault'},{id:'98-test-silent',name:'Silent'}];
+</script>
+<script src="/tvos/standby.js"></script>
+<script>
+  const q=new URLSearchParams(location.search),n=(k,d)=>Number(q.get(k)||d);
+  window.faults=[];window.beats=[];
+  addEventListener('message',e=>{if(e.data && e.data.beat) beats.push(e.data.beat);});
+  window.saver=JarvisStandby.mount({watch:{beatMs:n('beat',400),silentMs:n('silent',2500),benchMs:n('bench',60000)},onThemeFault(info) {faults.push(info);}});
+  saver.update({room:'Test',weather:{temp:61,sky:'clear',low:52}});
+  window.wait=ms=>new Promise(r=>setTimeout(r,ms));
+  // The theme's frame and its first big canvas.
+  window.themeFrame=()=>document.querySelector('.jsb-under iframe');
+  window.themeCanvas=()=>[...(themeFrame()?.contentDocument?.querySelectorAll('canvas')||[])].sort((a,b)=>b.width*b.height-a.width*a.height)[0]||null;
+  // Waits until the theme's page has a frame that beats, or gives up.
+  window.opened=async()=>{for(let i=0;i<100;i++) {if(saver.health().beats>=1) return true;await wait(100);}return false;};
+</script>

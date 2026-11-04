@@ -646,12 +646,14 @@
   // The phone remote shows its screensaver buttons while this is up, and
   // only this page knows, so it says when the screensaver comes and goes,
   // and once a minute while it shows (the Mini forgets a quiet page).
+  // `fault`: a theme that stopped drawing (tvos/standby.js, the watchdog)
+  // rides along, and the Mini keeps one row for it in var/theme_faults.jsonl.
   let standbySaidAt=0,saidView=null;
-  function sayStandby(now=false) {
+  function sayStandby(now=false,fault=null) {
     if(!tv || (!now && (!standbyOn || Date.now()-standbySaidAt<60000))) return;
     standbySaidAt=Date.now();
     const view=standbyOn?saver?.where?.()?.scene:null,under=saver?.under||null;saidView=view;
-    api('/standby/state',{on:standbyOn,...(view?{view}:{}),...(under?{under}:{})}).catch(()=>{});
+    api('/standby/state',{on:standbyOn,...(view?{view}:{}),...(under?{under}:{}),...(fault?{fault}:{})}).catch(()=>{});
     feedStrip();
   }
   // The strip behind the TV wears the theme's own picture while the
@@ -1021,6 +1023,10 @@
       document.body.classList.toggle('under',Boolean(id));underRun();
       // The phone wears what rests under the home screen, so it is told.
       if(!standbyOn) sayStandby(true);
+    },onThemeFault(info) {
+      // The flow may stand in for the theme now, so the Mini hears the new
+      // view with the fault.
+      sayStandby(true,info);
     }}) || null;
     setInterval(()=>{
       if(document.hidden) return;

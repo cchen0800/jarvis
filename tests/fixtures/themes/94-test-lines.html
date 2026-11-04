@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Lines on black</title>
+<!-- Thin lines on pure black, the way Pulsar (38) draws: one pixel in
+     thirty-seven, and only in the middle of the picture. A grid of points
+     misses them on most beats. The watchdog must read whole rows and
+     columns before it calls this a black screen. -->
+<link rel="stylesheet" href="frame.css">
+<body>
+<script src="frame.js" data-id="94-test-lines" data-name="Lines on black"></script>
+<script>
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+Frame.scene.append(c);
+const s = Frame.gl(c, `void main(){
+  vec2 v=gl_FragCoord.xy/u_res;
+  float band=step(.3,v.x)*step(v.x,.7);
+  float line=step(mod(gl_FragCoord.y+floor(u_time*20.),37.),1.);
+  gl_FragColor=vec4(vec3(.95*band*line),1.);
+}`);
+Frame.loop(t => s.draw(t));
+</script>

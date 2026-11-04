@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Throws</title>
+<!-- A theme whose loop throws on its first frame: the red error box shows,
+     and the loop draws no more. -->
+<link rel="stylesheet" href="frame.css">
+<body>
+<script src="frame.js" data-id="93-test-throws" data-name="Throws"></script>
+<script>
+Frame.loop(() => { throw new Error('the scene broke'); });
+</script>

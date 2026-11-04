@@ -340,6 +340,22 @@ export const FX_VOICES=['normal','chipmunk','giant','robot','echo'];
 export const FX_BURSTS=['confetti','fireworks','hearts','balloons'];
 export const FX_SOUNDS=['airhorn','rimshot','trombone','applause','crickets'];
 export const FX_MAX_BODY=2*1024*1024;      // up to 30 seconds of voice, as text
+// What the TV page says of a theme that stopped drawing (tvos/standby.js,
+// the watchdog), in its own words only: the bedroom keeps the same row
+// (server.py _theme_fault).
+const THEME_FAULT_WHY=['silent','lost','error','frozen','blank','picture'];
+export function validateThemeFault(fault) {
+  if(!fault || typeof fault!=='object' || Array.isArray(fault)) throw new Error('Invalid theme fault.');
+  const {theme,why,did}=fault;
+  if(typeof theme!=='string' || !/^\d\d-[a-z0-9-]{1,57}$/.test(theme) || !THEME_FAULT_WHY.includes(why) || !['reload','fallback'].includes(did))
+    throw new Error('Invalid theme fault.');
+  const beat=fault.beat && typeof fault.beat==='object'?fault.beat:{};
+  const number=v=>typeof v==='number' && Number.isFinite(v)?Math.max(0,Math.min(1e6,Math.round(v))):null;
+  return {at:new Date().toISOString(),room:'living',theme,why,did,faults:number(fault.faults),under:Boolean(fault.under),
+    frames:number(beat.frames),lost:number(beat.lost),losses:number(beat.losses),blank:typeof beat.blank==='boolean'?beat.blank:null,
+    pic:number(beat.pic),error:typeof beat.error==='string'?beat.error.replace(/[\x00-\x1f\x7f]/g,' ').slice(0,200):''};
+}
+
 export function validateFx(fx) {
   if(!fx || typeof fx!=='object' || Array.isArray(fx)) throw new Error('Invalid effect.');
   const id=typeof fx.id==='string' && /^[a-f0-9]{1,32}$/.test(fx.id)?fx.id:randomBytes(6).toString('hex');
@@ -961,6 +977,13 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
           // A video the strip is copying keeps it: one sender at a time.
           if(path==='/api/standby/strip' && videoSync?.streaming()) return respond(200,{ok:true,take:true});
           return respond(200,path==='/api/standby/state'?await themeStrip.report(body):themeStrip.frame(body));
+        }
+        // A theme that stopped drawing on this TV (tvos/standby.js, the
+        // watchdog): one line in this server's log, for the next black screen.
+        if(path==='/api/standby/fault') {
+          if(!loopback(req.socket.remoteAddress)) return respond(403,{ok:false,error:'Only the TV page says a theme failed.'});
+          console.log('theme fault: '+JSON.stringify(validateThemeFault(body?.fault)));
+          return respond(200,{ok:true});
         }
         if(path==='/api/lights/set') {
           const patch=validateLight(body);return respond(200,await lightWork(()=>lights.set(patch)));

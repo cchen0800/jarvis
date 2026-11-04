@@ -59,6 +59,10 @@
 //   saver.rest({scene})   the home screen shows; run this theme under it
 //   saver.pause(true)     an app covers the home screen; stop drawing
 //   mount({onUnder(id)})  told when a theme comes under the page, or goes
+//   mount({onThemeFault(info)})  told when a theme stopped drawing, and
+//                         what was done: {theme, why, did, faults, beat}
+//                         (see "the watchdog")
+//   saver.health()        what the watchdog knows now
 //
 // The five scenes stay under the home screen too (Chris, 2026-10-09: "themes
 // match when the screen is unlocked"). On a wake the Smiski clip, the flow
@@ -976,7 +980,8 @@
     }
     function postTheme() {
       const isle=frame?.dataset.id===ISLAND_THEME && island?{island}:{};
-      frame?.contentWindow?.postMessage({room:room(),bare:root.classList.contains('bare'),home:!shown,run:!paused,layout:layoutOf(frame.dataset.id),keys:true,edge:edgeNow(),...isle},location.origin);
+      frame?.contentWindow?.postMessage({room:room(),bare:root.classList.contains('bare'),home:!shown,run:!paused,layout:layoutOf(frame.dataset.id),keys:true,edge:edgeNow(),
+        beatMs:WATCH.beatMs,...isle},location.origin);
     }
     const islandRead=islandFeed({read:opts.islandRead,post(m) {island=m;postTheme();}});
     const feedIsland=()=>islandRead.theme(frame && !paused?frame.dataset.id:null);
@@ -989,6 +994,7 @@
     let themeKeys='',themeKeysAt=0;
     addEventListener('message',e=>{
       if(!frame || e.source!==frame.contentWindow || !e.data || typeof e.data!=='object') return;
+      if(e.data.beat && typeof e.data.beat==='object') {heard(e.data.beat);return;}
       if(e.data.edge && typeof e.data.edge==='object' && !Array.isArray(e.data.edge)) {edgeIn(e.data.edge);return;}
       if(typeof e.data.keys==='string') {themeKeys=shown && ['up','all'].includes(e.data.keys)?e.data.keys:'';themeKeysAt=Date.now();}
       if(e.data.type && typeof e.data.type==='object') {frameType=e.data.type;wear(frameType);}
@@ -1008,27 +1014,122 @@
       return true;
     }
     let paused=false,frameType=null;
+
+    // ---------------------------------------------------- the watchdog
+    // Chris, 2026-11-03: "sometimes the screen in the background is just
+    // black. So we need a way to make sure this doesn't happen". A theme
+    // posts a beat every 5 seconds (frame.js, "the heartbeat"). While its
+    // picture should move (no app over it, the page not hidden), a theme is
+    // at fault when:
+    //   silent   no beat for 20 seconds: its page did not load, or stopped
+    //   lost     its WebGL picture is lost, two beats in a row
+    //   error    the red error box shows, two beats in a row
+    //   frozen   its loop drew no frame, two beats in a row
+    //   blank    every pixel it read was black, two beats in a row
+    //   picture  a big picture of it has not loaded, two beats in a row
+    // A fault reloads the theme. A second fault of the same theme within ten
+    // minutes puts the flow of light in its place (our own scene: no frame,
+    // no WebGL). The theme is tried again after one turn of the scenes (3
+    // minutes), then after twice as long each time, up to an hour. A person
+    // who picks a scene, and the screensaver coming up again, try it at once.
+    // Each fault goes to the page (opts.onThemeFault), which records it.
+    // A paused theme or a hidden page is never at fault: WebKit stops the
+    // timers of a hidden page, so its silence says nothing.
+    const WATCH={beatMs:5000,silentMs:20000,windowMs:10*60000,benchMs:SCENE_MS,...(opts.watch||{})};
+    const BENCH_MAX=60*60000,WHY=['lost','error','frozen','blank','picture'];
+    let watch=null,watchTick=Date.now(),bench=null;
+    const faultTimes=new Map(),faultLog=[];
+    const watching=()=>Boolean(frame && watch && !watch.old && !paused && !document.hidden);
+    const count=v=>Number.isFinite(v)?Math.max(0,Math.round(v)):0;
+    function watchStart(id) {watch={id,at:Date.now(),heard:0,grace:0,beats:0,last:null,bad:{},old:false};}
+    // A theme whose frame.js is from before the heartbeat posts none, and is
+    // not watched. A page with no frame at all (an error page) stays watched.
+    function watchLoaded() {
+      if(!watch) return;
+      try {const F=frame.contentWindow.Frame;if(F && !F.beats) watch.old=true;} catch {}
+    }
+    function heard(b) {
+      if(!watch) return;
+      watch.heard=Date.now();watch.beats++;
+      const l=watch.last={frames:count(b.frames),loops:count(b.loops),lost:count(b.lost),losses:count(b.losses),
+        blank:typeof b.blank==='boolean'?b.blank:null,pic:count(b.pic),error:typeof b.error==='string'?b.error.slice(0,200):'',run:b.run!==false};
+      if(!watching() || !l.run || b.still) {watch.bad={};return;}
+      const now={lost:l.lost>0,error:Boolean(l.error),frozen:l.loops>0 && l.frames===0,blank:l.blank===true,picture:l.pic>0};
+      for(const k of WHY) watch.bad[k]=now[k]?(watch.bad[k]||0)+1:0;
+      const why=WHY.find(k=>watch.bad[k]>=2);
+      if(why) fault(why);
+    }
+    function tickWatch() {
+      const now=Date.now(),gap=now-watchTick;watchTick=now;
+      if(!watch) return;
+      // Paused, hidden, or back from a sleep (a long gap between two ticks):
+      // the silent clock starts again, and no bad beat carries over.
+      if(!watching() || gap>Math.max(3000,WATCH.beatMs*3)) {watch.grace=now;watch.bad={};return;}
+      if(now-Math.max(watch.at,watch.heard,watch.grace)>WATCH.silentMs) fault('silent');
+    }
+    setInterval(tickWatch,Math.min(5000,WATCH.beatMs));
+    document.addEventListener('visibilitychange',()=>{if(watch) {watch.grace=Date.now();watch.bad={};}});
+    function fault(why) {
+      const id=watch.id,now=Date.now();
+      const times=(faultTimes.get(id)||[]).filter(t=>now-t<WATCH.windowMs);times.push(now);faultTimes.set(id,times);
+      const did=times.length>=2?'fallback':'reload';
+      const info={theme:id,why,did,faults:times.length,under:!shown,beat:watch.last,at:now};
+      faultLog.push(info);if(faultLog.length>20) faultLog.shift();
+      if(did==='reload') reloadTheme();else benchTheme(id);
+      try {opts.onThemeFault?.(info);} catch {}
+    }
+    // A new frame with the same page, in the old one's place. The panels
+    // stay where they stand: the theme's words come back where they were.
+    function reloadTheme() {
+      const id=frame.dataset.id,old=frame;
+      themeKeys='';edgeQueue=[];
+      frame=makeFrame(id);old.replaceWith(frame);
+      watchStart(id);
+    }
+    // The flow of light stands in, on the screensaver or under the home
+    // screen, wherever the theme was.
+    function benchTheme(id) {
+      const n=bench?.id===id?bench.n+1:1;
+      clearTimeout(bench?.timer);
+      bench={id,n,timer:setTimeout(()=>retryTheme(id),Math.min(BENCH_MAX,WATCH.benchMs*2**(n-1)))};
+      const resting=!shown;
+      setScene('flow');
+      if(resting) lie();
+    }
+    function retryTheme(id) {
+      if(bench?.id!==id) return;
+      bench.timer=0;
+      // Only if nothing has moved on: the flow still stands in for this theme.
+      if(scene==='flow' && pinnedScene===id) setScene(id);
+    }
+    const clearBench=()=>{clearTimeout(bench?.timer);bench=null;};
+
+    // A theme's frame. The layout goes in the address too, so the theme
+    // opens in it and its own layout never shows first.
+    function makeFrame(id) {
+      const f=el('iframe');f.dataset.id=id;f.tabIndex=-1;
+      f.setAttribute('aria-hidden','true');f.setAttribute('scrolling','no');
+      f.addEventListener('load',()=>{if(f===frame) {postTheme();watchLoaded();}});
+      f.src=BASE+id+'.html'+(layoutOf(id)?'?layout='+encodeURIComponent(layoutOf(id)):'');
+      return f;
+    }
     function openTheme(id) {
       if(frame?.dataset.id===id) return;
       closeTheme();
       themeKeys='';
       edgeQueue=[];
-      frame=el('iframe');frame.dataset.id=id;frame.tabIndex=-1;
-      frame.setAttribute('aria-hidden','true');frame.setAttribute('scrolling','no');
-      frame.addEventListener('load',postTheme);
+      frame=makeFrame(id);
       // The panels wait for the theme's page, then for its words (and four
       // seconds at most, for a page that never loads).
       settleSide(4000);frame.addEventListener('load',()=>settleSide());
-      // The layout goes in the address too, so the theme opens in it and
-      // its own layout never shows first.
-      frame.src=BASE+id+'.html'+(layoutOf(id)?'?layout='+encodeURIComponent(layoutOf(id)):'');
       under.append(frame);under.hidden=false;feedIsland();
       frameType=null;wear(null);
+      watchStart(id);
       tellUnder();
     }
     function closeTheme() {
       if(!frame) return;
-      themeKeys='';
+      themeKeys='';watch=null;
       frame.remove();frame=null;under.hidden=true;island=null;feedIsland();
       frameType=null;wear(null);
       tellUnder();settleSide();
@@ -1304,6 +1405,7 @@
       // scene, a theme's id, or one Smiski clip (smiski-day, smiski-night,
       // smiski-dark). `photo` keeps one picture up in the photo scene.
       show(pick={}) {
+        clearBench();
         const clip=HELD[pick.scene]||null,want=clip?'smiski':pick.scene;
         // Leaving Smiski stops it first, so letting go of a held clip does
         // not fetch the next one for a scene that is on its way out.
@@ -1336,6 +1438,7 @@
       // under it; anything else means nothing runs under it.
       rest(pick={}) {
         if(shown) return;
+        clearBench();
         const clip=HELD[pick.scene]||null,want=clip?'smiski':pick.scene;
         if(isTheme(want)) {pinnedScene=want;setScene(want);return;}
         if(!themes.length && THEME_ID.test(want||'')) {wanted=want;return;}
@@ -1376,6 +1479,7 @@
         if(!shown) return false;
         if(themeKey(name)) return true;
         if(name==='left' || name==='right') {
+          clearBench();
           const list=ring(),i=list.indexOf(scene);
           pinnedScene=list[(i+(name==='right'?1:-1)+list.length)%list.length];setScene(pinnedScene,true);return true;
         }
@@ -1393,6 +1497,14 @@
       where() {
         const list=ring(),t=themes.find(x=>x.id===scene);
         return {scene,name:t?t.name:SCENE_NAMES[scene]||cap(scene),n:list.indexOf(scene)+1,of:list.length};
+      },
+      // What the watchdog knows: the theme it watches, its last beat, how
+      // long since a beat came, the theme the flow stands in for, and the
+      // last twenty faults.
+      health() {
+        return {theme:watch?.id||null,watching:watching(),beats:watch?.beats||0,last:watch?.last||null,
+          quiet:watch?Date.now()-Math.max(watch.at,watch.heard):null,old:Boolean(watch?.old),
+          bench:bench?{theme:bench.id,n:bench.n}:null,faults:faultLog.slice()};
       },
     };
     root.classList.toggle('night',settings.night);

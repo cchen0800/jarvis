@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Black by fault</title>
+<!-- A theme whose picture draws and shows nothing: every pixel black, the
+     way a broken shader or a dead graphics driver looks. -->
+<link rel="stylesheet" href="frame.css">
+<body>
+<script src="frame.js" data-id="97-test-black" data-name="Black by fault"></script>
+<script>
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+Frame.scene.append(c);
+const s = Frame.gl(c, 'void main(){gl_FragColor=vec4(0.,0.,0.,1.);}');
+Frame.loop(t => s.draw(t));
+</script>

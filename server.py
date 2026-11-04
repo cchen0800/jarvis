@@ -7453,11 +7453,59 @@ def _tvos_standby_state(body: dict) -> dict:
     if not isinstance(under, str) or not re.fullmatch(r"[a-z0-9-]{1,60}", under):
         under = None
     _TVOS_STANDBY.update(on=bool(body.get("on")), view=view, under=under, at=time.time())
+    if "fault" in body:
+        _theme_fault(config.DEFAULT_ROOM, body.get("fault"))
     # The bedroom's lights wear the theme on the screen (homectl/themelights.py).
     # Off the request's thread: a show takes a moment to start.
     threading.Thread(target=_theme_lights, args=(bool(body.get("on")), view), daemon=True,
                      name="theme-lights").start()
     return {"ok": True}
+
+
+# A theme that stopped drawing on the bedroom TV (tvos/standby.js, the
+# watchdog, reloads it or puts the flow of light in its place). Chris,
+# 2026-11-03: "sometimes the screen in the background is just black". Each
+# fault is one row here, so the next black screen can be read, not guessed.
+THEME_FAULTS_FILE = config.APP_DIR / "var" / (
+    "theme_faults.dev.jsonl" if devmode.ACTIVE else "theme_faults.jsonl")
+THEME_FAULT_WHY = ("silent", "lost", "error", "frozen", "blank", "picture")
+THEME_FAULTS_MAX_BYTES = 1024 * 1024
+
+
+def _theme_fault(room: str, fault) -> dict | None:
+    """Write one row for a fault the TV page sent, and hand it back. A fault
+    that is not in the watchdog's own words is dropped (None). Only numbers,
+    a closed list of words and the first line of the theme's error get in."""
+    if not isinstance(fault, dict):
+        return None
+    theme, why, did = fault.get("theme"), fault.get("why"), fault.get("did")
+    if not isinstance(theme, str) or not re.fullmatch(r"\d\d-[a-z0-9-]{1,57}", theme):
+        return None
+    if why not in THEME_FAULT_WHY or did not in ("reload", "fallback"):
+        return None
+    beat = fault.get("beat") if isinstance(fault.get("beat"), dict) else {}
+
+    def number(v):
+        ok = isinstance(v, (int, float)) and not isinstance(v, bool) and -1e12 < v < 1e12
+        return max(0, min(int(v), 1_000_000)) if ok else None
+
+    error = beat.get("error") if isinstance(beat.get("error"), str) else ""
+    row = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "room": room,
+           "theme": theme, "why": why, "did": did, "faults": number(fault.get("faults")),
+           "under": bool(fault.get("under")), "frames": number(beat.get("frames")),
+           "lost": number(beat.get("lost")), "losses": number(beat.get("losses")),
+           "blank": beat.get("blank") if isinstance(beat.get("blank"), bool) else None,
+           "pic": number(beat.get("pic")), "error": re.sub(r"[\x00-\x1f\x7f]", " ", error)[:200]}
+    try:
+        THEME_FAULTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        # The file keeps its last megabyte or so: the one before is .1.
+        if THEME_FAULTS_FILE.exists() and THEME_FAULTS_FILE.stat().st_size > THEME_FAULTS_MAX_BYTES:
+            THEME_FAULTS_FILE.replace(THEME_FAULTS_FILE.with_name(THEME_FAULTS_FILE.name + ".1"))
+        with THEME_FAULTS_FILE.open("a") as f:
+            f.write(json.dumps(row) + "\n")
+    except OSError as e:
+        print(f"theme fault: {e}", file=sys.stderr)
+    return row
 
 
 def _tvos_standby_strip(body: dict) -> dict:

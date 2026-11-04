@@ -469,6 +469,36 @@ panel") has the whole story.
   2026-10-27 still follow it. A new theme follows the rule at the top of
   this section.
 
+## A theme that goes black heals itself
+
+Chris, 2026-11-03: "sometimes the screen in the background is just black".
+Every theme's frame (`design/screensavers/frame.js`) posts a beat every 5
+seconds: frames drawn, WebGL pictures lost, a few pixels read, any red
+error. The screensaver (`tvos/standby.js`, "the watchdog") reloads a theme
+that goes silent for 20 s, or that is lost, frozen, black or broken on two
+beats in a row. A second fault within ten minutes puts the flow of light in
+its place for 3 minutes, then twice as long each time.
+
+- **When Chris says the TV went black, read the record first.** The
+  bedroom's faults are rows in `var/theme_faults.jsonl` on the Mini (a dev
+  run writes `theme_faults.dev.jsonl`). The living room's are lines that
+  start `theme fault:` in the P3 server's log.
+- **"Blank" means every pixel read is black** (no channel above 3 of 255):
+  a grid of 25 points, then 24 whole rows and 24 whole columns. Nostromo
+  (18) is thin lines on rgb(10,8,5) and Pulsar (38) thin lines on pure
+  black; points alone called both black. `node tools/theme_watch.mjs` runs
+  every theme under the watchdog and must show no fault; `--hour 23` runs
+  their night.
+- **Never `getImageData` on a theme's own 2D canvas.** Chrome then draws
+  it without the graphics card. The beat copies a few pixels into a small
+  canvas of its own and reads that.
+- **A WebGL picture is read only in a frame it drew.** After the frame is
+  on the screen it reads as cleared, which looks black.
+- **A paused theme or a hidden page is never at fault.** WebKit stops a
+  hidden page's timers, so its silence says nothing.
+- **A TV with an older `frame.js` is not watched.** The P3 gets its theme
+  files by hand: copy `frame.js` with `standby.js`, or nothing heals there.
+
 ## Deploying
 
 `git push` goes to two places at once: GitHub, and the Mini's bare repo, whose
