@@ -12,6 +12,8 @@ What these tests hold:
   room through the P3's helper on the Mini), and a guest cannot change them;
 - every screensaver choice has its three posters, the stills the phone wears
   behind its glass and the Themes page shows, and only those names are served;
+- every theme has its card, the 640x360 picture of it with its words that
+  the phone's Home and Settings show;
 - the TV page says what rests under its home screen, so the phone can wear it.
 
 The picture staying under the home screen after a wake, and the home clock
@@ -36,6 +38,19 @@ ROOT = Path(__file__).resolve().parent.parent
 THEMES = ROOT / "design" / "screensavers"
 CHRIS = "chris@example.com"
 AARON = "aaronmhung@gmail.com"
+
+
+def jpeg_size(data: bytes) -> tuple[int, int] | None:
+    """The width and height a JPEG says it has, read from its frame header."""
+    i = 2
+    while i + 9 < len(data):
+        if data[i] != 0xFF:
+            return None
+        marker, length = data[i + 1], int.from_bytes(data[i + 2:i + 4], "big")
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(data[i + 7:i + 9], "big"), int.from_bytes(data[i + 5:i + 7], "big")
+        i += 2 + length
+    return None
 
 
 def _bridge():
@@ -124,6 +139,17 @@ class EveryChoiceHasItsPosters(unittest.TestCase):
                 self.assertTrue(server.THEME_POSTER.match(f"posters/{name}{end}.jpg"), path.name)
         size = sum(p.stat().st_size for p in (THEMES / "posters").glob("*.jpg"))
         self.assertLess(size, 30_000_000, "the posters stay small enough to push")
+
+    def test_each_theme_has_its_card(self) -> None:
+        """Chris, 2026-11-03: "make sure all the theme cards line up to what
+        the theme is". A card is thumbs/ID.jpg, made by
+        `tools/theme_posters.mjs --cards`: 640x360, sharp in the phone's two
+        columns. A card made the old way (shot.sh and sips) is 320x180."""
+        for name in [t["id"] for t in wallpapers.themes()]:
+            path = THEMES / "thumbs" / f"{name}.jpg"
+            self.assertTrue(path.is_file(), path.name)
+            self.assertEqual(jpeg_size(path.read_bytes()), (640, 360), path.name)
+            self.assertLess(path.stat().st_size, 80_000, path.name)
 
     def test_only_poster_names_are_served(self) -> None:
         for bad in ("posters/../server.py", "posters/12-moon-sea.png", "posters/x.jpg", "posters/12-moon-sea.jpeg",

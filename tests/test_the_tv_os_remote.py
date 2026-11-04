@@ -725,8 +725,9 @@ class TheScreensAreServedTests(unittest.TestCase):
 
     def test_the_phone_gets_a_small_still_of_each_theme_and_clip(self) -> None:
         """Chris, 2026-10-03: pick a theme or a Smiski clip on the phone's
-        Settings page. Each tile is a 320x180 still; nothing else in either
-        folder comes back as a picture."""
+        Settings page. A theme's tile is its 640x360 card (2026-11-03), a
+        clip's a 320x180 still; nothing else in either folder comes back as
+        a picture."""
         for path in ("/tvos/themes/thumbs/12-moon-sea.jpg", "/tvos/themes/thumbs/50-last-light.jpg",
                      "/tvos/video/smiski-day.jpg", "/tvos/video/smiski-night.jpg",
                      "/tvos/video/smiski-dark.jpg"):

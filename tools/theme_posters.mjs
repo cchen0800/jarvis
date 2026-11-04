@@ -3,6 +3,7 @@
 // shows big previews. This tool makes those pictures.
 //
 //   node tools/theme_posters.mjs [ids...] [--seconds 6] [--hour 14] [--jobs 3]
+//   node tools/theme_posters.mjs --cards [ids...]      the cards (see below)
 //
 // With no ids it makes every theme in design/screensavers/themes.js (not
 // 00-example), the three drawn scenes (flow, aurora, sky) and the three
@@ -39,6 +40,17 @@
 //   1280x720, and a poster is never made larger than its source, so ID.jpg
 //   is 1280x720 and ID-tall.jpg is 360x720.
 //
+// --cards makes each theme's card instead: thumbs/ID.jpg, 640x360, the small
+// picture the phone shows on Home's Themes row and on the Settings tiles
+// (Chris, 2026-11-03: "make sure all the theme cards line up to what the
+// theme is"). A card shows the theme as the TV's screensaver shows it, so it
+// is not bare: the page posts {home: false, bare: false}, the theme draws its
+// own clock and words from frame.js's sample data, and its shade stays. Only
+// the four sample stories and two plain For you lines are added, which
+// frame.js leaves empty in a frame until a TV sends them. The same --hour
+// and --seconds hold, so a card comes out the same run to run. With no ids
+// it makes every theme's card. The shot is 1920x1080, enough for 640.
+//
 // It prints one line for each id, and a WARN line when a poster looks blank
 // or dark, or the theme showed an error, or a file failed to load.
 // Nothing here talks to the TVs, the Mini or the P3. Theme 88 loads live
@@ -57,7 +69,8 @@ import vm from 'node:vm';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SAVERS = join(ROOT, 'design/screensavers');
-const OUT = join(SAVERS, 'posters');
+const CARDS = process.argv.includes('--cards');
+const OUT = join(SAVERS, CARDS ? 'thumbs' : 'posters');
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : fallback; };
@@ -84,10 +97,15 @@ function themeIds() {
   return (box.THEMES || []).map(t => t.id).filter(id => id !== '00-example');
 }
 const THEMES = themeIds();
-const ids = asked.length ? asked : [...THEMES, ...SCENES, ...CLIPS];
+const ids = asked.length ? asked : CARDS ? THEMES : [...THEMES, ...SCENES, ...CLIPS];
 for (const id of ids)
   if (!THEMES.includes(id) && !SCENES.includes(id) && !CLIPS.includes(id) && !existsSync(join(SAVERS, id + '.html'))) {
     console.error(`Not a theme, scene or clip: ${id}`);
+    process.exit(2);
+  }
+  // A scene and a clip have no card here: a clip's still is tvos/video/ID.jpg.
+  else if (CARDS && (SCENES.includes(id) || CLIPS.includes(id))) {
+    console.error(`A card is made for a theme only, not ${id}`);
     process.exit(2);
   }
 
@@ -122,9 +140,13 @@ const ROOM = {
   headline: null,
 };
 // 13-marquee writes the song into its lines and stops with an error when no
-// song plays, so it hears its own sample song.
+// song plays, so it hears its own sample song. 72-glass-desk paints its big
+// glass from the story, and with no story the glass is empty grey, so it
+// hears a story (its words stay hidden, in WORDS).
 const ROOM_FOR = {
   '13-marquee': {music: {track: 'Midnight City', artist: 'M83', progress: .42}},
+  '72-glass-desk': {headline: {source: 'The New York Times', ago: '2 hr ago',
+    title: 'Area Man Unsure Whether He Is Watching TV or the TV Is Watching Him'}},
 };
 
 // The shades a theme lays down for the home screen's words, and the
@@ -151,6 +173,34 @@ const themePage = room => `<!doctype html><meta charset="utf-8"><title>poster</t
 <iframe id="t" scrolling="no"></iframe><script>
 const id = new URLSearchParams(location.search).get('id'), f = document.getElementById('t');
 const say = () => f.contentWindow.postMessage({room: ${JSON.stringify(room)}, home: true, bare: true, run: true, layout: '', keys: true}, location.origin);
+f.addEventListener('load', () => { say(); setTimeout(say, 1000); window.posterReady = true; });
+f.src = '/design/screensavers/' + id + '.html';
+</script>`;
+
+// A card's page. It posts the frame's own sample data back to the theme,
+// with the story list and the For you lines that frame.js leaves empty in a
+// frame (a TV sends them). The stories are frame.js's sample stories. The
+// For you lines are plain ones: a card shows on a phone a guest may hold.
+const CARD_STORIES = [
+  {source: 'The New York Times', ago: '2 hr ago', title: 'Area Man Unsure Whether He Is Watching TV or the TV Is Watching Him'},
+  {source: 'Reuters', ago: '35 min ago', title: 'Scientists Confirm the Moon Is Still Up There, Doing Fine'},
+  {source: 'The Guardian', ago: '1 hr ago', title: 'City Council Votes to Make Tuesdays Slightly Longer'},
+  {source: 'Bloomberg', ago: '3 hr ago', title: 'Markets Rally After Someone Finally Says the Quiet Part Out Loud'},
+];
+const CARD_FOR_YOU = [
+  {kind: 'idea', title: 'Bins go out tonight', body: 'Collection is early tomorrow.'},
+  {kind: 'reminder', title: 'Plants need water', body: 'Last watered on Friday.'},
+];
+const cardPage = `<!doctype html><meta charset="utf-8"><title>card</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}iframe{position:fixed;inset:0;width:100vw;height:100vh;border:0}</style>
+<iframe id="t" scrolling="no"></iframe><script>
+const id = new URLSearchParams(location.search).get('id'), f = document.getElementById('t');
+const say = () => {
+  const F = f.contentWindow.Frame, msg = {home: false, bare: false, run: true, layout: '', keys: true};
+  if (F && F.data) msg.room = {...JSON.parse(JSON.stringify(F.data)), room: 'Bedroom',
+    headline: ${JSON.stringify(CARD_STORIES[0])}, headlines: ${JSON.stringify(CARD_STORIES)}, forYou: ${JSON.stringify(CARD_FOR_YOU)}};
+  f.contentWindow.postMessage(msg, location.origin);
+};
 f.addEventListener('load', () => { say(); setTimeout(say, 1000); window.posterReady = true; });
 f.src = '/design/screensavers/' + id + '.html';
 </script>`;
@@ -197,6 +247,7 @@ const server = createServer((req, res) => {
     const id = new URL(req.url, 'http://x').searchParams.get('id') || '';
     return send(themePage({...ROOM, ...(ROOM_FOR[id] || {})}), TYPES['.html']);
   }
+  if (path === '/__posters/card.html') return send(cardPage, TYPES['.html']);
   if (path === '/__posters/scene.html') return send(scenePage, TYPES['.html']);
   if (path === '/__posters/blank.html') return send(blankPage, TYPES['.html']);
   if (path.startsWith('/__posters/blob/')) {
@@ -235,9 +286,10 @@ try {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // Cuts and shrinks one picture into the three posters, in a page of its
-// own, and measures the tile so a blank poster can be named.
-async function encode(encoder, src, focus) {
-  return encoder.evaluate(async ({src, focus}) => {
+// own, and measures the tile so a blank poster can be named. A card is the
+// tile alone.
+async function encode(encoder, src, focus, card = false) {
+  return encoder.evaluate(async ({src, focus, card}) => {
     const img = new Image();
     img.src = src;
     await img.decode();
@@ -256,7 +308,7 @@ async function encode(encoder, src, focus) {
     // by how far its colour is from the picture's border, then take the
     // window of columns that scores most, a window in the middle counting
     // up to half again as much as one at the side.
-    if (focus === null) {
+    if (focus === null && !card) {
       const sw = 192, sh = 108, small = draw(img, 0, 0, W, H, sw, sh);
       const d = small.getContext('2d').getImageData(0, 0, sw, sh).data;
       const L = new Float32Array(sw * sh);
@@ -279,9 +331,9 @@ async function encode(encoder, src, focus) {
         if (score > best) { best = score; focus = c; }
       }
     }
-    const cw = Math.round(H / 2), cx = Math.max(0, Math.min(W - cw, Math.round(focus * W - cw / 2)));
+    const cw = Math.round(H / 2), cx = Math.max(0, Math.min(W - cw, Math.round((focus ?? .5) * W - cw / 2)));
     const tw = Math.min(1000, cw);
-    const tall = draw(img, cx, 0, cw, H, tw, tw * 2);
+    const tall = card ? null : draw(img, cx, 0, cw, H, tw, tw * 2);
     const tile = draw(full, 0, 0, fw, fh, 640, 360);
     const px = tile.getContext('2d').getImageData(0, 0, 640, 360).data;
     let sum = 0, sq = 0;
@@ -295,15 +347,16 @@ async function encode(encoder, src, focus) {
       fr.onload = () => r(String(fr.result).split(',')[1]);
       fr.readAsDataURL(b);
     }, 'image/jpeg', q));
-    return {size: [W, H], cut: cx, focus, mean, spread: Math.sqrt(Math.max(0, sq / n - mean * mean)),
-      full: await jpeg(full, .72), tall: await jpeg(tall, .70), tile: await jpeg(tile, .72)};
-  }, {src, focus});
+    const measured = {size: [W, H], cut: cx, focus, mean, spread: Math.sqrt(Math.max(0, sq / n - mean * mean))};
+    if (card) return {...measured, tile: await jpeg(tile, .72)};
+    return {...measured, full: await jpeg(full, .72), tall: await jpeg(tall, .70), tile: await jpeg(tile, .72)};
+  }, {src, focus, card});
 }
 
-// Opens a theme or a scene, lets it run, and returns a 3840x2160 PNG and
-// what went wrong on the way.
+// Opens a theme or a scene, lets it run, and returns a 3840x2160 PNG (a
+// card: 1920x1080) and what went wrong on the way.
 async function shoot(kind, id) {
-  const ctx = await browser.newContext({viewport: {width: 1920, height: 1080}, deviceScaleFactor: 2});
+  const ctx = await browser.newContext({viewport: {width: 1920, height: 1080}, deviceScaleFactor: CARDS ? 1 : 2});
   await ctx.addInitScript(shiftClock, HOUR);
   const page = await ctx.newPage();
   const problems = [];
@@ -311,14 +364,16 @@ async function shoot(kind, id) {
   page.on('response', r => { if (r.status() >= 400 && !r.url().endsWith('/favicon.ico')) problems.push(`HTTP ${r.status()}: ${r.url().replace(BASE, '')}`); });
   page.on('requestfailed', r => { if (!/ERR_ABORTED/.test(r.failure()?.errorText || '')) problems.push(`failed: ${r.url().replace(BASE, '')}`); });
   try {
-    const url = kind === 'scene' ? `${BASE}/__posters/scene.html?scene=${id}` : `${BASE}/__posters/theme.html?id=${encodeURIComponent(id)}`;
+    const url = kind === 'scene' ? `${BASE}/__posters/scene.html?scene=${id}`
+      : `${BASE}/__posters/${CARDS ? 'card' : 'theme'}.html?id=${encodeURIComponent(id)}`;
     await page.goto(url, {waitUntil: 'load', timeout: 60000});
     await page.waitForFunction(() => window.posterReady === true, null, {timeout: 60000});
     let theme = null;
     if (kind === 'theme') {
       theme = page.frames().find(f => f.url().includes('/design/screensavers/' + id + '.html'));
       if (!theme) throw new Error('the theme frame did not open');
-      await theme.addStyleTag({content: THEME_HIDE + (WORDS[id] || '')});
+      // A card keeps the theme's words and shade: they are what it shows.
+      if (!CARDS) await theme.addStyleTag({content: THEME_HIDE + (WORDS[id] || '')});
     }
     await sleep(SECONDS * 1000);
     // A picture still on its way is waited for, a little.
@@ -351,19 +406,26 @@ async function make(id, encoder) {
   if (kind === 'clip') png = clipFrame(id);
   else ({png, problems} = await shoot(kind, id));
   const key = keep(png, 'image/png');
-  const out = await encode(encoder, `${BASE}/__posters/blob/${key}`, focusOf(id)).finally(() => blobs.delete(key));
-  const files = {[id + '.jpg']: out.full, [id + '-tall.jpg']: out.tall, [id + '-tile.jpg']: out.tile};
+  const out = await encode(encoder, `${BASE}/__posters/blob/${key}`, focusOf(id), CARDS).finally(() => blobs.delete(key));
+  const files = CARDS ? {[id + '.jpg']: out.tile}
+    : {[id + '.jpg']: out.full, [id + '-tall.jpg']: out.tall, [id + '-tile.jpg']: out.tile};
   let bytes = 0;
   for (const [name, b64] of Object.entries(files)) {
     const buf = Buffer.from(b64, 'base64');
     writeFileSync(join(OUT, name), buf);
     bytes += buf.length;
   }
+  // Headless Chrome stalls now and then, for every page at once (2026-11-03:
+  // five times in about 180 shots, for 5 to 15 minutes each, on a busy
+  // laptop with its screen locked). The theme then ran that much longer, so
+  // its picture is not the one a run makes.
+  if (kind !== 'clip' && Date.now() - began > (SECONDS + 60) * 1000) problems.push('the browser stalled: make this one again');
   if (out.spread < 4) problems.push(`looks blank (brightness ${out.mean.toFixed(0)}, spread ${out.spread.toFixed(1)})`);
   else if (out.mean < 12) problems.push(`looks very dark (brightness ${out.mean.toFixed(0)} of 255)`);
   const secs = ((Date.now() - began) / 1000).toFixed(1);
   console.log(`${id.padEnd(22)} ${out.size.join('x').padEnd(10)} ${(bytes / 1024).toFixed(0).padStart(5)} KB  `
-    + `tall at ${out.focus.toFixed(2)}${focusOf(id) === null ? ' (found)' : ''}  ${secs}s`);
+    + (CARDS ? `brightness ${out.mean.toFixed(0)}  ` : `tall at ${out.focus.toFixed(2)}${focusOf(id) === null ? ' (found)' : ''}  `)
+    + `${secs}s`);
   for (const p of [...new Set(problems)].slice(0, 6)) { warned++; console.log(`  WARN ${id}: ${p}`); }
 }
 
@@ -379,7 +441,7 @@ async function worker() {
   }
   await ctx.close();
 }
-console.log(`Making ${ids.length} posters, ${SECONDS} s each, the clock at ${HOUR}:00, into ${OUT.replace(ROOT + sep, '')}/`);
+console.log(`Making ${ids.length} ${CARDS ? 'cards' : 'posters'}, ${SECONDS} s each, the clock at ${HOUR}:00, into ${OUT.replace(ROOT + sep, '')}/`);
 await Promise.all(Array.from({length: Math.min(JOBS, ids.length)}, worker));
 await browser.close();
 server.close();

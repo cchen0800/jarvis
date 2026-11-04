@@ -657,9 +657,9 @@ with sample data, not pictures:
 - Opened alone, a theme turns the sample stories over every 15 s. `?sky=rain` puts that weather in the sample; `?quiet` stops the turning.
 - **`frame.css`** holds the default look and lists the variables a theme may set.
 - **`shot.sh NN-name.html [seconds]`** writes `shots/NN-name.png` and prints any page error.
-- **`thumbs/NN-name.jpg`** is the 320x180 tile the phone's Settings page shows for a theme. A new theme needs one, or its tile is blank:
-  `sips -s format jpeg -s formatOptions 60 -z 180 320 shots/NN-name.jpg --out thumbs/NN-name.jpg`.
-  A Smiski clip's still is made the same size from the clip:
+- **`thumbs/NN-name.jpg`** is the theme's card: the 640x360 picture the phone shows on Home's Themes row and on the Settings tiles. It shows the theme as the TV's screensaver does, with its own clock and words from the sample data, at 2 PM. A new theme needs one, or its tile is blank:
+  `node tools/theme_posters.mjs --cards NN-name`. Make it again after any change to how the theme looks (Chris, 2026-11-03: the cards must "line up to what the theme is").
+  A Smiski clip's still is 320x180, made from the clip:
   `ffmpeg -ss 3 -i tvos/video/NAME.mp4 -frames:v 1 -vf scale=320:180 -q:v 5 tvos/video/NAME.jpg`.
 
 ## Rules that keep the TV fast
