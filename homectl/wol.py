@@ -20,9 +20,10 @@ def packet(mac: str) -> bytes | None:
     return b"\xff" * 6 + raw * 16 if len(raw) == 6 else None
 
 
-def send(mac: str, host: str) -> bool:
+def send(mac: str, host: str, repeat: int = 1) -> bool:
     """One packet to the TV's own address, to the network's broadcast and to
-    everyone, in case its address moved. False when nothing went out."""
+    everyone, in case its address moved. `repeat` sends each that many
+    times. False when nothing went out."""
     data = packet(mac)
     if data is None:
         return False
@@ -30,10 +31,11 @@ def send(mac: str, host: str) -> bool:
     sent = False
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        for target in targets:
-            try:
-                sock.sendto(data, (target, 9))
-                sent = True
-            except OSError:
-                pass
+        for _ in range(max(1, repeat)):
+            for target in targets:
+                try:
+                    sock.sendto(data, (target, 9))
+                    sent = True
+                except OSError:
+                    pass
     return sent

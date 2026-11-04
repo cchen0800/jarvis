@@ -130,6 +130,9 @@ class Base(unittest.TestCase):
                   patch.object(livingtv, "_learn_mac", lambda: None),
                   # Nor may a test knock on the real TV's door.
                   patch.object(livingtv, "_on_network", lambda timeout=1.0: not self.tv.silent),
+                  # Nor look for it at another address on the real network.
+                  patch.object(livingtv, "_follow", lambda: False),
+                  patch.object(livingtv, "LINK_LOG", Path(self.dir.name) / "tvlink.jsonl"),
                   patch.object(livingtv, "_faked", lambda: False),
                   patch.object(livingtv, "_run", lambda *a, **k: self.tv.run(*a, **k)),
                   patch.object(livingtv, "STORE", Path(self.dir.name) / "firetv.json"),
@@ -139,6 +142,9 @@ class Base(unittest.TestCase):
         livingtv._allowed.update(at=0.0, ok=False)
         livingtv._seen.clear()
         livingtv._wake.update(at=0.0, ok=None)
+        livingtv._link.update(up=None, since=0.0, why="")
+        livingtv._restarted.update(at=0.0)
+        livingtv._failed_connects.update(n=0)
         self.addCleanup(self.dir.cleanup)
 
 
@@ -451,8 +457,146 @@ class TheWakePacket(unittest.TestCase):
         mac = bytes.fromhex("0c795520a417")
         self.assertEqual({d for d, _ in sent}, {b"\xff" * 6 + mac * 16})
         host = livingtv.ADDR.rsplit(":", 1)[0]
-        self.assertEqual([t for _, t in sent], [(host, 9), (host.rsplit(".", 1)[0] + ".255", 9), ("255.255.255.255", 9)])
+        # Three of each, since one packet over the air can be lost.
+        self.assertEqual([t for _, t in sent], [(host, 9), (host.rsplit(".", 1)[0] + ".255", 9), ("255.255.255.255", 9)] * 3)
 
     def test_no_card_number_no_packet(self):
         with patch.object(livingtv, "_read", lambda: {"mac": "nonsense"}):
             self.assertFalse(livingtv.wake_packet())
+
+
+class TheLinkIsWrittenDown(Base):
+    """2026-11-03, Chris: "the TV doesn't connect to the remote very often".
+    Nothing said when the link went or came back, so it could only be
+    guessed. Now each change is one row in var/tvlink.jsonl."""
+
+    def rows(self):
+        import json
+        path = livingtv.LINK_LOG
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def test_down_and_back_are_one_row_each(self):
+        livingtv.status()
+        self.tv.silent = True
+        livingtv.status()
+        livingtv.status()
+        self.tv.silent = False
+        livingtv.status()
+        self.assertEqual([r["event"] for r in self.rows()], ["up", "down", "up"])
+        self.assertIsNotNone(self.rows()[-1]["gone_s"])
+
+    def test_a_wake_says_how_it_ended(self):
+        self.tv.on, self.tv.silent, self.tv.deep = False, True, 1
+        got = livingtv.on()
+        self.assertTrue(got["on"])
+        wake = [r for r in self.rows() if r["event"] == "wake"]
+        self.assertEqual(len(wake), 1)
+        self.assertTrue(wake[0]["ok"])
+        self.assertGreaterEqual(wake[0]["packets"], 1)
+
+
+class AStuckAdbServer(Base):
+    def test_two_failed_connects_while_the_port_answers_start_adb_again(self):
+        livingtv._write({"allowed": True})
+        killed = []
+        run = self.tv.run
+
+        def stuck(*args, timeout=8):
+            if args[0] == "kill-server":
+                killed.append(1)
+                self.tv.stale = False
+                return 0, ""
+            if args[0] == "connect":
+                return (0, "connected") if killed else (1, "failed to connect to 192.168.1.161:5555: Operation timed out")
+            if not killed:
+                return 1, "error: device offline"
+            return run(*args, timeout=timeout)
+        with patch.object(livingtv, "_run", stuck), \
+                patch("homectl.firetv._REPAIRED", {"at": 0.0, "killed": 0.0}):
+            for _ in range(3):
+                try:
+                    livingtv.status()
+                except Exception:
+                    pass
+        self.assertEqual(killed, [1])
+
+    def test_it_is_not_started_again_within_five_minutes(self):
+        with patch.object(livingtv, "_run", lambda *a, **k: (0, "")), \
+                patch("homectl.firetv._REPAIRED", {"at": 0.0, "killed": 0.0}):
+            self.assertTrue(livingtv._restart_adb("test"))
+            self.assertFalse(livingtv._restart_adb("test"))
+
+
+_REAL_FOLLOW = livingtv._follow
+
+
+class _Open:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class ATvThatMoved(Base):
+    def test_its_card_number_finds_it_at_a_new_address(self):
+        was = livingtv.ADDR
+        self.addCleanup(lambda: setattr(livingtv, "ADDR", was))
+        self.addCleanup(lambda: setattr(livingtv._FAST, "serial", was))
+
+        class Table:
+            stdout = "? (192.168.1.40) at c:79:55:20:a4:17 on en1 ifscope [ethernet]\n"
+        with patch.object(livingtv, "_follow", _REAL_FOLLOW), \
+                patch.object(livingtv.subprocess, "run", lambda *a, **k: Table()), \
+                patch.object(livingtv.socket, "create_connection", lambda *a, **k: _Open()):
+            livingtv._followed["at"] = 0.0
+            self.assertTrue(livingtv._follow())
+            # Looked at once a minute at most.
+            self.assertFalse(livingtv._follow())
+        self.assertEqual(livingtv.ADDR, "192.168.1.40:5555")
+        self.assertEqual(livingtv._FAST.serial, "192.168.1.40:5555")
+        self.assertEqual(livingtv._read()["addr"], "192.168.1.40:5555")
+
+    def test_the_same_address_is_no_move(self):
+        class Table:
+            stdout = f"? ({livingtv.ADDR.split(':')[0]}) at c:79:55:20:a4:17 on en1 ifscope [ethernet]\n"
+        with patch.object(livingtv, "_follow", _REAL_FOLLOW), \
+                patch.object(livingtv.subprocess, "run", lambda *a, **k: Table()):
+            livingtv._followed["at"] = 0.0
+            self.assertFalse(livingtv._follow())
+
+
+class WhatTheIdleRuleReads(Base):
+    """The one read the idle rule makes, in the shape the real TV answered
+    on 2026-11-03."""
+
+    def said(self, out):
+        return patch.object(livingtv, "_run", lambda *a, **k: (0, out))
+
+    def test_amazons_screensaver_reads_as_dreaming(self):
+        out = ("  mScreenState=ON\n  mWakefulness=Dreaming\n"
+               "  mLastUserActivityTime=41821790 (412000 ms ago)\n"
+               "    mResumedActivity: ActivityRecord{1 u0 com.amazon.tv.launcher/.ui.HomeActivity t1}\n"
+               "      package=com.amazon.vizzini\n      active=false\n")
+        with self.said(out):
+            got = livingtv.use_read()
+        self.assertTrue(got["on"])
+        self.assertTrue(got["dreaming"])
+        self.assertEqual(got["press_ago"], 412.0)
+        self.assertEqual(got["app"], "com.amazon.tv.launcher")
+        self.assertFalse(got["playing"])
+
+    def test_a_playing_app_and_the_input_states(self):
+        out = ("  mScreenState=ON\n  mWakefulness=Awake\n"
+               "  mLastUserActivityTime=1 (5000 ms ago)\n"
+               f"    mResumedActivity: ActivityRecord{{1 u0 {livingtv.PLAYER} t1}}\n"
+               f"      inputId: {livingtv.SERVICE}HW4\n"
+               f"{livingtv.SERVICE}HW2: info: TvInputInfo{{id=x}}; state: 2\n"
+               f"{livingtv.SERVICE}HW4: info: TvInputInfo{{id=y}}; state: 0\n"
+               "      package=com.netflix.ninja\n"
+               "      state=PlaybackState {state=3, position=10}\n")
+        with self.said(out):
+            got = livingtv.use_read()
+        self.assertEqual(got["input"], "HDMI_3")
+        self.assertTrue(got["playing"])
+        self.assertEqual(got["signal"], {"HDMI_1": 2, "HDMI_3": 0})

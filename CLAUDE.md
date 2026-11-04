@@ -40,6 +40,15 @@ for the last physical inch.
   that counts as him watching. New code that reaches the television passes
   `asked=True` only if a person is behind it. Everything else paints the stage
   and lets it wait behind the programme.
+- **One exception, in the living room only: its idle rule.** Chris,
+  2026-11-03: when nobody uses the PS5 or watches anything, the living room
+  TV goes back to its screensaver. `homectl/livingidle.py` reads the TV once
+  a minute while it is lit. It acts only on a clear sign that nobody is
+  there: Amazon's own screensaver is up, the PS5 rests, or a video on the
+  PC has sat paused for 10 minutes with no press. A playing video, an app
+  on the Fire TV and a PS5 that is on are never touched. `touch
+  var/living-idle-off` stops it. Do not add another reason to move the
+  input without asking him.
 - **The living room TV is shared too, and it is a Fire TV, not the LG.**
   On 2026-10-04 `homectl/lgtv.py` and `POST /living-tv` were built for an LG
   found on the Wi-Fi (192.168.1.101). That LG is someone else's TV in the

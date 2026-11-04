@@ -59,6 +59,7 @@ from homectl import strip as strip_mod
 from homectl import feeder
 from homectl import movielook
 from homectl import livingtv
+from homectl import livingidle
 from homectl import devices
 from homectl import rtc
 from homectl import lampthemes
@@ -1868,6 +1869,7 @@ def _living_tv_action(b: dict | None = None) -> dict:
     action = str(b.get("action") or "status").lower()
     if action == "status":
         return _living_tv_state()
+    _living_touched()
     if action == "pair":
         # The first time, the TV asks to allow this machine and waits a minute.
         return _living_tv_state(livingtv.pair())
@@ -6938,6 +6940,7 @@ def _living_volume(tail: str, method: str, body: bytes | None) -> tuple[int, dic
         return (200 if got["ok"] else 503), got
     if tail != "/api/actions" or method != "POST" or not body:
         return None
+    _living_touched()
     try:
         actions = json.loads(body).get("actions")
     except (ValueError, AttributeError):
@@ -7540,6 +7543,16 @@ def _movie_look(b: dict) -> dict:
     return _MOVIE.answer((b or {}).get("answer") == "yes")
 
 
+# When a person last pressed anything for the living room, for its idle rule
+# (homectl/livingidle.py). The rule's own press does not count.
+_LIVING_PRESS: dict = {"at": 0.0}
+
+
+def _living_touched(via: str = "") -> None:
+    if via != "idle":
+        _LIVING_PRESS["at"] = time.time()
+
+
 def _living_watch(tail: str, body: bytes | None, via: str = "web"):
     """The living room's half of the record of presses. Call it before a
     request goes to the P3. It answers a function for the P3's answer
@@ -7556,9 +7569,11 @@ def _living_watch(tail: str, body: bytes | None, via: str = "web"):
             return lambda status, data: _ACTIVITY.saw(
                 "living", status=read(data) if status == 200 else {"connected": False})
         if tail == "/api/actions":
+            _living_touched(via)
             press = _ACTIVITY.press("living", read(body).get("actions"), via)
         elif tail == "/api/command":
             # "Ask Jarvis" in words. The words are typed text and stay out.
+            _living_touched(via)
             press = _ACTIVITY.press("living", via="words", names=["words"])
         else:
             return None
@@ -7606,6 +7621,61 @@ def _living_actions(actions: list, via: str = "scene") -> dict:
         return {"ok": False, "error": out.get("error") or "The living room TV did not answer."}
     _living_tv_follow(actions)
     return out
+
+
+def _living_p3() -> dict | None:
+    """What the living room PC shows, for its idle rule: None when it did
+    not answer. Not a press, so not in the record of presses."""
+    from homectl import livingroom_gateway as gw
+    gate = gw.Gateway.from_file()
+    if gate is None:
+        return None
+    status, data, _mime, _csp = gate.request(gw.PREFIX + "/api/status", "GET", None)
+    if status != 200:
+        return {"connected": False}
+    try:
+        s = json.loads(data or b"{}")
+    except ValueError:
+        return {"connected": False}
+    return {"connected": bool(s.get("connected")), "sleeping": bool((s.get("ambient") or {}).get("sleeping")),
+            "app": s.get("app"), "game": s.get("game"), "ultra": s.get("ultra"), "title": s.get("title")}
+
+
+def _living_media() -> dict | None:
+    """The video on the living room PC, read the way the phone reads it:
+    it never wakes the screen. None when there is none."""
+    from homectl import livingroom_gateway as gw
+    gate = gw.Gateway.from_file()
+    if gate is None:
+        return None
+    body = json.dumps({"actions": [{"type": "media", "verb": "status"}]}).encode()
+    status, data, _mime, _csp = gate.request(gw.PREFIX + "/api/actions", "POST", body)
+    if status != 200:
+        return None
+    try:
+        return json.loads(data or b"{}").get("media")
+    except (ValueError, AttributeError):
+        return None
+
+
+def _living_idle_start() -> None:
+    if config.ENV.get("JARVIS_PROFILE") == "dev" or not livingtv.paired():
+        return
+    livingidle.start(
+        seen=lambda: TVWATCH["living"].seen(),
+        read_tv=livingtv.use_read,
+        read_p3=_living_p3,
+        read_media=_living_media,
+        ps5=livingidle.ps5_state,
+        standby=lambda: _living_actions([{"type": "standby"}], via="idle"),
+        to_pc=lambda: _living_tv_switch_watched("pc"),
+        phone_press=lambda: _LIVING_PRESS["at"])
+
+
+def _living_tv_switch_watched(to: str) -> dict:
+    """The idle rule's input change, shown on every phone as it lands."""
+    with TVWATCH["living"].acting("input", to):
+        return livingtv.switch(to)
 
 
 def _remote_scene_run(body: dict) -> dict:
@@ -8343,6 +8413,8 @@ ROUTES = {
         "/glow":     lambda q, b: glow.status(),
         "/feeder":   lambda q, b: feeder.status(),
         "/living-tv": lambda q, b: _living_tv_state(),
+        # The living room's idle rule: what it last saw, and the TV's link.
+        "/living-idle": lambda q, b: {**livingidle.state(), "link": livingtv.link_state()},
         # The TV's power and input the moment they change: the phone holds
         # one of these open (homectl/tvwatch.py).
         "/living-tv/watch": lambda q, b: _tv_watch("living", q),
@@ -9865,6 +9937,9 @@ def main() -> int:
     wake.on_tv = lambda: _ensure_stage(asked=True)
     wake.on_ring = _NIGHT_PLACE.clear
     wake.start()
+    # The living room TV goes back to its screensaver when nobody uses it
+    # (Chris, 2026-11-03). Never on a dev run.
+    _living_idle_start()
     # The record of presses: a line for this start, then a look at the
     # bedroom's own stage state every few seconds. No TV is asked anything.
     _ACTIVITY.note("start")

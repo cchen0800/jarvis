@@ -49,7 +49,28 @@ still answers the network's address question (seen 2026-10-06, 10-12 and
 22:05 it answered ping 2 seconds after one packet, adb a moment later, and
 the panel was lit. So on() sends one when the TV does not answer.
 
-Nothing here runs on a timer. Every call follows a press on the phone.
+What the TV does while it is off, read from the TV on 2026-11-03: it does
+not stay on the Wi-Fi. It sleeps in memory (Android's suspend to RAM) and
+wakes for a minute or two about every 70 minutes to run Amazon's own jobs
+(a wake lock named WakeDuringSTRWindow). adb links in that window and
+drops when it ends, so the Mini's adb log shows a drop every 70 minutes all
+night. That is the TV, not a fault. Its own idle rules, from its settings:
+Amazon's screensaver after 5 minutes with no press and nothing playing
+(`screen_off_timeout`), and sleep after 14 (`sleep_timeout`).
+
+The link is kept honest three ways (2026-11-03, Chris: "the TV doesn't
+connect to the remote very often... make it more bulletproof"):
+- Every change of the link is one row in var/tvlink.jsonl: down, back (and
+  how long it was gone), each wake and how it ended, an address move and an
+  adb restart. `tools/tv_health.py --link` reads it.
+- The TV is found by its card number if the router gives it a new address
+  (`_follow`), so a new address never leaves it "not answering" for good.
+- An adb server that cannot connect to a TV whose port answers is started
+  again (`_restart_adb`), at most once in five minutes.
+
+The rest of this file runs only after a press on the phone. The one thing
+on a timer is the living room's idle rule (homectl/livingidle.py), which
+reads this TV once a minute while its panel is lit.
 """
 from __future__ import annotations
 
@@ -64,8 +85,22 @@ from pathlib import Path
 from . import config, devmode, keysend, lgtv
 
 ADB = "/opt/homebrew/bin/adb"
-ADDR = config.ENV.get("LIVING_FIRETV_ADDR", "192.168.1.161:5555")
 STORE = Path.home() / ".config" / "jarvis-livingroom" / "firetv.json"
+DEFAULT_ADDR = "192.168.1.161:5555"
+
+
+def _stored_addr() -> str | None:
+    """The address the TV was last found at, when it moved (`_follow`)."""
+    try:
+        addr = json.loads(STORE.read_text()).get("addr")
+    except Exception:
+        return None
+    return addr if isinstance(addr, str) and re.fullmatch(r"\d+\.\d+\.\d+\.\d+:\d+", addr) else None
+
+
+# The address in .env wins. Then the one the TV was last found at.
+ADDR = config.ENV.get("LIVING_FIRETV_ADDR") or _stored_addr() or DEFAULT_ADDR
+LINK_LOG = config.APP_DIR / "var" / ("tvlink.dev.jsonl" if devmode.ACTIVE else "tvlink.jsonl")
 SERVICE = "com.mediatek.tis/.HdmiInputService/"
 PLAYER = ("com.amazon.tv.inputpreference.service/"
           "com.amazon.tv.inputpreference.player.PassthroughPlayerActivity")
@@ -113,10 +148,52 @@ _wake = {"at": 0.0, "ok": None}
 _pairing = {"on": False}
 _allowed = {"at": 0.0, "ok": False}
 _seen: dict = {}
+# The link as the last read found it: up or down, since when, and why.
+_link: dict = {"up": None, "since": 0.0, "why": ""}
+_followed = {"at": 0.0}
+_restarted = {"at": 0.0}
+_failed_connects = {"n": 0}
+FOLLOW_EVERY = 60.0     # an address check costs one look at the Mini's address table
+RESTART_EVERY = 300.0   # an adb restart drops the bedroom's link for a second too
 
 
 class Unreachable(Exception):
     pass
+
+
+def note(event: str, **more) -> None:
+    """One row in the link log. Never raises: the log must not cost a press."""
+    row = {"t": round(time.time(), 3), "room": "living", "event": event, "addr": ADDR, **more}
+    try:
+        LINK_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with LINK_LOG.open("a") as f:
+            f.write(json.dumps(row) + "\n")
+    except Exception:
+        pass
+    if not devmode.ACTIVE:
+        bits = " ".join(f"{k}={v}" for k, v in more.items() if v not in (None, ""))
+        print(f'{time.strftime("%d/%b/%Y %H:%M:%S")} living tv link {event} {bits}'.rstrip(),
+              flush=True)
+
+
+def _linked(up: bool, why: str = "") -> None:
+    """Write a row when the link changes, never for a read like the last."""
+    was = _link["up"]
+    if was is up:
+        return
+    now = time.time()
+    gone = round(now - _link["since"], 1) if was is False and _link["since"] else None
+    _link.update(up=up, since=now, why=why)
+    if up:
+        note("up", gone_s=gone)
+    else:
+        # A dark TV leaves the network every 70 minutes on its own. A lit
+        # one that goes quiet is the fault worth reading.
+        note("down", why=why[:120], dark=bool(_read().get("dark") or _read().get("off_at")))
+
+
+def link_state() -> dict:
+    return {"up": _link["up"], "since": _link["since"] or None, "why": _link["why"]}
 
 
 def _faked() -> bool:
@@ -182,19 +259,109 @@ def _adb(*args: str, retry: bool = True) -> str:
     except subprocess.TimeoutExpired:
         code, out = 1, "timed out"
     if _down(code, out):
-        if retry and _on_network():
-            try:
-                # Back from deep sleep, adb still holds the old link as
-                # "offline", and connect only says "already connected": it
-                # cost 13 s of a 22 s wake on 2026-10-23. Drop it first.
-                if "offline" in out.lower():
-                    _run("disconnect", ADDR, timeout=5)
-                _run("connect", ADDR, timeout=5)
-            except Exception:
-                pass
+        if retry and (_on_network() or _follow()):
+            _reconnect(out)
             return _adb(*args, retry=False)
-        raise Unreachable(out.strip()[:160] or "no answer")
+        why = out.strip()[:160] or "no answer"
+        _linked(False, why)
+        raise Unreachable(why)
+    _failed_connects["n"] = 0
+    _linked(True)
     return out
+
+
+def _reconnect(out: str) -> None:
+    """The TV's port answers and adb has no working link to it: drop the old
+    link and make a new one. Two failed connects in a row while the port
+    answers is the adb server itself (a wedged server, or the macOS network
+    fault of 2026-11-01), so it is started again."""
+    try:
+        # Back from deep sleep, adb still holds the old link as "offline",
+        # and connect only says "already connected": it cost 13 s of a 22 s
+        # wake on 2026-10-23. Drop it first.
+        if "offline" in out.lower():
+            _run("disconnect", ADDR, timeout=5)
+        code, said = _run("connect", ADDR, timeout=5)
+    except Exception as e:
+        code, said = 1, str(e)
+    if code == 0 and "connected to" in said.lower():
+        _failed_connects["n"] = 0
+        return
+    _failed_connects["n"] += 1
+    if _failed_connects["n"] >= 2 and _on_network():
+        _restart_adb(said)
+
+
+def _restart_adb(why: str) -> bool:
+    """Start the adb server again. It serves both TVs, so this is rare: at
+    most once in five minutes from here, and never within a minute of the
+    bedroom's own restart (firetv._repair)."""
+    now = time.time()
+    if now - _restarted["at"] < RESTART_EVERY:
+        return False
+    try:
+        from . import firetv
+        if now - firetv._REPAIRED.get("killed", 0.0) < firetv.KILL_EVERY:
+            return False
+        firetv._REPAIRED["killed"] = now
+    except Exception:
+        pass
+    _restarted["at"] = now
+    try:
+        _run("kill-server", timeout=10)
+        _run("connect", ADDR, timeout=10)
+    except Exception:
+        pass
+    _failed_connects["n"] = 0
+    note("adb_restart", why=str(why).strip()[:120])
+    return True
+
+
+def _follow() -> bool:
+    """The TV does not answer at its address. If the Mini's address table
+    shows its card number at another address whose adb port answers, it
+    moved (the router gave it a new one): use that one from now on. Looked
+    at once a minute at most. True when it moved."""
+    global ADDR
+    now = time.time()
+    if now - _followed["at"] < FOLLOW_EVERY:
+        return False
+    _followed["at"] = now
+    host, _, port = ADDR.rpartition(":")
+    found = _address_of(_mac())
+    if not found or found == host:
+        return False
+    try:
+        with socket.create_connection((found, int(port)), timeout=1.0):
+            pass
+    except (OSError, ValueError):
+        return False
+    was, ADDR = ADDR, f"{found}:{port}"
+    _FAST.serial = ADDR
+    _write({"addr": ADDR})
+    note("moved", was=was)
+    return True
+
+
+def _address_of(mac: str) -> str | None:
+    """The address the Mini's table holds for a card number, or None."""
+    want = _mac_norm(mac)
+    if not want:
+        return None
+    try:
+        out = subprocess.run(["/usr/sbin/arp", "-an"], capture_output=True, text=True, timeout=3).stdout
+    except Exception:
+        return None
+    for m in re.finditer(r"\((\d+\.\d+\.\d+\.\d+)\) at ([0-9a-fA-F:]+) ", out):
+        if _mac_norm(m.group(2)) == want:
+            return m.group(1)
+    return None
+
+
+def _mac_norm(mac: str) -> str:
+    """0c:79:55:20:a4:17 whether the table wrote it c:79:55:20:a4:17 or not."""
+    parts = (mac or "").lower().split(":")
+    return ":".join(p.zfill(2) for p in parts) if len(parts) == 6 else ""
 
 
 def _mac() -> str:
@@ -205,7 +372,9 @@ def wake_packet() -> bool:
     """One Wake-on-LAN packet to the TV: to its own address, and to the
     whole network in case its address moved. False when no card number."""
     from . import wol
-    return wol.send(_mac(), ADDR.rsplit(":", 1)[0])
+    # Three of each: one packet over the air can be lost, and the TV wakes
+    # only for one that arrives.
+    return wol.send(_mac(), ADDR.rsplit(":", 1)[0], repeat=3)
 
 
 def _learn_mac() -> None:
@@ -532,9 +701,11 @@ def on(to: str | None = "pc", wait: float = WAKE_WAIT) -> dict:
         return {"ok": True, "reachable": False, "paired": True, "on": None, "landing": True,
                 "said": "The living room TV is already waking."}
     _wake.update(at=time.time(), ok=None)
-    deadline = time.time() + wait
+    t0 = time.time()
+    deadline = t0 + wait
     last: dict = {}
     packet_at = 0.0
+    packets = 0
     try:
         while True:
             with _lock:
@@ -562,6 +733,8 @@ def on(to: str | None = "pc", wait: float = WAKE_WAIT) -> dict:
                             last = _switch(want)
                         _write({"off_at": None})
                         _wake.update(ok=True)
+                        note("wake", ok=True, s=round(time.time() - t0, 1), packets=packets,
+                             to=want or "", landed=last.get("input") or "")
                         return last
                 except Exception as e:
                     last = _failed(e)
@@ -570,10 +743,13 @@ def on(to: str | None = "pc", wait: float = WAKE_WAIT) -> dict:
                     if isinstance(e, Unreachable) and time.time() - packet_at >= WOL_EVERY:
                         wake_packet()
                         packet_at = time.time()
+                        packets += 1
             if time.time() >= deadline:
                 break
             time.sleep(0.5 if packet_at else 1.0)
         _wake.update(ok=False)
+        note("wake", ok=False, s=round(time.time() - t0, 1), packets=packets,
+             port=_on_network(), why=str(last.get("error") or "")[:120])
         return {**last, "ok": False, "error": "The TV did not wake.",
                 "said": "The living room TV did not turn on."}
     finally:
@@ -750,6 +926,66 @@ def volume_key(action: str) -> dict:
     said = ("Muted" if _level["muted"] else "Sound on") if action == "mute" \
         else f"Volume {_level['level']}"
     return {"ok": True, "message": said, "volume": _volume_now()}
+
+
+# ------------------------------------------------------- is anyone using it
+# What the living room's idle rule (homectl/livingidle.py) reads, in one
+# shell call: the panel, whether the TV runs Amazon's own screensaver, how
+# long since its remote was last pressed, the app or input in front, and
+# whether any app says it is playing. Read once a minute, and only while the
+# panel was last seen lit.
+_IDLE_READ = ('dumpsys display | grep -m1 mScreenState; '
+              'dumpsys power | grep -E "mWakefulness=|mLastUserActivityTime="; '
+              'dumpsys activity activities | grep -m1 ResumedActivity; '
+              'dumpsys tv_input | sed -n "/sessionStateMap/,\\$p" | grep -m1 "inputId:"; '
+              'dumpsys tv_input | grep "; state:"; '
+              'dumpsys media_session | grep -E "package=|state=PlaybackState"')
+_SAYS_AGO = re.compile(r"mLastUserActivityTime=\d+ \((\d+) ms ago\)")
+_SAYS_AWAKE = re.compile(r"mWakefulness=(\w+)")
+_SAYS_TOP = re.compile(r"ResumedActivity: ActivityRecord\{\S+ \S+ ([\w.]+)/")
+_SAYS_SIGNAL = re.compile(r"HdmiInputService/(HW\d+)\S*:.*;\s*state:\s*(\d)")
+# Android's playback states that mean a picture is moving: playing, fast
+# forward, rewind, buffering, skipping and connecting.
+PLAYING = {3, 4, 5, 6, 8, 9, 10, 11}
+
+
+def use_read() -> dict:
+    """What the TV is doing, for the idle rule. `signal` maps HDMI_n to
+    Android's input state: 0 connected, 1 connected but its device asleep,
+    2 nothing plugged in. Raises Unreachable."""
+    if _faked():
+        return {"on": False}
+    # A press holds the TV (an input change can take half a minute). The
+    # rule waits for the next minute rather than queue behind it.
+    if not _lock.acquire(timeout=BUSY_WAIT):
+        return {"busy": True}
+    try:
+        out = _adb("shell", _IDLE_READ)
+    finally:
+        _lock.release()
+    lit = "mScreenState=ON" in out.replace(" ", "") and "ON_SUSPEND" not in out
+    current = None
+    live = re.search(r"inputId:\s*\S*HdmiInputService/(HW\d+)", out)
+    if live and ("PassthroughPlayerActivity" in out or "inputpreference.player" in out):
+        # The live input's own line: every input's state is in this read too.
+        current = ID.get(live.group(1))
+    awake = _SAYS_AWAKE.search(out)
+    ago = _SAYS_AGO.search(out)
+    top = _SAYS_TOP.search(out)
+    states, pkg = [], None
+    for line in out.splitlines():
+        if "package=" in line:
+            pkg = line.split("package=", 1)[1].strip()
+        m = re.search(r"state=PlaybackState \{state=(\d+)", line)
+        if m:
+            states.append((pkg, int(m.group(1))))
+    signal = {ID[hw]: int(n) for hw, n in _SAYS_SIGNAL.findall(out) if hw in ID}
+    return {"on": lit, "input": current if lit else None,
+            "dreaming": bool(awake and awake.group(1) == "Dreaming"),
+            "press_ago": int(ago.group(1)) / 1000.0 if ago else None,
+            "app": top.group(1) if top and not current else None,
+            "playing": any(s in PLAYING for _, s in states),
+            "sessions": states, "signal": signal}
 
 
 if __name__ == "__main__":

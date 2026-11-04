@@ -11,6 +11,14 @@ HDMI player, took the screen back from an input, and killed apps for
 memory. On 2026-10-28, 33 leftover copies starved the living room TV, and
 it dropped the PS5 every half minute (homectl/keysend.py).
 
+With --link it reads no TV. It prints the living room TV's link log
+(var/tvlink.jsonl, homectl/livingtv.py) and the idle rule's log
+(var/living_idle.jsonl): when the link went and came back, each Turn on and
+how it ended, each time the TV went back to its screensaver by itself.
+`--since 48` looks back that many hours (24 when left out).
+
+    ssh mac-mini 'cd ~/apps/homectl && .venv/bin/python tools/tv_health.py --link'
+
 Reads only. Nothing here changes a TV.
 """
 from __future__ import annotations
@@ -22,7 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from homectl import firetv, keysend, livingtv  # noqa: E402
+from homectl import firetv, keysend, livingidle, livingtv  # noqa: E402
 
 TVS = (("Bedroom", firetv.ADB, firetv.TV), ("Living room", livingtv.ADB, livingtv.ADDR))
 
@@ -62,7 +70,56 @@ def read(adb: str, addr: str) -> dict | None:
     return got
 
 
+def _rows(path: Path, since: float) -> list[dict]:
+    import json
+    out = []
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if row.get("t", 0) >= since:
+            out.append(row)
+    return out
+
+
+def link(hours: float) -> int:
+    """The living room TV's link and idle logs, in plain lines."""
+    import time
+    since = time.time() - hours * 3600
+    rows = _rows(livingtv.LINK_LOG, since)
+    idle = _rows(livingidle.LOG, since)
+    at = lambda r: time.strftime("%a %H:%M:%S", time.localtime(r["t"]))  # noqa: E731
+    lit_drops = [r for r in rows if r["event"] == "down" and not r.get("dark")]
+    wakes = [r for r in rows if r["event"] == "wake"]
+    failed = [r for r in wakes if not r.get("ok")]
+    print(f"Living room TV, last {hours:g} hours ({livingtv.LINK_LOG})")
+    print(f"  {len(lit_drops)} drops while lit (the fault worth reading), "
+          f"{sum(1 for r in rows if r['event'] == 'down') - len(lit_drops)} while dark (normal: "
+          f"it wakes for its own jobs every 70 min)")
+    print(f"  {len(wakes)} Turn on, {len(failed)} failed"
+          + (f"; slowest {max(r.get('s', 0) for r in wakes):.1f} s" if wakes else ""))
+    for r in rows:
+        if r["event"] == "down" and r.get("dark"):
+            continue
+        if r["event"] == "up" and not r.get("gone_s"):
+            continue
+        bits = {k: v for k, v in r.items() if k not in ("t", "room", "event", "addr") and v not in (None, "")}
+        print(f"  {at(r)}  {r['event']:<12} " + " ".join(f"{k}={v}" for k, v in bits.items()))
+    print(f"  went back to its screensaver by itself: {len(idle)} times")
+    for r in idle:
+        print(f"  {at(r)}  {r.get('shows')}: {r.get('why')} -> {r.get('did')}")
+    return 1 if failed or lit_drops else 0
+
+
 def main() -> int:
+    if "--link" in sys.argv:
+        i = sys.argv.index("--since") if "--since" in sys.argv else -1
+        return link(float(sys.argv[i + 1]) if i >= 0 else 24.0)
     bad = False
     for name, adb, addr in TVS:
         got = read(adb, addr)
