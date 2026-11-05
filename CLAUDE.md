@@ -49,6 +49,12 @@ for the last physical inch.
   on the Fire TV and a PS5 that is on are never touched. `touch
   var/living-idle-off` stops it. Do not add another reason to move the
   input without asking him.
+- **And one in the bedroom: Amazon's Home goes back to Jarvis.** Chris,
+  2026-11-04: a reboot left the TV on Amazon's Home, and its own 14 minute
+  sleep timer turned it black. `homectl/bedroomhold.py` moves a lit TV to
+  HDMI 2 after 5 minutes on Amazon's Home with no key, or when Amazon's own
+  screensaver is up. It never wakes a dark TV and never touches a Fire TV
+  app or another input. `touch var/bedroom-hold-off` stops it.
 - **The living room TV is shared too, and it is a Fire TV, not the LG.**
   On 2026-10-04 `homectl/lgtv.py` and `POST /living-tv` were built for an LG
   found on the Wi-Fi (192.168.1.101). That LG is someone else's TV in the
