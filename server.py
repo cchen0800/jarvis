@@ -60,6 +60,7 @@ from homectl import feeder
 from homectl import movielook
 from homectl import livingtv
 from homectl import livingidle
+from homectl import bedroomhold
 from homectl import devices
 from homectl import rtc
 from homectl import lampthemes
@@ -7720,6 +7721,23 @@ def _living_idle_start() -> None:
         phone_press=lambda: _LIVING_PRESS["at"])
 
 
+def _bedroom_hold_start() -> None:
+    """The bedroom TV goes back to Jarvis when it is left lit on Amazon's
+    own Home (homectl/bedroomhold.py). Chris asked for it, 2026-11-04."""
+    if config.ENV.get("JARVIS_PROFILE") == "dev":
+        return
+
+    def to_jarvis() -> dict:
+        _tv_acted()
+        with TVWATCH["bedroom"].acting("on"):
+            return _bedroom_wake()
+    bedroomhold.start(
+        seen=lambda: TVWATCH["bedroom"].seen(),
+        read_tv=firetv.use_read,
+        to_jarvis=to_jarvis,
+        moved_at=lambda: _TV_ACT_AT)
+
+
 def _living_tv_switch_watched(to: str) -> dict:
     """The idle rule's input change, shown on every phone as it lands."""
     with TVWATCH["living"].acting("input", to):
@@ -8462,6 +8480,7 @@ ROUTES = {
         "/feeder":   lambda q, b: feeder.status(),
         "/living-tv": lambda q, b: _living_tv_state(),
         # The living room's idle rule: what it last saw, and the TV's link.
+        "/bedroom-hold": lambda q, b: bedroomhold.state(),
         "/living-idle": lambda q, b: {**livingidle.state(), "link": livingtv.link_state()},
         # The TV's power and input the moment they change: the phone holds
         # one of these open (homectl/tvwatch.py).
@@ -9988,6 +10007,9 @@ def main() -> int:
     # The living room TV goes back to its screensaver when nobody uses it
     # (Chris, 2026-11-03). Never on a dev run.
     _living_idle_start()
+    # The bedroom TV goes back to Jarvis when a reboot leaves it on Amazon's
+    # Home (Chris, 2026-11-04). Never on a dev run.
+    _bedroom_hold_start()
     # The record of presses: a line for this start, then a look at the
     # bedroom's own stage state every few seconds. No TV is asked anything.
     _ACTIVITY.note("start")

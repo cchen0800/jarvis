@@ -269,6 +269,36 @@ def current_input() -> str | None:
     return None
 
 
+# What the bedroom's hold rule (homectl/bedroomhold.py) reads, in one shell
+# call: the panel, whether Amazon's own screensaver is up, how long since a
+# key reached the TV, the app in front and the live input.
+_USE_READ = ('dumpsys display | grep -m1 mScreenState; '
+             'dumpsys power | grep -E "mWakefulness=|mLastUserActivityTime="; '
+             'dumpsys activity activities | grep -m1 ResumedActivity; '
+             + _SESSION_INPUT)
+_SAYS_AGO = re.compile(r"mLastUserActivityTime=\d+ \((\d+) ms ago\)")
+_SAYS_AWAKE = re.compile(r"mWakefulness=(\w+)")
+
+
+def use_read() -> dict:
+    """What the TV is doing, for the hold rule. `app` is "fire tv home" for
+    Amazon's own Home. `press_ago` counts a key from its own remote and a
+    key the phone sent. Raises when the TV does not answer."""
+    out = _adb("shell", _USE_READ, timeout=READ_S)
+    lines = out.splitlines()
+    screen = "\n".join(l for l in lines if "mScreenState" in l)
+    top = next((l for l in lines if "ResumedActivity" in l), "")
+    session = next((l for l in lines if "inputId:" in l), "")
+    if not screen:
+        raise RuntimeError("the TV's answer had no screen state")
+    pic = _picture(screen, top, session)
+    awake = _SAYS_AWAKE.search(out)
+    ago = _SAYS_AGO.search(out)
+    return {"on": pic["on"], "hw": pic["hw"], "app": pic["app"],
+            "dreaming": bool(awake and awake.group(1) == "Dreaming"),
+            "press_ago": int(ago.group(1)) / 1000.0 if ago else None}
+
+
 def his_screen() -> bool:
     """True when the panel is lit and showing something that is not the Mini.
 
