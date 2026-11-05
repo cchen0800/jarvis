@@ -35,7 +35,7 @@ export function feedScript() {
   throw new Error('The feed buttons are missing on this P3. Copy tvos/feed.js to public/.');
 }
 const UNMUTE_NOW=`for(const v of document.querySelectorAll('video')) if(!v.paused) v.muted=false;`;
-// A spare feed waits silent, minimized, until it comes on screen. Chrome
+// A spare feed waits silent, off the screen, until it comes on. Chrome
 // has no way to mute one page, so this refuses the page's own play() while
 // the hold is on, and pauses and mutes anything that starts anyway. It runs
 // in the page's own world (where the site calls play), before the site does.
@@ -47,6 +47,15 @@ new MutationObserver(still).observe(document,{childList:true,subtree:true});setI
 // Three spares, because he taps + three or four times in a row; never more
 // than eleven feed windows in all.
 const ULTRA_SPARES=3, ULTRA_WINDOWS=11;
+// Where a feed waits when it is not on the TV: off the screen, at its size.
+// Until 2026-11-04 a spare was minimized. On the P3 that showed: Windows
+// drew each window shrinking to the taskbar and back, bar and all. And at
+// 19:22 that day the second Reels feed, most likely a minimized spare
+// coming back, was the last thing the TV's Chrome did before its graphics
+// part froze for a minute and a half and Chrome started a new one.
+const ULTRA_AWAY={left:-10000,top:0};
+// Windows' taskbar goes while the feeds are up (taskbar.ps1).
+const TASKBAR=join(HERE,'taskbar.ps1');
 // Ultra scroll's eye in each feed (tvos/ultra.js), shared with the bedroom.
 // In the repo it is read from tvos/; the P3's copy keeps it in public/. Read
 // again after a few seconds, so a copied file works without a restart.
@@ -188,6 +197,8 @@ export class Browser {
     const home = existing?.find(page=>page.url === this.home);
     if (!home) throw new Error('Browser did not start. Run Start Jarvis from the signed-in Windows desktop.');
     this.homeId = home.id; this.activeId = home.id;
+    // A server that stopped with Ultra scroll on left the taskbar hidden.
+    this.taskbar(true,true);
     await this.fill(await this.session(home),home.id);
     if(this.process)await (await this.session(home)).send('Page.bringToFront');
     else {
@@ -708,7 +719,7 @@ export class Browser {
   // Since 2026-10-25, the bedroom's three rules (UltraGrid.swift), from
   // tvos/ultra.js read in each feed twice a second, in a script world of its
   // own: only the video shows (Emulation's viewport is the video's box of the
-  // page), an added feed is a spare already loaded (minimized, and held
+  // page), an added feed is a spare already loaded (off the screen, and held
   // silent by HOLD), and no two feeds play the same video. Each feed is a
   // popup window, which may be any width: a normal window is never narrower
   // than 500 pixels, so five across the TV overlapped, and with only the
@@ -733,6 +744,7 @@ export class Browser {
       for(const page of pages.filter(p=>p.id!==home.id)) await this.closePage(page.id);
       this.mediaId=null;fresh=true;
       this.ultraFeeds={service,url,ids:[],spares:[],feed:new Map(),owner:new Map(),placed:new Map()};
+      this.taskbar(false);
     }
     const grid=this.ultraFeeds;
     const alive=new Set((await this.pages()).map(p=>p.id));
@@ -746,6 +758,7 @@ export class Browser {
       if(spare) {grid.spares=grid.spares.filter(id=>id!==spare);grid.ids.push(spare);coming.push(spare);}
       else grid.ids.push(await this.ultraOpen(homeSession,url,false));
     }
+    if(this.ultraFeeds!==grid) throw new Error('Ultra scroll was closed.');
     await this.ultraPlace(homeSession);
     for(const id of coming) await this.ultraBringOn(id);
     this.activeId=grid.ids[0];this.lastFocus=0;
@@ -765,19 +778,32 @@ export class Browser {
   }
   // Home and every app close the grid, after a spare that is still being
   // made: it would be left behind, a window nobody asked for.
-  ultraClose() {return this.ultraSerial(()=>this.ultraCloseNow());}
+  // Since 2026-11-04 they do not wait for a change still in progress: when
+  // the TV's Chrome froze, Home waited behind it and the phone said the P3
+  // was offline. A window still being made closes itself (ultraOpen).
+  ultraClose() {return this.ultraCloseNow();}
   async ultraCloseNow() {
     const grid=this.ultraFeeds;
     if(!grid) return;
     clearInterval(grid.ticker);clearTimeout(grid.sparing);
-    for(const id of [...grid.ids,...grid.spares]) await this.closePage(id);
     this.ultraFeeds=null;
+    await Promise.all([...grid.ids,...grid.spares].map(id=>this.closePage(id)));
+    this.taskbar(true);
+  }
+  // Windows' taskbar, hidden while the feeds are up and shown again after
+  // (taskbar.ps1). It runs beside the press and never fails one.
+  taskbar(show,always=false) {
+    if(this.headless || process.platform!=='win32' || !existsSync(TASKBAR) || (!always && Boolean(this.taskbarHidden)===!show)) return;
+    this.taskbarHidden=!show;
+    exec('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',TASKBAR,'-Action',show?'show':'hide'],{timeout:8000,windowsHide:true})
+      .catch(e=>console.log('taskbar '+(show?'show':'hide')+': '+e.message));
   }
   // A popup window for one feed. A browser that will not open one gets a
   // normal window, as before 2026-10-25.
   async ultraWindow(homeSession) {
     const before=new Set((await this.pages()).map(p=>p.id));
-    await homeSession.send('Runtime.evaluate',{expression:`window.open('about:blank','_blank','popup,noopener,left=0,top=0,width=320,height=560'),true`,userGesture:true}).catch(()=>{});
+    // Small, in the bottom corner, and moved off the screen at once.
+    await homeSession.send('Runtime.evaluate',{expression:`window.open('about:blank','_blank','popup,noopener,left=99999,top=99999,width=100,height=100'),true`,userGesture:true}).catch(()=>{});
     for(let i=0;i<30;i++) {
       const page=(await this.pages()).find(p=>!before.has(p.id));
       if(page) return page.id;
@@ -785,32 +811,49 @@ export class Browser {
     }
     return (await homeSession.send('Target.createTarget',{url:'about:blank',newWindow:true})).targetId;
   }
-  // A new feed. A spare is minimized and held silent before its page loads.
+  // A new feed, off the screen until ultraPlace puts it on. A spare is
+  // held silent before its page loads. Home may close the grid meanwhile:
+  // the new window then goes too, so no window is left that nobody asked for.
   async ultraOpen(homeSession,url,spare) {
     const grid=this.ultraFeeds;
     const id=await this.ultraWindow(homeSession);
+    if(this.ultraFeeds!==grid) {await this.closePage(id);throw new Error('Ultra scroll was closed.');}
     const session=await this.session(this.feedPage(id));
     const feed={born:Date.now(),spare,crop:null,lastRead:null,open:false,video:'',skips:0,skippedAt:0,backAt:0,
       reading:false,at:null,playing:false,hold:null,edge:{side:0,bar:0},world:null,fit:''};
     grid.feed.set(id,feed);
-    // The window's frame: its bar on top and its thin edges, read before any
-    // shrinking. A popup's is not a normal window's.
-    const m=(await session.send('Runtime.evaluate',{expression:'({ow:outerWidth,oh:outerHeight,iw:innerWidth,ih:innerHeight})',returnByValue:true})).result?.value;
-    const side=m && m.ow>=m.iw ? Math.round((m.ow-m.iw)/2) : 0;
-    feed.edge={side,bar:m && m.oh>=m.ih ? Math.max(0,m.oh-m.ih-side) : 0};
-    if(spare) {
-      feed.hold=(await session.send('Page.addScriptToEvaluateOnNewDocument',{source:HOLD}).catch(()=>({}))).identifier || null;
-      const {windowId}=await session.send('Browser.getWindowForTarget',{targetId:id});
-      await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'minimized'}}).catch(()=>{});
-    }
+    const {windowId}=await session.send('Browser.getWindowForTarget',{targetId:id});
+    feed.edge=await this.ultraFrame(session,windowId);
+    if(spare) feed.hold=(await session.send('Page.addScriptToEvaluateOnNewDocument',{source:HOLD}).catch(()=>({}))).identifier || null;
     // Sites mute a video that starts without a tap; this unmutes it again
     // once the page has had a press (the reading is sent as one).
     await session.send('Page.addScriptToEvaluateOnNewDocument',{source:UNMUTE}).catch(()=>{});
     await this.ultraFit(session,feed,ULTRA_PAGE.w,ULTRA_PAGE.h);
     await session.send('Page.navigate',{url});
+    if(this.ultraFeeds!==grid) {await this.closePage(id);throw new Error('Ultra scroll was closed.');}
     return id;
   }
-  // A spare comes on screen (ultraPlace has put its window there): its
+  // The window's frame: its bar on top and its thin edges, so ultraPlace can
+  // put the bar above the screen or under the row above. It is read from a
+  // window of a known size, once the page knows that size, and kept: every
+  // popup has the same frame. Read straight after window.open, the P3's new
+  // popup said it had no frame, and the bar stood over every feed (Chris,
+  // 2026-11-04: "the window is like X minimize").
+  async ultraFrame(session,windowId) {
+    const W=400,H=700;
+    await session.send('Browser.setWindowBounds',{windowId,bounds:{...ULTRA_AWAY,width:W,height:H}});
+    if(this.ultraEdge) return this.ultraEdge;
+    for(let i=0;i<30;i++) {
+      const m=(await session.send('Runtime.evaluate',{expression:'({ow:outerWidth,oh:outerHeight,iw:innerWidth,ih:innerHeight})',returnByValue:true})).result?.value;
+      if(m && Math.abs(m.ow-W)<=1 && Math.abs(m.oh-H)<=1 && m.iw>0 && m.ih>0 && m.iw<=m.ow && m.ih<=m.oh) {
+        const side=Math.round((m.ow-m.iw)/2);
+        return this.ultraEdge={side,bar:Math.max(0,Math.round(m.oh-m.ih-side))};
+      }
+      await sleep(50);
+    }
+    return {side:0,bar:0};
+  }
+  // A spare comes on screen (ultraPlace has moved its window there): its
   // hold is lifted and its video plays.
   async ultraBringOn(id) {
     const feed=this.ultraFeeds?.feed.get(id);
@@ -834,7 +877,7 @@ export class Browser {
       await session.send('Runtime.evaluate',{expression:HOLD,userGesture:true});
       feed.hold=(await session.send('Page.addScriptToEvaluateOnNewDocument',{source:HOLD})).identifier || null;
       const {windowId}=await session.send('Browser.getWindowForTarget',{targetId:id});
-      await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'minimized'}});
+      await session.send('Browser.setWindowBounds',{windowId,bounds:ULTRA_AWAY});
       grid.spares.unshift(id);
     } catch {grid.feed.delete(id);await this.closePage(id);}
   }
@@ -943,7 +986,11 @@ export class Browser {
   }
   async ultraPlace(homeSession) {
     const {ids,placed,feed}=this.ultraFeeds;
-    const read=await homeSession.send('Runtime.evaluate',{expression:'({x:screen.availLeft||0,y:screen.availTop||0,w:screen.availWidth,h:screen.availHeight})',returnByValue:true});
+    // With the taskbar hidden the feeds fill the whole screen, which is the
+    // TV's full-screen window.
+    const read=await homeSession.send('Runtime.evaluate',{expression:this.taskbarHidden
+      ? '({x:screenX,y:screenY,w:screen.width,h:screen.height})'
+      : '({x:screen.availLeft||0,y:screen.availTop||0,w:screen.availWidth,h:screen.availHeight})',returnByValue:true});
     const screen=read.result?.value || {x:0,y:0,w:1920,h:1080};
     const {rows,cols}=Browser.ultraGrid(ids.length,screen.w,screen.h);
     const w=screen.w/cols,h=screen.h/rows;
@@ -966,8 +1013,13 @@ export class Browser {
         const {windowId}=await session.send('Browser.getWindowForTarget',{targetId:tile.id});
         if(!placed.has(tile.id)) await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});
         const {side,bar}=f?.edge || {side:0,bar:0};
-        await session.send('Browser.setWindowBounds',{windowId,bounds:{left:tile.left-side,top:tile.top-bar,width:pw+2*side,height:ph+bar+side}});
+        const want={left:tile.left-side,top:tile.top-bar,width:pw+2*side,height:ph+bar+side};
+        await session.send('Browser.setWindowBounds',{windowId,bounds:want});
         placed.set(tile.id,spot);
+        // A window kept on the screen against the ask shows its bar. Said
+        // once in the P3's log, and in the report.
+        const got=(await session.send('Browser.getWindowBounds',{windowId}).catch(()=>({}))).bounds;
+        if(got && Math.abs(got.top-want.top)>2 && !this.ultraKept) {this.ultraKept=true;console.log('ultra: a window bar stays on the screen: asked top '+want.top+', got '+got.top);}
       }
       if(f) {f.tile=[pw,ph];await this.ultraFit(session,f,pw,ph);}
       await session.send('Target.activateTarget',{targetId:tile.id}).catch(()=>{});
@@ -1014,7 +1066,7 @@ export class Browser {
     const grid=this.ultraFeeds;
     if(!grid) return null;
     const row=id=>{const f=grid.feed.get(id) || {};return {video:f.video || '',crop:f.crop || null,open:Boolean(f.open),t:f.at ?? null,playing:Boolean(f.playing),dropped:f.dropped || 0,frames:f.frames || 0,skips:f.skips || 0,shown:!f.spare && Boolean(f.crop || f.open)};};
-    return {feeds:grid.ids.map(row),spares:grid.spares.map(row)};
+    return {feeds:grid.ids.map(row),spares:grid.spares.map(row),edge:this.ultraEdge || null,barKept:Boolean(this.ultraKept)};
   }
   async close() {for(const session of this.sessions.values()) session.close();this.sessions.clear();this.process?.kill();}
 }
