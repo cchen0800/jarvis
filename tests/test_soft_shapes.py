@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import unittest
 from pathlib import Path
+import math
 
 ROOT = Path(__file__).resolve().parent.parent
 SAVERS = ROOT / "design" / "screensavers"
@@ -27,6 +28,16 @@ ENGINE = ROOT / "tools" / "soft_shapes.js"
 FLOWER = ROOT / "tools" / "puff_flower.js"
 IDS = ("99-soft-stack", "99-petal-orb", "99-soft-rings", "99-pinwheel", "99-soft-wreath")
 SCENES = ("stack", "orb", "rings", "pinwheel", "wreath")
+
+
+def oklab(c: list[float]) -> tuple[float, float, float]:
+    """A screen colour (0 to 1) in OKLab."""
+    r, g, b = (x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in c)
+    l = (.4122214708 * r + .5363325363 * g + .0514459929 * b) ** (1 / 3)
+    m = (.2119034982 * r + .6806995451 * g + .1073969566 * b) ** (1 / 3)
+    s = (.0883024619 * r + .2817188376 * g + .6299787005 * b) ** (1 / 3)
+    return (.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s,
+            .0259040371 * l + .7827717662 * m - .808675766 * s)
 
 
 def page(tid: str) -> str:
@@ -113,18 +124,31 @@ class ThePagesTests(unittest.TestCase):
 
 class TheColourTests(unittest.TestCase):
 
-    def test_the_colours_are_the_flowers(self) -> None:
-        """The ten colours, their ease, how fast the bands crowd to an edge,
-        the camera's line tilted up and the dimming: the flower's fit O1."""
+    def test_the_rule_is_the_flowers_and_the_colours_the_reels(self) -> None:
+        """The ease, how fast the bands crowd to an edge and the camera's
+        line tilted up are the flower's fit O1. The ten colours are the
+        reel's (Chris, 2026-11-05: "it still looks super saturated. Look at
+        the original reel"): each near the hue of the flower's same colour,
+        with no dimming, and cream and pale pink lighter than the flower
+        shows them (its page dims its fit to .85). The fit had made them
+        darker and muddier than the reel."""
         flower = json.loads(re.search(r"const D = (\{.*?\});\n", FLOWER.read_text(), re.S).group(1))
         engine = ENGINE.read_text()
         look = engine[engine.index("const LOOK = {"):engine.index("};", engine.index("const LOOK = {"))]
         col = json.loads(re.sub(r"(?<![\d])\.", "0.", re.search(r"col: (\[\[.*?\]\])", look, re.S).group(1).replace("\n", "")))
-        for mine, theirs in zip(col, flower["col"]):
-            for a, b in zip(mine, theirs):
-                self.assertAlmostEqual(a, b, places=3)
-        for key, theirs in (("smooth", flower["smooth"]), ("gam", flower["gam"]), ("lift", flower["lift"]), ("dim", flower["dim"])):
+        for key, theirs in (("smooth", flower["smooth"]), ("gam", flower["gam"]), ("lift", flower["lift"])):
             self.assertAlmostEqual(float(re.search(key + r": ([\d.]+)", look).group(1)), theirs, places=3, msg=key)
+        self.assertEqual(float(re.search(r"dim: ([\d.]+)", look).group(1)), 1)
+        self.assertEqual(len(col), 10)
+        lin = lambda x: x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4
+        srgb = lambda x: x * 12.92 if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055
+        for j, (mine, theirs) in enumerate(zip(col, flower["col"])):
+            a, b = oklab(mine), oklab([srgb(flower["dim"] * lin(x)) for x in theirs])
+            if math.hypot(b[1], b[2]) > .04:
+                turn = abs((math.degrees(math.atan2(a[2], a[1]) - math.atan2(b[2], b[1])) + 180) % 360 - 180)
+                self.assertLess(turn, 35, j)
+            if j in (2, 4):
+                self.assertGreater(a[0], b[0] + .02, j)
 
     def test_the_loop_is_the_flowers_and_fades_as_it_does(self) -> None:
         """Chris, 2026-11-05: "the style doesnt match for any of these, look
@@ -160,9 +184,10 @@ class TheFlowTests(unittest.TestCase):
     """The colour moves as it moves on the flower."""
 
     def test_each_shape_wears_one_stretch_of_the_loop_and_it_flows_back(self) -> None:
-        """At any moment a shape's parts sit within a third of the loop of
-        each other, as the flower's twelve petals do, each part runs the
-        flower's span, and the whole stretch flows back 7 loops a round."""
+        """At any moment a shape's parts spread over a third to three fifths
+        of the loop, so it shows about the reel's seven colours at once, each
+        part runs about the flower's span, and the whole stretch flows back
+        7 loops a round."""
         script = ("global.window = {};\nrequire(" + json.dumps(str(ENGINE)) + ");\n"
                   "const S = window.SoftShapes, out = {};\n"
                   "for (const [name, make] of Object.entries(S.scenes)) {\n"
@@ -177,7 +202,8 @@ class TheFlowTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         for name, o in json.loads(done.stdout).items():
             self.assertEqual(o["flow"], 7, name)
-            self.assertLess(o["width"], 1 / 3, name)
+            self.assertGreater(o["width"], 1 / 3, name)
+            self.assertLess(o["width"], .6, name)
             for span in o["spans"]:
                 self.assertGreaterEqual(span, .11, name)
                 self.assertLessEqual(span, .45, name)
@@ -229,6 +255,48 @@ class TheMotionTests(unittest.TestCase):
             "  out[name] = worst;")
         for name, worst in out.items():
             self.assertLess(worst, .05, name)
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class TheBackgroundTests(unittest.TestCase):
+    """The smaller shapes behind each (Chris, 2026-11-05: "I want more
+    shapes in the background"), run with each page's own list."""
+
+    def run_page(self, tid: str, body: str) -> object:
+        call = re.search(r"SoftShapes\.scenes\.(\w+)\((\{.*?\})\), \{\}\)\);", page(tid))
+        self.assertIsNotNone(call, tid)
+        script = ("global.window = {};\nrequire(" + json.dumps(str(ENGINE)) + ");\n"
+                  "const S = window.SoftShapes, sc = S.scenes." + call.group(1) + "(" + call.group(2) + ");\n"
+                  "const parts = Array.from({length: sc.count}, () => ({}));\n"
+                  "const at = t => { sc.frame(t, parts); return parts.map(q => [...q.m, ...q.o, q.place, q.span]); };\n"
+                  + body + "\n")
+        done = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_each_page_has_five_to_seven_behind_it(self) -> None:
+        for tid in IDS:
+            out = self.run_page(tid, "sc.frame(3, parts); console.log(JSON.stringify(parts.filter(q => q.fixed).map(q => [q.o[2], q.fade, q.mesh in sc.meshes])));")
+            self.assertGreaterEqual(len(out), 5, tid)
+            self.assertLessEqual(len(out), 7, tid)
+            for z, fade, known in out:
+                self.assertLessEqual(z, -1, tid)
+                self.assertGreater(fade, 0, tid)
+                self.assertLessEqual(fade, .6, tid)
+                self.assertTrue(known, tid)
+
+    def test_they_too_are_the_same_on_the_hour_and_never_jump(self) -> None:
+        for tid in IDS:
+            worst = self.run_page(tid,
+                "const a = at(7.25), b = at(7.25 + 3600); let hour = 0, step = 0;\n"
+                "a.forEach((row, i) => row.forEach((x, k) => { const d = Math.abs(x - b[i][k]);\n"
+                "  hour = Math.max(hour, k === row.length - 2 ? Math.abs(d - Math.round(d)) : d); }));\n"
+                "let prev = at(0);\n"
+                "for (let t = 1 / 60; t <= 60; t += 1 / 60) { const cur = at(t);\n"
+                "  cur.forEach((row, i) => row.forEach((x, k) => { step = Math.max(step, Math.abs(x - prev[i][k])); })); prev = cur; }\n"
+                "console.log(JSON.stringify([hour, step]));")
+            self.assertLess(worst[0], 1e-6, tid)
+            self.assertLess(worst[1], .05, tid)
 
 
 if __name__ == "__main__":

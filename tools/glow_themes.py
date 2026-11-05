@@ -696,6 +696,34 @@ SHAPES = {
     "99-pinwheel": ("pinwheel", "{x: 1.32, y: -.6, size: 1.1}", "col", "left:120px;top:120px", "#1b1a24"),
     "99-soft-wreath": ("wreath", "{x: 0, y: .42, size: .74}", "band", "left:120px;right:120px;bottom:120px", "#1b1a24"),
 }
+# The shapes in the background of each (Chris, 2026-11-05: "I want more
+# shapes in the background"): [x, y, depth, pixels across, mesh,
+# proportions] (tools/soft_shapes.js, withBack). Each sits clear of the
+# words, with 40px or more between, and clear of the main shape, on a
+# 1920x1080 screen. They are smaller copies of the theme's own parts,
+# made plumper than the parts themselves (a thin part seen edge on reads
+# as a sliver).
+SHAPE_BACK = {
+    "99-soft-stack": [[1130, 120, -1.4, 160, "slab", 1, 2.4, 1], [1820, 150, -2.0, 140, "slab", 1, 2.4, 1],
+                      [1835, 640, -1.6, 150, "slab", 1, 2.4, 1], [1480, 985, -1.2, 190, "slab", 1, 2.4, 1],
+                      [1120, 1000, -2.0, 110, "ball", 1, 0.7, 0.8], [560, 1015, -1.8, 100, "slab", 1, 2.4, 1],
+                      [790, 125, -2.2, 90, "ball", 1, 0.8, 0.9]],
+    "99-petal-orb": [[170, 140, -1.5, 150, "petal", 1, 0.6, 0.85], [600, 150, -2.0, 125, "petal", 1, 0.6, 0.85],
+                     [760, 990, -1.3, 130, "petal", 1, 0.6, 0.85], [140, 975, -1.9, 125, "petal", 1, 0.6, 0.85],
+                     [1500, 1010, -2.1, 100, "petal", 1, 0.6, 0.85], [1250, 115, -1.7, 110, "petal", 1, 0.6, 0.85],
+                     [760, 300, -2.2, 90, "petal", 1, 0.6, 0.85]],
+    "99-soft-rings": [[1600, 190, -1.6, 210, "ring2"], [1300, 120, -2.1, 125, "ring2"],
+                      [300, 880, -1.4, 200, "ring2"], [640, 1000, -2.0, 125, "ring2"],
+                      [1150, 965, -1.7, 150, "ring2"], [590, 150, -2.2, 100, "ring2"], [1820, 340, -1.9, 110, "ring2"]],
+    "99-pinwheel": [[1420, 150, -1.5, 190, "blade", 1, 0.45, 0.6], [1790, 240, -2.0, 150, "blade", 1, 0.45, 0.6],
+                    [1150, 330, -1.8, 125, "blade", 1, 0.45, 0.6], [300, 955, -1.4, 190, "blade", 1, 0.45, 0.6],
+                    [720, 990, -2.0, 140, "blade", 1, 0.45, 0.6], [1060, 935, -1.7, 110, "blade", 1, 0.45, 0.6],
+                    [1200, 120, -2.2, 90, "blade", 1, 0.45, 0.6]],
+    "99-soft-wreath": [[260, 190, -1.4, 175, "petal", 1, 0.5, 0.5], [470, 430, -2.0, 125, "petal", 1, 0.5, 0.5],
+                       [1530, 170, -1.7, 160, "petal", 1, 0.5, 0.5], [1730, 420, -1.3, 150, "petal", 1, 0.5, 0.5],
+                       [130, 470, -2.2, 100, "petal", 1, 0.55, 0.55], [1850, 110, -2.1, 100, "petal", 1, 0.55, 0.55],
+                       [1380, 470, -2.2, 90, "petal", 1, 0.55, 0.55]],
+}
 SHAPE_STYLE = (
     ".fr-top{display:none}\n"
     ".fr-shade{display:none}\n"
@@ -821,6 +849,7 @@ for tid, (scene, at, layout, place, ink) in SHAPES.items():
     STYLE[tid] = f":root{{--ink:{ink};--muted:{soft};--soft:{soft}}}\n" + SHAPE_STYLE
     HEAD[tid] = "<script>\n" + (ROOT / "tools" / "soft_shapes.js").read_text() + "</script>\n"
     FOR_YOU[tid] = "own"
+    at = at[:-1] + ", back: " + json.dumps(SHAPE_BACK[tid]) + "}"
     SCRIPT[tid] = (f"\n// The shape (tools/soft_shapes.js), in a canvas of its own over the ground.\n"
                    f"SoftShapes.start(Object.assign(SoftShapes.scenes.{scene}({at}), {{}}));\n")
 

@@ -15,16 +15,20 @@
   as in Soft knots, so the living room PC draws them sharp at the screen's
   own pixels. A theme's scene says where every part stands at each moment.
 
-  The colour is the flower's own rule, with the numbers fitted to Chris's
-  recording (tools/puff_flower.js, its D, fit O1 of 2026-11-03). Each point
+  The colour is the flower's own rule (tools/puff_flower.js, its D, fit O1
+  of 2026-11-03), and its ten colours are the reel's own, measured on
+  Chris's recording of it. Each point
   is a place on a loop of ten colours: the part's colour place, plus SPAN
   times how far the surface turns away from the camera's line tilted up by
   LIFT. So the bands wrap over each soft part the way they wrap over a petal,
   and a part that turns runs through the colours. No light, no shine and no
   shadow: the colour does all the work. As on the flower, one colour fades
-  into the next in screen light, the loop is dimmed to DIM, the whole shape
-  wears one stretch of the loop at a time, and that stretch flows back
-  through all ten colours FLOW times a round.
+  into the next in screen light, and the colour flows back through all ten
+  FLOW times a round. As on the reel, a shape shows about seven of the ten
+  at once.
+
+  Behind each shape, smaller shapes of the same kind float and turn
+  (scene.back), faded partway into the ground as far things look.
 
   Where one part lies over another, the front part melts into the one behind
   over SOFT pixels in from its edge, on a picture 1842 tall, as on the
@@ -55,15 +59,22 @@
 */
 (function () {
   const TAU = Math.PI * 2;
-  // The flower's colour (tools/puff_flower.js, D): col, the ten colours as
-  // screen values; pos, where each starts on the loop; smooth, the ease from
-  // one to the next; gam, how fast the bands crowd toward an edge; lift, the
-  // camera's line tilted up, in radians; dim, the page's dimming.
+  // The colour. col, the ten colours as screen values, measured on the
+  // reel (Chris, 2026-11-05: "it still looks super saturated. Look at the
+  // original reel"). The flower's fit had made them darker and muddier
+  // than the reel, cream a khaki, and its page dims them to .85: the five
+  // came out heavy. Each colour here was set so that the pixels nearest it
+  // on the five match the same colour's pixels on the reel, in lightness
+  // and strength, within about .01 (two rounds of measuring). The rest is
+  // the flower's fit (tools/puff_flower.js, D): pos, where each starts on
+  // the loop; smooth, the ease from one to the next; gam, how fast the
+  // bands crowd toward an edge; lift, the camera's line tilted up, in
+  // radians; dim, no dimming, as on the reel.
   const LOOK = {
-    col: [[.2216, .3443, .9482], [.5941, .6868, .88], [.7138, .7027, .546], [.2469, .5447, .1021], [.8437, .6222, .6364],
-      [.9972, .4425, .5642], [.8839, .1004, .218], [.3363, .1189, .2152], [.1101, .1241, .2075], [.1537, .2426, .6416]],
+    col: [[.2189, .3336, .9638], [.5652, .6391, .9186], [.7254, .7470, .5527], [.1141, .5168, 0], [.9125, .6726, .8150],
+      [.9927, .4162, .5297], [.8709, 0, .1802], [.4034, .1428, .2193], [.0509, .0785, .1594], [.1513, .2371, .5867]],
     pos: [0, .0592, .1376, .2736, .4262, .5077, .587, .6751, .7711, .8853],
-    smooth: .7989, gam: 1.9649, lift: .3511, dim: .85,
+    smooth: .7989, gam: 1.9649, lift: .3511, dim: 1.0000,
   };
   // Where each colour starts on the loop: the flower's own. Chris,
   // 2026-11-05, of the first five: "the style doesnt match for any of
@@ -79,6 +90,9 @@
   const FLOW = 7;
   const SOFT = 24;
   const CAM = 4;
+  // The theme's ground, Puff flower's (tools/puff_flower.glsl, GROUND), in
+  // linear light: a far shape fades toward it.
+  const GROUND = [206, 215, 234].map(x => +(x / 255 <= .04045 ? x / 255 / 12.92 : Math.pow((x / 255 + .055) / 1.055, 2.4)).toFixed(4));
 
   const f4 = x => x.toFixed(4);
   // A screen value in linear light.
@@ -242,7 +256,7 @@ float near=u_pass<2.5?unpack(texture2D(u_near,uv)):2.;
 if(u_pass<1.5){if(z<=near+1e-4)discard;}
 else if(near<1.&&z<near-1e-4)discard;
 vec3 lv=normalize(-rd*${f4(Math.cos(LOOK.lift))}+vec3(0.,${f4(Math.sin(LOOK.lift))},0.));
-vec3 col=srgb(loopc(u_x.x+u_x.y*ang(dot(n,lv))+u_x.z*v_a));
+vec3 col=srgb(mix(loopc(u_x.x+u_x.y*ang(dot(n,lv))+u_x.z*v_a),vec3(${GROUND.join(',')}),u_x.w));
 // How far in from its own edge this point is, in the scene's units.
 float e;
 if(u_rho>0.)e=u_rho*(1.-sqrt(max(1.-c*c,0.)));
@@ -369,7 +383,7 @@ gl_FragColor=vec4(col,1.);}`;
         g.uniformMatrix3fv(u.u_Mi, false, q.mi);
         g.uniformMatrix3fv(u.u_N, false, q.nm);
         g.uniform3f(u.u_o, q.o[0], q.o[1], q.o[2]);
-        g.uniform4f(u.u_x, q.place, q.span, q.along || 0, 0);
+        g.uniform4f(u.u_x, q.place, q.span, q.along || 0, q.fade || 0);
         g.uniform1f(u.u_rho, mesh.rho * Math.cbrt(Math.abs(M.det(q.m))));
         g.drawElements(g.TRIANGLES, mesh.count, g.UNSIGNED_SHORT, 0);
       }
@@ -381,7 +395,7 @@ gl_FragColor=vec4(col,1.);}`;
       const z = scene.size || 1, c = scene.centre || [0, 0, 0];
       for (const q of parts) {
         if (q.hide) continue;
-        if (z !== 1) { q.m = q.m.map(x => x * z); q.o = q.o.map((x, n) => c[n] + (x - c[n]) * z); }
+        if (z !== 1 && !q.fixed) { q.m = q.m.map(x => x * z); q.o = q.o.map((x, n) => c[n] + (x - c[n]) * z); }
         q.mi = M.inv(q.m);
         q.nm = M.t(q.mi);
       }
@@ -418,9 +432,12 @@ gl_FragColor=vec4(col,1.);}`;
   };
   // The colour place at t: the flower's flow, FLOW loops back a round, and
   // SPAN, how far through the loop a part's colour runs as its surface
-  // turns away. The flower's petals run about a fifth of the loop.
+  // turns away. With each scene's spread of places across its parts, it
+  // gives about the reel's count of colours at once (about 7 of the ten)
+  // and the reel's rate of colour change across a shape. A run of .2 with
+  // a small spread showed 4 colours, big even fields of one colour.
   const flow = t => -FLOW * t / ROUND;
-  const SPAN = .2;
+  const SPAN = .25;
   // A part's own x, y and z axes, each as long as the part is that way.
   const cols = (x, y, z) => [...x, ...y, ...z];
   // A push that comes every `every` seconds from `off` and lasts `dur`: how
@@ -433,6 +450,37 @@ gl_FragColor=vec4(col,1.);}`;
     for (let j = Math.max(0, n - 3); j <= n; j++) done += f((t - off - j * every) / dur);
     return done + Math.max(0, n - 3);
   };
+
+  // Shapes in the background (Chris, 2026-11-05: "I want more shapes in the
+  // background"). Each is [x, y, z, size, mesh, a, b, c]: where its middle
+  // shows on a 1920x1080 screen, how deep it stands (-1 to -2.2, behind the
+  // shape), how many pixels across it shows, one of the scene's meshes (or
+  // 'ball'), and its proportions. Each turns once a minute about an axis of
+  // its own, one way or the other, bobs a little each round, wears its own
+  // stretch of the loop and fades toward the ground the deeper it stands.
+  // They keep their place on the screen whatever the shape's size.
+  function withBack(sc, back = []) {
+    if (!back.length) return sc;
+    const n = sc.count, meshes = Object.assign({ball: {kind: 'ball'}}, sc.meshes);
+    const reach = m => m.kind === 'slab' ? Math.max(m.size[0], m.size[2]) : m.kind === 'ring' ? m.R + m.r : 1;
+    const items = back.map(([x, y, z, px, mesh, a = 1, b = 1, c = 1], j) => {
+      const deep = (CAM - z) / CAM, k = px / 1080 * deep / reach(meshes[mesh]);
+      return {o: [(x - 960) / 540 * deep, (540 - y) / 540 * deep, z], size: M.size(k * a, k * b, k * c), mesh,
+        axis: V.norm([Math.sin(2.4 * j + 1), Math.cos(1.7 * j), .6]), way: j % 2 ? -1 : 1, ph: 2.1 * j,
+        place: (.37 * j) % 1, fade: Math.min(.6, .3 + .2 * (-z - 1)), bob: .02 * deep};
+    });
+    return Object.assign({}, sc, {
+      meshes, count: n + items.length,
+      frame(t, parts) {
+        sc.frame(t, parts);
+        items.forEach((q, j) => {
+          const m = M.of(M.axis(q.axis, q.way * TAU * t / 60 + q.ph), q.size);
+          const o = [q.o[0], q.o[1] + q.bob * Math.sin(TAU * t / ROUND + q.ph), q.o[2]];
+          parts[n + j] = {mesh: q.mesh, m, o, place: q.place + flow(t), span: SPAN, fade: q.fade, fixed: true};
+        });
+      },
+    });
+  }
 
   const scenes = {
     // Soft stack: eight fat soft square slabs, each turned a little past the
@@ -450,7 +498,7 @@ gl_FragColor=vec4(col,1.);}`;
       // Each twist: when it starts in the round, which way it turns, and
       // whether it climbs (1) or falls (-1).
       const TWISTS = [[0, 1, 1], [3.75, 1, 1], [7.5, -1, -1], [11.25, -1, -1]];
-      return {
+      return withBack({
         size: at.size, centre: [X, Y, 0],
         meshes: {slab: {kind: 'slab', size: [W, T, W], edge: T * .97, corner: .15}},
         count: N,
@@ -466,10 +514,10 @@ gl_FragColor=vec4(col,1.);}`;
             const puff = 1 + .05 * bump;
             const m = M.of(lean, M.ry(turn * Math.PI / 2 + i * REST), M.size(puff, 1, puff));
             const o = M.apply(lean, [0, (i - (N - 1) / 2) * GAP + .016 * bump, 0]);
-            parts[i] = {mesh: 'slab', m, o: [o[0] + X, o[1] + Y, o[2]], place: .9 + i * .03 + flow(t), span: SPAN};
+            parts[i] = {mesh: 'slab', m, o: [o[0] + X, o[1] + Y, o[2]], place: .9 + i * .07 + flow(t), span: SPAN};
           }
         },
-      };
+      }, at.back);
     },
 
     // Petal orb: 36 fat petals laid on a ball like the scales of a cone, on
@@ -486,7 +534,7 @@ gl_FragColor=vec4(col,1.);}`;
         const n = [r * Math.cos(a), y, r * Math.sin(a)], east = V.norm(V.cross([0, 1, 0], n));
         return {n, y, east, north: V.cross(n, east)};
       });
-      return {
+      return withBack({
         size: at.size, centre: [X, Y, 0],
         meshes: {petal: {kind: 'ball'}},
         count: N,
@@ -502,10 +550,10 @@ gl_FragColor=vec4(col,1.);}`;
             const size = .72 + .28 * Math.sqrt(1 - p.y * p.y);
             const m = M.of(spin, cols(V.scl(along, LEN * size), V.scl(up, TH * size), V.scl(p.east, WID * size)));
             const o = M.apply(spin, V.add(V.scl(p.n, RAD), along, LEN * size * .62));
-            parts[i] = {mesh: 'petal', m, o: [o[0] + X, o[1] + Y, o[2]], place: .6 + .2 * f + flow(t), span: SPAN};
+            parts[i] = {mesh: 'petal', m, o: [o[0] + X, o[1] + Y, o[2]], place: .6 + .5 * f + flow(t), span: SPAN};
           });
         },
-      };
+      }, at.back);
     },
 
     // Soft rings: three fat soft rings, one inside the next. Each keeps
@@ -516,7 +564,7 @@ gl_FragColor=vec4(col,1.);}`;
     // once a minute. Rings of different sizes round one middle never touch.
     rings: (at = {}) => {
       const RS = [.8, .56, .32], TUBE = .105, X = at.x ?? 0, Y = at.y ?? 0;
-      return {
+      return withBack({
         size: at.size, centre: [X, Y, 0], soft: 16,
         meshes: Object.fromEntries(RS.map((R, i) => ['ring' + i, {kind: 'ring', R, r: TUBE}])),
         count: RS.length,
@@ -526,10 +574,10 @@ gl_FragColor=vec4(col,1.);}`;
             const a1 = train(t, ROUND, .2 + i * .5, 8.5), a2 = train(t, ROUND, 7.7 + (RS.length - 1 - i) * .5, 8.5);
             const w = i % 2 ? -1 : 1;
             const m = M.of(base, M.axis([1, 0, 0], TAU * a1 * w + .5 * w), M.axis([0, 0, 1], -TAU * a2 * w + .3));
-            parts[i] = {mesh: 'ring' + i, m, o: [X, Y, 0], place: .3 + i * .08 + flow(t), span: SPAN};
+            parts[i] = {mesh: 'ring' + i, m, o: [X, Y, 0], place: .3 + i * .22 + flow(t), span: SPAN};
           });
         },
-      };
+      }, at.back);
     },
 
     // Pinwheel: sixteen fat soft blades round a soft middle, big, with its
@@ -541,7 +589,7 @@ gl_FragColor=vec4(col,1.);}`;
     pinwheel: (at = {}) => {
       const N = 16, LEN = .7, WID = .16, TH = .085, X = at.x ?? 1.2, Y = at.y ?? -.38;
       const view = M.of(M.rx(.36), M.ry(.24));
-      return {
+      return withBack({
         size: at.size, centre: [X, Y, 0],
         meshes: {blade: {kind: 'ball'}},
         count: N + 1,
@@ -559,14 +607,14 @@ gl_FragColor=vec4(col,1.);}`;
             const blade = M.of(M.axis(dir, Math.PI * twist + .5), cols(V.scl(dir, len / 2), V.scl(side, WID), [0, 0, TH]));
             const c = V.scl(dir, len * .5 + .1);
             const o = M.apply(view, [c[0], c[1], c[2] + .03 * bump]);
-            parts[i] = {mesh: 'blade', m: M.of(view, blade), o: [o[0] + X, o[1] + Y, o[2]], place: .56 + .1 * Math.sin(TAU * i / N) + flow(t), span: SPAN};
+            parts[i] = {mesh: 'blade', m: M.of(view, blade), o: [o[0] + X, o[1] + Y, o[2]], place: .56 + .25 * Math.sin(TAU * i / N) + flow(t), span: SPAN};
           }
           // The middle: a soft dome over the roots, a little ahead of the
           // blades on the loop, as the flower's middle is of its petals.
           const o = M.apply(view, [0, 0, .04]);
           parts[N] = {mesh: 'blade', m: M.of(view, M.size(.15, .15, .085)), o: [o[0] + X, o[1] + Y, o[2]], place: .76 + flow(t), span: SPAN};
         },
-      };
+      }, at.back);
     },
 
     // Soft wreath: sixteen fat petals side by side in one ring, each
@@ -579,7 +627,7 @@ gl_FragColor=vec4(col,1.);}`;
     // turns once a minute.
     wreath: (at = {}) => {
       const N = 16, R = .6, LEN = .25, WID = .115, TH = .12, X = at.x ?? 0, Y = at.y ?? .4;
-      return {
+      return withBack({
         size: at.size, centre: [X, Y, 0], soft: 12,
         meshes: {petal: {kind: 'ball'}},
         count: N,
@@ -595,10 +643,10 @@ gl_FragColor=vec4(col,1.);}`;
             const flat = V.cross(tan, len);
             const m = M.of(view, cols(V.scl(len, LEN), V.scl(flat, TH), V.scl(tan, WID)));
             const o = M.apply(view, V.scl(out, R));
-            parts[i] = {mesh: 'petal', m, o: [o[0] + X, o[1] + Y, o[2]], place: .55 + .1 * Math.sin(ph) + flow(t), span: SPAN};
+            parts[i] = {mesh: 'petal', m, o: [o[0] + X, o[1] + Y, o[2]], place: .55 + .25 * Math.sin(ph) + flow(t), span: SPAN};
           }
         },
-      };
+      }, at.back);
     },
   };
 
@@ -751,5 +799,5 @@ Frame.onData((d, changed) => {
 document.fonts.ready.then(fitSay);
 
 // The shape (tools/soft_shapes.js), in a canvas of its own over the ground.
-SoftShapes.start(Object.assign(SoftShapes.scenes.rings({x: -.04, y: .02, size: .6}), {}));
+SoftShapes.start(Object.assign(SoftShapes.scenes.rings({x: -.04, y: .02, size: .6, back: [[1600, 190, -1.6, 210, "ring2"], [1300, 120, -2.1, 125, "ring2"], [300, 880, -1.4, 200, "ring2"], [640, 1000, -2.0, 125, "ring2"], [1150, 965, -1.7, 150, "ring2"], [590, 150, -2.2, 100, "ring2"], [1820, 340, -1.9, 110, "ring2"]]}), {}));
 </script></body></html>

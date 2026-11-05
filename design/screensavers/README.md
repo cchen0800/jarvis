@@ -817,24 +817,35 @@ the type of Under the sky, "a constant font that looks really artistic".
   - **Pinwheel:** sixteen long petals round a soft hub, big at the
     bottom right.
   - **Soft wreath:** sixteen petals in a ring, each rolls over in turn.
-- **The colour is the flower's, with no change.** The ten colours, where
-  each starts on the loop, the fade from one to the next (in linear
-  light, dimmed to 0.85) and the way a band crowds to an edge are Puff
-  flower's fitted numbers. As on the flower, a shape wears one stretch of
-  the loop at a time, each part runs a fifth of the loop as it turns
-  away, and the stretch flows back through all ten colours 7 times a
-  round. All five stand on the flower's pale blue grey ground (206, 215,
-  234) in its ink (#1b1a24).
-- **Why, 2026-11-05 morning.** Chris on the first five: "the style
-  doesnt match for any of these, look at the most recent flower, these
-  look like too saturated". They had cream and green squeezed to 4% of
-  the loop, an OKLab fade (which keeps a fade strong), parts that rested
-  on red, maroon and navy, and their own grounds (paper white, blush,
-  lilac, near black). Measured over a round, the flower spends about half
-  its pixels in its pale colours; the five spent a tenth there, and their
-  middle colour strength was a quarter to three fifths higher (OKLab
-  chroma 0.12 to 0.16 against the flower's 0.10). After the change all
-  five measure 0.10, with the flower's share of each colour.
+- **The colour is the reel's.** The rule is Puff flower's fitted one:
+  where each colour starts on the loop, the fade from one to the next in
+  linear light, and the way a band crowds to an edge. The ten colours
+  are measured on the reel itself (Chris's recording), with no dimming.
+  Each was set so the pixels nearest it on the five match the reel's in
+  lightness and colour strength within about 0.01 (two rounds of
+  measuring). Each shape spreads its parts over about half the loop and
+  each part runs a quarter of it, so a shape shows about 7 of the ten
+  colours at once, as the reel does. The colour flows back through all
+  ten 7 times a round. All five stand on the flower's pale blue grey
+  ground (206, 215, 234) in its ink (#1b1a24).
+- **Shapes in the background.** Behind each shape, five to seven smaller
+  ones of the same kind (slabs, petals, rings) float clear of the words.
+  Each turns once a minute, bobs a little, and fades 30 to 60% into the
+  ground the deeper it stands (`SHAPE_BACK` in `tools/glow_themes.py`,
+  `withBack` in `tools/soft_shapes.js`). They are plumper than the main
+  parts: a thin part seen edge on reads as a sliver.
+- **Why, 2026-11-05.** Chris on the first five: "the style doesnt match
+  for any of these, look at the most recent flower, these look like too
+  saturated". They had cream and green squeezed into 4% of the loop, an
+  OKLab fade (which keeps a fade strong), and grounds of their own. Moved
+  to the flower's own loop and ground, they measured as the flower does.
+  Then: "I want more shapes in the background and it still looks super
+  saturated. Look at the original reel." Measured, the reel has more
+  colour than the flower theme (median OKLab chroma 0.138 against
+  0.099). What the reel does not have is the theme's dark, muddy fades:
+  the fit turned the reel's near white cream into khaki, and the page
+  dims it all by 0.85. The reel also shows about 7 colours at once, where
+  the five showed 4 in big even fields. Both are fixed by numbers.
 - **The words.** Geist in one ink, small lines in the same ink at three
   quarters. The time is 188px, the weather sentence 64px, the date's day
   44px, the story 32px, the rest 26px. No box, card or blur. For you is
