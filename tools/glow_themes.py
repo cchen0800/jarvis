@@ -173,6 +173,21 @@ THEMES = [
     ("99-clay-clock", "Clay clock", "Clay clock", "Shapes", "shape / soft clock",
      "The time as big soft clay digits in Puff flower's colours, which melt, swell and turn into the next digit when the time changes, with the news, the weather and For you written flat on the screen.",
      ("Geist", 500), "light", ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"], 1.0),
+    ("99-soft-stack", "Soft stack", "Soft stack", "Shapes", "shape / soft stack",
+     "A stack of eight fat soft square slabs in Puff flower's colours winds up as twists run up it, then unwinds from the top, with the time and the day set flat beside it in Under the sky's type.",
+     ("Geist", 500), "dark", ["4171ff", "88b8ff", "fff2c8", "ffcbdf", "e73451"], 1.0),
+    ("99-petal-orb", "Petal orb", "Petal orb", "Shapes", "shape / soft orb",
+     "A ball of fat soft petals in Puff flower's colours breathes open from the top down and closes again as it turns, with the time and the day set flat beside it in Under the sky's type.",
+     ("Geist", 500), "dark", ["e73451", "ff7190", "ffcbdf", "88b808", "4171ff"], 1.0),
+    ("99-soft-rings", "Soft rings", "Soft rings", "Shapes", "shape / soft rings",
+     "Three fat soft rings in Puff flower's colours keep turning over one after another like a gyroscope, on a pale lilac ground, with the time at the top left and the story at the bottom right in Under the sky's type.",
+     ("Geist", 500), "dark", ["4171ff", "e73451", "ff7190", "88b808", "fff2c8"], 1.0),
+    ("99-pinwheel", "Pinwheel", "Pinwheel", "Shapes", "shape / soft wheel",
+     "A big pinwheel of fat soft blades in Puff flower's colours rises from the corner like a sun while each blade twists over in waves round the ring, with the time and the day set flat in Under the sky's type.",
+     ("Geist", 500), "dark", ["202b6b", "4171ff", "e73451", "ff7190", "88b808"], 1.0),
+    ("99-soft-wreath", "Soft wreath", "Soft wreath", "Shapes", "shape / soft wreath",
+     "A wreath of fat soft petals rolls inside out like a smoke ring on a near black ground in Puff flower's colours, with the time and the day along the foot in Under the sky's type.",
+     ("Geist", 500), "light", ["4171ff", "202b6b", "e73451", "ff7190", "ffcbdf"], 1.0),
 ]
 
 # The super themes keep time with their lamps: the picture is drawn at the
@@ -191,7 +206,7 @@ HOUR_CLOCK = ("// The lamps flash on this PC's clock (homectl/themebeats.py), so
 EDGE = {"55-light-pill": "centre", "59-laser-fan": "glow", "65-laser-spin": "glow", "68-glass-bloom": "centre"}
 # The Bloom shapes and Soft knots move at 60 frames a second: at 30 a slow
 # turn looked steppy to Chris (2026-10-26).
-FPS60 = {"99-puff-flower", "99-soft-knots", "99-clay-clock"}
+FPS60 = {"99-puff-flower", "99-soft-knots", "99-clay-clock", "99-soft-stack", "99-petal-orb", "99-soft-rings", "99-pinwheel", "99-soft-wreath"}
 # A theme's own fonts, lines of style and script, after the shared ones.
 # The Bloom look's page, which every shape in the look wears (Puff flower,
 # Soft knots): dark words in Fredoka on the pale ground, and the time at the
@@ -642,6 +657,172 @@ CLAY_CLOCK = r"""
 """
 SCRIPT["99-clay-clock"] = lambda: CLAY_CLOCK.replace("#GLSL", SHADERS["common"] + BLOOM)
 
+
+# The soft shapes (2026-11-05), Chris: "design a few really beautiful shapes
+# that match the shape we have for the current flower? the rotating moving
+# one ... more abstract shapes", and of the words: "I want a very
+# minimalistic dashboard type of view ... I like that the under the sky
+# theme the best. Like do stuff like that ... a constant font that looks
+# really artistic". Each shape is tools/soft_shapes.js, written into the
+# page: real 3D parts in Puff flower's own colour rule. The words are Under
+# the sky's poster type (75), all Geist, one ink and flat on the ground: the
+# time as the title, the weather as a sentence under it, the story as the
+# paragraph with its source under it, a short rule, the day of the month
+# beside the month and the weekday; then the high, the low and the place
+# over the next five days, For you after a hanging quote mark, and the song.
+# The theme writes For you itself (data-for-you="own").
+# A poster designer judged two rounds (2026-11-05). From that: one tight
+# block, as Under the sky's, the second column starting just after "am"
+# and level with the top of the time; the source under its story; one
+# scale of sizes, 188 for the time, 64 for the weather's sentence, 44 for
+# the day of the month, 32 for the story and 26 for the rest, big enough
+# to read from the couch; the small lines (the place, the source, the
+# weekday, the artist, For you's second line) in a softer ink; 24px inside
+# a group and 48px between groups; the days on a fixed 76px step; the
+# story's lines balanced, so no word is left alone; no weekday in Japanese
+# (Geist has none, and it said the weekday twice); the quote mark hangs
+# beside For you's first line; 120px from every edge.
+# Three layouts of the same parts: "col" is Under the sky's block beside
+# the shape; "diag" puts the time and the weather at the top left and the
+# story, For you and the song at the bottom right, round a shape in the
+# middle; "band" is two rows along the bottom under it.
+SHAPES = {
+    # id: (scene, where it stands, layout, where the words stand, ink)
+    "99-soft-stack": ("stack", "{x: .9, y: .02, size: .98}", "col", "left:120px;top:236px", "#0b3850"),
+    "99-petal-orb": ("orb", "{x: -1.02, y: -.07, size: .7}", "col", "left:840px;top:236px", "#4a1630"),
+    "99-soft-rings": ("rings", "{x: -.04, y: .02, size: .6}", "diag", "left:120px;right:120px;top:120px;bottom:120px", "#2b2440"),
+    "99-pinwheel": ("pinwheel", "{x: 1.32, y: -.6, size: 1.1}", "col", "left:120px;top:120px", "#1d2244"),
+    "99-soft-wreath": ("wreath", "{x: 0, y: .42, size: .74}", "band", "left:120px;right:120px;bottom:120px", "#e9ecfa"),
+}
+SHAPE_STYLE = (
+    ".fr-top{display:none}\n"
+    ".fr-shade{display:none}\n"
+    ".sw{position:absolute;display:grid;color:var(--ink);font-family:\"Geist\",\"Helvetica Neue\",Arial,sans-serif;"
+    "font-size:26px;line-height:1.26;font-weight:450;text-shadow:none;font-variant-numeric:tabular-nums}\n"
+    ".sw b{font-weight:700}\n"
+    ".sw-soft{color:var(--soft)}\n"
+    # The title of the poster: the time, then the weather said as a sentence.
+    ".sw .fr-clock{font-family:inherit;font-size:188px;font-weight:700;letter-spacing:-.06em;line-height:.84;"
+    "color:var(--ink);margin-left:-10px;white-space:nowrap;text-shadow:none;gap:0}\n"
+    ".sw .fr-ampm{font-family:inherit;font-size:32px;font-weight:700;letter-spacing:-.02em;text-transform:lowercase;color:var(--ink);margin-left:14px}\n"
+    ".sw-say{font-size:64px;font-weight:700;letter-spacing:-.05em;line-height:1;margin-top:18px;white-space:nowrap}\n"
+    # The paragraph: the story in full, its lines balanced, and where it is from.
+    ".sw-story{width:500px;font-size:32px;line-height:1.24;font-weight:450;letter-spacing:-.01em;text-wrap:balance;"
+    "display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}\n"
+    ".sw-from{margin-top:24px}\n"
+    ".sw-rule{width:150px;border-top:2px solid var(--ink)}\n"
+    ".sw-date{display:flex;align-items:center;gap:16px;white-space:nowrap}\n"
+    ".sw-date .n{font-size:44px;font-weight:700;letter-spacing:-.04em;line-height:.8}\n"
+    # The weather's notes: the high, the low and the place, over the next five
+    # days, a day's name over its high.
+    ".sw-note{display:flex;flex-direction:column;gap:24px}\n"
+    ".sw-hl{display:flex;gap:22px}\n"
+    ".sw-days{display:grid;grid-template-columns:repeat(5,76px)}\n"
+    ".sw-days b{display:block}\n"
+    # For you, with its quote mark hung in the margin beside the first line.
+    ".sw-fy{position:relative;display:flex;flex-direction:column;gap:24px}\n"
+    ".sw-fy::before{content:\"\\201C\";position:absolute;left:-38px;top:-12px;font-size:64px;font-weight:700;line-height:1}\n"
+    ".sw-fy[hidden],.sw-song[hidden],.sw-days[hidden]{display:none}\n"
+    ".sw-song div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n"
+    ".sw-a,.sw-b,.sw-c,.sw-d,.sw-e,.sw-f,.sw-g{display:flex;flex-direction:column}\n"
+    # col: Under the sky's block, beside the shape. The second column starts
+    # just after "am" and its first line stands level with the time's top.
+    ".sw-col{grid-template-columns:560px 400px;grid-template-areas:'a c' 'b c'}\n"
+    ".sw-col .sw-a{grid-area:a}.sw-col .sw-b{grid-area:b;margin-top:56px}.sw-col .sw-c{grid-area:c;padding-top:14px}\n"
+    ".sw-col .sw-story{height:160px}.sw-col .sw-rule,.sw-col .sw-date{margin-top:40px}\n"
+    ".sw-col .sw-fy{margin-top:48px;max-width:400px}.sw-col .sw-song{margin-top:auto}\n"
+    # diag: the time and all the weather at the top left; the story, For
+    # you and the song at the bottom right; the other corners empty.
+    ".sw-diag .sw-a,.sw-diag .sw-d{position:absolute}\n"
+    ".sw-diag .sw-a{left:0;top:0}.sw-diag .sw-d{right:0;bottom:0;width:440px}\n"
+    ".sw-diag .sw-date{margin-top:40px}.sw-diag .sw-note{margin-top:40px}\n"
+    ".sw-diag .sw-story{width:440px}.sw-diag .sw-fy{margin-top:48px}.sw-diag .sw-song{margin-top:48px}\n"
+    # band: two rows along the bottom under the shape. The first: the time
+    # and the weather's sentence, the story, For you. Under it, on one line,
+    # the rest of the weather under the sentence, the day under the story,
+    # the song under For you.
+    ".sw-band{grid-template-columns:660px 560px 1fr;grid-template-areas:'a b c' 'e f g';align-items:start;row-gap:48px}\n"
+    ".sw-band .sw-a{grid-area:a}.sw-band .sw-b{grid-area:b;padding-top:14px}.sw-band .sw-c{grid-area:c;padding-top:14px}\n"
+    ".sw-band .sw-e{grid-area:e}.sw-band .sw-f{grid-area:f}.sw-band .sw-g{grid-area:g}\n"
+    ".sw-band .sw-note{flex-direction:row;gap:40px}.sw-band .sw-hl{white-space:nowrap}.sw-band .sw-days{grid-template-columns:repeat(5,70px)}\n")
+SHAPE_WORDS = r"""// The words, flat on the ground in Under the sky's poster type. The time
+// is the frame's own clock, moved in. LAYOUT says which parts go in which
+// group: a (the title), b (the story and the day), c and d (the notes).
+const el = Frame.el;
+const time = el('div', 'sw-time', Frame.overlay.querySelector('.fr-clock'));
+const say = el('div', 'sw-say'), story = el('div', 'sw-story'), from = el('div', 'sw-from sw-soft');
+const day = el('span', 'n'), month = el('span'), weekday = el('div', 'sw-soft');
+const date = el('div', 'sw-date', day, month), rule = el('div', 'sw-rule');
+const now = el('div'), days = el('div', 'sw-days'), note = el('div', 'sw-note', now, days);
+const fy = el('div', 'sw-fy'), song = el('div', 'sw-song');
+song.hidden = fy.hidden = true;
+const PART = {time, say, story, from, rule, date, note, fy, song};
+const GROUPS = {
+  col: {a: 'time say', b: 'story from rule date', c: 'note fy song'},
+  diag: {a: 'time say date note', d: 'story from fy song'},
+  band: {a: 'time say', b: 'story from', c: 'fy', e: 'note', f: 'date', g: 'song'},
+}[LAYOUT];
+const words = el('div', 'sw sw-' + LAYOUT, ...Object.entries(GROUPS).map(([g, names]) =>
+  el('div', 'sw-' + g, ...names.split(' ').map(n => PART[n]))));
+words.style.cssText = PLACE;
+Frame.overlay.append(words);
+
+const lines = (...rows) => rows.filter(Boolean).map(r => el('div', '', r));
+// The weather's sentence stays on one line: a long sky is set smaller.
+const fitSay = () => {
+  say.style.fontSize = '';
+  const room = say.parentElement.clientWidth || 600;
+  for (let px = 64; px > 36 && say.scrollWidth > room; px -= 4) say.style.fontSize = px + 'px';
+};
+Frame.onMinute(d => {
+  day.textContent = d.getDate();
+  weekday.textContent = '( ' + d.toLocaleDateString('en-US', {weekday: 'long'}).toLowerCase() + ' )';
+  month.replaceChildren(el('div', '', d.toLocaleDateString('en-US', {month: 'long'}) + ", '" + String(d.getFullYear()).slice(2)), weekday);
+});
+Frame.onData((d, changed) => {
+  if (changed.has('weather')) {
+    const w = d.weather, num = Number.isFinite;
+    say.textContent = w && num(w.temp) ? String(w.sky || '').toLowerCase() + ', ' + Math.round(w.temp) + '\u00b0.' : '';
+    fitSay();
+    const hl = el('div', 'sw-hl', ...[num(w && w.high) ? 'High ' + Math.round(w.high) + '\u00b0' : '',
+      num(w && w.low) ? 'Low ' + Math.round(w.low) + '\u00b0' : ''].filter(Boolean).map(x => el('span', '', x)));
+    now.replaceChildren(...(w ? [hl, ...(w.where ? [el('div', 'sw-soft', w.where)] : [])] : []));
+    // The next five days: a day's name over its high. No forecast yet, no days.
+    const next = w ? Frame.days(5) : [];
+    days.hidden = !next.length;
+    days.replaceChildren(...next.map(x => el('div', '', x.name.toLowerCase(), el('b', '', x.high + '\u00b0'))));
+  }
+  if (changed.has('music')) {
+    const m = d.music;
+    song.hidden = !(m && m.track);
+    song.replaceChildren(...(song.hidden ? [] : [el('div', '', el('b', '', m.track)), el('div', 'sw-soft', m.artist || '')]));
+  }
+  if (changed.has('forYou')) {
+    const list = (d.forYou || []).filter(x => x && x.title).slice(0, 3);
+    fy.hidden = !list.length;
+    fy.replaceChildren(...list.map(x => el('div', '', el('b', '', x.title), ...(x.body ? [el('div', 'sw-soft', x.body)] : []))));
+  }
+  if (changed.has('headline')) {
+    const h = d.headline;
+    story.textContent = h && h.title || '';
+    from.replaceChildren(...(h && h.title ? lines(h.source, h.ago) : []));
+    if (story.animate && !changed.has('weather'))
+      story.animate([{opacity: 0}, {opacity: 1}], {duration: 700, easing: 'ease-out'});
+  }
+});
+document.fonts.ready.then(fitSay);
+"""
+for tid, (scene, at, layout, place, ink) in SHAPES.items():
+    WORDS[tid] = f"const LAYOUT = '{layout}', PLACE = '{place}';\n" + SHAPE_WORDS
+    # The small lines: the same ink, a little softer.
+    soft = "rgb(" + " ".join(str(int(ink[k:k + 2], 16)) for k in (1, 3, 5)) + " / .74)"
+    STYLE[tid] = f":root{{--ink:{ink};--muted:{soft};--soft:{soft}}}\n" + SHAPE_STYLE
+    HEAD[tid] = "<script>\n" + (ROOT / "tools" / "soft_shapes.js").read_text() + "</script>\n"
+    FOR_YOU[tid] = "own"
+    # On a dark ground the pale colours are dimmed, less than on the knots.
+    night = "night: 1.6" if tid == "99-soft-wreath" else ""
+    SCRIPT[tid] = (f"\n// The shape (tools/soft_shapes.js), in a canvas of its own over the ground.\n"
+                   f"SoftShapes.start(Object.assign(SoftShapes.scenes.{scene}({at}), {{{night}}}));\n")
 
 def shader(name: str) -> str:
     row = SHADERS["shaders"][name]

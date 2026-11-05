@@ -800,3 +800,44 @@ and a pale edge), in the older colour loop.
   apart, in smaller type. The row is 648px long, not 1028, and 158px tall,
   not 184. The time moved to y 487 to stay halfway: 237px clear above,
   239px below.
+
+## Soft shapes: five abstract shapes in Puff flower's look (99, 2026-11-05)
+
+Chris, 2026-11-05: "design a few really beautiful shapes that match the
+shape we have for the current flower? the rotating moving one ... more
+abstract shapes", with "a very minimalistic dashboard type of view" in
+the type of Under the sky, "a constant font that looks really artistic".
+
+- **The five.** Each is a 15 second round that comes back to the same
+  place on the hour.
+  - **Soft stack:** eight soft square slabs that twist up and back down.
+  - **Petal orb:** 36 petals on a ball that breathe open from the top.
+  - **Soft rings:** three rings, one inside the next, that keep turning
+    over and never lie flat together.
+  - **Pinwheel:** sixteen long petals round a dark hub, big at the
+    bottom right.
+  - **Soft wreath:** sixteen petals in a ring on near black, each rolls
+    over in turn.
+- **The colour is the flower's.** The ten colours and the way a band
+  crowds to an edge are Puff flower's fitted numbers. One change: cream
+  and green take 4% of the loop, not a fifth, so green is a thin seam
+  between red, pink and navy, as on the flower. Each colour fades to the
+  next in OKLab. Stack and orb rest on two colours at a time (red to
+  maroon, navy to blue) and only pass the green.
+- **The words.** Geist in one ink, small lines in the same ink at three
+  quarters. The time is 188px, the weather sentence 64px, the date's day
+  44px, the story 32px, the rest 26px. No box, card or blur. For you is
+  the theme's own (`data-for-you="own"`). Three layouts: a two column
+  block beside the shape (stack, orb, pinwheel), the words in two corners
+  (rings), a band of words under the shape (wreath).
+- **How they were judged.** Chris asked for the shapes to be validated
+  by other people. Three rounds of independent judges (a motion
+  designer, a typographer, a viewer) scored clips. Their fixes: green
+  and khaki took over whole frames; the pearls looked like "Christmas
+  lights" and became the wreath; the rings looked "like a dartboard";
+  the words needed one scale and a grid. Pinwheel was every judge's
+  favourite.
+- **The files.** `tools/soft_shapes.js` is the engine and the five
+  scenes, written into each page. `tools/glow_themes.py` writes the five
+  pages (the `SHAPES` block); never edit the pages by hand.
+  `tests/test_soft_shapes.py` holds the rules above.

@@ -126,12 +126,13 @@ class ThePageTests(unittest.TestCase):
     def test_no_long_dash(self) -> None:
         self.assertNotIn(chr(0x2014), self.page)
 
-    def test_it_is_last_in_the_list_once(self) -> None:
+    def test_it_is_in_the_list_once(self) -> None:
+        """Once, with its lights. The soft shapes (2026-11-05) came after it."""
         text = (ROOT / "design" / "screensavers" / "themes.js").read_text()
         rows = json.loads(text[text.index("["):text.rindex("]") + 1])
         self.assertEqual([r["id"] for r in rows].count(ID), 1)
-        self.assertEqual(rows[-1]["id"], ID)
-        self.assertEqual(rows[-1]["lights"], LIGHTS)
+        row = next(r for r in rows if r["id"] == ID)
+        self.assertEqual(row["lights"], LIGHTS)
 
 
 class TheDigitsTests(unittest.TestCase):
