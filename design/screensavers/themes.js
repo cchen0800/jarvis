@@ -755,7 +755,7 @@ window.THEMES = [
   "group": "Shapes",
   "family": "shape / soft stack",
   "pitch": "A stack of eight fat soft square slabs in Puff flower's colours winds up as twists run up it, then unwinds from the top, with the time and the day set flat beside it in Under the sky's type.",
-  "lights": ["4171ff", "88b8ff", "fff2c8", "ffcbdf", "e73451"]
+  "lights": ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"]
  },
  {
   "id": "99-petal-orb",
@@ -763,15 +763,15 @@ window.THEMES = [
   "group": "Shapes",
   "family": "shape / soft orb",
   "pitch": "A ball of fat soft petals in Puff flower's colours breathes open from the top down and closes again as it turns, with the time and the day set flat beside it in Under the sky's type.",
-  "lights": ["e73451", "ff7190", "ffcbdf", "88b808", "4171ff"]
+  "lights": ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"]
  },
  {
   "id": "99-soft-rings",
   "name": "Soft rings",
   "group": "Shapes",
   "family": "shape / soft rings",
-  "pitch": "Three fat soft rings in Puff flower's colours keep turning over one after another like a gyroscope, on a pale lilac ground, with the time at the top left and the story at the bottom right in Under the sky's type.",
-  "lights": ["4171ff", "e73451", "ff7190", "88b808", "fff2c8"]
+  "pitch": "Three fat soft rings in Puff flower's colours keep turning over one after another like a gyroscope, with the time at the top left and the story at the bottom right in Under the sky's type.",
+  "lights": ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"]
  },
  {
   "id": "99-pinwheel",
@@ -779,14 +779,14 @@ window.THEMES = [
   "group": "Shapes",
   "family": "shape / soft wheel",
   "pitch": "A big pinwheel of fat soft blades in Puff flower's colours rises from the corner like a sun while each blade twists over in waves round the ring, with the time and the day set flat in Under the sky's type.",
-  "lights": ["202b6b", "4171ff", "e73451", "ff7190", "88b808"]
+  "lights": ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"]
  },
  {
   "id": "99-soft-wreath",
   "name": "Soft wreath",
   "group": "Shapes",
   "family": "shape / soft wreath",
-  "pitch": "A wreath of fat soft petals rolls inside out like a smoke ring on a near black ground in Puff flower's colours, with the time and the day along the foot in Under the sky's type.",
-  "lights": ["4171ff", "202b6b", "e73451", "ff7190", "ffcbdf"]
+  "pitch": "A wreath of fat soft petals rolls inside out like a smoke ring in Puff flower's colours, with the time and the day along the foot in Under the sky's type.",
+  "lights": ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"]
  }
 ];

@@ -814,16 +814,27 @@ the type of Under the sky, "a constant font that looks really artistic".
   - **Petal orb:** 36 petals on a ball that breathe open from the top.
   - **Soft rings:** three rings, one inside the next, that keep turning
     over and never lie flat together.
-  - **Pinwheel:** sixteen long petals round a dark hub, big at the
+  - **Pinwheel:** sixteen long petals round a soft hub, big at the
     bottom right.
-  - **Soft wreath:** sixteen petals in a ring on near black, each rolls
-    over in turn.
-- **The colour is the flower's.** The ten colours and the way a band
-  crowds to an edge are Puff flower's fitted numbers. One change: cream
-  and green take 4% of the loop, not a fifth, so green is a thin seam
-  between red, pink and navy, as on the flower. Each colour fades to the
-  next in OKLab. Stack and orb rest on two colours at a time (red to
-  maroon, navy to blue) and only pass the green.
+  - **Soft wreath:** sixteen petals in a ring, each rolls over in turn.
+- **The colour is the flower's, with no change.** The ten colours, where
+  each starts on the loop, the fade from one to the next (in linear
+  light, dimmed to 0.85) and the way a band crowds to an edge are Puff
+  flower's fitted numbers. As on the flower, a shape wears one stretch of
+  the loop at a time, each part runs a fifth of the loop as it turns
+  away, and the stretch flows back through all ten colours 7 times a
+  round. All five stand on the flower's pale blue grey ground (206, 215,
+  234) in its ink (#1b1a24).
+- **Why, 2026-11-05 morning.** Chris on the first five: "the style
+  doesnt match for any of these, look at the most recent flower, these
+  look like too saturated". They had cream and green squeezed to 4% of
+  the loop, an OKLab fade (which keeps a fade strong), parts that rested
+  on red, maroon and navy, and their own grounds (paper white, blush,
+  lilac, near black). Measured over a round, the flower spends about half
+  its pixels in its pale colours; the five spent a tenth there, and their
+  middle colour strength was a quarter to three fifths higher (OKLab
+  chroma 0.12 to 0.16 against the flower's 0.10). After the change all
+  five measure 0.10, with the flower's share of each colour.
 - **The words.** Geist in one ink, small lines in the same ink at three
   quarters. The time is 188px, the weather sentence 64px, the date's day
   44px, the story 32px, the rest 26px. No box, card or blur. For you is
@@ -833,7 +844,8 @@ the type of Under the sky, "a constant font that looks really artistic".
 - **How they were judged.** Chris asked for the shapes to be validated
   by other people. Three rounds of independent judges (a motion
   designer, a typographer, a viewer) scored clips. Their fixes: green
-  and khaki took over whole frames; the pearls looked like "Christmas
+  and khaki took over whole frames (that fix made the five too
+  saturated, and Chris's eye overruled it); the pearls looked like "Christmas
   lights" and became the wreath; the rings looked "like a dartboard";
   the words needed one scale and a grid. Pinwheel was every judge's
   favourite.

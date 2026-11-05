@@ -175,19 +175,19 @@ THEMES = [
      ("Geist", 500), "light", ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"], 1.0),
     ("99-soft-stack", "Soft stack", "Soft stack", "Shapes", "shape / soft stack",
      "A stack of eight fat soft square slabs in Puff flower's colours winds up as twists run up it, then unwinds from the top, with the time and the day set flat beside it in Under the sky's type.",
-     ("Geist", 500), "dark", ["4171ff", "88b8ff", "fff2c8", "ffcbdf", "e73451"], 1.0),
+     ("Geist", 500), "dark", ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"], 1.0),
     ("99-petal-orb", "Petal orb", "Petal orb", "Shapes", "shape / soft orb",
      "A ball of fat soft petals in Puff flower's colours breathes open from the top down and closes again as it turns, with the time and the day set flat beside it in Under the sky's type.",
-     ("Geist", 500), "dark", ["e73451", "ff7190", "ffcbdf", "88b808", "4171ff"], 1.0),
+     ("Geist", 500), "dark", ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"], 1.0),
     ("99-soft-rings", "Soft rings", "Soft rings", "Shapes", "shape / soft rings",
-     "Three fat soft rings in Puff flower's colours keep turning over one after another like a gyroscope, on a pale lilac ground, with the time at the top left and the story at the bottom right in Under the sky's type.",
-     ("Geist", 500), "dark", ["4171ff", "e73451", "ff7190", "88b808", "fff2c8"], 1.0),
+     "Three fat soft rings in Puff flower's colours keep turning over one after another like a gyroscope, with the time at the top left and the story at the bottom right in Under the sky's type.",
+     ("Geist", 500), "dark", ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"], 1.0),
     ("99-pinwheel", "Pinwheel", "Pinwheel", "Shapes", "shape / soft wheel",
      "A big pinwheel of fat soft blades in Puff flower's colours rises from the corner like a sun while each blade twists over in waves round the ring, with the time and the day set flat in Under the sky's type.",
-     ("Geist", 500), "dark", ["202b6b", "4171ff", "e73451", "ff7190", "88b808"], 1.0),
+     ("Geist", 500), "dark", ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"], 1.0),
     ("99-soft-wreath", "Soft wreath", "Soft wreath", "Shapes", "shape / soft wreath",
-     "A wreath of fat soft petals rolls inside out like a smoke ring on a near black ground in Puff flower's colours, with the time and the day along the foot in Under the sky's type.",
-     ("Geist", 500), "light", ["4171ff", "202b6b", "e73451", "ff7190", "ffcbdf"], 1.0),
+     "A wreath of fat soft petals rolls inside out like a smoke ring in Puff flower's colours, with the time and the day along the foot in Under the sky's type.",
+     ("Geist", 500), "dark", ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"], 1.0),
 ]
 
 # The super themes keep time with their lamps: the picture is drawn at the
@@ -687,12 +687,14 @@ SCRIPT["99-clay-clock"] = lambda: CLAY_CLOCK.replace("#GLSL", SHADERS["common"] 
 # story, For you and the song at the bottom right, round a shape in the
 # middle; "band" is two rows along the bottom under it.
 SHAPES = {
-    # id: (scene, where it stands, layout, where the words stand, ink)
-    "99-soft-stack": ("stack", "{x: .9, y: .02, size: .98}", "col", "left:120px;top:236px", "#0b3850"),
-    "99-petal-orb": ("orb", "{x: -1.02, y: -.07, size: .7}", "col", "left:840px;top:236px", "#4a1630"),
-    "99-soft-rings": ("rings", "{x: -.04, y: .02, size: .6}", "diag", "left:120px;right:120px;top:120px;bottom:120px", "#2b2440"),
-    "99-pinwheel": ("pinwheel", "{x: 1.32, y: -.6, size: 1.1}", "col", "left:120px;top:120px", "#1d2244"),
-    "99-soft-wreath": ("wreath", "{x: 0, y: .42, size: .74}", "band", "left:120px;right:120px;bottom:120px", "#e9ecfa"),
+    # id: (scene, where it stands, layout, where the words stand, ink). All
+    # five stand on the flower's ground in the flower's ink (Chris,
+    # 2026-11-05: "look at the most recent flower").
+    "99-soft-stack": ("stack", "{x: .9, y: .02, size: .98}", "col", "left:120px;top:236px", "#1b1a24"),
+    "99-petal-orb": ("orb", "{x: -1.02, y: -.07, size: .7}", "col", "left:840px;top:236px", "#1b1a24"),
+    "99-soft-rings": ("rings", "{x: -.04, y: .02, size: .6}", "diag", "left:120px;right:120px;top:120px;bottom:120px", "#1b1a24"),
+    "99-pinwheel": ("pinwheel", "{x: 1.32, y: -.6, size: 1.1}", "col", "left:120px;top:120px", "#1b1a24"),
+    "99-soft-wreath": ("wreath", "{x: 0, y: .42, size: .74}", "band", "left:120px;right:120px;bottom:120px", "#1b1a24"),
 }
 SHAPE_STYLE = (
     ".fr-top{display:none}\n"
@@ -819,10 +821,8 @@ for tid, (scene, at, layout, place, ink) in SHAPES.items():
     STYLE[tid] = f":root{{--ink:{ink};--muted:{soft};--soft:{soft}}}\n" + SHAPE_STYLE
     HEAD[tid] = "<script>\n" + (ROOT / "tools" / "soft_shapes.js").read_text() + "</script>\n"
     FOR_YOU[tid] = "own"
-    # On a dark ground the pale colours are dimmed, less than on the knots.
-    night = "night: 1.6" if tid == "99-soft-wreath" else ""
     SCRIPT[tid] = (f"\n// The shape (tools/soft_shapes.js), in a canvas of its own over the ground.\n"
-                   f"SoftShapes.start(Object.assign(SoftShapes.scenes.{scene}({at}), {{{night}}}));\n")
+                   f"SoftShapes.start(Object.assign(SoftShapes.scenes.{scene}({at}), {{}}));\n")
 
 def shader(name: str) -> str:
     row = SHADERS["shaders"][name]

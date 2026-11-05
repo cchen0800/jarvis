@@ -15,8 +15,10 @@
   times how far the surface turns away from the camera's line tilted up by
   LIFT. So the bands wrap over each soft part the way they wrap over a petal,
   and a part that turns runs through the colours. No light, no shine and no
-  shadow: the colour does all the work. The loop is dimmed to DIM in linear
-  light, as the flower's page dims it.
+  shadow: the colour does all the work. As on the flower, one colour fades
+  into the next in screen light, the loop is dimmed to DIM, the whole shape
+  wears one stretch of the loop at a time, and that stretch flows back
+  through all ten colours FLOW times a round.
 
   Where one part lies over another, the front part melts into the one behind
   over SOFT pixels in from its edge, on a picture 1842 tall, as on the
@@ -39,8 +41,6 @@
     scene.frame(s, parts)  fills parts[i] for s seconds: {mesh, m (a 3x3
                   matrix, column by column: the part's turn and size),
                   o (where it stands), place, span, along, hide}
-    scene.night   dims the pale colours as Soft knots does, for a dark
-                  ground: true for the knots' strength, or a number
     scene.size    the whole shape larger or smaller about scene.centre
     scene.soft    the melt for this shape, in pixels on a picture 1842 tall
                   (SOFT when left out): thin parts melt over less
@@ -59,33 +59,24 @@
     pos: [0, .0592, .1376, .2736, .4262, .5077, .587, .6751, .7711, .8853],
     smooth: .7989, gam: 1.9649, lift: .3511, dim: .85,
   };
-  // The same ten colours, with the pale and green part of the loop made
-  // short, and each colour fading to the next in OKLab, a space where a
-  // fade keeps its colour. Two rounds of judges (2026-11-05): "green and
-  // khaki take over whole frames", then "green cores inside pink rims ...
-  // reads as watermelon". On the flower green is a thin seam between bold
-  // red, pink and navy; on parts that rest a while it filled whole faces.
-  // Here cream and green take 4% of the loop between them, so they pass
-  // as a seam, and a straight fade from green to pink, which runs through
-  // khaki in screen light, is too short to see.
-  const POS = [0, .04, .075, .095, .115, .2, .36, .52, .68, .84];
+  // Where each colour starts on the loop: the flower's own. Chris,
+  // 2026-11-05, of the first five: "the style doesnt match for any of
+  // these, look at the most recent flower, these look like too saturated".
+  // They had cream and green squeezed into 4% of the loop and each colour
+  // faded to the next in OKLab, which keeps a fade strong. Measured over a
+  // round, the flower spends half its pixels in its pale colours (pale
+  // blue, cream, green, pale pink); the five spent a tenth there, and were
+  // a quarter to three fifths more saturated.
+  const POS = LOOK.pos;
+  // How many times a round the colour flows back through the whole loop:
+  // the flower's colour goes 7 loops back in its 15 second round.
+  const FLOW = 7;
   const SOFT = 24;
   const CAM = 4;
-  // On a dark ground the pale colours read as light shining on the shape:
-  // each keeps 1 / (1 + NIGHT_DIM times its light) of its light in OKLab,
-  // as on Soft knots (tools/knots.js, DIM).
-  const NIGHT_DIM = 3.5;
-  const GRAIN = .07 * .29 / 2;
 
   const f4 = x => x.toFixed(4);
-  // A screen colour in OKLab.
-  const lab = c => {
-    const [r, g, b] = c.map(x => x <= .04045 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4));
-    const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b), m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b),
-      s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
-    return [.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s,
-      .0259040371 * l + .7827717662 * m - .808675766 * s];
-  };
+  // A screen value in linear light.
+  const lin = x => x <= .04045 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4);
 
   // ---------------------------------------------------------------- meshes
   // Each mesh: p, the point; n, its normal; a, where it lies along the part
@@ -220,25 +211,19 @@ gl_Position=u_proj*vec4(q-vec3(0.,0.,${CAM.toFixed(1)}),1.);}`;
   // screen, each part melted into the one behind it; 3 the screen with no
   // melt. u_look: the falloff power, the ease, the melt in pixels, and the
   // pixels a unit spans at the camera's distance.
-  const FRAG = night => `precision highp float;
+  const FRAG = `precision highp float;
 uniform vec4 u_col[10];uniform vec4 u_look;uniform vec2 u_res;uniform float u_pass;
-uniform sampler2D u_back;uniform sampler2D u_near;uniform float u_seed;
+uniform sampler2D u_back;uniform sampler2D u_near;
 uniform mat3 u_M;uniform mat3 u_Mi;uniform vec4 u_x;uniform float u_rho;
 varying vec3 v_n;varying vec3 v_p;varying vec3 v_u;varying float v_a;
 const vec3 EYE=vec3(0.,0.,${CAM.toFixed(1)});
-// OKLab to linear light.
-vec3 unlab(vec3 c){vec3 m=vec3(c.x+.3963377774*c.y+.2158037573*c.z,c.x-.1055613458*c.y-.0638541728*c.z,c.x-.0894841775*c.y-1.2914855480*c.z);m=m*m*m;
-return vec3(dot(m,vec3(4.0767416621,-3.3077115913,.2309699292)),dot(m,vec3(-1.2684380046,2.6097574011,-.3413193965)),dot(m,vec3(-.0041960863,-.7034186147,1.7076147010)));}
+// The loop's colour at x, in linear light, as the flower's loopc.
 vec3 loopc(float x){x=fract(x);
 vec4 a=u_col[9];a.w-=1.;vec4 b=u_col[0];
 for(int j=0;j<10;j++){vec4 p=u_col[j];if(p.w<=x){a=p;b=j<9?u_col[j+1]:vec4(u_col[0].xyz,1.);}}
 float w=clamp((x-a.w)/max(b.w-a.w,1e-5),0.,1.);w+=u_look.y*(w*w*(3.-2.*w)-w);
-return max(unlab(mix(a.xyz,b.xyz,w)),0.);}
+return mix(a.xyz,b.xyz,w);}
 vec3 srgb(vec3 c){c=clamp(c,0.,1.);return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));}
-vec3 dim(vec3 c,float q){vec3 m=pow(max(vec3(dot(c,vec3(.4122214708,.5363325363,.0514459929)),dot(c,vec3(.2119034982,.6806995451,.1073969566)),dot(c,vec3(.0883024619,.2817188376,.6299787005))),0.),vec3(1./3.));
-m+=(q-1.)*dot(m,vec3(.2104542553,.7936177850,-.0040720468));m=m*m*m;
-return vec3(dot(m,vec3(4.0767416621,-3.3077115913,.2309699292)),dot(m,vec3(-1.2684380046,2.6097574011,-.3413193965)),dot(m,vec3(-.0041960863,-.7034186147,1.7076147010)));}
-float speck(){return fract(sin(dot(floor(gl_FragCoord.xy*1080./u_res.y)+u_seed,vec2(127.1,311.7)))*43758.5453)-.5;}
 // 0 where the surface faces the line squarely, 1 square to it, about 4 facing away.
 float ang(float c){return pow(max(acos(clamp(c,-.9999,.9999))/1.5707963,1e-6),u_look.x);}
 vec4 pack(float z){vec4 e=fract(z*vec4(1.,255.,65025.,16581375.));return e-e.yzww*vec4(1./255.,1./255.,1./255.,0.);}
@@ -251,9 +236,7 @@ float near=u_pass<2.5?unpack(texture2D(u_near,uv)):2.;
 if(u_pass<1.5){if(z<=near+1e-4)discard;}
 else if(near<1.&&z<near-1e-4)discard;
 vec3 lv=normalize(-rd*${f4(Math.cos(LOOK.lift))}+vec3(0.,${f4(Math.sin(LOOK.lift))},0.));
-vec3 col=loopc(u_x.x+u_x.y*ang(dot(n,lv))+u_x.z*v_a)*${f4(LOOK.dim)};
-${night ? `col=dim(col,pow(1.+${f4(night)}*dot(col,vec3(.2126,.7152,.0722)),-1./3.));` : ''}
-col=srgb(col);
+vec3 col=srgb(loopc(u_x.x+u_x.y*ang(dot(n,lv))+u_x.z*v_a));
 // How far in from its own edge this point is, in the scene's units.
 float e;
 if(u_rho>0.)e=u_rho*(1.-sqrt(max(1.-c*c,0.)));
@@ -263,7 +246,7 @@ float s=.01+.99*smoothstep(0.,u_look.z,e*u_look.w/(EYE.z-v_p.z));
 if(u_pass<1.5){gl_FragColor=vec4(col,s);return;}
 if(u_pass<2.5){vec4 B=texture2D(u_back,uv);float w2=B.a*(1.-s);
 col=(col*s+B.rgb*w2)/max(s+w2,1e-4);}
-gl_FragColor=vec4(col${night ? `+${f4(2 * GRAIN)}*speck()` : ''},1.);}`;
+gl_FragColor=vec4(col,1.);}`;
 
   function start(scene) {
     const F = window.Frame;
@@ -282,13 +265,13 @@ gl_FragColor=vec4(col${night ? `+${f4(2 * GRAIN)}*speck()` : ''},1.);}`;
     };
     const prog = g.createProgram();
     g.attachShader(prog, compile(g.VERTEX_SHADER, VERT));
-    g.attachShader(prog, compile(g.FRAGMENT_SHADER, FRAG(scene.night === true ? NIGHT_DIM : +scene.night || 0)));
+    g.attachShader(prog, compile(g.FRAGMENT_SHADER, FRAG));
     g.linkProgram(prog);
     if (!g.getProgramParameter(prog, g.LINK_STATUS)) throw new Error('Shapes link: ' + g.getProgramInfoLog(prog));
     g.useProgram(prog);
     const U = name => g.getUniformLocation(prog, name);
     const u = {};
-    for (const name of ['u_M', 'u_N', 'u_Mi', 'u_o', 'u_x', 'u_rho', 'u_proj', 'u_res', 'u_look', 'u_pass', 'u_seed']) u[name] = U(name);
+    for (const name of ['u_M', 'u_N', 'u_Mi', 'u_o', 'u_x', 'u_rho', 'u_proj', 'u_res', 'u_look', 'u_pass']) u[name] = U(name);
     const L = {p: g.getAttribLocation(prog, 'a_p'), n: g.getAttribLocation(prog, 'a_n'), a: g.getAttribLocation(prog, 'a_a')};
     for (const l of Object.values(L)) g.enableVertexAttribArray(l);
 
@@ -304,8 +287,9 @@ gl_FragColor=vec4(col${night ? `+${f4(2 * GRAIN)}*speck()` : ''},1.);}`;
       meshes[name] = {p: buf(d.p), n: buf(d.n), a: buf(d.a), ib, count: d.idx.length,
         rho: m.kind === 'ring' ? m.r : m.kind === 'slab' ? m.edge : 0};
     }
-    // The ten colours, once: in OKLab, and where each starts on the loop.
-    g.uniform4fv(U('u_col'), LOOK.col.flatMap((c, j) => [...lab(c), POS[j]]));
+    // The ten colours, once: in linear light, dimmed, and where each starts
+    // on the loop.
+    g.uniform4fv(U('u_col'), LOOK.col.flatMap((c, j) => [...c.map(x => LOOK.dim * lin(x)), POS[j]]));
     g.uniform1i(U('u_back'), 0);
     g.uniform1i(U('u_near'), 1);
     g.enable(g.DEPTH_TEST);
@@ -398,7 +382,6 @@ gl_FragColor=vec4(col${night ? `+${f4(2 * GRAIN)}*speck()` : ''},1.);}`;
       g.uniformMatrix4fv(u.u_proj, false, [f / a, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0]);
       g.uniform2f(u.u_res, W, H);
       g.uniform4f(u.u_look, LOOK.gam, LOOK.smooth, (scene.soft ?? SOFT) * H / 1842, CAM * H / 2);
-      g.uniform1f(u.u_seed, (t * 7 % 1) * 91);
       bound = null;
       if (fitMelt(W, H)) {
         into(melt.fbNear, [1, 1, 1, 1], null, null);
@@ -427,6 +410,11 @@ gl_FragColor=vec4(col${night ? `+${f4(2 * GRAIN)}*speck()` : ''},1.);}`;
     add: (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k],
     scl: (a, k) => [a[0] * k, a[1] * k, a[2] * k],
   };
+  // The colour place at t: the flower's flow, FLOW loops back a round, and
+  // SPAN, how far through the loop a part's colour runs as its surface
+  // turns away. The flower's petals run about a fifth of the loop.
+  const flow = t => -FLOW * t / ROUND;
+  const SPAN = .2;
   // A part's own x, y and z axes, each as long as the part is that way.
   const cols = (x, y, z) => [...x, ...y, ...z];
   // A push that comes every `every` seconds from `off` and lasts `dur`: how
@@ -445,10 +433,8 @@ gl_FragColor=vec4(col${night ? `+${f4(2 * GRAIN)}*speck()` : ''},1.);}`;
     // one below. A twist runs up the stack and winds it up, a second runs up
     // after it, then two run down from the top and wind it back, so the
     // round's two halves differ. Each slab turns a quarter a twist, a little
-    // after its neighbour. The colour runs down the stack as one band and
-    // pours on with every twist, half the loop, quicker than the turn, so
-    // it rests on red to maroon or on navy to blue and only passes the
-    // green seam. (Judges, 2026-11-05: "7 or 8
+    // after its neighbour. The colour flows down the stack as one band, as
+    // it flows over the flower. (Judges, 2026-11-05: "7 or 8
     // fatter slabs with bigger corner radii", "one colour band down the
     // whole stack", "the twist repeats every 7.5 seconds".)
     stack: (at = {}) => {
@@ -464,18 +450,17 @@ gl_FragColor=vec4(col${night ? `+${f4(2 * GRAIN)}*speck()` : ''},1.);}`;
         count: N,
         frame(t, parts) {
           for (let i = 0; i < N; i++) {
-            let turn = 0, pour = 0, bump = 0;
+            let turn = 0, bump = 0;
             for (const [off, way, climb] of TWISTS) {
               const step = (climb > 0 ? i : N - 1 - i) * LAG;
               turn += way * train(t, ROUND, off + step, DUR);
-              pour += train(t, ROUND, off + step * .3, DUR * .7);
               const x = ((t - off - step) % ROUND + ROUND) % ROUND / DUR;
               if (x < 1) bump += Math.sin(Math.PI * Math.min(1, x * 1.6)) * (1 - x);
             }
             const puff = 1 + .05 * bump;
             const m = M.of(lean, M.ry(turn * Math.PI / 2 + i * REST), M.size(puff, 1, puff));
             const o = M.apply(lean, [0, (i - (N - 1) / 2) * GAP + .016 * bump, 0]);
-            parts[i] = {mesh: 'slab', m, o: [o[0] + X, o[1] + Y, o[2]], place: 1 - i * .045 - .5 * pour, span: .4};
+            parts[i] = {mesh: 'slab', m, o: [o[0] + X, o[1] + Y, o[2]], place: .9 + i * .03 + flow(t), span: SPAN};
           }
         },
       };
@@ -485,8 +470,8 @@ gl_FragColor=vec4(col${night ? `+${f4(2 * GRAIN)}*speck()` : ''},1.);}`;
     // the golden angle, each lifted a little at its tip so it lies over the
     // next and does not cut through it. They lift further from the top
     // down, as if the ball breathes out, then settle back from the bottom
-    // up. The colour falls in one band from top to bottom and pours on as
-    // the ball opens and closes. The ball turns once a minute and nods.
+    // up. The colour flows over the ball from the bottom up, in one band.
+    // The ball turns once a minute and nods.
     orb: (at = {}) => {
       const N = 36, RAD = .4, LEN = .25, WID = .19, TH = .085, REST = .2, OPEN = .5, X = at.x ?? -.9, Y = at.y ?? 0;
       const GOLD = Math.PI * (3 - Math.sqrt(5));
@@ -500,7 +485,7 @@ gl_FragColor=vec4(col${night ? `+${f4(2 * GRAIN)}*speck()` : ''},1.);}`;
         meshes: {petal: {kind: 'ball'}},
         count: N,
         frame(t, parts) {
-          const s = ((t % ROUND) + ROUND) % ROUND, k = Math.floor(t / ROUND);
+          const s = ((t % ROUND) + ROUND) % ROUND;
           const spin = M.of(M.rx(.32 + .08 * Math.sin(TAU * t / 30)), M.ry(TAU * t / 60));
           pts.forEach((p, i) => {
             const f = (1 - p.y) / 2;
@@ -511,7 +496,7 @@ gl_FragColor=vec4(col${night ? `+${f4(2 * GRAIN)}*speck()` : ''},1.);}`;
             const size = .72 + .28 * Math.sqrt(1 - p.y * p.y);
             const m = M.of(spin, cols(V.scl(along, LEN * size), V.scl(up, TH * size), V.scl(p.east, WID * size)));
             const o = M.apply(spin, V.add(V.scl(p.n, RAD), along, LEN * size * .62));
-            parts[i] = {mesh: 'petal', m, o: [o[0] + X, o[1] + Y, o[2]], place: .64 + .3 * f - .5 * (o1 + o2) - k, span: .4};
+            parts[i] = {mesh: 'petal', m, o: [o[0] + X, o[1] + Y, o[2]], place: .6 + .2 * f + flow(t), span: SPAN};
           });
         },
       };
@@ -535,7 +520,7 @@ gl_FragColor=vec4(col${night ? `+${f4(2 * GRAIN)}*speck()` : ''},1.);}`;
             const a1 = train(t, ROUND, .2 + i * .5, 8.5), a2 = train(t, ROUND, 7.7 + (RS.length - 1 - i) * .5, 8.5);
             const w = i % 2 ? -1 : 1;
             const m = M.of(base, M.axis([1, 0, 0], TAU * a1 * w + .5 * w), M.axis([0, 0, 1], -TAU * a2 * w + .3));
-            parts[i] = {mesh: 'ring' + i, m, o: [X, Y, 0], place: .3 + i * .13 - .5 * (a1 + a2), span: .36};
+            parts[i] = {mesh: 'ring' + i, m, o: [X, Y, 0], place: .3 + i * .08 + flow(t), span: SPAN};
           });
         },
       };
@@ -568,11 +553,12 @@ gl_FragColor=vec4(col${night ? `+${f4(2 * GRAIN)}*speck()` : ''},1.);}`;
             const blade = M.of(M.axis(dir, Math.PI * twist + .5), cols(V.scl(dir, len / 2), V.scl(side, WID), [0, 0, TH]));
             const c = V.scl(dir, len * .5 + .1);
             const o = M.apply(view, [c[0], c[1], c[2] + .03 * bump]);
-            parts[i] = {mesh: 'blade', m: M.of(view, blade), o: [o[0] + X, o[1] + Y, o[2]], place: .56 + .12 * Math.sin(TAU * i / N) - twist / 2, span: .42};
+            parts[i] = {mesh: 'blade', m: M.of(view, blade), o: [o[0] + X, o[1] + Y, o[2]], place: .56 + .1 * Math.sin(TAU * i / N) + flow(t), span: SPAN};
           }
-          // The middle: a soft dome in the navy of the loop, over the roots.
+          // The middle: a soft dome over the roots, a little ahead of the
+          // blades on the loop, as the flower's middle is of its petals.
           const o = M.apply(view, [0, 0, .04]);
-          parts[N] = {mesh: 'blade', m: M.of(view, M.size(.15, .15, .085)), o: [o[0] + X, o[1] + Y, o[2]], place: .7, span: .12};
+          parts[N] = {mesh: 'blade', m: M.of(view, M.size(.15, .15, .085)), o: [o[0] + X, o[1] + Y, o[2]], place: .76 + flow(t), span: SPAN};
         },
       };
     },
@@ -581,7 +567,7 @@ gl_FragColor=vec4(col${night ? `+${f4(2 * GRAIN)}*speck()` : ''},1.);}`;
     // pointing out from the middle, each turned about the ring a little
     // more than the one before, so the ring winds once round as it goes.
     // Twice a round the wreath rolls inside out, a half turn, like a smoke
-    // ring, the roll running round it, and the colour pours on with it.
+    // ring, the roll running round it.
     // Petals side by side round a ring never cut through each other,
     // whichever way each one turns. The wreath lies tilted toward you and
     // turns once a minute.
@@ -603,12 +589,12 @@ gl_FragColor=vec4(col${night ? `+${f4(2 * GRAIN)}*speck()` : ''},1.);}`;
             const flat = V.cross(tan, len);
             const m = M.of(view, cols(V.scl(len, LEN), V.scl(flat, TH), V.scl(tan, WID)));
             const o = M.apply(view, V.scl(out, R));
-            parts[i] = {mesh: 'petal', m, o: [o[0] + X, o[1] + Y, o[2]], place: .55 + .2 * Math.sin(ph) - roll, span: .42};
+            parts[i] = {mesh: 'petal', m, o: [o[0] + X, o[1] + Y, o[2]], place: .55 + .1 * Math.sin(ph) + flow(t), span: SPAN};
           }
         },
       };
     },
   };
 
-  window.SoftShapes = {start, scenes, LOOK, POS, SOFT, CAM, ROUND, M, ease, surge, smooth, clamp01, TAU};
+  window.SoftShapes = {start, scenes, LOOK, POS, FLOW, SOFT, CAM, ROUND, M, ease, surge, smooth, clamp01, TAU};
 })();

@@ -126,16 +126,63 @@ class TheColourTests(unittest.TestCase):
         for key, theirs in (("smooth", flower["smooth"]), ("gam", flower["gam"]), ("lift", flower["lift"]), ("dim", flower["dim"])):
             self.assertAlmostEqual(float(re.search(key + r": ([\d.]+)", look).group(1)), theirs, places=3, msg=key)
 
-    def test_the_green_part_of_the_loop_is_short(self) -> None:
-        """Green is a seam between strong bands, as it reads on the flower:
-        cream and green take under a twentieth of the loop between them (two
-        rounds of judges, 2026-11-05: "green cores inside pink rims"). The
-        flower's own loop gives them a fifth. All ten colours stay."""
+    def test_the_loop_is_the_flowers_and_fades_as_it_does(self) -> None:
+        """Chris, 2026-11-05: "the style doesnt match for any of these, look
+        at the most recent flower, these look like too saturated". The first
+        five squeezed cream and green into 4% of the loop and faded in OKLab.
+        Now each colour starts where the flower's does, and one fades into
+        the next in linear light, dimmed, as the flower's loopc."""
         engine = ENGINE.read_text()
-        pos = [float(x) for x in re.search(r"const POS = \[([^\]]*)\]", engine).group(1).split(",")]
-        self.assertEqual(len(pos), 10)
-        self.assertEqual(pos, sorted(set(pos)))
-        self.assertLess(pos[4] - pos[2], .05)
+        look = engine[engine.index("const LOOK = {"):engine.index("};", engine.index("const LOOK = {"))]
+        pos = json.loads(re.sub(r"(?<![\d])\.", "0.", re.search(r"pos: (\[[^\]]*\])", look).group(1)))
+        flower = json.loads(re.search(r"const D = (\{.*?\});\n", FLOWER.read_text(), re.S).group(1))
+        for mine, theirs in zip(pos, flower["pos"]):
+            self.assertAlmostEqual(mine, theirs, places=3)
+        self.assertIn("const POS = LOOK.pos;", engine)
+        self.assertIn("return mix(a.xyz,b.xyz,w);}", engine)
+        self.assertIn("LOOK.dim * lin(x)", engine)
+        self.assertNotIn("unlab", engine)
+
+    def test_the_five_stand_on_the_flowers_ground_in_its_ink(self) -> None:
+        """The flower's ground (puff_flower.glsl, GROUND) behind every one,
+        and the flower page's ink for the words."""
+        glsl = (ROOT / "tools" / "puff_flower.glsl").read_text()
+        self.assertIn("const vec3 GROUND=vec3(206.,215.,234.)/255.;", glsl)
+        ink = re.search(r"--ink:(#[0-9a-f]{6})", page("99-puff-flower")).group(1)
+        for tid in IDS:
+            self.assertIn("gl_FragColor=vec4(206.,215.,234.,255.)/255.;", page(tid), tid)
+            self.assertIn(f"--ink:{ink};", style(tid), tid)
+            self.assertNotIn("night:", page(tid), tid)
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class TheFlowTests(unittest.TestCase):
+    """The colour moves as it moves on the flower."""
+
+    def test_each_shape_wears_one_stretch_of_the_loop_and_it_flows_back(self) -> None:
+        """At any moment a shape's parts sit within a third of the loop of
+        each other, as the flower's twelve petals do, each part runs the
+        flower's span, and the whole stretch flows back 7 loops a round."""
+        script = ("global.window = {};\nrequire(" + json.dumps(str(ENGINE)) + ");\n"
+                  "const S = window.SoftShapes, out = {};\n"
+                  "for (const [name, make] of Object.entries(S.scenes)) {\n"
+                  "  const sc = make(), parts = Array.from({length: sc.count}, () => ({}));\n"
+                  "  const places = t => { sc.frame(t, parts); return parts.map(q => q.place); };\n"
+                  "  sc.frame(4.1, parts);\n"
+                  "  const a = places(4.1), b = places(4.1 + 1 / 60);\n"
+                  "  out[name] = {width: Math.max(...a) - Math.min(...a), spans: parts.map(q => q.span),\n"
+                  "    step: a.map((x, i) => b[i] - x), flow: S.FLOW, round: 15};\n"
+                  "}\nconsole.log(JSON.stringify(out));\n")
+        done = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        for name, o in json.loads(done.stdout).items():
+            self.assertEqual(o["flow"], 7, name)
+            self.assertLess(o["width"], 1 / 3, name)
+            for span in o["spans"]:
+                self.assertGreaterEqual(span, .11, name)
+                self.assertLessEqual(span, .45, name)
+            for step in o["step"]:
+                self.assertAlmostEqual(step, -7 / 15 / 60, places=6, msg=name)
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")

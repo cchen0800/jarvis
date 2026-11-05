@@ -117,27 +117,27 @@
    "centre": false
   },
   "Soft stack": {
-   "src": "// Soft stack: the ground behind the soft shapes. Puff flower's own pale lavender.\n// One flat colour, a little lighter round the shape's side of the\n// screen, with no grain: the reel's ground is flat and clean.\nvoid main(){vec2 p=gl_FragCoord.xy/u_res;vec3 g=vec3(0.8078,0.8431,0.9176);\ng*=1.+0.030*(1.-length((p-vec2(.5,.55))*vec2(1.2,1.)));gl_FragColor=vec4(g,1.);}",
+   "src": "// Soft stack: the ground behind the soft shapes, Puff flower's own (tools/puff_flower.glsl,\n// GROUND): one flat pale blue grey. Chris, 2026-11-05, of the first grounds\n// (paper white, blush, lilac, near black): \"the style doesnt match for any of\n// these, look at the most recent flower\".\nvoid main(){gl_FragColor=vec4(206.,215.,234.,255.)/255.;}",
    "glow": false,
    "centre": false
   },
   "Petal orb": {
-   "src": "// Petal orb: the ground behind the soft shapes. A pale blush.\n// One flat colour, a little lighter round the shape's side of the\n// screen, with no grain: the reel's ground is flat and clean.\nvoid main(){vec2 p=gl_FragCoord.xy/u_res;vec3 g=vec3(0.9333,0.8863,0.8863);\ng*=1.+0.030*(1.-length((p-vec2(.5,.55))*vec2(1.2,1.)));gl_FragColor=vec4(g,1.);}",
+   "src": "// Petal orb: the ground behind the soft shapes, Puff flower's own (tools/puff_flower.glsl,\n// GROUND): one flat pale blue grey. Chris, 2026-11-05, of the first grounds\n// (paper white, blush, lilac, near black): \"the style doesnt match for any of\n// these, look at the most recent flower\".\nvoid main(){gl_FragColor=vec4(206.,215.,234.,255.)/255.;}",
    "glow": false,
    "centre": false
   },
   "Soft rings": {
-   "src": "// Soft rings: the ground behind the soft shapes. A pale lilac (judges, 2026-11-05: on near black the rings looked like a\n// glowing visualiser, not soft clay).\n// One flat colour, a little lighter round the shape's side of the\n// screen, with no grain: the reel's ground is flat and clean.\nvoid main(){vec2 p=gl_FragCoord.xy/u_res;vec3 g=vec3(0.8706,0.8549,0.9098);\ng*=1.+0.030*(1.-length((p-vec2(.5,.55))*vec2(1.2,1.)));gl_FragColor=vec4(g,1.);}",
+   "src": "// Soft rings: the ground behind the soft shapes, Puff flower's own (tools/puff_flower.glsl,\n// GROUND): one flat pale blue grey. Chris, 2026-11-05, of the first grounds\n// (paper white, blush, lilac, near black): \"the style doesnt match for any of\n// these, look at the most recent flower\".\nvoid main(){gl_FragColor=vec4(206.,215.,234.,255.)/255.;}",
    "glow": false,
    "centre": false
   },
   "Pinwheel": {
-   "src": "// Pinwheel: the ground behind the soft shapes. A warm paper white.\n// One flat colour, a little lighter round the shape's side of the\n// screen, with no grain: the reel's ground is flat and clean.\nvoid main(){vec2 p=gl_FragCoord.xy/u_res;vec3 g=vec3(0.9333,0.9098,0.8706);\ng*=1.+0.030*(1.-length((p-vec2(.5,.55))*vec2(1.2,1.)));gl_FragColor=vec4(g,1.);}",
+   "src": "// Pinwheel: the ground behind the soft shapes, Puff flower's own (tools/puff_flower.glsl,\n// GROUND): one flat pale blue grey. Chris, 2026-11-05, of the first grounds\n// (paper white, blush, lilac, near black): \"the style doesnt match for any of\n// these, look at the most recent flower\".\nvoid main(){gl_FragColor=vec4(206.,215.,234.,255.)/255.;}",
    "glow": false,
    "centre": false
   },
   "Soft wreath": {
-   "src": "// Soft wreath: the ground behind the soft shapes. A warm near black, as Clay clock's, so the\n// blue petals show (on night blue they sank into it).\n// One flat colour, a little lighter round the shape's side of the\n// screen, with no grain: the reel's ground is flat and clean.\nvoid main(){vec2 p=gl_FragCoord.xy/u_res;vec3 g=vec3(0.0941,0.0902,0.1137);\ng*=1.+0.060*(1.-length((p-vec2(.5,.55))*vec2(1.2,1.)));gl_FragColor=vec4(g,1.);}",
+   "src": "// Soft wreath: the ground behind the soft shapes, Puff flower's own (tools/puff_flower.glsl,\n// GROUND): one flat pale blue grey. Chris, 2026-11-05, of the first grounds\n// (paper white, blush, lilac, near black): \"the style doesnt match for any of\n// these, look at the most recent flower\".\nvoid main(){gl_FragColor=vec4(206.,215.,234.,255.)/255.;}",
    "glow": false,
    "centre": false
   }
