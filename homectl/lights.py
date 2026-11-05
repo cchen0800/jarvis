@@ -556,6 +556,26 @@ def targets(name: str | None, keep: str | list | None = None,
     return [d for d in picked if _norm(d["name"]) not in spared]
 
 
+def _found_again(light: dict) -> dict:
+    """The light on the wifi, when the LAN map lost it and it still answers
+    at its last address (lan.recover). Govee's cloud is no second way for
+    every light: on 2026-11-05 it had lost the bedroom's bars and bulb, and
+    a map that dropped them left both "not answering" on the wifi they were
+    on. The light goes back on the map, so the next look reaches it too."""
+    if light.get("transport") == "lan" or light.get("driver", "govee") != "govee":
+        return light
+    # Read here, not through devmode.faking, which tests switch off: a
+    # laptop's var/ holds the bedroom's real addresses, and a test would
+    # then send a real light a real command.
+    if devmode.ACTIVE and "lights" not in devmode._REAL:
+        return light
+    try:
+        back = lan.recover(light["id"])
+    except Exception:
+        back = None
+    return dict(light, transport="lan", ip=back["ip"]) if back else light
+
+
 def apply(light: dict, on: bool | None = None, brightness: int | None = None,
           color: str | None = None, color_temp: int | None = None,
           fade_s: float | None = None) -> dict:
@@ -589,6 +609,7 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
     if light.get("driver") == "kasa":
         return _apply_plug(light, on=on, brightness=brightness,
                            color=color, color_temp=color_temp)
+    light = _found_again(light)
     use_lan = light["transport"] == "lan"
     applied, errors = [], []
 
@@ -1151,6 +1172,8 @@ def snapshot(room: str | None = None) -> list[dict]:
             entry.update(reachable=False, error=str(e))
             out.append(entry)
             continue
+        if state.get("transport") == "lan" and entry["transport"] == "cloud":
+            entry.update(transport="lan", local=True)      # found again on the wifi
         entry["reachable"] = bool(state.get("reachable", True)
                                   and state.get("online", True))
         entry["on"] = bool(state.get("on"))
@@ -1186,6 +1209,7 @@ def get_state(name: str, room: str | None = None, live: bool = False) -> dict:
 
     # A LAN device must be read over LAN. Govee's cloud never sees LAN commands,
     # so its /devices/state keeps reporting the last cloud-set value forever.
+    light = _found_again(light)
     if light["transport"] == "lan":
         st = lan.status(light["ip"])
         if st is not None:

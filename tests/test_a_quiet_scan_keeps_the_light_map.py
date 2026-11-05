@@ -36,6 +36,9 @@ class Radio:
         radio = self
 
         class Sock:
+            def settimeout(self, t):
+                pass
+
             def sendto(self, *a):
                 pass
 

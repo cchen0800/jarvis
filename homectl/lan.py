@@ -42,28 +42,104 @@ CACHE_FILE = config.APP_DIR / "var" / "lan.cache.json"
 LAN_SCAN_LOCK_FILE = config.APP_DIR / "var" / "lan.scan.lock"
 _refreshing = threading.Lock()
 
+# A light that leaves the map is a light Jarvis cannot reach, because Govee's
+# cloud is no second way for every light. On 2026-11-05 the cloud had lost the
+# bedroom's bars and bulb while both still answered on the wifi. A scan then
+# ended 0.6 s after the quick lights answered, before the slow ones did (the
+# bulb took up to 2.6 s), and replaced the whole map: one scan in four left a
+# light out, and the bars read "not answering" until a later scan heard them.
+# So a light that answered once keeps its last address here, and before it
+# leaves the map it is asked at that address. A scan sent to one address
+# answers with the light's own id, so a light that moved is never taken for
+# whatever has its address now.
+_seen: dict[str, dict] = {}         # every light ever heard: its last {ip, sku}
+_missed: dict[str, float] = {}      # a light asked for and not there: when
+ASK_TRIES = 3                       # one light asked at its address, this many times
+ASK_WAIT = 0.4                      # and this long for each answer (the bulb takes 0.3 s)
+ASK_AGAIN_AFTER = 60.0              # a page reads the room every few seconds: it does not wait on a gone light each time
+
 
 def _load_cache() -> None:
     """Warm the map from disk, so a daemon restart is not a three second wait."""
-    global _cache, _cache_at
-    if _cache:
+    global _cache, _cache_at, _seen
+    if _cache and _seen:
         return
     try:
         blob = json.loads(CACHE_FILE.read_text())
-        if time.time() - blob.get("at", 0) < CACHE_TTL:
-            _cache, _cache_at = blob.get("map") or {}, blob["at"]
     except Exception:
-        pass
+        return
+    if not _seen:
+        # A file from before the addresses were kept has only the map.
+        _seen = dict(blob.get("seen") or blob.get("map") or {})
+    if not _cache and time.time() - blob.get("at", 0) < CACHE_TTL:
+        _cache, _cache_at = blob.get("map") or {}, blob.get("at", 0)
 
 
 def _save_cache() -> None:
     try:
         CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = CACHE_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"at": _cache_at, "map": _cache}))
+        tmp.write_text(json.dumps({"at": _cache_at, "map": _cache, "seen": _seen}))
         tmp.replace(CACHE_FILE)
     except Exception:
         pass
+
+
+def _ask(s: socket.socket, ip: str, device: str) -> dict | None:
+    """Is `device` still at `ip`? {ip, sku} when it says so, else None.
+    `s` is a socket on LISTEN_PORT, where every answer to a scan lands."""
+    msg = json.dumps({"msg": {"cmd": "scan",
+                               "data": {"account_topic": "reserve"}}}).encode()
+    for _ in range(ASK_TRIES):
+        try:
+            s.sendto(msg, (ip, SCAN_PORT))
+        except OSError:
+            return None
+        until = time.time() + ASK_WAIT
+        while time.time() < until:
+            try:
+                data, addr = s.recvfrom(4096)
+            except socket.timeout:
+                continue
+            try:
+                d = json.loads(data.decode()).get("msg", {}).get("data", {})
+            except ValueError:
+                continue
+            if d.get("device") == device:
+                return {"ip": d.get("ip", addr[0]), "sku": d.get("sku", "?")}
+    return None
+
+
+def recover(device: str) -> dict | None:
+    """Put a light the map lost back on it, when it still answers at the
+    last address it had. {ip, sku}, or None when it is not there."""
+    _load_cache()
+    if device in _cache:
+        return _cache[device]
+    last = _seen.get(device)
+    if not last or time.time() - _missed.get(device, 0) < ASK_AGAIN_AFTER:
+        return None
+    LAN_SCAN_LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with open(LAN_SCAN_LOCK_FILE, "w") as lock_file:
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+        try:
+            s = _socket()
+            s.settimeout(0.1)
+            try:
+                here = _ask(s, last["ip"], device)
+            finally:
+                s.close()
+        except OSError:
+            here = None
+        finally:
+            fcntl.flock(lock_file, fcntl.LOCK_UN)
+    if not here:
+        _missed[device] = time.time()
+        return None
+    _missed.pop(device, None)
+    _seen[device] = _cache[device] = here
+    _save_cache()
+    return here
 
 
 def _rescan_soon() -> None:
@@ -119,14 +195,14 @@ def discover(timeout: float = 3.0, refresh: bool = False) -> dict[str, dict]:
             # Another process may have just finished the scan we were about to
             # do while we were waiting for the lock. Its answer is as fresh as
             # ours would be, so use it instead of keying up the radio twice.
-            if not refresh:
-                _load_cache()
-                if _cache and time.time() - _cache_at < REFRESH_AFTER:
-                    return _cache
+            _load_cache()
+            if not refresh and _cache and time.time() - _cache_at < REFRESH_AFTER:
+                return _cache
 
             msg = json.dumps({"msg": {"cmd": "scan",
                                        "data": {"account_topic": "reserve"}}}).encode()
             found: dict[str, dict] = {}
+            known = dict(_cache)
             s = _socket()
             try:
                 deadline = time.time() + timeout
@@ -141,8 +217,11 @@ def discover(timeout: float = 3.0, refresh: bool = False) -> dict[str, dict]:
                     except socket.timeout:
                         # Everything that was going to answer has answered: a
                         # full three second window is only needed when the
-                        # room is silent.
-                        if found and time.time() - last_new > QUIET_ENOUGH:
+                        # room is silent, or a light on the map is still to
+                        # answer (the slow ones answer the second or third
+                        # call).
+                        if (found and time.time() - last_new > QUIET_ENOUGH
+                                and known.keys() <= found.keys()):
                             break
                         continue
                     try:
@@ -154,6 +233,14 @@ def discover(timeout: float = 3.0, refresh: bool = False) -> dict[str, dict]:
                                                    "sku": d.get("sku", "?")}
                     except (ValueError, KeyError):
                         continue
+                # A light on the map that this scan did not hear stays on it
+                # if it answers at its own address.
+                s.settimeout(0.1)
+                for device, info in known.items():
+                    if device not in found:
+                        here = _ask(s, info["ip"], device)
+                        if here:
+                            found[device] = here
             finally:
                 s.close()
 
@@ -164,6 +251,9 @@ def discover(timeout: float = 3.0, refresh: bool = False) -> dict[str, dict]:
             # it still ends at CACHE_TTL from the last scan that heard a light.
             if not found:
                 return _cache if time.time() - _cache_at < CACHE_TTL else {}
+            _seen.update(found)
+            for device in found:
+                _missed.pop(device, None)
             _cache, _cache_at = found, time.time()
             _save_cache()
             return found
