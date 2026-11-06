@@ -1,20 +1,24 @@
-"""The phone remote while the TV sleeps, from 2026-11-03.
+"""The phone remote while the TV sleeps.
 
 Chris, 2026-11-03: "remove the tap to wake, allow the menu bar in the bottom
 of the screen so that way we can change the lights to either room". From
-2026-10-26 the phone showed only the theme's picture and "Double tap to wake"
-while a TV was on its screensaver or off, with no top row and no bar. So
-with both TVs asleep he could not reach Lights or the other room.
+2026-10-26 the phone showed only the theme's picture and "Double tap to
+wake" while a TV slept, with no top row and no bar, so with both TVs asleep
+he could not reach Lights or the other room.
+
+Chris, 2026-11-06: "Bring back the tab to wake and just add a feature that
+allows me to use the menu bar at the bottom still." So the wake page is
+back, and the bar lies on it and works.
 
 What these hold:
-- No resting page: no #rest, no "Double tap", no Framer Motion moves, no
-  empty Off and Screensaver faces. The phone shows Home, the top row and
-  the bar whatever the TV does.
-- The top row says what the resting page used to: "TV is off", "Waking the
-  TV…", "It did not turn on", "The TV is not answering", "P3 not answering".
-  A Turn on that fails says what to try in a toast, once.
-- Waking stays one press: Home or an app wakes a sleeping TV, and the power
-  key turns an off TV on. Hands off says why it cannot.
+- The wake page: the picture and one line, "Double tap to wake" (or to
+  turn on). The top row and Home's page step away. The bar stays.
+- A double tap anywhere above the bar wakes the TV or turns it on. Its
+  click is eaten, so no app opens under the finger.
+- The bar opens Lights, TJ and Settings, and the room key changes room,
+  with the TV asleep. Another screen covers the wake page.
+- The power key still turns an off TV on in one tap, and Hands off says
+  why it cannot.
 - The background never falls to black: the room's last picture, kept small
   on the phone, lies under the poster, and a poster that does not come or
   is blank gives way to the next picture.
@@ -37,27 +41,58 @@ def _block(src: str, start: str, length: int = 2400) -> str:
     return src[i:i + length]
 
 
-class NoRestingPage(unittest.TestCase):
-    def test_the_page_and_its_parts_are_gone(self) -> None:
-        for gone in ('id="rest"', 'class="rest', 'id="off-note"', 'id="wake"', 'id="turn-on"',
-                     'data-face="off"', 'data-face="screensaver"', "rest-shade", "/motion.js"):
-            self.assertNotIn(gone, HTML)
-        for gone in (".rest", ".resting", "data-rest", "rest-note"):
-            self.assertNotIn(gone, CSS)
-        for gone in ("paintRest", "restWake", "restSleep", "restBox", "Double tap", "window.Motion",
-                     "turnOnNow", "wakeNow", "paintOff(", "data-rest"):
-            self.assertNotIn(gone, JS)
+class TheWakePage(unittest.TestCase):
+    def test_the_page_is_back_after_main_and_before_the_bar(self) -> None:
+        self.assertIn('<section class="rest" id="rest" aria-label="TV asleep">', HTML)
+        # The bar comes after it in the page, so it lies on top and takes
+        # its own taps.
+        self.assertLess(HTML.index("</main>"), HTML.index('id="rest"'))
+        self.assertLess(HTML.index('id="rest"'), HTML.index('<div class="foot" id="foot">'))
+        self.assertIn('<script src="/motion.js?v=__REMOTE_VERSION__" defer></script>', HTML)
 
-    def test_off_and_the_screensaver_show_home(self) -> None:
+    def test_the_bar_stays_and_the_rest_steps_away(self) -> None:
+        self.assertIn(".resting :is(.top > *, .panel.tv) { visibility: hidden; }", CSS)
+        self.assertNotIn(".resting .foot", CSS)
+        self.assertNotIn(":not(.bar)", CSS)
+        # Nothing on the wake page closes the screens menu or the volume.
+        rest_at = _block(JS, "function restAt(kind) {", 300)
+        self.assertNotIn("setMenu(false)", rest_at)
+
+    def test_only_the_tv_screen_rests(self) -> None:
+        fn = _block(JS, "function paintRest() {", 400)
+        self.assertIn("const open = tvOpen(), sleeping = face === 'off' || face === 'screensaver';", fn)
+        self.assertIn("const next = !open || !sleeping || shown ? 'awake' : face === 'off' ? 'off' : 'saver';", fn)
+        # Opening Lights from the bar, or coming back, repaints it.
+        show = _block(JS, "function show(next) {", 1800)
+        self.assertIn("paintRest();", show)
+        self.assertIn("    faceWant = want;\n    paintRest();", JS)
+
+    def test_one_line_says_double_tap(self) -> None:
+        note = _block(JS, "function paintNote(kind) {", 1400)
+        self.assertIn("const text = kind === 'saver' ? 'Double tap to wake'", note)
+        self.assertIn(": 'Double tap to turn on';", note)
+        self.assertIn("waking ? 'Turning on…'", note)
+        self.assertIn(".rest-note.hint { font-size: 12px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; }", CSS)
+        # Above the bar, not behind it.
+        self.assertIn("bottom: calc(var(--bottom) + 92px)", CSS)
+
+    def test_a_double_tap_wakes_and_eats_its_click(self) -> None:
+        down = _block(JS, "restBox.addEventListener('pointerdown', e => {", 600)
+        self.assertIn("if (!prev || at.t - prev.t > 400 || Math.hypot(at.x - prev.x, at.y - prev.y) > 48) return;", down)
+        self.assertIn("eatLift(); haptic();", down)
+        self.assertIn("if (rest === 'saver') wakeNow(); else turnOnNow();", down)
+
+    def test_the_moves_are_framer_motion_and_let_go(self) -> None:
+        self.assertIn("const Fm = window.Motion;", JS)
+        self.assertIn("Fm.animate(n, frames, {...go, opacity: {...go, bounce: 0}}).then(() => { if (gen === restGen) letGo(n); });", JS)
+
+    def test_the_picture_is_sharp_while_asleep(self) -> None:
+        self.assertIn('body[data-open="none"] .haze, .resting .haze { opacity: 0; }', CSS)
+
+    def test_off_and_the_screensaver_show_home_under_it(self) -> None:
         self.assertIn("const homeFace = () => face === 'home' || face === 'screensaver' || face === 'off';", JS)
         self.assertIn("const want = shown === 'apps' || homeFace() ? 'home'", JS)
-        # The TV's own state stays on the body for the styles and the robot.
         self.assertIn("body.dataset.face = face;", JS)
-        # A tap on the top row goes to the search box, as at home.
-        self.assertIn("if (homeFace() && !shown) { $('#search').focus(); return; }", JS)
-
-    def test_the_picture_stays_soft_behind_the_glass(self) -> None:
-        self.assertIn('body[data-open="none"] .haze { opacity: 0; }', CSS)
 
 
 class TheTopRowSaysIt(unittest.TestCase):

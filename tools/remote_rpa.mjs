@@ -249,19 +249,23 @@ async function settledFace(state, ms = 10000, still = 900) {
   return last;
 }
 
-// While the TV sleeps the phone shows Home, the top row and the bar
-// (Chris, 2026-11-03: "remove the tap to wake"). The robot wakes it the way
-// he would: the power key turns an off TV on, and Home lifts the
-// screensaver. It reads the TV's own face (body[data-face]), since the
-// phone's face is Home either way, and waits for the TV to be home.
-const tvFace = page => page.evaluate(() => document.body.dataset.face);
-async function press(page, sel) {
-  try { await page.tap(sel); } catch { await page.click(sel); }
+// While the TV sleeps the phone is the theme's picture, "Double tap to
+// wake" and the bar (Chris, 2026-11-06: "Bring back the tab to wake and
+// just add a feature that allows me to use the menu bar at the bottom
+// still"). The robot wakes it the way he would: a double tap on the
+// picture. Two taps 0.12 s apart, above the bar: by touch, or by two
+// clicks on a page with no touch. It reads the TV's own face
+// (body[data-face]) and waits for the TV to be home.
+async function doubleTap(page) {
+  const b = await page.locator('#rest').boundingBox();
+  const x = b.x + b.width / 2, y = b.y + b.height * .45;
+  try { await page.touchscreen.tap(x, y); await sleep(120); await page.touchscreen.tap(x, y); }
+  catch { await page.mouse.click(x, y); await sleep(120); await page.mouse.click(x, y); }
 }
+const tvFace = page => page.evaluate(() => document.body.dataset.face);
 async function wakeUp(page) {
   const f = await settledFace(async () => ({up: await tvFace(page)}));
-  if (f === 'off') await press(page, '#power');
-  else if (f === 'screensaver') await press(page, '#home-key');
+  if (f === 'off' || f === 'screensaver') await doubleTap(page);
   else return f;
   for (const t0 = Date.now(); Date.now() - t0 < 12000 && await tvFace(page) !== 'home';) await sleep(80);
   return f;
@@ -1331,7 +1335,8 @@ async function livingTv(browser) {
     // `face` is the phone's face, `tv` the TV's own (Home shows for both
     // Off and Screensaver since 2026-11-03).
     return {face: [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(','),
-      tv: document.body.dataset.face, bar: ['#now', '#power', '#mode-key', '#back-key', '#home-key', '#room-button'].every(seen),
+      tv: document.body.dataset.face, bar: ['#mode-key', '#back-key', '#home-key', '#room-button'].every(seen),
+      resting: document.body.classList.contains('resting'), off: text('#off-note'),
       toast: q('#toast').hidden ? '' : text('#toast-text'), waking: q('#power').classList.contains('waking'),
       key: q('#power').getAttribute('aria-label'), keyHidden: q('#power').hidden, title: text('#tv-sheet-title'),
       now: text('#now-title'), sub: text('#now-sub'), power: text('#tv-power-text'), note: text('#tv-power-note'),
@@ -1397,23 +1402,23 @@ async function livingTv(browser) {
   await done();
   await sleep(450);
   s = await read();
-  ok(s.face === 'home' && s.bar, 'with the TV off the phone keeps Home, the top row and the bar', `${s.face}, bar ${s.bar}`);
+  ok(s.resting && s.bar && /^double tap to turn on$/i.test(s.off), 'with the TV off the phone shows "Double tap to turn on" and keeps the bar', `resting ${s.resting}, bar ${s.bar}, "${s.off}"`);
 
   // A TV that does not answer the wake never comes on.
   await tv({wakes: false, delay: 1});
-  await tap('#power');
+  await doubleTap(page);
   s = await until(x => /did not turn on/.test(x.toast), 12000);
   ok(s.tv === 'off' && s.toast === 'The TV did not turn on. Try its own remote once.', 'a TV that will not wake says so in a toast', `${s.tv}, "${s.toast}"`);
-  s = await until(x => x.sub === 'It did not turn on', 3000);
-  ok(s.sub === 'It did not turn on' && !s.waking, 'and the top row says it did not turn on', `"${s.sub}", pulsing ${s.waking}`);
+  s = await until(x => /did not turn on/.test(x.off), 3000);
+  ok(/did not turn on/.test(s.off) && !s.waking, 'and the wake page says it did not turn on', `"${s.off}", pulsing ${s.waking}`);
 
   await tv({wakes: true, delay: 1});
   await sleep(450);
-  // One tap on the power key turns an off TV on (the double tap on the
-  // resting page did until 2026-11-03). The key pulses until it is on.
-  await tap('#power');
-  s = await until(x => x.now === 'Waking the TV…', 3000);
-  ok(s.now === 'Waking the TV…' && s.waking, 'one tap on the power key wakes the TV, and the key pulses', `${s.now}, pulsing ${s.waking}`);
+  // A double tap on the picture turns an off TV on (Chris, 2026-11-06:
+  // "Bring back the tab to wake").
+  await doubleTap(page);
+  s = await until(x => x.off === 'Turning on…', 3000);
+  ok(s.now === 'Waking the TV…' && s.off === 'Turning on…', 'a double tap on the picture wakes the TV', `${s.now}, "${s.off}"`);
   ok(!(await page.evaluate(() => document.querySelector('#tv-sheet').open)), 'and opens no sheet');
   s = await until(x => x.key === 'Living room TV, on' && x.tv !== 'off' && x.now !== 'Waking the TV…', 12000);
   ok(s.key === 'Living room TV, on' && s.tv !== 'off' && !s.waking, 'and the phone follows it on', `${s.key}, ${s.tv}, ${s.now}`);
@@ -1758,20 +1763,21 @@ async function saverFaces(browser, room, url) {
   await sleep(4500);          // past the reads at 0.5, 2 and 3 seconds
   let got = await seen();
   ok(got.join(' ') === 'screensaver', 'Screensaver puts up the Screensaver buttons once, and they stay', got.join(' > '));
-  // While the TV sleeps the phone keeps Home, the top row and the bar
-  // (Chris, 2026-11-03: "remove the tap to wake, allow the menu bar in the
-  // bottom of the screen so that way we can change the lights to either
-  // room"). The top row says the TV is on its screensaver.
+  // While the TV sleeps the phone is the picture, "Double tap to wake" and
+  // the bar (Chris, 2026-11-06: "Bring back the tab to wake and just add a
+  // feature that allows me to use the menu bar at the bottom still"). The
+  // top row and Home's page step away.
   const looks = () => page.evaluate(() => {
     const shows = q => { const n = document.querySelector(q); return Boolean(n && n.getClientRects().length && getComputedStyle(n).visibility === 'visible'); };
-    return {faces: [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(','),
-      shown: ['#now', '#power', '#mode-key', '#back-key', '#home-key', '#vol-key', '#room-button'].filter(shows).length,
-      apps: [...document.querySelectorAll('#apps .app')].filter(b => b.getClientRects().length).length,
-      now: document.querySelector('#now-title').textContent, rest: Boolean(document.querySelector('#rest, .rest, #off-note'))};
+    return {resting: document.body.classList.contains('resting'),
+      bar: ['#mode-key', '#back-key', '#home-key', '#vol-key', '#room-button'].filter(shows).length,
+      top: ['#now', '#power'].filter(shows).length,
+      apps: [...document.querySelectorAll('#apps .app')].filter(b => shows('#apps') && b.getClientRects().length).length,
+      words: document.querySelector('#off-note').textContent.trim()};
   });
   const page1 = await looks();
-  ok(page1.faces === 'home' && page1.shown === 7 && page1.apps > 0 && page1.now === 'Screensaver' && !page1.rest,
-    'on the screensaver the phone shows Home, the top row and the bar, and the top row says "Screensaver"', JSON.stringify(page1));
+  ok(page1.resting && page1.bar === 5 && !page1.top && !page1.apps && /^double tap to wake$/i.test(page1.words),
+    'on the screensaver the phone shows the picture, "Double tap to wake" and the bar', JSON.stringify(page1));
   if (SHOTS) await page.screenshot({path: join(SHOTS, `saver-${room.split(',')[0]}-asleep.png`)});
   const sent = [];
   page.on('request', r => { if (r.method() === 'POST' && /\/(actions|tv|wake)$/.test(new URL(r.url()).pathname)) sent.push(r.postData() || ''); });
@@ -1790,15 +1796,16 @@ async function saverFaces(browser, room, url) {
   await sleep(300);
   await page.tap('[data-tab="tv"]');
   await sleep(600);
-  // The first press on a sleeping TV is not lost: an app tile wakes the TV
-  // and opens the app, and the phone goes straight to the app's face.
+  // Back on the TV screen it is the wake page again. A double tap wakes
+  // the TV: Home comes once, and the click of the second tap opens no app.
+  ok((await looks()).resting, 'back from Lights, the wake page is there again');
   sent.length = 0;
-  await page.tap('#apps [data-app="netflix"]');
+  await doubleTap(page);
   await sleep(4500);
   got = await seen();
-  const launched = sent.some(d => /"type":\s*"launch"/.test(d) && /netflix/.test(d));
-  ok(launched && got.length >= 1 && got.every(f => f === 'browse'), 'an app pressed on a sleeping TV wakes it and opens the app at the first press',
-    `${got.join(' > ') || 'no change'}, launch sent ${launched}`);
+  const opened = sent.filter(d => /"type":\s*"(open|app|launch)"|"app":/.test(d));
+  ok(got.join(' ') === 'home' && !opened.length && !(await looks()).resting, 'a double tap wakes the TV, opens no app, and shows Home',
+    `${got.join(' > ') || 'no change'}, ${opened.length} opened`);
   // Home wakes it too.
   await page.locator('#home-key').tap();
   await until('home');

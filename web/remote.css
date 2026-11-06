@@ -108,7 +108,7 @@ body[data-open="none"] .scrim { opacity: 0; }
    is sharp. A brighter picture gets a darker layer (--scrim comes from the
    picture). */
 .haze { position: fixed; inset: 0; background: rgba(4, 6, 10, calc(.16 + var(--scrim))); -webkit-backdrop-filter: blur(40px) saturate(130%); backdrop-filter: blur(40px) saturate(130%); transition: opacity .45s var(--ease-out); pointer-events: none; }
-body[data-open="none"] .haze { opacity: 0; }
+body[data-open="none"] .haze, .resting .haze { opacity: 0; }
 
 /* Liquid glass: a tinted blur, a bright top edge and a soft shadow. */
 .glass {
@@ -553,6 +553,26 @@ body[data-open="none"] .haze { opacity: 0; }
   .ultra .ultra-ways, .ultra .ultra-swipe .h2 { display: none; }
   .ultra-map { width: min(100%, (100cqh - 220px) * 16 / 9); }
 }
+
+/* The TV asleep (#rest): its screensaver, or the TV off. The theme's
+   picture and one line of words. The top row and Home's page step away,
+   and the bar stays: it comes after #rest in the page, so it lies on top
+   and takes its own taps (Chris, 2026-11-06). remote.js (paintRest) wakes
+   the TV on a double tap anywhere else. */
+.rest-shade { position: fixed; inset: 0; background: #04060b; opacity: 0; pointer-events: none; transition: opacity .7s var(--ease-out); }
+body[data-rest="off"] .rest-shade { opacity: .56; }
+.rest { position: fixed; inset: 0; visibility: hidden; pointer-events: none; touch-action: none; }
+.resting .rest { visibility: visible; pointer-events: auto; }
+.resting :is(.top > *, .panel.tv) { visibility: hidden; }
+/* The one line sits just above the bar, in small spaced capitals, the way
+   a TV says "press any button". */
+.rest-note { position: absolute; left: 24px; right: 24px; bottom: calc(var(--bottom) + 92px); margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; color: rgba(255, 255, 255, .86); text-align: center; text-shadow: 0 1px 14px rgba(0, 0, 0, .55); pointer-events: none; }
+.rest-note.hint { font-size: 12px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; }
+.rest-note:empty { display: none; }
+.rest-note.waking { animation: breathe 1.6s ease-in-out infinite; }
+.rest-note .word, .rest-note .ch { display: inline-block; }
+.rest-note .word { white-space: nowrap; }
+.resting .wall { transform: scale(1.04); }
 
 /* The bar: one strip of glass, icons only (Chris, 2026-10-27: "more slim
    option", then "its a little too slim make it normal menu bar size").
@@ -1058,7 +1078,7 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
   .panel:not(.tv) { grid-area: 1 / 2; align-self: start; }
   .panel.leaving:not(.typing) { left: calc(var(--col) + var(--gap)); }
   .panel.typing { position: static; max-height: 100%; }
-  .top, .foot, .ask-card { right: calc(var(--col) + var(--gap)); }
+  .top, .foot, .rest, .ask-card { right: calc(var(--col) + var(--gap)); }
   /* The bar stays under the left column. The screens sit open over the
      right column, every name shown, and no TV: it never leaves. So the
      screen key steps out. */

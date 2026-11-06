@@ -63,8 +63,8 @@ class HomeTests(unittest.TestCase):
         rule = css[css.index(".haze {"):css.index("\n", css.index(".haze {"))]
         self.assertIn("backdrop-filter: blur(40px)", rule)
         self.assertIn("var(--scrim)", rule, "a brighter picture gets a darker layer")
-        self.assertIn('body[data-open="none"] .haze { opacity: 0; }', css,
-                      "on the bare picture, the theme is sharp")
+        self.assertIn('body[data-open="none"] .haze, .resting .haze { opacity: 0; }', css,
+                      "asleep and on the bare picture, the theme is sharp")
 
     def test_the_themes_row_starts_at_the_theme_in_use(self) -> None:
         body = JS[JS.index("function paintHomeThemes()"):JS.index("$('#home-gallery')")]

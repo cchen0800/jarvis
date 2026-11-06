@@ -1047,6 +1047,7 @@
     paintComments();
     islandOnFace(want === 'island');
     faceWant = want;
+    paintRest();
   }
   // Skip (an intro, an ad) and the Movie look, over the player. Gone with
   // the video.
@@ -1377,6 +1378,7 @@
     if (prev === 'settings' && next !== 'settings') talkLeave();
     if (next === 'tv') { poll(); readMediaSoon(0); takeShot(); }
     paintCredit();
+    paintRest();
     boxes.forEach(arrive);
   }
 
@@ -3916,9 +3918,179 @@
     if (eatOnLift) { eatOnLift = false; eatClickUntil = performance.now() + 900; }
   }, true);
   window.addEventListener('click', e => {
-    if (performance.now() > eatClickUntil) return;
+    if (performance.now() > eatClickUntil || e.target.closest?.('#wake')) return;
     eatClickUntil = 0; e.preventDefault(); e.stopImmediatePropagation();
   }, true);
+  $('#wake').addEventListener('pointerdown', e => { if (e.button === 0) eatLift(); }, true);
+
+  // ------------------------------------------------------ the TV asleep
+  // While the TV shows its screensaver, or is off, the TV screen is the
+  // theme's picture and one line, "Double tap to wake" (#rest, remote.css).
+  // Chris, 2026-10-26: "nothing but the theme and text "double tap to
+  // wake"". On 2026-11-03 it went, so he could reach the lights with both
+  // TVs asleep. On 2026-11-06 it came back with the bar left in place:
+  // "Bring back the tab to wake and just add a feature that allows me to
+  // use the menu bar at the bottom still." So the bar (Back, Home, the
+  // screens key, the volume and the room key) stays on the picture and
+  // works. The top row still steps away. Every move is Framer Motion
+  // (web/motion.js).
+  const noP3 = () => room.key === 'living' && !here().status?.connected;
+  function wakeNow() {
+    const s = here(), r = room;
+    lastTheme[r.key] = null;
+    if (s.status?.ambient) saverSaid(false, s);
+    paintStatus();
+    if (r.key === 'living') call(r.api + '/wake', {}).catch(e => say(e.message, true)).finally(() => pollSoon(200, 1200));
+    else { send({type: 'key', key: 'escape'}); pollSoon(400, 1500); }
+  }
+  function turnOnNow() {
+    if (noP3()) { say('Asking the P3 again'); poll(); return; }
+    turnOn();
+  }
+  onPress($('#wake'), wakeNow);
+  $('#turn-on').addEventListener('click', turnOnNow);
+
+  const Fm = window.Motion;
+  let rest = 'awake', restRoom = '', restOpen = false;
+  let restTap = null, restDown = null, restGen = 0;
+  const topParts = () => [...$('.top').children];
+  function paintRest() {
+    const open = tvOpen(), sleeping = face === 'off' || face === 'screensaver';
+    const next = !open || !sleeping || shown ? 'awake' : face === 'off' ? 'off' : 'saver';
+    paintNote(next);
+    // The page's first second and a half arrives whole: the face it opens
+    // with is a guess, and the TV's first answer can change it.
+    const was = rest, first = !restRoom || performance.now() < 1500, otherRoom = restRoom !== room.key;
+    const moved = open !== restOpen;
+    restRoom = room.key; restOpen = open;
+    if (next === was && !otherRoom) return;
+    rest = next; restTap = restDown = null;
+    // A new room, the page coming up, another screen opened or closed from
+    // the bar, or off to the screensaver: it arrives whole.
+    if (!Fm || calm.matches || first || otherRoom || moved || document.hidden || (was !== 'awake' && next !== 'awake')) { restAt(next); return; }
+    if (was === 'awake') restSleep(next); else restWake();
+  }
+  // The one line: how to wake it, or what the TV is doing when it is not
+  // simply asleep. "Double tap" is a span a letter, so each letter moves.
+  function paintNote(kind) {
+    if (kind === 'awake') return;
+    const note = $('#off-note'), s = here(), lost = noP3(), living = room.key === 'living';
+    const waking = kind === 'off' && !lost && tvGoing(s)?.what === 'on';
+    const text = kind === 'saver' ? 'Double tap to wake'
+      : lost ? (s.err || s.status?.why || 'The living room P3 is not answering. Start Jarvis on its desktop.')
+      : handsOff() ? 'Hands off the TV is on, so the phone cannot turn the TV on. Switch it off in Settings.'
+      : waking ? 'Turning on…' : s.tv?.wake === 'failed' ? 'The TV did not turn on. Try its own remote once.'
+      : !living && s.tv?.reachable === false && !s.tv?.can_wake ? 'The TV is not answering. It may be unplugged.'
+      : 'Double tap to turn on';
+    const hint = text.startsWith('Double tap');
+    const word = w => el('span', {class: 'word'}, ...[...w].map(c => el('span', {class: 'ch'}, c)));
+    if (note.textContent !== text) note.replaceChildren(...(hint ? text.split(' ').flatMap((w, i) => i ? [' ', word(w)] : [word(w)]) : [text]));
+    note.classList.toggle('waking', waking);
+    note.classList.toggle('hint', hint);
+  }
+  // A node a move holds: what it had inline, put back when the move ends,
+  // or Motion's last frame would beat the stylesheet from then on.
+  const restHeld = new Map();
+  const HELD = ['transform', 'opacity', 'filter', 'visibility'];
+  function letGo(n) {
+    const had = restHeld.get(n);
+    if (!had) return;
+    restHeld.delete(n);
+    HELD.forEach((p, i) => had[i] ? n.style.setProperty(p, had[i]) : n.style.removeProperty(p));
+  }
+  // One Framer Motion spring on each node, bounce 0 unless asked. seen
+  // keeps a node on screen while it leaves, when the stylesheet has
+  // already hidden it.
+  function fm(nodes, frames, {seen = false, delay = 0, ...how} = {}) {
+    nodes = nodes.filter(n => n && n.animate);
+    if (!Fm) return;
+    const gen = restGen;
+    nodes.forEach((n, i) => {
+      if (!restHeld.has(n)) restHeld.set(n, HELD.map(p => n.style.getPropertyValue(p)));
+      if (seen) n.style.visibility = 'visible';
+      const go = {type: Fm.spring, bounce: 0, ...how, delay: typeof delay === 'function' ? delay(i, nodes.length) : delay};
+      Fm.animate(n, frames, {...go, opacity: {...go, bounce: 0}}).then(() => { if (gen === restGen) letGo(n); });
+    });
+  }
+  function restStill() {
+    restGen++;
+    for (const n of restHeld.keys()) for (const a of n.getAnimations()) a.cancel();
+    [...restHeld.keys()].forEach(letGo);
+  }
+  function restAt(kind) {
+    restStill();
+    body.dataset.rest = kind;
+    body.classList.toggle('resting', kind !== 'awake');
+  }
+  // Home's rows, top to bottom. A row that holds glass gives its glass
+  // pieces instead (faders): glass in a fading box goes clear.
+  function homeRows() {
+    const out = [], add = n => { if (n && !n.hidden && n.getClientRects().length) out.push(...faders(n)); };
+    add($('#search-form'));
+    for (const n of $('#home-body').children) {
+      if (n.matches('.app-grid')) for (const t of [...n.children].slice(0, 18)) add(t);
+      else add(n);
+    }
+    return out.slice(0, 32);
+  }
+  const middle = n => { const r = n.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; };
+  const letters = () => [...$('#off-note').querySelectorAll('.ch')];
+  const toHome = n => { const h = middle($('#home-key')), m = middle(n); return {x: h.x - m.x, y: h.y - m.y}; };
+  const tvBox = () => $('[data-panel="tv"]');
+  // Sleep: Home's page and the top row lift off, the picture leans in, and
+  // the words rise out of the Home key in the bar, the middle letters first.
+  function restSleep(kind) {
+    const chars = letters(), from = chars.map(toHome);
+    restAt(kind);
+    fm([tvBox()], {transform: ['none', 'translateY(18px) scale(.97)'], opacity: [1, 0]}, {seen: true, visualDuration: .34});
+    fm(topParts(), {transform: ['none', 'translateY(-16px)'], opacity: [1, 0]}, {seen: true, visualDuration: .36, delay: Fm.stagger(.03)});
+    fm([$('.wall')], {transform: ['none', 'scale(1.04)']}, {visualDuration: 1.8});
+    const out = Fm.stagger(.022, {from: 'center', startDelay: .2});
+    chars.forEach((c, i) => fm([c], {transform: [`translate(${from[i].x}px, ${from[i].y}px) scale(.2)`, 'none'],
+      opacity: [0, 1, 1], filter: ['blur(4px)', 'blur(0px)']}, {visualDuration: .6, bounce: .15, delay: out(i, chars.length)}));
+    if (!chars.length) fm([$('#off-note')], {transform: ['translateY(10px)', 'none'], opacity: [0, 1]}, {visualDuration: .6, delay: .2});
+  }
+  // Wake: the words gather into the Home key, Home gives a small bounce,
+  // the top row drops in, Home's rows rise, and the picture settles back.
+  function restWake() {
+    const chars = letters(), note = $('#off-note');
+    restAt('awake');
+    const to = chars.map(toHome);
+    const gather = Fm.stagger(.014, {from: 'center'});
+    chars.forEach((c, i) => fm([c], {transform: ['none', `translate(${to[i].x}px, ${to[i].y}px) scale(.2)`],
+      opacity: [1, 1, 0], filter: ['blur(0px)', 'blur(3px)']}, {seen: true, visualDuration: .42, delay: gather(i, chars.length)}));
+    if (!chars.length) fm([note], {transform: ['none', 'translateY(-8px)'], opacity: [1, 0]}, {seen: true, visualDuration: .35});
+    fm([$('#off-note')], {opacity: [1, 1]}, {seen: true, visualDuration: .6});
+    fm([$('.wall')], {transform: ['scale(1.04)', 'none']}, {visualDuration: 1.2});
+    fm([$('#home-key')], {transform: ['scale(1)', 'scale(1.12)', 'scale(1)']}, {visualDuration: .5, bounce: .25, delay: .22});
+    fm(topParts(), {transform: ['translateY(-20px)', 'none'], opacity: [0, 1]}, {visualDuration: .5, bounce: .12, delay: Fm.stagger(.05, {startDelay: .24})});
+    if (faceWant === 'home') homeRows().forEach((n, i) => fm([n], {transform: ['translateY(28px) scale(.96)', 'none'], opacity: [0, 1],
+      ...(n.matches('.glass') || n.querySelector('.glass') ? {} : {filter: ['blur(6px)', 'blur(0px)']})},
+      {visualDuration: .55, bounce: .1, delay: Math.min(.66, .34 + i * .028)}));
+  }
+  // Two taps within 0.4 s and 48 px of each other are a double tap. It
+  // acts when the second finger goes down, and that touch's click is eaten
+  // (eatLift), so the app that comes up under the finger does not open.
+  // The bar lies over #rest, so its keys take their own taps.
+  const restBox = $('#rest');
+  restBox.addEventListener('pointerdown', e => {
+    if (rest === 'awake' || e.button !== 0) return;
+    const at = {x: e.clientX, y: e.clientY, t: performance.now()}, prev = restTap;
+    restDown = at;
+    if (!prev || at.t - prev.t > 400 || Math.hypot(at.x - prev.x, at.y - prev.y) > 48) return;
+    restTap = restDown = null;
+    eatLift(); haptic();
+    if (rest === 'saver') wakeNow(); else turnOnNow();
+  });
+  restBox.addEventListener('pointerup', e => {
+    const d = restDown; restDown = null;
+    if (!d || rest === 'awake') return;
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 12 && performance.now() - d.t < 500) {
+      restTap = d;
+      if (!calm.matches) fm(letters(), {transform: ['none', 'translateY(-6px)', 'none']}, {type: null, duration: .42, ease: 'easeInOut', delay: Fm?.stagger(.018)});
+    } else restTap = null;
+  });
+  restBox.addEventListener('pointercancel', () => { restDown = null; });
 
   // ------------------------------------------------------------- scenes
   // One button for an evening (homectl/remote_scenes.py): a look, an app and

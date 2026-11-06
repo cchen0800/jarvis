@@ -134,9 +134,10 @@ class TheStrip(unittest.TestCase):
 
     def test_the_strip_stays_while_the_tv_sleeps(self) -> None:
         # Until 2026-11-03 the strip folded into Home while the TV slept.
-        # Now it never leaves (tests/test_the_remote_stays_awake.py).
+        # Since 2026-11-06 the wake page is back, and the strip stays on it
+        # (tests/test_the_remote_stays_awake.py).
         self.assertNotIn("keyStrip", JS)
-        self.assertNotIn(".resting", CSS)
+        self.assertIn(".resting :is(.top > *, .panel.tv) { visibility: hidden; }", CSS)
 
     def test_the_two_groups_take_half_the_strip_each(self) -> None:
         # So Home stays in the middle whatever Back's name is, and Back is
@@ -243,6 +244,5 @@ class TheOffFaceIsOneButton(unittest.TestCase):
         self.assertNotIn('id="wake-apps"', HTML)
         self.assertNotIn("Turn on and open", HTML)
         self.assertNotIn("$('#wake-apps')", JS)
-        # Since 2026-11-03 there is no Off face at all: the power key turns
-        # an off TV on (tests/test_the_remote_stays_awake.py).
-        self.assertNotIn('id="turn-on"', HTML)
+        # The wake page's Turn on is a hidden button for VoiceOver only.
+        self.assertIn('<button type="button" class="sr-only" id="turn-on">Turn on</button>', HTML)

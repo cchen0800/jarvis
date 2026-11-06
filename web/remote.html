@@ -15,6 +15,7 @@
 <title>Remote</title>
 <link rel="stylesheet" href="/remote.css?v=__REMOTE_VERSION__">
 <script src="/island-map.js?v=__REMOTE_VERSION__" defer></script>
+<script src="/motion.js?v=__REMOTE_VERSION__" defer></script>
 <script src="/remote.js?v=__REMOTE_VERSION__" defer></script>
 </head>
 <!--
@@ -104,6 +105,7 @@
 </script>
 <div class="haze" aria-hidden="true"></div>
 <div class="scrim" aria-hidden="true"></div>
+<div class="rest-shade" aria-hidden="true"></div>
 <h1 class="sr-only" id="page-title">Remote</h1>
 
 <header class="top">
@@ -589,6 +591,17 @@
     </form>
   </section>
 </main>
+
+<!-- The TV asleep: its screensaver, or the TV off. The theme's picture and
+     one line, "Double tap to wake" (Chris, 2026-10-26). A double tap
+     anywhere above the bar wakes the TV, or turns it on. The bar stays on
+     top and works (Chris, 2026-11-06: "use the menu bar at the bottom
+     still"). The two buttons are for VoiceOver and a keyboard. -->
+<section class="rest" id="rest" aria-label="TV asleep">
+  <p class="rest-note" id="off-note" role="status"></p>
+  <button type="button" class="sr-only" id="wake" data-press>Wake the TV</button>
+  <button type="button" class="sr-only" id="turn-on">Turn on</button>
+</section>
 
 <div id="credit" class="credit" hidden><strong id="credit-title"></strong><span id="credit-line"></span><span id="credit-tv" class="tv-line"></span></div>
 <!-- The volume slider. It opens over the dock's volume key the moment the
