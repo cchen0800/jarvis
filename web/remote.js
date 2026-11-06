@@ -154,7 +154,7 @@
   // player was opened over ('' or 'pad'): Done goes back to it, so a pad
   // opened on YouTube is still there after a look at the player.
   let shown = '', under = '';
-  let walls = [], choices = {}, source = null, themes = [], layouts = {};
+  let walls = [], choices = BOOT.rooms && typeof BOOT.rooms === 'object' ? BOOT.rooms : {}, source = null, themes = [], layouts = {};
   // The favourite and deleted themes (the Themes page, /wallpapers/themes).
   let prefs = {favorites: [], deleted: []};
   let speed = Number(store.get('speed', 1.5));
@@ -5789,7 +5789,11 @@
   // the poster cut for it (-tall).
   const SCENE_POSTERS = ['smiski-day', 'smiski-night', 'smiski-dark', 'flow', 'aurora', 'sky'];
   const smiskiNow = () => { const h = new Date().getHours(); return h < 6 || h >= 18 ? 'smiski-night' : 'smiski-day'; };
-  const posterId = id => id === 'smiski' ? smiskiNow() : SCENE_POSTERS.includes(id) || themes.some(t => t.id === id) ? id : null;
+  // Every theme has a poster under its own id, so a theme's id is enough
+  // before the theme list has come.
+  const THEME_ID = /^\d\d-[a-z0-9-]+$/;
+  const posterId = id => id === 'smiski' ? smiskiNow()
+    : SCENE_POSTERS.includes(id) || themes.some(t => t.id === id) || (!themes.length && THEME_ID.test(id || '')) ? id : null;
   function saverShown() {
     const a = here().status?.ambient;
     for (const id of [a?.sleeping ? a.view : null, a?.under, room.key === 'living' ? a?.view : null])
@@ -5823,8 +5827,11 @@
   const keptWalls = store.get('wallKeep', {}), wallBox = $('.wall');
   let wallsRead = false, wornKeep = '';
   function wearKept() {
-    const k = keptWalls[room.key]?.keep;
-    const want = typeof k === 'string' && /^data:image\/jpeg;base64,[\w+/=]+$/.test(k) ? k : '';
+    // Only the same theme lies under the new picture: another one showed
+    // as the room's for a moment (Chris, 2026-11-06).
+    const kept = keptWalls[room.key], k = kept?.keep;
+    const same = !kept?.saver || posterId(kept.saver) === posterId(saverShown());
+    const want = same && typeof k === 'string' && /^data:image\/jpeg;base64,[\w+/=]+$/.test(k) ? k : '';
     if (want === wornKeep) return;
     wornKeep = want;
     if (want) wallBox.style.setProperty('--keep', 'url("' + want + '")'); else wallBox.style.removeProperty('--keep');
@@ -5855,12 +5862,15 @@
     return '';
   }
   function currentWall() {
+    // Themes only (Chris, 2026-11-06: "there should be no more
+    // backgrounds, it's just themes nowadays"). The room's pick comes in
+    // the page (#boot), so the theme shows from the first paint. The last
+    // picture kept stands in only when there is no answer at all.
+    const w = posterWall();
+    if (w) return w;
     const k = keptWalls[room.key];
     if (!wallsRead && k?.src && !missing(k.src)) return {id: 'saver:' + k.src, phone: k.src, sample: k.src, own: true, saver: k.saver, from: 'saver', title: k.title};
-    // Themes only (Chris, 2026-11-06: "there should be no more
-    // backgrounds, it's just themes nowadays"). A photo shows only while
-    // the room's screensaver really is the photos.
-    return posterWall();
+    return null;
   }
   async function loadWalls() {
     try {

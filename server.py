@@ -7799,6 +7799,16 @@ def _remote_boot(only: str | None = None) -> str:
             | ({"feed": True} if a.get("feed") else {})
             | ({"rooms": a["rooms"]} if a.get("rooms") else {}) for a in tvos_mod.APPS]
     boot = {"apps": apps, "groups": tvos_mod.GROUPS, "scenes": remote_scenes.load()}
+    # Each room's screensaver pick, so the phone's first picture is the
+    # room's theme and not a guess (Chris, 2026-11-06: the phone showed
+    # Smiski while the TV showed Pinwheel, for the seconds the page took
+    # to ask /wallpapers through the public door).
+    try:
+        rooms = wallpapers.chosen()
+        boot["rooms"] = ({k: v for k, v in rooms.items() if k == config.LIVING_ROOM}
+                         if only else rooms)
+    except Exception:
+        pass
     if only:
         boot["scenes"] = [r for r in boot["scenes"] if r["room"] == only]
     else:

@@ -158,7 +158,7 @@ class ThemesOnly(unittest.TestCase):
 
     def test_the_phone_wears_the_theme_and_never_a_photo(self) -> None:
         cur = _block(JS, "function currentWall() {", 700)
-        self.assertIn("return posterWall();", cur)
+        self.assertIn("const w = posterWall();\n    if (w) return w;", cur)
         self.assertNotIn("photoWall()", cur)
         shown = _block(JS, "function saverShown() {", 400)
         self.assertIn("if (posterId(id)) return id;", shown)
@@ -183,12 +183,39 @@ class ThemesOnly(unittest.TestCase):
         self.assertIn("if(THEME_ID.test(want||'')) {wanted=want;fetchWanted();return;}", self.STANDBY)
 
 
+class TheRightThemeFromTheFirstPaint(unittest.TestCase):
+    # Chris, 2026-11-06: the phone showed Smiski while the TV showed
+    # Pinwheel. A page loaded fresh guessed 'smiski' until /wallpapers came
+    # back through the public door, seconds later.
+    SERVER = (ROOT / "server.py").read_text()
+
+    def test_the_page_brings_each_rooms_pick(self) -> None:
+        boot = _block(self.SERVER, "def _remote_boot(", 1800)
+        self.assertIn("rooms = wallpapers.chosen()", boot)
+        self.assertIn("if k == config.LIVING_ROOM}", boot)
+        self.assertIn("choices = BOOT.rooms && typeof BOOT.rooms === 'object' ? BOOT.rooms : {}", JS)
+
+    def test_a_theme_id_shows_before_the_list_comes(self) -> None:
+        self.assertIn("(!themes.length && THEME_ID.test(id || ''))", JS)
+
+    def test_the_kept_picture_is_only_the_same_theme(self) -> None:
+        wear = _block(JS, "function wearKept() {", 600)
+        self.assertIn("posterId(kept.saver) === posterId(saverShown())", wear)
+
+
+class TheMenuOverTheWakePage(unittest.TestCase):
+    def test_the_note_steps_aside_for_the_menu(self) -> None:
+        self.assertIn("body:has(#foot.menu-open) .rest-note { opacity: 0; }", CSS)
+
+
 class NeverBlack(unittest.TestCase):
     def test_the_last_picture_goes_up_before_the_first_paint(self) -> None:
         i = HTML.index('<div class="wall"')
         script = HTML[i:HTML.index("</script>", i)]
         self.assertIn("localStorage.getItem('remote.wallKeep')", script)
-        self.assertIn("[b.dataset.lock || b.dataset.room]", script)
+        self.assertIn("key = b.dataset.lock || b.dataset.room", script)
+        # Never another theme's picture (Chris, 2026-11-06).
+        self.assertIn("(!pick || !k.saver || fam(pick) === fam(k.saver))", script)
         self.assertIn(r"/^data:image\/jpeg;base64,[\w+/=]+$/.test(k.keep)", script)
         self.assertIn("style.setProperty('--keep'", script)
         self.assertLess(HTML.index('<div class="wall"'), HTML.index('<script>\n  // The room\'s last picture'))
@@ -204,8 +231,8 @@ class NeverBlack(unittest.TestCase):
         self.assertIn("keep: c.toDataURL('image/jpeg', .7)", keep)
         self.assertIn("store.set('wallKeep', keptWalls);", keep)
         self.assertIn("const keptWalls = store.get('wallKeep', {}), wallBox = $('.wall');", JS)
-        # Until the room's pick is known, the same picture as last time.
-        cur = _block(JS, "function currentWall() {", 400)
+        # With no answer at all, the same picture as last time.
+        cur = _block(JS, "function currentWall() {", 700)
         self.assertIn("if (!wallsRead && k?.src && !missing(k.src))", cur)
         self.assertIn("wallsRead = true;", _block(JS, "async function loadWalls() {", 500))
 

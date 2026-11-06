@@ -99,8 +99,13 @@
   // opens on black while its poster comes through the tunnel (remote.js,
   // keepWall, keeps it).
   try {
-    const b = document.body, k = JSON.parse(localStorage.getItem('remote.wallKeep') || '{}')[b.dataset.lock || b.dataset.room];
-    if (k && /^data:image\/jpeg;base64,[\w+/=]+$/.test(k.keep)) document.querySelector('.wall').style.setProperty('--keep', 'url("' + k.keep + '")');
+    const b = document.body, key = b.dataset.lock || b.dataset.room, k = JSON.parse(localStorage.getItem('remote.wallKeep') || '{}')[key];
+    // Not when the room now shows another theme (Chris, 2026-11-06: Smiski
+    // on the phone, Pinwheel on the TV).
+    const boot = JSON.parse(document.getElementById('boot').textContent || '{}'), a = key === 'bedroom' ? boot.bedroom?.ambient : null;
+    const pick = (a?.sleeping ? a.view : a?.under) || boot.rooms?.[key === 'living' ? 'living room' : key]?.saver || '';
+    const fam = id => String(id || '').startsWith('smiski') ? 'smiski' : String(id || '');
+    if (k && (!pick || !k.saver || fam(pick) === fam(k.saver)) && /^data:image\/jpeg;base64,[\w+/=]+$/.test(k.keep)) document.querySelector('.wall').style.setProperty('--keep', 'url("' + k.keep + '")');
   } catch (e) { /* no storage: the plain dark background */ }
 </script>
 <div class="haze" aria-hidden="true"></div>

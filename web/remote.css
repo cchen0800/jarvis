@@ -569,6 +569,9 @@ body[data-rest="off"] .rest-shade { opacity: .56; }
 .rest-note { position: absolute; left: 24px; right: 24px; bottom: calc(var(--bottom) + 92px); margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; color: rgba(255, 255, 255, .86); text-align: center; text-shadow: 0 1px 14px rgba(0, 0, 0, .55); pointer-events: none; }
 .rest-note.hint { font-size: 12px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; }
 .rest-note:empty { display: none; }
+/* The bar's menu opens over the note: the note steps aside (Chris, 2026-11-06). */
+.rest-note { transition: opacity .18s ease-out; }
+body:has(#foot.menu-open) .rest-note { opacity: 0; }
 .rest-note.waking { animation: breathe 1.6s ease-in-out infinite; }
 .rest-note .word, .rest-note .ch { display: inline-block; }
 .rest-note .word { white-space: nowrap; }
