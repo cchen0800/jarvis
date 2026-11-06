@@ -149,6 +149,16 @@ class WakingIsOnePress(unittest.TestCase):
         self.assertIn('if kind not in ("launch", "open", "ultra", "home", "game"):', pretend)
 
 
+class ThemesOnly(unittest.TestCase):
+    # Chris, 2026-11-06: "there should be no more backgrounds, it's just
+    # themes nowadays". The phone wears the room's theme, and a photo only
+    # while the room's screensaver is the photos.
+    def test_no_photo_behind_a_theme(self) -> None:
+        cur = _block(JS, "function currentWall() {", 700)
+        self.assertIn("return posterWall() || (saverShown() === 'photos' ? photoWall() : null);", cur)
+        self.assertNotIn("posterWall() || photoWall()", JS)
+
+
 class NeverBlack(unittest.TestCase):
     def test_the_last_picture_goes_up_before_the_first_paint(self) -> None:
         i = HTML.index('<div class="wall"')
@@ -181,7 +191,9 @@ class NeverBlack(unittest.TestCase):
         self.assertIn("const src = [big, tile, small].find(u => u && !missing(u));", poster)
         paint = _block(JS, "function paintWall() {", 1000)
         self.assertIn("wearKept();", paint)
-        self.assertIn("if (w.own && keepWall(w, next) === 'blank') { noPoster.set(w.phone, Infinity); shownWall = null; paintWall(); return; }", paint)
+        # A blank poster shows as it is: never a card with words, never a photo.
+        self.assertIn("if (w.own) keepWall(w, next);", paint)
+        self.assertNotIn("Infinity", paint)
         # A failure is tried again a minute later, not kept for good.
         self.assertIn("if (w.own) noPoster.set(w.phone, Date.now() + 60000);", paint)
         self.assertIn("const missing = src => (noPoster.get(src) || 0) > Date.now();", JS)

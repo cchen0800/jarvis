@@ -5857,7 +5857,10 @@
   function currentWall() {
     const k = keptWalls[room.key];
     if (!wallsRead && k?.src && !missing(k.src)) return {id: 'saver:' + k.src, phone: k.src, sample: k.src, own: true, saver: k.saver, from: 'saver', title: k.title};
-    return posterWall() || photoWall();
+    // Themes only (Chris, 2026-11-06: "there should be no more
+    // backgrounds, it's just themes nowadays"). A photo shows only while
+    // the room's screensaver really is the photos.
+    return posterWall() || (saverShown() === 'photos' ? photoWall() : null);
   }
   async function loadWalls() {
     try {
@@ -5883,8 +5886,11 @@
     const imgs = [$('#wall-a'), $('#wall-b')], next = imgs[1 - layer];
     next.onload = () => {
       if (shownWall !== w.id) return;
-      // A blank poster is no picture: the next one in line is tried.
-      if (w.own && keepWall(w, next) === 'blank') { noPoster.set(w.phone, Infinity); shownWall = null; paintWall(); return; }
+      // A blank poster is the theme's own dark ground (99-clay-clock under
+      // a home screen). It shows as it is: the next picture in line is the
+      // theme's card, with words, and a photo is not a theme. It is not
+      // kept as the room's last picture.
+      if (w.own) keepWall(w, next);
       imgs[layer].classList.remove('on'); next.classList.add('on'); layer = 1 - layer;
     };
     next.onerror = () => {
