@@ -706,9 +706,10 @@
   function showBackdrop() {
     const layers=$$('.mn-photo');if(layers.length<2) return;
     if(Date.now()-saverMovedAt<SAVER_MOVE_MS) return;
-    const list=(extras.photos || []).filter(p=>p && p.src);
-    const pinned=extras.pick?.photo;
-    const src=pinned && list.some(p=>p.src===pinned)?pinned:list.length?list[Math.floor(Date.now()/PHOTO_MS)%list.length].src:'';
+    // No photo behind the home screen any more: themes only (Chris,
+    // 2026-11-06: "there should be no more backgrounds, it's just themes
+    // nowadays"). The theme runs under it, or the still night sky.
+    const src='';
     if(src===backdropSrc) return;
     backdropSrc=src;
     if(!src) {for(const l of layers) l.classList.remove('on');return;}

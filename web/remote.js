@@ -5793,7 +5793,7 @@
   function saverShown() {
     const a = here().status?.ambient;
     for (const id of [a?.sleeping ? a.view : null, a?.under, room.key === 'living' ? a?.view : null])
-      if (id === 'photos' || posterId(id)) return id;
+      if (posterId(id)) return id;
     return choice().saver;
   }
   // A picture that did not load is tried again a minute later: through the
@@ -5860,7 +5860,7 @@
     // Themes only (Chris, 2026-11-06: "there should be no more
     // backgrounds, it's just themes nowadays"). A photo shows only while
     // the room's screensaver really is the photos.
-    return posterWall() || (saverShown() === 'photos' ? photoWall() : null);
+    return posterWall();
   }
   async function loadWalls() {
     try {
@@ -6027,7 +6027,8 @@
     : DRAWN.find(x => x[0] === id)?.[1] || themes.find(t => t.id === id)?.name || 'Screensaver';
   function paintSettings() {
     const c = choice();
-    if (!source) source = tabOf(c.saver) || c.source || 'bing';
+    // Themes only (2026-11-06): no Photos or Art tab.
+    if (!source || isPhotos(source)) source = tabOf(c.saver) || 'themes';
     const photos = isPhotos(source);
     $('#wall-note').textContent = photos ? 'Picking one shows it on the ' + room.tv + ' as its screensaver, and here behind the glass.'
       : 'What the ' + room.tv + ' shows when it rests.';

@@ -151,12 +151,36 @@ class WakingIsOnePress(unittest.TestCase):
 
 class ThemesOnly(unittest.TestCase):
     # Chris, 2026-11-06: "there should be no more backgrounds, it's just
-    # themes nowadays". The phone wears the room's theme, and a photo only
-    # while the room's screensaver is the photos.
-    def test_no_photo_behind_a_theme(self) -> None:
+    # themes nowadays". The bedroom TV had turned through its old scenes to
+    # the photo one, and the phone copied it.
+    STANDBY = (ROOT / "tvos" / "standby.js").read_text()
+    OS = (ROOT / "tvos" / "os.js").read_text()
+
+    def test_the_phone_wears_the_theme_and_never_a_photo(self) -> None:
         cur = _block(JS, "function currentWall() {", 700)
-        self.assertIn("return posterWall() || (saverShown() === 'photos' ? photoWall() : null);", cur)
-        self.assertNotIn("posterWall() || photoWall()", JS)
+        self.assertIn("return posterWall();", cur)
+        self.assertNotIn("photoWall()", cur)
+        shown = _block(JS, "function saverShown() {", 400)
+        self.assertIn("if (posterId(id)) return id;", shown)
+        self.assertNotIn("'photos'", shown)
+
+    def test_settings_has_no_photos_or_art(self) -> None:
+        self.assertNotIn('data-source="bing"', HTML)
+        self.assertNotIn('data-source="wallhaven"', HTML)
+        self.assertIn("if (!source || isPhotos(source)) source = tabOf(c.saver) || 'themes';", JS)
+
+    def test_the_tv_never_turns_to_the_photo_scene(self) -> None:
+        self.assertIn("const available=()=>SCENES.filter(s=>s!=='photos');", self.STANDBY)
+
+    def test_the_home_screen_wears_no_photo(self) -> None:
+        fn = _block(self.OS, "function showBackdrop() {", 600)
+        self.assertIn("const src='';", fn)
+
+    def test_a_theme_the_page_does_not_know_is_read_again(self) -> None:
+        self.assertIn("s.src=BASE+'themes.js'+(fresh?'?t='+Date.now():'');", self.STANDBY)
+        self.assertIn("if(wanted && themes.length && askedFor!==wanted) {askedFor=wanted;loadThemes(tookThemes,true);}", self.STANDBY)
+        self.assertIn("wanted=!pinnedScene && THEME_ID.test(want||'')?want:null;\n        fetchWanted();", self.STANDBY)
+        self.assertIn("if(THEME_ID.test(want||'')) {wanted=want;fetchWanted();return;}", self.STANDBY)
 
 
 class NeverBlack(unittest.TestCase):

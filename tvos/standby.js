@@ -221,12 +221,15 @@
   // window.THEMES), loaded once, the first time a screensaver is made.
   // Newest first, the phone's order (homectl/wallpapers.py): a new theme
   // goes at the end of themes.js, so the list is read from the end.
-  function loadThemes(done) {
+  // `fresh` reads the list again, past the cache: a TV page loaded before a
+  // theme was made does not know it (Petal orb, 2026-11-06: the bedroom's
+  // pick, unknown to a page from 11-04, so it turned through the old scenes).
+  function loadThemes(done,fresh=false) {
     const ready=()=>done((window.THEMES||[]).filter(t=>t&&THEME_ID.test(t.id)&&t.id!=='00-example')
       .map(t=>({id:t.id,name:String(t.name||t.id)})).reverse());
-    if(window.THEMES) return ready();
+    if(window.THEMES && !fresh) return ready();
     if(!BASE.includes('themes/')) return;
-    const s=document.createElement('script');s.src=BASE+'themes.js';s.onload=ready;document.head.append(s);
+    const s=document.createElement('script');s.src=BASE+'themes.js'+(fresh?'?t='+Date.now():'');s.onload=ready;document.head.append(s);
   }
 
   // ------------------------------------------------------------ type
@@ -477,12 +480,16 @@
     let shown=false,scene='flow',pinnedScene=null,sceneAt=0,timers=[],pinnedPhoto=null,photoAt=-1,story=0,lastText='';
     // A theme asked for before the list of themes has loaded comes up as
     // soon as the list is here.
-    let wanted=null;
-    loadThemes(list=>{
+    let wanted=null,askedFor='';
+    const tookThemes=list=>{
       themes=list;
       if(wanted && isTheme(wanted)) {pinnedScene=wanted;setScene(wanted);}
       wanted=null;
-    });
+    };
+    loadThemes(tookThemes);
+    // A theme picked that the list does not have: read the list again, once
+    // for each id, and put it up when it comes.
+    const fetchWanted=()=>{if(wanted && themes.length && askedFor!==wanted) {askedFor=wanted;loadThemes(tookThemes,true);}};
     // The moves now running, by the thing that moves: `own` is this file's
     // clock, cards and picture, `home` is the page's home screen. Each thing
     // goes between its own style and a `pose` away from it. One caught on
@@ -928,8 +935,10 @@
       };
       img.src=p.src;
     }
-    // The photo scene needs photos; the drawn ones always work.
-    const available=()=>SCENES.filter(s=>s!=='photos' || data.photos.length);
+    // The photo scene is never shown any more (Chris, 2026-11-06: "there
+    // should be no more backgrounds, it's just themes nowadays"). The drawn
+    // scenes always work.
+    const available=()=>SCENES.filter(s=>s!=='photos');
     const isTheme=id=>themes.some(t=>t.id===id);
     // Left and right walk the favourite themes first, then the scenes, then
     // the other themes. A deleted theme is left out, though one that is
@@ -1412,7 +1421,8 @@
         if(want!=='smiski') smiski.stop();
         smiski.hold(clip);
         pinnedScene=SCENES.includes(want)||isTheme(want)?want:null;
-        wanted=!pinnedScene && !themes.length && THEME_ID.test(want||'')?want:null;
+        wanted=!pinnedScene && THEME_ID.test(want||'')?want:null;
+        fetchWanted();
         if((pick.photo||null)!==pinnedPhoto) {pinnedPhoto=pick.photo||null;photoAt=-1;}
         const wasShown=shown;shown=true;
         // A wake still on its way is turned round, not started over.
@@ -1441,7 +1451,7 @@
         clearBench();
         const clip=HELD[pick.scene]||null,want=clip?'smiski':pick.scene;
         if(isTheme(want)) {pinnedScene=want;setScene(want);return;}
-        if(!themes.length && THEME_ID.test(want||'')) {wanted=want;return;}
+        if(THEME_ID.test(want||'')) {wanted=want;fetchWanted();return;}
         if(!SCENES.includes(want)) {closeTheme();rise();return;}
         // A scene of our own rests under the home screen, as it would after
         // a wake.
