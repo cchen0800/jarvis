@@ -528,8 +528,14 @@ class PretendHands:
                           volume_known=firetv.volume_known,
                           lightsync=ok, tv_power=ok, tv_input=ok, game=game,
                           ultra=ultra, ultra_key=lambda *a: None, island=lambda msg: None,
+                          # The Minecraft pad's presses, kept for a look
+                          # (GET /preview/minecraft), and never typed anywhere.
+                          minecraft=MC_SENT.append,
                           ultra_do=lambda verb, feed: {"ok": True, "say": PRETEND_SAYS[verb]},
                           standby=self.saver_told)
+
+
+MC_SENT: list[dict] = []
 
 
 # The bedroom's wake up and Night (design/WAKE_AND_SLEEP.md, "How the pieces
@@ -650,6 +656,12 @@ def main() -> None:
         lgtv._FAKE.update({k: b[k] for k in ("paired", "wakes", "on", "input", "delay", "silent") if k in b})
         return dict(lgtv._FAKE)
     server.ROUTES["POST"]["/preview/lgtv"] = pretend_lgtv
+    # What the Minecraft pad sent, and {"clear": true} to start over.
+    def pretend_mc(q, b):
+        if b.get("clear"):
+            MC_SENT.clear()
+        return {"ok": True, "sent": list(MC_SENT)}
+    server.ROUTES["POST"]["/preview/minecraft"] = pretend_mc
     if POOL:
         wallpapers.FILE = POOL
     if not feeder.SCHEDULE_FILE.exists():

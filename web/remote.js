@@ -910,6 +910,7 @@
     if (x.ambient && x.ambient.sleeping) return 'screensaver';
     if (s.opening) return appFace();
     if (x.game === 'island') return 'island';
+    if (x.game === 'minecraft') return 'minecraft';
     if (x.game) return 'game';
     if (atHome(x)) return 'home';
     if (s.media && s.media.kind === 'music') return 'music';
@@ -985,7 +986,8 @@
   // must not click the TV. The pad still takes a slide at once; only its
   // taps wait. A face his own press opened is live at once.
   let byHand = false;
-  let islandOnFace = () => {};   // the island face reads where your Smiski is (T029c, below)
+  let islandOnFace = () => {};
+  let mcOnFace = () => {};       // the Minecraft pad lets go when it leaves (below)   // the island face reads where your Smiski is (T029c, below)
   for (const t of ['pointerdown', 'click', 'keydown', 'submit']) window.addEventListener(t, () => {
     byHand = true; setTimeout(() => { byHand = false; }, 0);
   }, true);
@@ -1046,6 +1048,7 @@
     paintOffers();
     paintComments();
     islandOnFace(want === 'island');
+    mcOnFace(want === 'minecraft');
     faceWant = want;
     paintRest();
   }
@@ -3660,6 +3663,8 @@
   // guest's page has no such button (server.py strips it).
   GAME_NAMES.island = 'Island';
   $('#open-island')?.addEventListener('click', () => openGame('island'));
+  GAME_NAMES.minecraft = 'Minecraft';
+  $('#open-minecraft')?.addEventListener('click', () => openGame('minecraft'));
 
   // ------------------------------------------------------------ island friends
   // Who may play Smiski Island (Settings). An address added here goes on the
@@ -3885,6 +3890,134 @@
     const key = b.dataset.gameKey;
     onPress(b, () => send({type: 'key', key}), key !== 'enter' && key !== 'back');
   }
+
+
+  // ------------------------------------------------------------ Minecraft
+  // Minecraft (Java) on the Mini, played from here (homectl/mcpad.py). A
+  // key or button goes down when the thumb lands and up when it lifts, so
+  // it can be held, which the other games cannot do. While anything is
+  // held the phone sends a beat, and the TV app lets go of all when the
+  // beats stop: a phone that drops its line never leaves you walking.
+  const mcHeld = new Set();
+  let mcLook = [0, 0], mcLookTimer = 0, mcLookLast = 0, mcBeat = 0, mcSlotAt = 1;
+  const MC_GAP = 50, MC_SPEED = 2.4, MC_FAR = 0.92, MC_DEAD = 0.35;
+  function mcBeating() {
+    if (!mcHeld.size || mcBeat) return;
+    mcBeat = setInterval(() => {
+      if (mcHeld.size) send({type: 'mc', beat: true});
+      else { clearInterval(mcBeat); mcBeat = 0; }
+    }, 400);
+  }
+  function mcLookNow() {
+    clearTimeout(mcLookTimer); mcLookTimer = 0;
+    if (!mcLook[0] && !mcLook[1]) return;
+    send({type: 'mc', look: [+mcLook[0].toFixed(1), +mcLook[1].toFixed(1)]});
+    mcLook = [0, 0]; mcLookLast = performance.now();
+  }
+  function mcSet(what, down) {
+    const id = what.key ? 'k:' + what.key : 'b:' + what.button;
+    if (down === mcHeld.has(id)) return;
+    if (down) mcHeld.add(id); else mcHeld.delete(id);
+    mcLookNow();                 // the look so far lands before the press
+    send({type: 'mc', ...what, down});
+    mcBeating();
+  }
+  function mcTap(key) { haptic(); mcSet({key}, true); mcSet({key}, false); }
+  function mcLetGo() {
+    for (const b of $$('.mc-keys .held')) b.classList.remove('held');
+    mcStickHome();
+    if (!mcHeld.size) return;
+    mcHeld.clear();
+    send({type: 'mc', let_go: true});
+  }
+  mcOnFace = on => { if (!on) mcLetGo(); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) mcLetGo(); });
+  // The pad: a drag turns the player. Pieces of a drag add up and leave
+  // at most every MC_GAP ms, and the TV app spreads each one out.
+  const mcPad = $('#mc-look');
+  let mcFinger = null, mcAt = null;
+  mcPad.addEventListener('pointerdown', e => {
+    if (mcFinger !== null) return;
+    mcFinger = e.pointerId; mcAt = [e.clientX, e.clientY];
+    try { mcPad.setPointerCapture(e.pointerId); } catch {}
+  });
+  mcPad.addEventListener('pointermove', e => {
+    if (e.pointerId !== mcFinger) return;
+    const lim = v => Math.max(-400, Math.min(400, v));
+    mcLook = [lim(mcLook[0] + (e.clientX - mcAt[0]) * MC_SPEED), lim(mcLook[1] + (e.clientY - mcAt[1]) * MC_SPEED)];
+    mcAt = [e.clientX, e.clientY];
+    if (!mcLookTimer) mcLookTimer = setTimeout(mcLookNow, Math.max(0, mcLookLast + MC_GAP - performance.now()));
+  });
+  for (const end of ['pointerup', 'pointercancel']) mcPad.addEventListener(end, e => {
+    if (e.pointerId === mcFinger) { mcFinger = null; mcLookNow(); }
+  });
+  // The stick holds W, A, S and D, and pushed all the way up it runs.
+  const mcStick = $('#mc-stick'), mcKnob = mcStick.querySelector('.knob');
+  let mcStickFinger = null;
+  function mcWalk(want) {
+    for (const k of ['w', 'a', 's', 'd', 'control']) mcSet({key: k}, want.has(k));
+  }
+  function mcStickHome() {
+    mcStickFinger = null;
+    mcStick.classList.remove('held');
+    mcKnob.style.translate = '';
+  }
+  function mcStickAt(e) {
+    const r = mcStick.getBoundingClientRect(), reach = r.width / 2;
+    let x = (e.clientX - r.left - reach) / reach, y = (e.clientY - r.top - reach) / reach;
+    const far = Math.hypot(x, y);
+    if (far > 1) { x /= far; y /= far; }
+    mcKnob.style.translate = (x * reach * .55).toFixed(1) + 'px ' + (y * reach * .55).toFixed(1) + 'px';
+    const want = new Set();
+    if (y < -MC_DEAD) want.add('w');
+    if (y > MC_DEAD) want.add('s');
+    if (x < -MC_DEAD) want.add('a');
+    if (x > MC_DEAD) want.add('d');
+    if (-y > MC_FAR) want.add('control');
+    mcWalk(want);
+  }
+  mcStick.addEventListener('pointerdown', e => {
+    if (mcStickFinger !== null) return;
+    mcStickFinger = e.pointerId;
+    mcStick.classList.add('held');
+    try { mcStick.setPointerCapture(e.pointerId); } catch {}
+    mcStickAt(e);
+  });
+  mcStick.addEventListener('pointermove', e => { if (e.pointerId === mcStickFinger) mcStickAt(e); });
+  for (const end of ['pointerup', 'pointercancel']) mcStick.addEventListener(end, e => {
+    if (e.pointerId !== mcStickFinger) return;
+    mcStickHome();
+    mcWalk(new Set());
+  });
+  // Break, Place and Jump: down while the finger is on them.
+  for (const b of $$('[data-mc-button], [data-mc-key]')) {
+    const what = b.dataset.mcButton ? {button: b.dataset.mcButton} : {key: b.dataset.mcKey};
+    b.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      haptic(); b.classList.add('held');
+      try { b.setPointerCapture(e.pointerId); } catch {}
+      mcSet(what, true);
+    });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => {
+      b.classList.remove('held'); mcSet(what, false);
+    });
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  // Sneak stays on until it is pressed again: a thumb has other work.
+  const mcSneak = $('#mc-sneak');
+  mcSneak.addEventListener('click', () => {
+    haptic();
+    const on = !mcHeld.has('k:shift');
+    mcSneak.classList.toggle('held', on);
+    mcSet({key: 'shift'}, on);
+  });
+  for (const b of $$('[data-mc-tap]')) b.addEventListener('click', () => mcTap(b.dataset.mcTap));
+  // The hotbar: one of nine slots, picked with its number key.
+  for (const b of $$('[data-mc-slot]')) b.addEventListener('click', () => {
+    mcSlotAt = (mcSlotAt - 1 + Number(b.dataset.mcSlot) + 9) % 9 + 1;
+    $('#mc-slot').textContent = 'Slot ' + mcSlotAt;
+    mcTap(String(mcSlotAt));
+  });
 
   // ---------------------------------------------------------- Screensaver
   // While the TV shows its screensaver the phone shows Home, and the top

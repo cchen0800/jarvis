@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Callable
 
 from homectl import config
+from homectl import mcpad
 
 APPS_FILE = config.APP_DIR / "tvos" / "apps.json"
 RECENT_FILE = config.APP_DIR / "var" / "tvos_recent.json"
@@ -78,7 +79,7 @@ SLEEP_MINUTES = (0, 15, 30, 45, 60, 90, 120)
 FEATURES = ("volume", "volume_level", "ambient", "fullscreen", "standby", "lights", "looks",
             "tv_power", "tv_input", "sleep", "search", "lightsync", "ultra", "media",
             "themes", "picture", "links", "arrows", "feed", "feed_buttons", "feed_speed",
-            "games", "island", "videosync")
+            "games", "island", "videosync", "minecraft")
 VOLUME_TOP = 100       # the slider's range: 0 to this
 # An app with `arrows` in apps.json moves its own highlight with the arrow
 # keys (HBO Max). It does so only once something on its page is selected,
@@ -273,7 +274,11 @@ GAMES = {"tennis": "Tennis", "golf": "Golf", "brawl": "Brawl", "rift": "Rift", "
 # bedroom TV only (design/village/game/HOW.md). It is not in GAMES: the list
 # of games on the TV and the living room's list stay five.
 ISLAND = {"island": "Island"}
-OPENS = GAMES | ISLAND
+# Minecraft (Java, Chris's own copy) opens from its own button too, on the
+# bedroom TV only, and is a Mac app, not a page (homectl/mcpad.py). Its
+# page here is only what the TV app shows behind the game.
+MINECRAFT = {"minecraft": "Minecraft"}
+OPENS = GAMES | ISLAND | MINECRAFT
 _GAME_PATH = re.compile(r"/games/?([a-z]*)")
 
 
@@ -375,7 +380,7 @@ def _journal(actions: list) -> None:
         kind = a.get("type")
         # The slider sends a level many times a second while a thumb is on
         # it. The TV's own log line says where it ended (firetv._note).
-        if kind in ("move", "scroll", "volume") or (
+        if kind in ("move", "scroll", "volume", "mc") or (
                 kind == "media" and a.get("verb") in MEDIA_READS + MEDIA_SCROLLS):
             continue
         names.append(str(a.get("key") or a.get("verb") or a.get("service") or kind))
@@ -562,6 +567,8 @@ def validate(action) -> dict:
         return {"type": kind}
     if kind == "island":
         return validate_island(action)
+    if kind == "mc":
+        return mcpad.validate(action)
     if kind == "game":
         game = action.get("id")
         if game is None:
@@ -1036,6 +1043,9 @@ class Hands:
     # The island's message to its page ({"island": {...}}), one way, through
     # IslandDoor. Optional: a room or a test without it has no island door.
     island: Callable[[dict], None] | None = None
+    # The Minecraft pad's message to the TV app (mcpad.send), one way.
+    # Optional: a room or a test without it has no Minecraft.
+    minecraft: Callable[[dict], None] | None = None
     # The television itself, both optional: the Fire TV over ADB in the
     # bedroom. A person pressed the button, so the input may move.
     tv_power: Callable[[bool], dict] | None = None
@@ -1133,7 +1143,8 @@ class Remote:
         features = [f for f in FEATURES if (f not in ("arrows", "feed") or self.hands.selected)
                     and (f != "volume_level" or self.hands.volume_set)
                     and (f != "games" or self.hands.game)
-                    and (f != "island" or (self.hands.game and self.hands.island))]
+                    and (f != "island" or (self.hands.game and self.hands.island))
+                    and (f != "minecraft" or (self.hands.game and self.hands.minecraft))]
         out = {"ok": True, "connected": True, "room": "Bedroom", "device": "Mini",
                "features": features, "app": app, "title": title,
                "url": (p.get("url") or src or None) if p.get("open") else None,
@@ -1199,6 +1210,15 @@ class Remote:
         if all(a["type"] == "volume" for a in checked):
             for action in checked:
                 last = self.run(action)
+            return last
+        # The Minecraft pad: a stream of keys, buttons and looks, many a
+        # second. Like the slider, they wait behind nothing and are not rows
+        # in the record of presses, and only the game hears them.
+        if all(a["type"] == "mc" for a in checked):
+            if self.hands.minecraft is None:
+                return {"ok": False, "error": "This room has no Minecraft."}
+            for action in checked:
+                self.hands.minecraft(action)
             return last
         press = self.activity.press("bedroom", checked, via) if self.activity else None
         try:
@@ -1292,7 +1312,17 @@ class Remote:
                 return {"ok": False, "message": "This room has no games."}
             self._leaving()
             self.x, self.y = 0.5, 0.5
-            return self._said(h.game(action.get("id")), OPENS.get(action.get("id"), "Games"))
+            if action.get("id") in MINECRAFT and h.minecraft is None:
+                return {"ok": False, "message": "This room has no Minecraft."}
+            got = h.game(action.get("id"))
+            if action.get("id") in MINECRAFT and got.get("ok") is not False:
+                h.minecraft({"do": "open"})
+            return self._said(got, OPENS.get(action.get("id"), "Games"))
+        if kind == "mc":
+            if h.minecraft is None:
+                return {"ok": False, "error": "This room has no Minecraft."}
+            h.minecraft(action)
+            return {"ok": True, "message": "Sent."}
         if kind == "island":
             if self.door is None:
                 return {"ok": False, "error": "This room has no island."}
@@ -1709,6 +1739,9 @@ class Remote:
         """
         self._woke = None                    # the next page is a new page
         p = self.hands.panel()
+        # Leaving Minecraft puts the TV app back in front, every key let go.
+        if self.hands.minecraft and self._game(p) in MINECRAFT:
+            self.hands.minecraft({"do": "leave"})
         if not p.get("open"):
             return False
         src = p.get("src") or ""

@@ -65,6 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             + "dock=\(Config.micIsDock) borrow=\(Config.micBorrow) "
             + "speak_here=\(Config.speakHere)")
         Reporter.shared.start()
+        // The phone's Minecraft pad (GameHands.swift, homectl/mcpad.py).
+        GameHands.shared.start()
 
         let w = StageWindow(screen: target)
         w.load(Config.stageURL)

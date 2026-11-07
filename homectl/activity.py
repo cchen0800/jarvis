@@ -177,6 +177,10 @@ def _name(a) -> str | None:
     # bedroom TV's own log line says where it ended (firetv._note).
     if kind in ("move", "scroll", "volume"):
         return None
+    # The Minecraft pad is a stream like the pointer, many a second while a
+    # thumb is down (mcpad.py). Only opening the game is a press.
+    if kind == "mc":
+        return None
     if kind == "key":
         key = a.get("key")
         return key if key in tvos.PANEL_KEYS or key in tvos.SPECIAL_KEYS else "other"

@@ -1,0 +1,235 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import Network
+
+/// The phone's Minecraft pad, turned into keys and a mouse for the game.
+///
+/// Chris, 2026-11-06: "can we make minecraft one of the apps?", then "maybe
+/// i can use my phone as a remote?". Minecraft (Java) is a Mac app, not a
+/// page, so the web panel cannot reach it. The server (homectl/mcpad.py)
+/// sends each press here as one small JSON datagram on this Mac's loopback,
+/// and this file makes the key or the mouse move.
+///
+/// Every event goes to one process, the game's (or its launcher's), with
+/// `postToPid`. That needs no Accessibility grant, and nothing typed here
+/// can reach another app: when Minecraft is not the app in front, a press
+/// is dropped. Tried on the laptop on 2026-11-06: a key and a mouse move
+/// with its deltas both reached a test window this way.
+///
+/// A held key must never stay held. The phone sends a beat while a finger
+/// is down, and every key and button lets go when the beat stops for
+/// `quietS`, when the phone lets go of all, and when Minecraft is left.
+final class GameHands: @unchecked Sendable {
+    static let shared = GameHands()
+    /// The server's side of this is homectl/mcpad.py, PORT there.
+    static let port: UInt16 = 18152
+    private let quietS = 1.2
+
+    private var listener: NWListener?
+    private let queue = DispatchQueue(label: "gamehands")
+    private var held = Set<CGKeyCode>()
+    private var buttons = Set<String>()
+    private var lastHeard = Date.distantPast
+    private var flags: CGEventFlags = []
+
+    /// Minecraft's own keys, by the names the phone sends (mcpad.KEYS).
+    private let keys: [String: CGKeyCode] = [
+        "w": 13, "a": 0, "s": 1, "d": 2, "space": 49, "shift": 56, "control": 59,
+        "e": 14, "q": 12, "f": 3, "escape": 53, "f5": 96,
+        "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25,
+    ]
+    private let modifiers: [CGKeyCode: CGEventFlags] = [56: .maskShift, 59: .maskControl]
+
+    func start() {
+        let params = NWParameters.udp
+        params.requiredLocalEndpoint = NWEndpoint.hostPort(
+            host: "127.0.0.1", port: NWEndpoint.Port(rawValue: Self.port)!)
+        params.allowLocalEndpointReuse = true
+        guard let l = try? NWListener(using: params) else {
+            Log.say("game hands: no listener on \(Self.port)")
+            return
+        }
+        l.newConnectionHandler = { [weak self] c in
+            c.start(queue: self?.queue ?? .main)
+            self?.read(c)
+        }
+        l.start(queue: queue)
+        listener = l
+        Log.say("game hands on 127.0.0.1:\(Self.port)")
+        tickQuiet()
+    }
+
+    private func read(_ c: NWConnection) {
+        c.receiveMessage { [weak self] data, _, _, err in
+            guard let self else { return }
+            if let data, let msg = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                self.take(msg)
+            }
+            if err == nil { self.read(c) } else { c.cancel() }
+        }
+    }
+
+    /// Lets go of everything when the phone has gone quiet with a key down.
+    private func tickQuiet() {
+        queue.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self else { return }
+            if (!self.held.isEmpty || !self.buttons.isEmpty),
+               Date().timeIntervalSince(self.lastHeard) > self.quietS {
+                Log.say("game hands: the phone went quiet, letting go")
+                self.letGo()
+            }
+            self.tickQuiet()
+        }
+    }
+
+    // MARK: - one message
+
+    private func take(_ msg: [String: Any]) {
+        lastHeard = Date()
+        if let what = msg["do"] as? String {
+            switch what {
+            case "open": DispatchQueue.main.async { self.open() }
+            case "leave":
+                letGo()
+                DispatchQueue.main.async { self.leave() }
+            case "let_go": letGo()
+            default: break
+            }
+            return
+        }
+        if msg["beat"] != nil { return }
+        guard let pid = target() else { return }
+        if let name = msg["key"] as? String, let code = keys[name] {
+            key(code, down: (msg["down"] as? Bool) ?? false, pid: pid)
+        } else if let b = msg["button"] as? String, b == "left" || b == "right" {
+            button(b, down: (msg["down"] as? Bool) ?? false, pid: pid)
+        } else if let look = msg["look"] as? [Double], look.count == 2 {
+            glide(dx: look[0], dy: look[1], pid: pid)
+        }
+    }
+
+    // MARK: - which app
+
+    /// The game, else its launcher, and only when it is the app in front.
+    private func target() -> pid_t? {
+        var pid: pid_t?
+        DispatchQueue.main.sync {
+            if let front = NSWorkspace.shared.frontmostApplication, Self.isMinecraft(front) {
+                pid = front.processIdentifier
+            }
+        }
+        return pid
+    }
+
+    static func isGame(_ a: NSRunningApplication) -> Bool {
+        // The launcher runs the game on its own Java, kept under
+        // ~/Library/Application Support/minecraft/runtime.
+        (a.executableURL?.path ?? "").contains("/minecraft/runtime/")
+            || (a.localizedName ?? "").hasPrefix("Minecraft ")
+    }
+
+    static func isMinecraft(_ a: NSRunningApplication) -> Bool {
+        isGame(a) || a.bundleIdentifier == "com.mojang.minecraftlauncher"
+    }
+
+    @MainActor private func open() {
+        let apps = NSWorkspace.shared.runningApplications
+        if let game = apps.first(where: Self.isGame) {
+            game.activate()
+            Log.say("game hands: back to the game")
+            return
+        }
+        let launcher = URL(fileURLWithPath: "/Applications/Minecraft.app")
+        NSWorkspace.shared.openApplication(at: launcher, configuration: .init()) { _, err in
+            Log.say("game hands: opened the launcher" + (err.map { " (\($0.localizedDescription))" } ?? ""))
+        }
+    }
+
+    /// The TV app in front again. The game keeps running behind it, so
+    /// Minecraft on the phone comes back to the same world.
+    @MainActor private func leave() {
+        NSApp.activate(ignoringOtherApps: true)
+        Log.say("game hands: back to the TV")
+    }
+
+    // MARK: - the keys and the mouse
+
+    private func key(_ code: CGKeyCode, down: Bool, pid: pid_t) {
+        if down == held.contains(code) { return }      // a repeat changes nothing
+        if down { held.insert(code) } else { held.remove(code) }
+        guard let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else { return }
+        if let f = modifiers[code] {
+            if down { flags.insert(f) } else { flags.remove(f) }
+            e.type = .flagsChanged
+        }
+        e.flags = flags
+        e.postToPid(pid)
+    }
+
+    private func here() -> CGPoint { CGEvent(source: nil)?.location ?? .zero }
+
+    private func button(_ b: String, down: Bool, pid: pid_t) {
+        if down == buttons.contains(b) { return }
+        if down { buttons.insert(b) } else { buttons.remove(b) }
+        let left = b == "left"
+        let type: CGEventType = left ? (down ? .leftMouseDown : .leftMouseUp)
+                                     : (down ? .rightMouseDown : .rightMouseUp)
+        guard let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: here(),
+                              mouseButton: left ? .left : .right) else { return }
+        e.setIntegerValueField(.mouseEventClickState, value: 1)
+        e.flags = flags
+        e.postToPid(pid)
+    }
+
+    /// One look from the phone, spread over four small moves 12 ms apart.
+    /// The phone sends at most 20 a second, and one jump per send stutters.
+    private func glide(dx: Double, dy: Double, pid: pid_t) {
+        let steps = 4
+        var sentX = 0, sentY = 0
+        for i in 1...steps {
+            let x = Int((dx * Double(i) / Double(steps)).rounded()) - sentX
+            let y = Int((dy * Double(i) / Double(steps)).rounded()) - sentY
+            sentX += x; sentY += y
+            queue.asyncAfter(deadline: .now() + .milliseconds(12 * (i - 1))) { [weak self] in
+                self?.move(dx: x, dy: y, pid: pid)
+            }
+        }
+    }
+
+    private func move(dx: Int, dy: Int, pid: pid_t) {
+        if dx == 0 && dy == 0 { return }
+        // The cursor moves too, so a menu in the game (the inventory) has
+        // a pointer to follow. While Minecraft holds the mouse, it reads
+        // the deltas and puts the cursor back itself.
+        let bounds = CGDisplayBounds(CGMainDisplayID())
+        let at = here()
+        let to = CGPoint(x: min(max(at.x + CGFloat(dx), bounds.minX), bounds.maxX - 1),
+                         y: min(max(at.y + CGFloat(dy), bounds.minY), bounds.maxY - 1))
+        CGWarpMouseCursorPosition(to)
+        let type: CGEventType = buttons.contains("left") ? .leftMouseDragged
+            : buttons.contains("right") ? .rightMouseDragged : .mouseMoved
+        guard let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: to,
+                              mouseButton: buttons.contains("right") ? .right : .left) else { return }
+        e.setIntegerValueField(.mouseEventDeltaX, value: Int64(dx))
+        e.setIntegerValueField(.mouseEventDeltaY, value: Int64(dy))
+        e.flags = flags
+        e.postToPid(pid)
+    }
+
+    /// Every key and button up, sent to whatever Minecraft is running, in
+    /// front or not, so nothing stays held behind the TV app.
+    private func letGo() {
+        var pid: pid_t?
+        DispatchQueue.main.sync {
+            pid = NSWorkspace.shared.runningApplications.first(where: Self.isMinecraft)?.processIdentifier
+            if let front = NSWorkspace.shared.frontmostApplication, Self.isMinecraft(front) {
+                pid = front.processIdentifier
+            }
+        }
+        guard let pid else { held.removeAll(); buttons.removeAll(); flags = []; return }
+        for code in held { key(code, down: false, pid: pid) }
+        for b in buttons { button(b, down: false, pid: pid) }
+        held.removeAll(); buttons.removeAll(); flags = []
+    }
+}

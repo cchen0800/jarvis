@@ -63,6 +63,7 @@ from homectl import livingidle
 from homectl import bedroomhold
 from homectl import devices
 from homectl import rtc
+from homectl import mcpad
 from homectl import lampthemes
 from homectl import remote_scenes
 from homectl import fx as fx_mod
@@ -6793,6 +6794,10 @@ LIGHTSYNC_PAGE = f"http://127.0.0.1:{PORT}/tvos/lightsync"
 # control nothing, and the public door has no use for them.
 GAMES_DIR = config.APP_DIR / "livingroom" / "public" / "games"
 GAMES_PAGE = f"http://127.0.0.1:{PORT}/games/"
+# Minecraft is a Mac app (homectl/mcpad.py). Its page is what the TV app
+# shows behind the game, and what the TV shows once Chris leaves it.
+MINECRAFT_APP = Path("/Applications/Minecraft.app")
+MINECRAFT_PAGE = config.APP_DIR / "tvos" / "minecraft.html"
 GAME_FILE = re.compile(r"/games/([a-z]+)\.(js|css)")
 # A game loads from this machine and talks to nothing.
 GAME_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -6800,6 +6805,8 @@ GAME_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 's
             "form-action 'none'")
 # Smiski Island's page (T071) is built from theme 78, which loads three.js
 # from cdnjs. It still talks to nothing.
+# Minecraft's page is one file with its style inside it, and no script.
+MINECRAFT_CSP = GAME_CSP.replace("style-src 'self';", "style-src 'unsafe-inline';")
 ISLAND_CSP = GAME_CSP.replace("script-src 'self';", "script-src 'self' https://cdnjs.cloudflare.com;")
 # The same page on a phone or a computer, away from the TV (/island/play,
 # Chris 2026-10-08: "an app that we can use to visit the islands when we are
@@ -6829,6 +6836,8 @@ def _game_file(path: str) -> tuple[Path, str] | None:
     """The file behind a games address, with its type, or None. /games/ is
     the list, /games/tennis is tennis, and both are one page."""
     if (game := tvos_mod.game_at("http://127.0.0.1" + path)):
+        if game in tvos_mod.MINECRAFT:
+            return MINECRAFT_PAGE, "text/html; charset=utf-8"
         page = "island.html" if game in tvos_mod.ISLAND else "game.html"
         return GAMES_DIR / page, "text/html; charset=utf-8"
     m = GAME_FILE.fullmatch(path)
@@ -7898,6 +7907,8 @@ def _tvos() -> "tvos_mod.Remote":
             lightsync=lambda: _lightsync_show({}),
             game=_tvos_game if (GAMES_DIR / "game.html").is_file() else None,
             island=_tvos_island,
+            # Minecraft on this Mac, played from the phone (homectl/mcpad.py).
+            minecraft=mcpad.send if MINECRAFT_APP.is_dir() else None,
             ultra=_tvos_ultra,
             ultra_key=_tvos_ultra_key,
             ultra_do=_tvos_ultra_do,
@@ -9298,7 +9309,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Security-Policy",
-                             ISLAND_CSP if found[0].name == "island.html" else GAME_CSP)
+                             ISLAND_CSP if found[0].name == "island.html"
+                             else MINECRAFT_CSP if found[0] == MINECRAFT_PAGE else GAME_CSP)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(body)

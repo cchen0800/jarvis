@@ -66,7 +66,7 @@ class TheListsStayFive(unittest.TestCase):
     def test_the_island_is_not_a_game_on_any_list(self) -> None:
         self.assertNotIn("island", tvos.GAMES)
         self.assertEqual(len(tvos.GAMES), 5)
-        self.assertEqual(tvos.OPENS, tvos.GAMES | {"island": "Island"})
+        self.assertEqual(tvos.OPENS, tvos.GAMES | {"island": "Island", "minecraft": "Minecraft"})
         self.assertNotIn("island", (GAMES_DIR / "boot.js").read_text())
         self.assertNotIn("island", (ROOT / "livingroom" / "server.mjs").read_text().split("export const GAMES=", 1)[1].split("\n", 1)[0])
         self.assertNotIn('data-game="island"', (ROOT / "web" / "remote.html").read_text())
@@ -114,9 +114,9 @@ class TheButton(unittest.TestCase):
         self.assertRegex(page, r'Games</span></button>\s*<!--island--><button[^>]*class="app own"[^>]*id="open-island"[^>]*data-needs="island"')
         self.assertIn(">Island</span></button>", page)
         own = page[page.index('id="own-apps"'):page.index('id="home-chips"')]
-        for mark in ('data-go="games"', 'id="open-island"', 'data-go="ultra"'):
+        for mark in ('data-go="games"', 'id="open-island"', 'id="open-minecraft"', 'data-go="ultra"'):
             self.assertIn(mark, own)
-        self.assertEqual(own.count('class="app own"'), 3)
+        self.assertEqual(own.count('class="app own"'), 4)
 
     def test_a_guest_has_none(self) -> None:
         self.assertNotIn("open-island", remote_page("living", locked=True))

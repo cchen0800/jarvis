@@ -523,6 +523,17 @@ body[data-open="none"] .haze, .resting .haze { opacity: 0; }
 .island-sheet .key { align-self: flex-start; height: 44px; min-width: 88px; padding: 0 18px; border-radius: 22px; font-size: 15px; font-weight: 600; color: var(--ink); }
 .island-sheet iframe { flex: 1; width: 100%; border: 0; border-radius: 18px; background: #fff; }
 .game-ways .key { flex: 1; height: 52px; border-radius: 26px; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 600; color: var(--ink); background: var(--fill); border: .5px solid rgba(255, 255, 255, .16); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; --press: .92; }
+.face-mc { border-radius: 30px; padding: 12px; gap: 10px; }
+.mc-look { flex: 1; min-height: 0; border-radius: 22px; display: grid; place-items: center; background: rgba(255, 255, 255, .08); border: .5px solid rgba(255, 255, 255, .18); touch-action: none; user-select: none; -webkit-user-select: none; }
+.mc-look span { font-size: 14px; color: var(--ink); opacity: .45; pointer-events: none; }
+.mc-bar { display: flex; align-items: center; gap: 10px; }
+.mc-bar .key { width: 52px; height: 44px; border-radius: 22px; display: grid; place-items: center; color: var(--ink); background: var(--fill); border: .5px solid rgba(255, 255, 255, .16); box-shadow: none; --press: .9; }
+.mc-slot { flex: 1; text-align: center; font-size: 15px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.mc-ways { display: flex; align-items: center; gap: 12px; }
+.mc-keys { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mc-keys .key { height: 52px; border-radius: 26px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; color: var(--ink); background: var(--fill); border: .5px solid rgba(255, 255, 255, .16); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; touch-action: none; user-select: none; -webkit-user-select: none; --press: .92; transition: transform var(--t-press) var(--ease-out), background-color .16s ease; }
+.mc-keys .key.held { background: rgba(255, 255, 255, .28); transform: scale(var(--press)); }
+@media (max-height: 640px) { .mc-keys .key { height: 44px; } }
 .game-picks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .game-picks .pill.big { padding: 0; font-size: 13px; }
 .face-ultra { border-radius: 30px; padding: 12px; container-type: size; }
