@@ -185,10 +185,14 @@ final class GameHands: @unchecked Sendable {
         }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
-        ) { [weak self] _ in
+        ) { [weak self] note in
+            let gone = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             MainActor.assumeIsolated {
-                guard let self, self.aside,
-                      !NSWorkspace.shared.runningApplications.contains(where: Self.isMinecraft) else { return }
+                // The game quitting is enough: the launcher stays open after
+                // it, and the TV was left showing the launcher.
+                let game = gone.map(Self.isGame) ?? false
+                guard let self, game || (self.aside
+                      && !NSWorkspace.shared.runningApplications.contains(where: Self.isMinecraft)) else { return }
                 self.leave()
                 Log.say("game hands: Minecraft quit, the TV is back")
             }
