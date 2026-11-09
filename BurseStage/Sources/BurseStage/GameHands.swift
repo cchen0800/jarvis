@@ -164,8 +164,16 @@ final class GameHands: @unchecked Sendable {
         stepAside(true)
         let apps = NSWorkspace.shared.runningApplications
         if let game = apps.first(where: Self.isGame) {
+            // macOS will not let this app bring the game forward: on
+            // 2026-11-08 activate() said yes and the game stayed behind, on
+            // its own full screen Space. Hiding this app works instead:
+            // macOS then gives the screen to the next app, and with every
+            // other app hidden first, that is the game.
+            for app in apps where app != game && app != .current && app.activationPolicy == .regular {
+                app.hide()
+            }
             game.unhide()
-            game.activate()
+            NSApp.hide(nil)
             Log.say("game hands: back to the game")
             return
         }
@@ -188,6 +196,7 @@ final class GameHands: @unchecked Sendable {
         // (2026-11-08). Hiding it closes that Space; the game keeps running
         // and the tile brings it back (open, unhide).
         for app in running { app.hide() }
+        NSApp.unhide(nil)             // open() hid this app to give the game the screen
         stepAside(false)
         NSApp.activate(ignoringOtherApps: true)
         Log.say("game hands: back to the TV")
