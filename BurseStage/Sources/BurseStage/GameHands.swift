@@ -194,6 +194,9 @@ final class GameHands: @unchecked Sendable {
                 guard let self, game || (self.aside
                       && !NSWorkspace.shared.runningApplications.contains(where: Self.isMinecraft)) else { return }
                 self.leave()
+                // The room still shows Minecraft's "Opening on this Mac"
+                // page; with the game gone, the TV goes Home.
+                if game { Home.post("/tvos/api/actions", ["actions": [["type": "home"]]]) }
                 Log.say("game hands: Minecraft quit, the TV is back")
             }
         }
