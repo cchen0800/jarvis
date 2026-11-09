@@ -172,9 +172,16 @@ final class GameHands: @unchecked Sendable {
             for app in apps where app != game && app != .current && app.activationPolicy == .regular {
                 app.hide()
             }
+            // unhide() alone left it hidden; an activate with all its
+            // windows unhides it even when macOS refuses the activation.
             game.unhide()
-            NSApp.hide(nil)
-            Log.say("game hands: back to the game")
+            game.activate(options: [.activateAllWindows])
+            // Then step away once the hides have landed, so the next app
+            // macOS picks is the game and not the launcher.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                NSApp.hide(nil)
+                Log.say("game hands: back to the game")
+            }
             return
         }
         let launcher = URL(fileURLWithPath: "/Applications/Minecraft.app")
