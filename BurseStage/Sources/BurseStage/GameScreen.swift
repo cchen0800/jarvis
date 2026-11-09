@@ -107,7 +107,7 @@ import ScreenCaptureKit
     private final class Output: NSObject, SCStreamOutput, @unchecked Sendable {
         let layer = AVSampleBufferDisplayLayer()
         let queue = DispatchQueue(label: "gamescreen")
-        private var saved = false
+        private var saved = Date.distantPast
 
         func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
             guard type == .screen, buffer.isValid,
@@ -115,13 +115,15 @@ import ScreenCaptureKit
                   let raw = info.first?[.status] as? Int,
                   SCFrameStatus(rawValue: raw) == .complete else { return }
             nonisolated(unsafe) let frame = buffer
-            if !saved { saved = true; keep(frame) }
+            // A frame every 10 s, so "is the game still moving" can be read
+            // from another machine by comparing two of them.
+            if Date().timeIntervalSince(saved) > 10 { saved = Date(); keep(frame) }
             if layer.status == .failed { layer.flush() }
             layer.enqueue(frame)
         }
 
-        /// The first frame, as a picture on disk, so the cut can be checked
-        /// from another machine: /tmp/burse-game-frame.png.
+        /// The latest frame, as a picture on disk, so the cut and the motion
+        /// can be checked from another machine: /tmp/burse-game-frame.png.
         private func keep(_ buffer: CMSampleBuffer) {
             guard let px = CMSampleBufferGetImageBuffer(buffer) else { return }
             let ci = CIImage(cvPixelBuffer: px)
