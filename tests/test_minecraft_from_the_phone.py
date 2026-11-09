@@ -163,6 +163,52 @@ class TheLoopback(unittest.TestCase):
 
 
 
+class TheWifiLine(unittest.TestCase):
+    """Pad presses ride the phone's Wi-Fi line with no wait (2026-11-08,
+    "too much delay"): the Mini runs them at once, in order, and answers
+    nothing; every other press still gets its answer."""
+
+    class Channel:
+        readyState = "open"
+
+        def __init__(self) -> None:
+            self.said: list[dict] = []
+
+        def send(self, text: str) -> None:
+            self.said.append(json.loads(text))
+
+    def hear(self, messages: list[dict]) -> tuple[list, "TheWifiLine.Channel"]:
+        import asyncio
+        from homectl import rtc
+        ran: list = []
+        ch = self.Channel()
+        line = rtc._Line(None)
+        before = dict(rtc._claims)                   # leave the line's memory as it was
+        self.addCleanup(lambda: (rtc._claims.clear(), rtc._claims.update(before)))
+        run = lambda room, actions: (ran.append((room, actions)), (200, {"ok": True}))[1]  # noqa: E731
+
+        async def go() -> None:
+            for i, m in enumerate(messages):
+                await rtc._hear(line, ch, json.dumps({"id": f"press{i:05d}x", **m}), run)
+        asyncio.run(go())
+        return ran, ch
+
+    def test_pad_presses_run_in_order_and_answer_nothing(self) -> None:
+        keys = [{"type": "mc", "key": "w", "down": d} for d in (True, False, True, False)]
+        ran, ch = self.hear([{"room": "bedroom", "actions": [k]} for k in keys])
+        self.assertEqual([a[1][0] for a in ran], keys)
+        self.assertEqual(ch.said, [])
+
+    def test_other_presses_still_get_their_answer(self) -> None:
+        ran, ch = self.hear([{"room": "bedroom", "actions": [{"type": "home"}]}])
+        self.assertEqual(ran, [("bedroom", [{"type": "home"}])])
+        self.assertTrue(any(m.get("status") == 200 for m in ch.said))
+
+    def test_the_living_room_takes_no_pad_shortcut(self) -> None:
+        ran, ch = self.hear([{"room": "living", "actions": [{"type": "mc", "beat": True}]}])
+        self.assertTrue(ch.said)                       # answered the ordinary way
+
+
 class ItsPage(unittest.TestCase):
     def test_the_tv_app_gets_its_own_page_with_its_style(self) -> None:
         import server

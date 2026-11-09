@@ -3900,18 +3900,28 @@
   // beats stop: a phone that drops its line never leaves you walking.
   const mcHeld = new Set();
   let mcLook = [0, 0], mcLookTimer = 0, mcLookLast = 0, mcBeat = 0, mcSlotAt = 1;
-  const MC_GAP = 50, MC_SPEED = 2.4, MC_FAR = 0.92, MC_DEAD = 0.35;
+  const MC_GAP = 20, MC_SPEED = 2.4, MC_FAR = 0.92, MC_DEAD = 0.35;
+  // A pad press goes straight onto the Wi-Fi line, with no wait for the
+  // answer to the one before (Chris, 2026-11-08: "too much delay"). The
+  // line keeps them in order and the Mini runs them as they come. Off the
+  // Wi-Fi they take the ordinary way.
+  function mcSend(action) {
+    if (room.key === 'bedroom' && wifi.open && wifi.dc && wifi.dc.readyState === 'open') {
+      try { wifi.dc.send(JSON.stringify({id: pressId(), room: 'bedroom', actions: [action]})); return; } catch {}
+    }
+    send(action);
+  }
   function mcBeating() {
     if (!mcHeld.size || mcBeat) return;
     mcBeat = setInterval(() => {
-      if (mcHeld.size) send({type: 'mc', beat: true});
+      if (mcHeld.size) mcSend({type: 'mc', beat: true});
       else { clearInterval(mcBeat); mcBeat = 0; }
     }, 400);
   }
   function mcLookNow() {
     clearTimeout(mcLookTimer); mcLookTimer = 0;
     if (!mcLook[0] && !mcLook[1]) return;
-    send({type: 'mc', look: [+mcLook[0].toFixed(1), +mcLook[1].toFixed(1)]});
+    mcSend({type: 'mc', look: [+mcLook[0].toFixed(1), +mcLook[1].toFixed(1)]});
     mcLook = [0, 0]; mcLookLast = performance.now();
   }
   function mcSet(what, down) {
@@ -3919,7 +3929,7 @@
     if (down === mcHeld.has(id)) return;
     if (down) mcHeld.add(id); else mcHeld.delete(id);
     mcLookNow();                 // the look so far lands before the press
-    send({type: 'mc', ...what, down});
+    mcSend({type: 'mc', ...what, down});
     mcBeating();
   }
   function mcTap(key) { haptic(); mcSet({key}, true); mcSet({key}, false); }
@@ -3928,7 +3938,7 @@
     mcStickHome();
     if (!mcHeld.size) return;
     mcHeld.clear();
-    send({type: 'mc', let_go: true});
+    mcSend({type: 'mc', let_go: true});
   }
   mcOnFace = on => { if (!on) mcLetGo(); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) mcLetGo(); });

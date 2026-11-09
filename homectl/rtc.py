@@ -225,6 +225,20 @@ async def _hear(line: _Line, channel, message, run: Run) -> None:
     press = msg["id"]
     if msg.get("ping"):
         return _say(channel, {"id": press, "pong": True})
+    # The Minecraft pad (Chris, 2026-11-08: "too much delay"). Its presses
+    # come one after another with no wait on the phone, so they are run
+    # here, at once and in the order they came, never in the pool, where
+    # a key's up could pass its down. Each is one small datagram to the TV
+    # app (mcpad), and nothing goes back.
+    acts = msg.get("actions")
+    if (msg.get("room") == "bedroom" and isinstance(acts, list) and 0 < len(acts) <= 8
+            and all(isinstance(a, dict) and a.get("type") == "mc" for a in acts)):
+        line.presses += 1
+        try:
+            run("bedroom", acts)
+        except Exception:
+            pass
+        return
     _say(channel, {"id": press, "got": True})
     if isinstance(msg.get("yt"), dict):
         return await _youtube(channel, press, msg["yt"])

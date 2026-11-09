@@ -327,13 +327,13 @@ final class GameHands: @unchecked Sendable {
     /// One look from the phone, spread over four small moves 12 ms apart.
     /// The phone sends at most 20 a second, and one jump per send stutters.
     private func glide(dx: Double, dy: Double, pid: pid_t) {
-        let steps = 4
+        let steps = 3                      // over 12 ms, inside the phone's 20 ms gap
         var sentX = 0, sentY = 0
         for i in 1...steps {
             let x = Int((dx * Double(i) / Double(steps)).rounded()) - sentX
             let y = Int((dy * Double(i) / Double(steps)).rounded()) - sentY
             sentX += x; sentY += y
-            queue.asyncAfter(deadline: .now() + .milliseconds(12 * (i - 1))) { [weak self] in
+            queue.asyncAfter(deadline: .now() + .milliseconds(6 * (i - 1))) { [weak self] in
                 self?.move(dx: x, dy: y, pid: pid)
             }
         }
