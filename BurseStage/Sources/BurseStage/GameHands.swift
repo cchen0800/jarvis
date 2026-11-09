@@ -126,8 +126,9 @@ final class GameHands: @unchecked Sendable {
     static func isGame(_ a: NSRunningApplication) -> Bool {
         // The launcher runs the game on its own Java, kept under
         // ~/Library/Application Support/minecraft/runtime.
+        // Only that: a name check took "Minecraft Launcher" for the game on
+        // 2026-11-08, embedded the launcher, and hid the TV app.
         (a.executableURL?.path ?? "").contains("/minecraft/runtime/")
-            || (a.localizedName ?? "").hasPrefix("Minecraft ")
     }
 
     static func isMinecraft(_ a: NSRunningApplication) -> Bool {
