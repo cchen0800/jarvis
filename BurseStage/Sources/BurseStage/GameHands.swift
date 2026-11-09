@@ -164,6 +164,7 @@ final class GameHands: @unchecked Sendable {
         stepAside(true)
         let apps = NSWorkspace.shared.runningApplications
         if let game = apps.first(where: Self.isGame) {
+            game.unhide()
             game.activate()
             Log.say("game hands: back to the game")
             return
@@ -180,7 +181,13 @@ final class GameHands: @unchecked Sendable {
         // The server sends this on every Home and every app, so it acts
         // only while Minecraft runs. Not "while it is in front": a TV app
         // restarted under the game did not see the game as the front app.
-        guard aside || NSWorkspace.shared.runningApplications.contains(where: Self.isMinecraft) else { return }
+        let running = NSWorkspace.shared.runningApplications.filter(Self.isMinecraft)
+        guard aside || !running.isEmpty else { return }
+        // Hidden, not just covered: the game plays full screen in a Space
+        // of its own, and no window of this app could come over it there
+        // (2026-11-08). Hiding it closes that Space; the game keeps running
+        // and the tile brings it back (open, unhide).
+        for app in running { app.hide() }
         stepAside(false)
         NSApp.activate(ignoringOtherApps: true)
         Log.say("game hands: back to the TV")
