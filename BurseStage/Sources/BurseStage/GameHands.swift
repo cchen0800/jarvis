@@ -145,9 +145,41 @@ final class GameHands: @unchecked Sendable {
         for case let w as StageWindow in NSApp.windows { w.stepAside(on) }
     }
 
+    @MainActor private var embedding = false
+
+    /// The game has the keys: bring this app back over it without taking
+    /// them, and show the game's window inside it (GameScreen). With no
+    /// screen recording grant the game plays in its own window instead.
+    @MainActor private func embed(_ game: NSRunningApplication) {
+        guard aside, !embedding, !GameScreen.shared.showing, !game.isTerminated,
+              let stage = NSApp.windows.first(where: { $0 is StageWindow }) else { return }
+        embedding = true
+        NSApp.unhideWithoutActivation()
+        stepAside(false)
+        aside = true                       // still the game's turn
+        Task { @MainActor in
+            let ok = await GameScreen.shared.show(pid: game.processIdentifier, in: stage)
+            self.embedding = false
+            guard self.aside else { await GameScreen.shared.hide(); return }   // Home came first
+            if !ok {
+                for case let w as StageWindow in NSApp.windows { w.stepAside(true) }
+                NSApp.hide(nil)
+            }
+        }
+    }
+
     /// When the last Minecraft process quits, the TV app takes the screen
     /// back, so a closed game never leaves the TV on the Mac's desktop.
     @MainActor private func watchForQuit() {
+        // The game started from the launcher, or got the screen back: once
+        // its window is up, draw it inside this app.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  Self.isGame(app) else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { self?.embed(app) }
+        }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -202,6 +234,8 @@ final class GameHands: @unchecked Sendable {
                 NSApp.hide(nil)
                 Log.say("game hands: back to the game")
             }
+            // The game is active now (the observer usually embeds it first).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.embed(game) }
             return
         }
         let launcher = URL(fileURLWithPath: "/Applications/Minecraft.app")
@@ -217,6 +251,7 @@ final class GameHands: @unchecked Sendable {
         // only while Minecraft runs, in front or not.
         let running = NSWorkspace.shared.runningApplications.filter(Self.isMinecraft)
         guard aside || !running.isEmpty else { return }
+        Task { await GameScreen.shared.hide() }
         let game = running.first(where: Self.isGame)
         if let game, game.isActive, Self.fullScreen() {
             f11(game.processIdentifier)
@@ -229,9 +264,9 @@ final class GameHands: @unchecked Sendable {
 
     @MainActor private func backToTV() {
         for app in NSWorkspace.shared.runningApplications where Self.isMinecraft(app) {
-            // A game still full screen (F11 did not land) can only be hidden:
-            // that closes its Space. A windowed game waits under this window.
-            if !Self.isGame(app) || Self.fullScreen() { app.hide() }
+            // Hidden, the game pauses and no key reaches it; a full screen
+            // one also loses its Space. The tile unhides it.
+            app.hide()
         }
         NSApp.unhide(nil)             // open() hid this app to give the game the screen
         stepAside(false)
