@@ -202,6 +202,15 @@ final class GameHands: @unchecked Sendable {
         }
     }
 
+    /// Stops or starts the game's process: stopped, it makes no sound,
+    /// draws nothing and costs nothing, and starts again where it was.
+    static func freeze(_ app: NSRunningApplication, _ on: Bool) {
+        let pid = app.processIdentifier
+        guard pid > 0 else { return }
+        kill(pid, on ? SIGSTOP : SIGCONT)
+        Log.say("game hands: the game \(on ? "frozen" : "running again")")
+    }
+
     /// Minecraft's own record of whether it plays full screen (F11 flips
     /// it and the game writes it down).
     static func fullScreen() -> Bool {
@@ -235,6 +244,7 @@ final class GameHands: @unchecked Sendable {
         stepAside(true)
         let apps = NSWorkspace.shared.runningApplications
         if let game = apps.first(where: Self.isGame) {
+            Self.freeze(game, false)
             for app in apps where app != game && app != .current && app.activationPolicy == .regular {
                 app.hide()
             }
@@ -277,6 +287,10 @@ final class GameHands: @unchecked Sendable {
             // Hidden, the game pauses and no key reaches it; a full screen
             // one also loses its Space. The tile unhides it.
             app.hide()
+            // Frozen too: Minecraft plays its music in the pause menu, and
+            // there is no way to mute one app from outside (2026-11-08: "the
+            // Minecraft music plays in the background").
+            if Self.isGame(app) { Self.freeze(app, true) }
         }
         NSApp.unhide(nil)             // open() hid this app to give the game the screen
         stepAside(false)
