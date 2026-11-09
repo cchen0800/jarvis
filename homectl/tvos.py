@@ -1740,7 +1740,11 @@ class Remote:
         self._woke = None                    # the next page is a new page
         p = self.hands.panel()
         # Leaving Minecraft puts the TV app back in front, every key let go.
-        if self.hands.minecraft and self._game(p) in MINECRAFT:
+        # Sent on every close, not only when the panel says Minecraft: a
+        # restart of the TV app forgets the game is up, and on 2026-11-08
+        # three Home presses then left the game on the TV. The TV app does
+        # nothing with it unless Minecraft is in front (GameHands.leave).
+        if self.hands.minecraft:
             self.hands.minecraft({"do": "leave"})
         if not p.get("open"):
             return False

@@ -96,7 +96,10 @@ final class StageWindow: NSWindow {
             Log.say("stage window level: \(onTop ? "above the menu bar" : "normal")")
             // Furniture: on every Space, and never swept into a fullscreen
             // animation. A window on a laptop wants none of that.
-            collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenNone]
+            // .fullScreenAuxiliary: Minecraft goes full screen in a Space of
+            // its own, and without it the window could not come back over
+            // the game (2026-11-08: Home did nothing, the game stayed up).
+            collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenNone, .fullScreenAuxiliary]
         }
         restLevel = level
 

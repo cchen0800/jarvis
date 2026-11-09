@@ -88,7 +88,7 @@ class ThePadInTheRoom(unittest.TestCase):
         out = room.remote().run_all([{"type": "game", "id": "minecraft"}])
         self.assertTrue(out["ok"])
         self.assertEqual(room.state["src"], PAGE)
-        self.assertEqual(room.sent, [{"do": "open"}])
+        self.assertEqual(room.sent[-1], {"do": "open"})
 
     def test_the_phone_sees_minecraft_and_its_button(self) -> None:
         room = Room()
@@ -122,7 +122,15 @@ class ThePadInTheRoom(unittest.TestCase):
         r = room.remote()
         r.run_all([{"type": "game", "id": "minecraft"}])
         r.run_all([{"type": "home"}])
-        self.assertEqual(room.sent, [{"do": "open"}, {"do": "leave"}])
+        self.assertEqual(room.sent[-2:], [{"do": "open"}, {"do": "leave"}])
+
+    def test_home_reaches_the_game_after_the_tv_app_forgot_it(self) -> None:
+        # 2026-11-08: the TV app restarted under a running game, its panel
+        # said Home, and three Home presses left the game on the TV.
+        room = Room()
+        room.state = {"open": True, "src": "http://127.0.0.1:18130/", "url": "", "title": "Home"}
+        room.remote().run_all([{"type": "home"}])
+        self.assertIn({"do": "leave"}, room.sent)
 
     def test_another_app_leaves_it_too(self) -> None:
         room = Room()
