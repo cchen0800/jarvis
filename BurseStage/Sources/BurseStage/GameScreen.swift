@@ -24,6 +24,7 @@ import ScreenCaptureKit
     private let view = NSView()
     private let output = Output()
     private var stream: SCStream?
+    private weak var window: NSWindow?
 
     override init() {
         super.init()
@@ -70,6 +71,10 @@ import ScreenCaptureKit
             return false
         }
         stream = s
+        // Clicks go through to the game under this window: a real click
+        // lands on the top window, and the game only takes real clicks.
+        self.window = window
+        window.ignoresMouseEvents = true
         if let root = window.contentView {
             view.frame = root.bounds
             view.autoresizingMask = [.width, .height]
@@ -80,6 +85,8 @@ import ScreenCaptureKit
     }
 
     func hide() async {
+        window?.ignoresMouseEvents = false
+        window = nil
         view.removeFromSuperview()
         output.layer.flushAndRemoveImage()
         guard let s = stream else { return }

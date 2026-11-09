@@ -11,11 +11,13 @@ import Network
 /// sends each press here as one small JSON datagram on this Mac's loopback,
 /// and this file makes the key or the mouse move.
 ///
-/// Every event goes to one process, the game's (or its launcher's), with
-/// `postToPid`. That needs no Accessibility grant, and nothing typed here
-/// can reach another app: when Minecraft is not the app in front, a press
-/// is dropped. Tried on the laptop on 2026-11-06: a key and a mouse move
-/// with its deltas both reached a test window this way.
+/// Keys go to one process, the game's (or its launcher's), with
+/// `postToPid`. The mouse cannot: on the Mini on 2026-11-08 the game and the
+/// launcher both ignored a click sent that way and took the same click sent
+/// as a real mouse (`deliver`). Either way nothing reaches another app:
+/// when Minecraft is not the app in front, a press is dropped. macOS 26
+/// asks for the Accessibility grant for both ("BurseStage would like to
+/// control this computer"); without it no press lands.
 ///
 /// A held key must never stay held. The phone sends a beat while a finger
 /// is down, and every key and button lets go when the beat stops for
@@ -301,7 +303,18 @@ final class GameHands: @unchecked Sendable {
                               mouseButton: left ? .left : .right) else { return }
         e.setIntegerValueField(.mouseEventClickState, value: 1)
         e.flags = flags
-        e.postToPid(pid)
+        deliver(e, pid: pid)
+    }
+
+    /// A mouse event as a real mouse while Minecraft is in front, which is
+    /// the only way it lands; straight to the process otherwise (a let-go
+    /// for a game behind the TV app must not click anything else).
+    private func deliver(_ e: CGEvent, pid: pid_t) {
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
+            e.post(tap: .cghidEventTap)
+        } else {
+            e.postToPid(pid)
+        }
     }
 
     /// One look from the phone, spread over four small moves 12 ms apart.
@@ -336,7 +349,7 @@ final class GameHands: @unchecked Sendable {
         e.setIntegerValueField(.mouseEventDeltaX, value: Int64(dx))
         e.setIntegerValueField(.mouseEventDeltaY, value: Int64(dy))
         e.flags = flags
-        e.postToPid(pid)
+        deliver(e, pid: pid)
     }
 
     /// Every key and button up, sent to whatever Minecraft is running, in
