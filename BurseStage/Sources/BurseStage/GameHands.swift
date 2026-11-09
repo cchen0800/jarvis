@@ -178,9 +178,9 @@ final class GameHands: @unchecked Sendable {
     /// Minecraft on the phone comes back to the same world.
     @MainActor private func leave() {
         // The server sends this on every Home and every app, so it acts
-        // only when Minecraft has the screen.
-        let front = NSWorkspace.shared.frontmostApplication
-        guard aside || front.map(Self.isMinecraft) == true else { return }
+        // only while Minecraft runs. Not "while it is in front": a TV app
+        // restarted under the game did not see the game as the front app.
+        guard aside || NSWorkspace.shared.runningApplications.contains(where: Self.isMinecraft) else { return }
         stepAside(false)
         NSApp.activate(ignoringOtherApps: true)
         Log.say("game hands: back to the TV")
