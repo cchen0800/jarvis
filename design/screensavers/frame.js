@@ -382,15 +382,21 @@
     return function fit() {
       const now = performance.now();
       // Back from a pause, or just resized: the first frames say nothing.
-      if (last && now - last > 1000) { calmAt = now + 800; ema = 0; if (!pace) { probe = []; probeAt = now; } }
+      if (last && now - last > 1000) { calmAt = now + 800; ema = 0; }
       if (!probeAt) probeAt = now;
       // The heartbeat read pixels after the last frame. That read waits for
       // the graphics, so this one gap is not the screen's pace.
       const read = last && lookedAt > last;
       if (!pace) {
-        // The measuring second, at the theme's own size.
-        if (last && now - probeAt > 300 && !read) probe.push(now - last);
-        if (now - probeAt > 1300 && probe.length >= 10) {
+        // The measuring second, at the theme's own size. A gap over a fifth
+        // of a second is the page held still, not a frame, so it is left
+        // out. A stall used to clear the whole measurement and start it
+        // again; on the bedroom TV the stalls never stopped coming, so the
+        // pace was never learned, and every theme stayed at the smallest
+        // size the frame allows (2026-11-08). It also settles on fewer
+        // frames after four seconds, rather than wait for ever.
+        if (last && now - probeAt > 300 && !read && now - last <= 200) probe.push(now - last);
+        if ((now - probeAt > 1300 && probe.length >= 10) || (now - probeAt > 4000 && probe.length >= 5)) {
           // The middle gap, but never slower than 30 a second: a theme too
           // heavy for its graphics even at its own size would take its own
           // slowness for the screen's pace (Golden ridge on the living room
@@ -435,6 +441,11 @@
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w; canvas.height = h;
         document.documentElement.dataset.res = w + 'x' + h;
+        // The size in use, left where it can be read from outside the TV,
+        // which has no console: sqlite3 the app's localstorage.sqlite3 for
+        // the keys that start "frame-size:".
+        try { localStorage.setItem('frame-size:' + (document.documentElement.dataset.theme || location.pathname) + ':' + key,
+                                   w + 'x' + h + ' of ' + Math.round(rect.width * dpr) + 'x' + Math.round(rect.height * dpr)); } catch {}
       }
     };
   }
