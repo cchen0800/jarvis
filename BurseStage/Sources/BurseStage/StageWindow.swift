@@ -21,10 +21,13 @@ final class StageWindow: NSWindow {
     /// The window sits above the menu bar, so an app opened while it is
     /// there runs hidden underneath it (2026-11-08: the launcher opened and
     /// the TV still said "Opening on this Mac"). Aside, it drops to a
-    /// normal window behind the app; back, it rises to where it was.
+    /// normal window, still in front of every other app, so the app that
+    /// is opened next rises over it and nothing else shows; back, it rises
+    /// to where it was. Never orderBack: the Mini's other windows (Settings,
+    /// Spotify) then showed around the launcher on the TV.
     func stepAside(_ aside: Bool) {
         level = aside ? .normal : restLevel
-        if aside { orderBack(nil) } else { orderFrontRegardless() }
+        orderFrontRegardless()
     }
 
     /// Where the window sits: the whole display, or a plain window on it.
