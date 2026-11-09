@@ -183,9 +183,11 @@ final class GameHands: @unchecked Sendable {
     // screen game also lives on a Space of its own, where this app's
     // window cannot go. What does work: hiding apps, hiding this app (macOS
     // then gives the screen to the next visible app), and keys reaching
-    // the game while it is the active app. So the game leaves full screen
-    // on Home while it is still active, waits on the normal Space under
-    // this window, and goes full screen again once it has the screen back.
+    // the game while it is the active app. So the game plays in a window
+    // the size of the TV (options.txt fullscreen:false, set on the Mini),
+    // waits under this window on Home, and gets the screen back when this
+    // app hides. A game found full screen leaves it on Home with F11, if
+    // it is active, or is hidden.
 
     @MainActor private func open() {
         stepAside(true)
@@ -199,11 +201,6 @@ final class GameHands: @unchecked Sendable {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 NSApp.hide(nil)
                 Log.say("game hands: back to the game")
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-                guard let self, game.isActive, !Self.fullScreen() else { return }
-                self.f11(game.processIdentifier)
-                Log.say("game hands: the game goes full screen")
             }
             return
         }
