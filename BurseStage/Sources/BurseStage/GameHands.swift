@@ -160,27 +160,50 @@ final class GameHands: @unchecked Sendable {
         }
     }
 
+    /// Minecraft's own record of whether it plays full screen (F11 flips
+    /// it and the game writes it down).
+    static func fullScreen() -> Bool {
+        let f = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/minecraft/options.txt")
+        guard let text = try? String(contentsOf: f, encoding: .utf8) else { return false }
+        return text.split(separator: "\n").contains("fullscreen:true")
+    }
+
+    /// F11, Minecraft's full screen key. It lands only while the game is
+    /// the active app, like every other key here.
+    private func f11(_ pid: pid_t) {
+        for down in [true, false] {
+            CGEvent(keyboardEventSource: nil, virtualKey: 103, keyDown: down)?.postToPid(pid)
+        }
+    }
+
+    // How the game and the TV app trade the screen (2026-11-08, found by
+    // trying on the Mini). macOS would not let this app bring the game
+    // forward: activate() said yes and the game stayed behind. A full
+    // screen game also lives on a Space of its own, where this app's
+    // window cannot go. What does work: hiding apps, hiding this app (macOS
+    // then gives the screen to the next visible app), and keys reaching
+    // the game while it is the active app. So the game leaves full screen
+    // on Home while it is still active, waits on the normal Space under
+    // this window, and goes full screen again once it has the screen back.
+
     @MainActor private func open() {
         stepAside(true)
         let apps = NSWorkspace.shared.runningApplications
         if let game = apps.first(where: Self.isGame) {
-            // macOS will not let this app bring the game forward: on
-            // 2026-11-08 activate() said yes and the game stayed behind, on
-            // its own full screen Space. Hiding this app works instead:
-            // macOS then gives the screen to the next app, and with every
-            // other app hidden first, that is the game.
             for app in apps where app != game && app != .current && app.activationPolicy == .regular {
                 app.hide()
             }
-            // unhide() alone left it hidden; an activate with all its
-            // windows unhides it even when macOS refuses the activation.
             game.unhide()
             game.activate(options: [.activateAllWindows])
-            // Then step away once the hides have landed, so the next app
-            // macOS picks is the game and not the launcher.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 NSApp.hide(nil)
                 Log.say("game hands: back to the game")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard let self, game.isActive, !Self.fullScreen() else { return }
+                self.f11(game.processIdentifier)
+                Log.say("game hands: the game goes full screen")
             }
             return
         }
@@ -194,15 +217,25 @@ final class GameHands: @unchecked Sendable {
     /// Minecraft on the phone comes back to the same world.
     @MainActor private func leave() {
         // The server sends this on every Home and every app, so it acts
-        // only while Minecraft runs. Not "while it is in front": a TV app
-        // restarted under the game did not see the game as the front app.
+        // only while Minecraft runs, in front or not.
         let running = NSWorkspace.shared.runningApplications.filter(Self.isMinecraft)
         guard aside || !running.isEmpty else { return }
-        // Hidden, not just covered: the game plays full screen in a Space
-        // of its own, and no window of this app could come over it there
-        // (2026-11-08). Hiding it closes that Space; the game keeps running
-        // and the tile brings it back (open, unhide).
-        for app in running { app.hide() }
+        let game = running.first(where: Self.isGame)
+        if let game, game.isActive, Self.fullScreen() {
+            f11(game.processIdentifier)
+            Log.say("game hands: the game leaves full screen")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.backToTV() }
+        } else {
+            backToTV()
+        }
+    }
+
+    @MainActor private func backToTV() {
+        for app in NSWorkspace.shared.runningApplications where Self.isMinecraft(app) {
+            // A game still full screen (F11 did not land) can only be hidden:
+            // that closes its Space. A windowed game waits under this window.
+            if !Self.isGame(app) || Self.fullScreen() { app.hide() }
+        }
         NSApp.unhide(nil)             // open() hid this app to give the game the screen
         stepAside(false)
         NSApp.activate(ignoringOtherApps: true)
