@@ -363,20 +363,26 @@
   // after 20 seconds of frames on time the picture grows back a tenth,
   // never past it. The settled size is kept per theme in the browser, so
   // the next showing grows straight to it. Never below the theme's own
-  // size. The size in use is on <html data-res>, for a look from outside.
+  // size, and never below half of each side of the screen. The size in use
+  // is on <html data-res>, for a look from outside.
   const MAX_PIXELS = 3840 * 2160;
+  // Never draw a side shorter than half the screen's. Under that a theme
+  // is plainly soft on a 4K TV, and a soft picture all evening is worse
+  // than a late frame now and then. Chris saw Puff flower on the bedroom
+  // TV at 960 by 540 (2026-11-08).
+  const MIN_SHARP = .5;
   function sharpener(canvas, key) {
     const own = {w: canvas.width, h: canvas.height};
-    const store = 'frame-sharp:' + (document.documentElement.dataset.theme || location.pathname) + ':' + key;
+    const store = 'frame-sharp2:' + (document.documentElement.dataset.theme || location.pathname) + ':' + key;
     let want = 1;
-    try { const q = Number(localStorage.getItem(store)); if (q > 0 && q <= 1) want = q; } catch {}
+    try { const q = Number(localStorage.getItem(store)); if (q > 0 && q <= 1) want = Math.max(q, MIN_SHARP); } catch {}
     let ceiling = want, quality = 0, pace = 0, probeAt = 0, probe = [];
     const keep = () => { try { localStorage.setItem(store, ceiling.toFixed(3)); } catch {} };
     let ema = 0, last = 0, calmAt = 0, judgedAt = 0, goodSince = 0, rect = null, rectAt = 0;
     return function fit() {
       const now = performance.now();
       // Back from a pause, or just resized: the first frames say nothing.
-      if (last && now - last > 1000) { calmAt = now + 800; if (!pace) { probe = []; probeAt = now; } }
+      if (last && now - last > 1000) { calmAt = now + 800; ema = 0; if (!pace) { probe = []; probeAt = now; } }
       if (!probeAt) probeAt = now;
       // The heartbeat read pixels after the last frame. That read waits for
       // the graphics, so this one gap is not the screen's pace.
@@ -396,12 +402,17 @@
       } else if (last && now > calmAt && !read) {
         const target = Math.max(1000 / Frame.fps, pace);
         const gap = now - last;
+        // A gap many times the pace is the page held still, not a picture
+        // too big to draw: the TV asleep, the window covered, the Mini
+        // busy elsewhere. Counting those shrank every shader theme on the
+        // bedroom TV, Puff flower to a ninth of each side (2026-11-08).
+        if (gap > target * 4) { ema = 0; calmAt = now + 600; last = now; return; }
         ema = ema ? ema * .85 + gap * .15 : gap;
         if (now - judgedAt > 500) {
           judgedAt = now;
           if (ema > target * 1.3) {
             const fits = quality * Math.sqrt(target / ema);
-            ceiling = Math.min(ceiling, fits);
+            ceiling = Math.max(MIN_SHARP, Math.min(ceiling, fits));
             quality = Math.min(quality * .9, Math.max(quality * .5, fits * .9));
             goodSince = 0; ema = 0; calmAt = now + 600; keep();
           } else if (ema < target * 1.08) {
@@ -418,7 +429,7 @@
       let w = rect.width * dpr, h = rect.height * dpr;
       if (!(w > 0 && h > 0)) return;
       const cap = Math.min(1, Math.sqrt(MAX_PIXELS / (w * h)));
-      const floor = Math.min(1, Math.max(own.w / (w * cap), own.h / (h * cap)));
+      const floor = Math.min(1, Math.max(own.w / (w * cap), own.h / (h * cap), MIN_SHARP));
       quality = Math.max(quality, floor);
       w = Math.round(w * cap * quality); h = Math.round(h * cap * quality);
       if (canvas.width !== w || canvas.height !== h) {
