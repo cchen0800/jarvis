@@ -14,6 +14,18 @@ final class StageWindow: NSWindow {
     let ultra = UltraGrid(frame: .zero)
     let doodle = DoodleLayer(frame: .zero)
     private let bridge = Bridge()
+    /// The level the window keeps when nothing else needs the screen.
+    private(set) var restLevel: NSWindow.Level = .normal
+
+    /// Make room for a Mac app (Minecraft) or take the screen back.
+    /// The window sits above the menu bar, so an app opened while it is
+    /// there runs hidden underneath it (2026-11-08: the launcher opened and
+    /// the TV still said "Opening on this Mac"). Aside, it drops to a
+    /// normal window behind the app; back, it rises to where it was.
+    func stepAside(_ aside: Bool) {
+        level = aside ? .normal : restLevel
+        if aside { orderBack(nil) } else { orderFrontRegardless() }
+    }
 
     /// Where the window sits: the whole display, or a plain window on it.
     static func frame(on target: NSScreen) -> (NSRect, NSWindow.StyleMask) {
@@ -83,6 +95,7 @@ final class StageWindow: NSWindow {
             // animation. A window on a laptop wants none of that.
             collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenNone]
         }
+        restLevel = level
 
         // A plain container, so the panel is a sibling of the stage rather than
         // a subview of it. Adding views inside a WKWebView does not end well.

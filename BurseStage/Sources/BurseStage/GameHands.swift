@@ -58,6 +58,7 @@ final class GameHands: @unchecked Sendable {
         listener = l
         Log.say("game hands on 127.0.0.1:\(Self.port)")
         tickQuiet()
+        DispatchQueue.main.async { self.watchForQuit() }
     }
 
     private func read(_ c: NWConnection) {
@@ -130,10 +131,37 @@ final class GameHands: @unchecked Sendable {
     }
 
     static func isMinecraft(_ a: NSRunningApplication) -> Bool {
+        // The launcher's first run updates itself in a helper of its own
+        // ("nativeUpdater"), from inside the same bundle.
         isGame(a) || a.bundleIdentifier == "com.mojang.minecraftlauncher"
+            || (a.executableURL?.path ?? "").hasPrefix("/Applications/Minecraft.app/")
+    }
+
+    /// True while the TV app has stepped down for Minecraft.
+    @MainActor private var aside = false
+
+    @MainActor private func stepAside(_ on: Bool) {
+        aside = on
+        for case let w as StageWindow in NSApp.windows { w.stepAside(on) }
+    }
+
+    /// When the last Minecraft process quits, the TV app takes the screen
+    /// back, so a closed game never leaves the TV on the Mac's desktop.
+    @MainActor private func watchForQuit() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.aside,
+                      !NSWorkspace.shared.runningApplications.contains(where: Self.isMinecraft) else { return }
+                self.leave()
+                Log.say("game hands: Minecraft quit, the TV is back")
+            }
+        }
     }
 
     @MainActor private func open() {
+        stepAside(true)
         let apps = NSWorkspace.shared.runningApplications
         if let game = apps.first(where: Self.isGame) {
             game.activate()
@@ -149,6 +177,7 @@ final class GameHands: @unchecked Sendable {
     /// The TV app in front again. The game keeps running behind it, so
     /// Minecraft on the phone comes back to the same world.
     @MainActor private func leave() {
+        stepAside(false)
         NSApp.activate(ignoringOtherApps: true)
         Log.say("game hands: back to the TV")
     }
