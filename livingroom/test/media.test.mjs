@@ -43,6 +43,30 @@ test('The video card reads what plays and jumps to a time', () => {
   assert.equal(p.call('eval', {}).ok, false);
 });
 
+test('A press says what the page will say once it has landed', () => {
+  // `want`: the room reads the page over and over until it says this, and
+  // answers the phone then. Before, every press waited a flat 0.35 s for
+  // one read, which was the whole cost of a video button: 390 ms a press,
+  // where a click on the page costs 16 ms (the record, 2026-11-13).
+  const p = page({host: 'www.youtube.com', video: {currentTime: 61, duration: 600.4}, title: 'Lo-fi - YouTube'});
+  assert.deepEqual(p.call('toggle', {}).want, {paused: true});
+  assert.deepEqual(p.call('toggle', {}).want, {paused: false});
+  assert.deepEqual(p.call('pause', {}).want, {paused: true});
+  assert.deepEqual(p.call('seek', {to: 300}).want, {at: 300});
+  assert.deepEqual(p.call('seek', {to: 99999}).want, {at: 599}, 'the time it really jumped to');
+  assert.deepEqual(p.call('back', {seconds: 10}).want, {at: 589});
+  assert.deepEqual(p.call('forward', {seconds: 10}).want, {at: 599});
+  // A press with nothing to expect leaves it out, and keeps the old beat.
+  assert.equal('want' in p.call('status', {}), false);
+});
+
+test('Full screen says what it expects, so the room answers as soon as it is true', () => {
+  const player = cls => ({'#movie_player': {at: [16, 68, 1054, 593], classes: cls, inside: {'.ytp-fullscreen-button': {at: [1000, 620, 48, 40]}}}});
+  const small = site({host: 'www.youtube.com', path: '/watch', videos: [{at: [16, 68, 1054, 593]}], nodes: player([])});
+  assert.deepEqual(small.call('fullscreen').want, {fullscreen: true});
+  assert.deepEqual(small.call('exit_fullscreen').want, {fullscreen: false}, 'already out: still true');
+});
+
 test('Netflix seeks through its own player, never currentTime', () => {
   const seen = [];
   const player = {getCurrentTime: () => 120000, getDuration: () => 3000000, isPaused: () => false,

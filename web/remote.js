@@ -3356,7 +3356,18 @@
     const id = fullKey(m);
     if (!id || id === s.fullDone || /youtube\.com\/shorts\//.test(s.status?.url || '')) return;
     if (s.fullDone === undefined || m.fullscreen) { s.fullDone = id; return; }
-    if (m.paused || !(m.at >= 1) || r !== room) return;
+    if (r !== room) return;
+    // The press goes once the video has played a second, and the phone has
+    // to see that second. On the four-second read it was up to four seconds
+    // behind, so the video sat small for most of its opening (Chris,
+    // 2026-11-13: full screen takes too long). While a new video starts,
+    // look every 400 ms instead, for 20 s at most: a video that never
+    // reaches a second is stuck, and quick looks will not unstick it.
+    if (m.paused || !(m.at >= 1)) {
+      if (s.fullWaitFor !== id) { s.fullWaitFor = id; s.fullWait = 0; }
+      if (!m.paused && ++s.fullWait <= 50) readMediaSoon(400);
+      return;
+    }
     s.fullDone = id;
     send({type: 'media', verb: 'fullscreen'});
   }

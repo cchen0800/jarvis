@@ -5856,6 +5856,10 @@ _LAST_VIDEO: dict = {"t": 0.0, "row": None}
 LAST_VIDEO_FRESH_S = 10.0
 # The most a close waits for the page to say where the video is.
 PLACE_READ_S = 1.5
+# A read this new is the same page at near enough the same second, so a close
+# takes it and sends nothing. The phone reads the video every 4 s while it is
+# open, and every press reads it back, so Home almost always has one in hand.
+PLACE_FRESH_S = 4.5
 # Why the app is closing, set by the caller that closes it (_closing_because),
 # for the record of presses. A close with none set names its callers instead.
 _CLOSE_WHY = threading.local()
@@ -5873,15 +5877,24 @@ def _closing_because(why: str):
 def _tvos_place_now() -> dict | None:
     """One fresh read of the video on the open page, for the place a close
     saves (homectl/tvos.py Remote._leaving): its address, title and second.
-    A read under 10 s old stands in when the page is slow. None with no app
-    open or no TV page to ask, so a test or a dead app costs no wait."""
-    if (stage.state() or {}).get("kind") != "panel" or not stage.page_seen():
+    A read under 4.5 s old is used as it is, and nothing is sent: that is the
+    difference between Home at once and Home after a second and a half. An
+    older one stands in only when the page is too slow to answer. None with no
+    app open or no TV page to ask, so a test or a dead app costs no wait."""
+    st = stage.state() or {}
+    if st.get("kind") != "panel" or not stage.page_seen():
         return None
+    # A read from a moment ago, of this page, stands in for its own. Home is
+    # the most pressed button in the room, and it used to wait up to 1.5 s
+    # here before the screen changed: 1 Home press in 10 took over 1.4 s, and
+    # a slow one gets mashed (the record of presses, 30 Oct to 13 Nov).
+    row, at = _LAST_VIDEO["row"], _LAST_VIDEO["t"]
+    if row and time.time() - at < PLACE_FRESH_S and at >= float(st.get("at") or 0):
+        return row
     got = _act({"do": "media", "verb": "status", "seconds": 1.0}, timeout=PLACE_READ_S)
     if got.get("ok"):
         return got
-    row = _LAST_VIDEO["row"]
-    if row and time.time() - _LAST_VIDEO["t"] < LAST_VIDEO_FRESH_S:
+    if row and time.time() - at < LAST_VIDEO_FRESH_S:
         return row
     return None
 

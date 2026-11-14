@@ -252,7 +252,7 @@ class EveryCloseSavesTests(unittest.TestCase):
     def test_a_slow_page_falls_back_to_a_fresh_read(self) -> None:
         self.addCleanup(server._LAST_VIDEO.update, t=0.0, row=None)
         row = {"ok": True, "found": True, "at": 50, "url": WATCH}
-        server._LAST_VIDEO.update(t=time.time(), row=row)
+        server._LAST_VIDEO.update(t=time.time() - 6, row=row)
         with patch.object(stage, "page_seen", return_value=True), \
                 patch.object(server, "_act", return_value={"ok": False, "answered": False}):
             self.assertEqual(server._tvos_place_now(), row)
@@ -260,6 +260,28 @@ class EveryCloseSavesTests(unittest.TestCase):
         with patch.object(stage, "page_seen", return_value=True), \
                 patch.object(server, "_act", return_value={"ok": False, "answered": False}):
             self.assertIsNone(server._tvos_place_now())
+
+    def test_a_read_from_a_moment_ago_closes_the_app_with_no_wait(self) -> None:
+        # Home is the most pressed button in the room and it used to wait up
+        # to 1.5 s here for a read of its own (2026-11-13).
+        self.addCleanup(server._LAST_VIDEO.update, t=0.0, row=None)
+        stage.show("panel", {"src": WATCH})
+        row = {"ok": True, "found": True, "at": 50, "url": WATCH}
+        server._LAST_VIDEO.update(t=time.time(), row=row)
+        with patch.object(stage, "page_seen", return_value=True), \
+                patch.object(server, "_act") as act:
+            self.assertEqual(server._tvos_place_now(), row)
+        act.assert_not_called()
+
+    def test_a_read_from_the_app_before_is_not_this_app_s_place(self) -> None:
+        self.addCleanup(server._LAST_VIDEO.update, t=0.0, row=None)
+        server._LAST_VIDEO.update(t=time.time(), row={"ok": True, "at": 50, "url": WATCH})
+        stage.show("panel", {"src": NEXT})       # a newer page than the read
+        fresh = {"ok": True, "found": True, "at": 3, "url": NEXT}
+        with patch.object(stage, "page_seen", return_value=True), \
+                patch.object(server, "_act", return_value=fresh) as act:
+            self.assertEqual(server._tvos_place_now(), fresh)
+        act.assert_called_once()
 
 
 class NightKeepsTheVideoTests(unittest.TestCase):

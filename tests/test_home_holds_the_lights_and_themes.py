@@ -82,15 +82,17 @@ class HomeTests(unittest.TestCase):
 class FullScreenTests(unittest.TestCase):
     """The rule itself, run in node with a pretend room."""
 
-    def run_steps(self, steps: list) -> list:
-        script = ("let room = 'bedroom'; const sent = [];\n"
+    def run_steps(self, steps: list, looks: bool = False) -> list:
+        # `looks`: the quick looks asked for instead of the presses sent.
+        script = ("let room = 'bedroom'; const sent = [], soon = [];\n"
                   "const send = a => sent.push(a.verb);\n"
+                  "const readMediaSoon = ms => soon.push(ms);\n"
                   + full_screen_rule() +
                   "\nconst s = {}, out = [];\n"
                   f"for (const [kind, x] of {json.dumps(steps)}) {{\n"
                   "  if (kind === 'status') { s.status = x; fullBase(s); }\n"
                   "  else fullWhenPlaying('bedroom', s, x);\n"
-                  "  out.push(sent.length);\n"
+                  f"  out.push({'soon' if looks else 'sent'}.length);\n"
                   "}\n"
                   "console.log(JSON.stringify(out));\n")
         done = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
@@ -114,6 +116,21 @@ class FullScreenTests(unittest.TestCase):
         # Chris, 2026-10-28: "youtube does not play on full screen". The phone
         # pressed at 0:00, and the bedroom's video stayed small.
         self.assertEqual(self.run_steps([self.HOME, self.video("A", at=0), self.video("A", at=2)]), [0, 0, 1])
+
+    def test_a_starting_video_is_looked_at_again_soon(self) -> None:
+        # The four-second read left a new video small for most of its
+        # opening (Chris, 2026-11-13). A video that has not reached a second
+        # is looked at every 400 ms until it has.
+        self.assertEqual(self.run_steps([self.HOME, self.video("A", at=0),
+                                         self.video("A", at=0)], looks=True), [0, 1, 2])
+        # A paused one is his doing: nothing is waiting for it.
+        self.assertEqual(self.run_steps([self.HOME, self.video("A", paused=True)], looks=True), [0, 0])
+        # One that plays needs no second look.
+        self.assertEqual(self.run_steps([self.HOME, self.video("A", at=5)], looks=True), [0, 0])
+
+    def test_a_video_stuck_at_zero_stops_being_looked_at(self) -> None:
+        steps = [self.HOME] + [self.video("A", at=0)] * 60
+        self.assertEqual(self.run_steps(steps, looks=True)[-1], 50)
 
     def test_the_video_on_when_the_phone_opens_is_left_as_it_is(self) -> None:
         self.assertEqual(self.run_steps([self.YOUTUBE, self.video("A"), self.video("A")]), [0, 0, 0])

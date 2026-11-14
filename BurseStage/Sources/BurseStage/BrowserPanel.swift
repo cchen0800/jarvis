@@ -758,21 +758,67 @@ final class BrowserPanel: NSView {
                     d["id"] = id
                     return Home.post("/stage/act-result", d)
                 }
-                // A beat, then look: play() and a seek settle on their own time.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    self?.web.evaluateJavaScript(readBack) { now, _ in
-                        MainActor.assumeIsolated {
-                            var out = d
-                            for (k, v) in now as? [String: Any] ?? [:] { out[k] = v }
-                            out["ok"] = true
-                            out["verb"] = verb
-                            out["id"] = id
-                            Home.post("/stage/act-result", out)
-                        }
+                // play() and a seek settle on their own time, so the answer
+                // is the page read back, not the request said out loud.
+                // A press that says what it expects (tvos/media.js `want`)
+                // is read over and over until the page says it, and the
+                // phone hears about it then. Before, every press waited a
+                // flat 0.35 s for one read, and that was the whole cost of
+                // a video button: 390 ms a press in the record of presses,
+                // where a click on the page costs 16 ms (2026-11-13).
+                let want = d["want"] as? [String: Any]
+                d["want"] = nil
+                self?.readSettled(verb, readBack: readBack, press: d,
+                                  want: want, id: id, look: 0)
+            }
+        }
+    }
+
+    /// Read the page back until it says the press landed, then answer.
+    /// Six looks at most, 0.39 s in all, which is the beat this used to
+    /// wait every time. With no `want` it is one look after that beat.
+    private func readSettled(_ verb: String, readBack: String, press: [String: Any],
+                             want: [String: Any]?, id: Int, look: Int) {
+        let wait = want == nil ? 0.35 : (look == 0 ? 0.04 : 0.07)
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            guard let self else { return }
+            self.web.evaluateJavaScript(readBack) { now, _ in
+                MainActor.assumeIsolated {
+                    let row = now as? [String: Any] ?? [:]
+                    if let want, look < 5, !Self.says(row, want) {
+                        return self.readSettled(verb, readBack: readBack, press: press,
+                                                want: want, id: id, look: look + 1)
                     }
+                    var out = press
+                    for (k, v) in row { out[k] = v }
+                    out["ok"] = true
+                    out["verb"] = verb
+                    out["id"] = id
+                    Home.post("/stage/act-result", out)
                 }
             }
         }
+    }
+
+    /// Does this read of the page say what the press expects? A second is
+    /// near enough for a time, because a video that plays moves while the
+    /// read is on its way.
+    private static func says(_ row: [String: Any], _ want: [String: Any]) -> Bool {
+        // true and 92 both arrive from JavaScript as NSNumber, so a yes or
+        // no is told from a time by its type, never by its value.
+        func isYesNo(_ v: Any) -> Bool { CFGetTypeID(v as CFTypeRef) == CFBooleanGetTypeID() }
+        for (key, asked) in want {
+            guard let got = row[key] else { return false }
+            if isYesNo(asked) {
+                guard isYesNo(got), (got as? Bool) == (asked as? Bool) else { return false }
+            } else if let number = asked as? NSNumber, let seen = got as? NSNumber,
+                      !isYesNo(got) {
+                if abs(seen.doubleValue - number.doubleValue) > 1.5 { return false }
+            } else {
+                return false
+            }
+        }
+        return true
     }
 
     /// Move through the panel's own history: back, forward, reload.

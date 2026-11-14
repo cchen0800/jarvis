@@ -45,6 +45,11 @@
 // Music is read off the player's own bar, not a video element: Spotify and
 // Apple Music keep their audio out of the page. `kind` says which it is.
 //
+// A press answers with `want` when it knows what the page will say once it
+// has landed ({paused: true}, {fullscreen: true}, {at: 92}). The room reads
+// the page until it says that, and answers the phone then, instead of
+// waiting a flat beat for one read.
+//
 // It runs synchronously and never waits: WebKit's evaluateJavaScript does not
 // wait for a promise. A button that only exists while the player's controls
 // are showing answers {retry: true} after waking them, and the caller asks
@@ -814,34 +819,43 @@
     var now = read(v);
     var top = now.length ? Math.max(0, now.length - 1) : t;
     t = Math.max(0, Math.min(top, t));
-    if (p) { try { p.seek(Math.round(t * 1000)); return; } catch (e) { /* the element, as a last resort */ } }
+    if (p) { try { p.seek(Math.round(t * 1000)); return t; } catch (e) { /* the element, as a last resort */ } }
     v.currentTime = t;
+    return t;
   }
 
-  var say = '', y = youtube();
-  if (verb === 'play') { if (p) p.play(); else if (y) y.playVideo(); else v.play(); }
-  else if (verb === 'pause') { if (p) p.pause(); else if (y) y.pauseVideo(); else v.pause(); }
+  // What the page will say once this press has landed: the room reads the
+  // page over and over until it says that, and answers the phone then.
+  // Before, every press waited a flat 0.35 s for one read, and that was the
+  // whole cost of a video button: 390 ms a press in the record, where a
+  // click on the page costs 16 ms (2026-11-13). A press that cannot say
+  // what to expect leaves `want` null and keeps the old single read.
+  var say = '', want = null, y = youtube();
+  if (verb === 'play') { if (p) p.play(); else if (y) y.playVideo(); else v.play(); want = {paused: false}; }
+  else if (verb === 'pause') { if (p) p.pause(); else if (y) y.pauseVideo(); else v.pause(); want = {paused: true}; }
   else if (verb === 'toggle') {
     var paused = p ? p.isPaused() : v.paused || v.ended;
     if (p) { if (paused) p.play(); else p.pause(); }
     else if (y) { if (paused) y.playVideo(); else y.pauseVideo(); }
     else if (paused) v.play(); else v.pause();
+    want = {paused: !paused};
   }
   else if (verb === 'seek') {
     var to = Number(arg.to);
     if (!isFinite(to)) return {ok: false, why: 'Say a time to jump to'};
-    seekTo(to);
+    want = {at: seekTo(to)};
   }
   else if (verb === 'back' || verb === 'forward') {
     var step = Math.max(1, Math.min(600, Number(arg.seconds) || 10));
-    seekTo(read(v).at + (verb === 'back' ? -step : step));
+    want = {at: seekTo(read(v).at + (verb === 'back' ? -step : step))};
   }
-  else if (verb === 'restart') { seekTo(0); if (p) p.play(); else if (y) y.playVideo(); else v.play(); }
-  else if (verb === 'mute') { v.muted = true; if (window.__jarvisSound) window.__jarvisSound.quiet = true; }
+  else if (verb === 'restart') { seekTo(0); if (p) p.play(); else if (y) y.playVideo(); else v.play(); want = {at: 0}; }
+  else if (verb === 'mute') { v.muted = true; if (window.__jarvisSound) window.__jarvisSound.quiet = true; want = {muted: true}; }
   else if (verb === 'unmute') {
     v.muted = false;
     if (!levelKnows(v)) v.volume = Math.max(v.volume, 0.3);
     if (window.__jarvisSound) window.__jarvisSound.quiet = false;
+    want = {muted: false};
   }
   else if (verb === 'skip') {
     var s = skipButton();
@@ -909,12 +923,14 @@
       tracks.forEach(function (t, i) { t.mode = !was && i === 0 ? 'showing' : 'disabled'; });
     }
     say = was ? 'Captions off' : 'Captions on';
+    want = {captions: !was};
   }
   else if (verb === 'fullscreen' || verb === 'exit_fullscreen') {
     // Two buttons, not a toggle: a press never undoes what is already true.
     var on = fullscreenNow(), enter = verb === 'fullscreen';
     // A page still pinned (ytStuck) is let go by the press out.
-    if (on === enter && (enter || !fullEl())) return {ok: true, verb: verb, say: enter ? 'Already full screen' : 'Not full screen'};
+    if (on === enter && (enter || !fullEl())) return {ok: true, verb: verb, want: {fullscreen: enter},
+      say: enter ? 'Already full screen' : 'Not full screen'};
     if (app === 'youtube') {
       // Only the player on screen has a full screen. The hidden player on a
       // menu or under Shorts took the press before, pinned the whole page,
@@ -926,6 +942,7 @@
       } else if (own && b) press(b);
       else unpin();   // the page was pinned with no player in it
       say = enter ? 'Full screen' : 'Full screen off';
+      want = {fullscreen: enter};
     }
     else {
       var box = app === 'netflix' ? ($('.watch-video') || v.parentElement) : (v.parentElement || v);
@@ -935,11 +952,14 @@
         else if (box.webkitRequestFullscreen) box.webkitRequestFullscreen();
       } catch (e) { return {ok: false, why: 'This player will not go full screen'}; }
       say = enter ? 'Full screen' : 'Full screen off';
+      want = {fullscreen: enter};
     }
   }
   else if (verb === 'like' || verb === 'shuffle') return {ok: false, why: 'Only the music apps have ' + verb};
   else if (verb === 'comments') return {ok: false, why: 'Only YouTube, TikTok and Reels have comments here'};
   else if (verb === 'save' || verb === 'speed') return {ok: false, why: 'Only TikTok and Reels have ' + verb + ' here'};
   else return {ok: false, why: 'I do not know how to ' + verb};
-  return {ok: true, verb: verb, say: say};
+  var done = {ok: true, verb: verb, say: say};
+  if (want) done.want = want;
+  return done;
 })

@@ -1290,7 +1290,7 @@ async function phoneReal(browser, url) {
       while (Date.now() - t0 < ms) { if (await onTv() === want) return true; await sleep(150); }
       return false;
     };
-    await tap('[data-home]');
+    await page.locator('[data-home]:visible').first().tap();
     await until(s => s.up === 'home', 5000);
     await look();
     await tap('#apps [data-app="hbo"]');
@@ -1862,7 +1862,7 @@ async function gamesPad(browser, width, height) {
   await page.tap('[data-game-key=back]');
   await sleep(400);
   ok((await state()).up === 'game', 'OK and Pause keep the pad');
-  await page.tap('[data-home]');
+  await page.locator('[data-home]:visible').first().tap();
   ok(await face('home', 6000) === 'home', 'Home closes the game in the bedroom');
 
   // Smiski Island (T071, T072): its own button, its own face, Today and back.
@@ -2055,12 +2055,12 @@ async function gamesPad(browser, width, height) {
   await page.tap('#island-back');
   await sleep(300);
   ok(await page.evaluate(() => document.querySelector('#island-sheet').hidden) && (await state()).up === 'island', 'Back comes back to the island face');
-  await page.tap('[data-home]');
+  await page.locator('[data-home]:visible').first().tap();
   ok(await face('home', 6000) === 'home', 'Home closes the island');
 
   await page.goto(`http://127.0.0.1:${PORT}/living-room/`);
   await settledFace(state);
-  if ((await state()).up !== 'home') await page.tap('[data-home]');
+  if ((await state()).up !== 'home') await page.locator('[data-home]:visible').first().tap();
   ok(await face('home', 8000) === 'home', 'the living room remote is on Home');
   await sleep(500);
   // The island in the living room too (Chris, 2026-10-07: "Deploy again for
@@ -2076,7 +2076,7 @@ async function gamesPad(browser, width, height) {
   if (square) await page.touchscreen.tap(square.x + square.width / 2, square.y + square.height / 2);
   await sleep(500);
   ok(sent.join() === 'game:island,island', 'the living room phone opened the island and a tap on the map flew its view', sent.join(' '));
-  await page.tap('[data-home]');
+  await page.locator('[data-home]:visible').first().tap();
   ok(await face('home', 6000) === 'home', 'Home closes the island in the living room');
   sent.length = 0;
   await sleep(500);
@@ -2148,7 +2148,7 @@ async function gamesPad(browser, width, height) {
   ok(sent.join() === 'back', 'the Back key in the dock reaches the game too', sent.join(' '));
 
   const t1 = Date.now();
-  await page.tap('[data-home]');
+  await page.locator('[data-home]:visible').first().tap();
   const home = await face('home'), left = Date.now() - t1;
   ok(home === 'home' && left < 400, 'Home leaves the game pad at once', `${home} after ${left} ms`);
   await sleep(1800);
