@@ -12,6 +12,7 @@ through: the public door for the owner and for Aaron, and the Wi-Fi line.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import re
 import threading
@@ -73,10 +74,11 @@ class Fresh(unittest.TestCase):
 
     def setUp(self):
         ytsearch._cache.clear()
-        self.asked = []
+        self.asked, self.how = [], []
 
-        def fake(q):
+        def fake(q, background=False):
             self.asked.append(q)
+            self.how.append(background)
             return ANSWER
         p = patch.object(ytsearch, "_ask", side_effect=fake)
         self.ask = p.start()
@@ -136,7 +138,7 @@ class TheSpeed(Fresh):
     def test_two_asks_at_once_share_one_trip(self):
         gate = threading.Event()
 
-        def slow(q):
+        def slow(q, background=False):
             self.asked.append(q)
             gate.wait(5)
             return ANSWER
@@ -159,7 +161,7 @@ class TheSpeed(Fresh):
         out = ytsearch.search("fox")
         self.assertFalse(out["ok"])
         self.assertEqual(out["error"], "YouTube did not answer in time.")
-        self.ask.side_effect = lambda q: ANSWER
+        self.ask.side_effect = lambda q, background=False: ANSWER
         self.assertTrue(ytsearch.search("fox")["ok"])
 
     def test_warm_fetches_suggestions_ahead(self):
@@ -171,6 +173,27 @@ class TheSpeed(Fresh):
         time.sleep(0.05)
         self.assertTrue(ytsearch.search("white lotus season 3")["cached"])
         self.assertTrue(ytsearch.search("white lotus theme song")["cached"])
+
+    def test_a_warm_never_takes_the_last_open_connection(self):
+        # Chris types a word, the phone asks for three suggestions ahead of
+        # it, and those three could leave the search he is waiting for to
+        # open a connection of its own, which costs it a round trip or two.
+        kept = (time.monotonic(), object())
+        ytsearch._idle[:] = [kept]
+        self.addCleanup(ytsearch._idle.clear)
+        conn, used = ytsearch._take(background=True)
+        self.assertFalse(used, "a warm left the one open connection alone")
+        self.assertEqual(ytsearch._idle, [kept])
+        self.assertEqual(ytsearch._take()[1], True, "the search in front takes it")
+
+    def test_a_warm_says_it_is_one(self):
+        ytsearch.warm(["white lotus season 3"])
+        deadline = time.monotonic() + 5
+        while not self.how and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(self.how, [True])
+        self.assertEqual(ytsearch.search("fox")["cached"], False)
+        self.assertEqual(self.how[-1], False, "a search of his own is not a warm")
 
     def test_warm_skips_what_is_already_here(self):
         ytsearch.search("fox")
@@ -273,7 +296,7 @@ class TheLine(Fresh):
 
     def test_a_long_answer_fits_one_message(self):
         many = answer(*[video(f"v{n:010d}", "A rather long title for a video " * 3) for n in range(40)])
-        self.ask.side_effect = lambda q: many
+        self.ask.side_effect = lambda q, background=False: many
         sent, _ = self.hear({"id": "search-005", "yt": {"q": "long"}})
         self.assertLess(len(json.dumps(sent[1])), rtc.MAX_REPLY)
         self.assertEqual(len(sent[1]["out"]["results"]), 40)
@@ -287,6 +310,20 @@ class ThePage(unittest.TestCase):
         self.assertIn("call('/youtube/search?'", self.js)
         self.assertIn("/youtube/search", server.REMOTE_PATHS)
         self.assertIn("dc.send(JSON.stringify({id, yt: ask}))", self.js)
+
+    def test_the_chips_are_fetched_ahead_on_the_mini_not_on_the_phone(self):
+        # The phone used to ask the Mini for all three lists at every pause
+        # in his typing, three round trips sharing the line with the search
+        # he is actually waiting for (2026-11-13). The Mini fetches all
+        # three now, in one ask, and the phone downloads only the first,
+        # which is the chip he taps most.
+        body = self.js[self.js.index("function ytSugg("):self.js.index("function ytPaint(")]
+        self.assertIn("ytWarm(words.slice(0, 3));", body)
+        self.assertIn("if (words[0]) ytFetch(words[0])", body)
+        self.assertNotIn("for (const s of words.slice(0, 3)) ytFetch", body)
+        self.assertIn("p.set('warm', ask.warm.join('|'))", self.js)
+        self.assertIn("warm", server.ROUTES["GET"]["/youtube/search"].__doc__ or
+                      inspect.getsource(server._youtube_search))
 
     def test_a_tap_opens_the_video_by_its_link(self):
         self.assertIn("send({type: 'open', url})", self.js)

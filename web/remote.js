@@ -3088,7 +3088,7 @@
   // - An old list stays up until the new one is here, never a spinner.
   const yt = {
     seq: 0, shownSeq: 0, shownFor: '', timer: 0, aheadTimer: 0, sugg: [], suggFor: '',
-    cache: new Map(), suggCache: new Map(), asked: new Set(), primed: 0,
+    cache: new Map(), suggCache: new Map(), asked: new Set(), primed: 0, warmed: '',
     shorts: store.get('ytShorts', false) === true,
     recent: (store.get('ytRecent', []) || []).filter(t => typeof t === 'string').slice(0, 8),
   };
@@ -3207,7 +3207,20 @@
     const p = new URLSearchParams();
     if (ask.q) p.set('q', ask.q); else p.set('prime', '1');
     if (ask.shorts) p.set('shorts', '1');
+    if (ask.warm && ask.warm.length) p.set('warm', ask.warm.join('|'));
     return call('/youtube/search?' + p, undefined, {timeout: 8000});
+  }
+  // The Mini fetches these words before they are asked for and keeps them,
+  // so a tap on a chip finds the list there. Nothing comes back down the
+  // line, which is the point: the phone used to ask for all three lists
+  // itself at every pause in his typing, three round trips sharing the
+  // line with the search he is actually waiting for (2026-11-13).
+  function ytWarm(words) {
+    if (!words.length) return;
+    const key = words.join('|');
+    if (key === yt.warmed) return;
+    yt.warmed = key;
+    ytAsk({warm: words}).catch(() => { yt.warmed = ''; });
   }
   function wifiAsk(ask, timeout = 6000) {
     return new Promise((resolve, reject) => {
@@ -3258,13 +3271,15 @@
     const words = list.filter(s => s.toLowerCase() !== q.toLowerCase()).slice(0, 6);
     const same = box.childElementCount === words.length && [...box.children].every((b, i) => b.textContent === words[i]);
     if (!same) box.replaceChildren(...words.map(s => el('button', {type: 'button', onclick: () => ytPick(s)}, s)));
-    // The first three chips' lists are fetched ahead, kept on the phone with
-    // their pictures, so a tap on one shows its list at once. A short pause
-    // first, so a run of letters does not ask for every one of them.
+    // The first three chips are fetched ahead so a tap on one is quick: the
+    // Mini keeps all three, and the phone downloads only the first, which
+    // is the one he taps most. A short pause first, so a run of letters
+    // does not ask for every one of them.
     clearTimeout(yt.aheadTimer);
     yt.aheadTimer = setTimeout(() => {
       if (yt.suggFor !== q || !ytShown()) return;
-      for (const s of words.slice(0, 3)) ytFetch(s).catch(() => {});
+      ytWarm(words.slice(0, 3));
+      if (words[0]) ytFetch(words[0]).catch(() => {});
     }, 120);
   }
 

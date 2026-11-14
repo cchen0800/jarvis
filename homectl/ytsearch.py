@@ -148,7 +148,7 @@ def _prime_one() -> None:
 
 def _warm_one(q: str) -> None:
     try:
-        _get(q)
+        _get(q, background=True)
     finally:
         _warm_slots.release()
 
@@ -165,8 +165,9 @@ def _have(q: str) -> bool:
         return bool(hit and time.monotonic() - hit[0] < KEEP_S) or key in _flying
 
 
-def _get(q: str) -> tuple[list | None, bool, str]:
-    """(items, came from the cache, error)."""
+def _get(q: str, background: bool = False) -> tuple[list | None, bool, str]:
+    """(items, came from the cache, error). `background` is a warm: it gives
+    way to the search somebody is waiting for when connections are short."""
     key = _key(q)
     with _lock:
         hit = _cache.get(key)
@@ -181,8 +182,8 @@ def _get(q: str) -> tuple[list | None, bool, str]:
         trip.done.wait(TIMEOUT_S * 2 + 1)
         return trip.items, False, trip.error
     try:
-        trip.items = (parse_next(_ask_next(q[5:])) if q.startswith("next:")
-                      else parse(_ask(q)))
+        trip.items = (parse_next(_ask_next(q[5:], background)) if q.startswith("next:")
+                      else parse(_ask(q, background)))
         with _lock:
             _cache[key] = (time.monotonic(), trip.items)
             _cache.move_to_end(key)
@@ -203,10 +204,15 @@ def _plain(e: Exception) -> str:
     return "YouTube's answer could not be read."
 
 
-def _take() -> tuple[http.client.HTTPSConnection, bool]:
-    """A connection, and whether it was used before (so may be stale)."""
+def _take(background: bool = False) -> tuple[http.client.HTTPSConnection, bool]:
+    """A connection, and whether it was used before (so may be stale).
+
+    A warm leaves the last open connection alone. Chris types a word and the
+    phone asks for three suggestions ahead of it, so three warms could take
+    every open connection and leave the search he is waiting for to make a
+    new one, which costs it a round trip or two (2026-11-13)."""
     with _lock:
-        while _idle:
+        while _idle and not (background and len(_idle) == 1):
             at, conn = _idle.pop()
             if time.monotonic() - at < FRESH_S * 2:
                 return conn, True
@@ -221,21 +227,21 @@ def _give_back(conn: http.client.HTTPSConnection) -> None:
             _idle.pop(0)[1].close()
 
 
-def _ask(q: str) -> dict:
-    return _post(PATH, {"query": q})
+def _ask(q: str, background: bool = False) -> dict:
+    return _post(PATH, {"query": q}, background)
 
 
-def _ask_next(vid: str) -> dict:
-    return _post(NEXT_PATH, {"videoId": vid})
+def _ask_next(vid: str, background: bool = False) -> dict:
+    return _post(NEXT_PATH, {"videoId": vid}, background)
 
 
-def _post(path: str, ask: dict) -> dict:
+def _post(path: str, ask: dict, background: bool = False) -> dict:
     body = json.dumps({"context": {"client": CLIENT}, **ask})
     headers = {"Content-Type": "application/json", "Accept-Encoding": "gzip",
                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                              "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"}
     for attempt in range(2):
-        conn, used = _take()
+        conn, used = _take(background)
         try:
             conn.request("POST", path, body, headers)
             r = conn.getresponse()
