@@ -61,6 +61,7 @@ from homectl import movielook
 from homectl import livingtv
 from homectl import livingidle
 from homectl import presence
+from homectl import savings
 from homectl import bedroomhold
 from homectl import devices
 from homectl import rtc
@@ -8517,6 +8518,7 @@ ROUTES = {
         "/living-tv": lambda q, b: _living_tv_state(),
         # The living room's idle rule: what it last saw, and the TV's link.
         "/bedroom-hold": lambda q, b: bedroomhold.state(),
+        "/savings": lambda q, b: savings.state(),
         "/living-idle": lambda q, b: {**livingidle.state(), "link": livingtv.link_state()},
         # The TV's power and input the moment they change: the phone holds
         # one of these open (homectl/tvwatch.py).
@@ -10089,6 +10091,13 @@ def main() -> int:
     # The bedroom TV goes back to Jarvis when a reboot leaves it on Amazon's
     # Home (Chris, 2026-11-04). Never on a dev run.
     _bedroom_hold_start()
+    # When a TV WOULD go off to save power (Chris, 2026-11-14). It only
+    # writes it down, from what the two rules above already read.
+    savings.start(
+        living=lambda: livingidle.state().get("last"),
+        bedroom=lambda: bedroomhold.state().get("last"),
+        bedroom_saver=lambda: bool(_TVOS_STANDBY.get("on")),
+        home=lambda: presence.status().get("anyone_home"))
     # The record of presses: a line for this start, then a look at the
     # bedroom's own stage state every few seconds. No TV is asked anything.
     _ACTIVITY.note("start")
