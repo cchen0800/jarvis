@@ -60,6 +60,7 @@ from homectl import feeder
 from homectl import movielook
 from homectl import livingtv
 from homectl import livingidle
+from homectl import presence
 from homectl import bedroomhold
 from homectl import devices
 from homectl import rtc
@@ -8445,6 +8446,7 @@ ROUTES = {
                                    "profile": devmode.PROFILE or "prod",
                                    "announce": speech.far_status()},
         "/voice/health": lambda q, b: _voice_health(),
+        "/presence": lambda q, b: presence.status(),
         "/dev/room": lambda q, b: devmode.wait(int(q.get("since", "0")),
                                                float(q.get("wait", "0"))),
         "/tv/report": lambda q, b: _stage_report(),
@@ -9262,6 +9264,12 @@ class Handler(BaseHTTPRequestHandler):
         # the device answer from the last request must not carry over.
         self.__dict__.pop("_device_name", None)
 
+        # Who is home (homectl/presence.py). The one path Caddy lets past the
+        # Google gate, for a phone Shortcut that cannot sign in to Google. Its
+        # own key is the lock, and that key opens nothing but this.
+        if path == "/presence/report":
+            return self._presence_report(method)
+
         # The face clips for /os, packed into web/face/ by tools/facegen.py.
         # A prefix rule rather than six STATIC_FILES entries, and the name is
         # matched against the known states so the path cannot walk anywhere:
@@ -9900,6 +9908,42 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(400, {"ok": False, "error": str(e)})
         except Exception as e:
             self._reply(500, {"ok": False, "error": str(e)})
+
+    def _presence_report(self, method: str) -> None:
+        """One phone says home or away. Judged on its presence key alone,
+        wherever it came from: the Google login and the control token earn
+        nothing here, and the key earns nothing anywhere else."""
+        if method != "POST":
+            self._drain()
+            return self._reply(405, {"ok": False, "error": "POST home or away."})
+        if presence.too_many_misses():
+            self._drain()
+            return self._reply(429, {"ok": False, "error": "Too many wrong keys. Wait a minute."})
+        who = presence.who_has(self.headers.get(presence.HEADER, ""))
+        if not who:
+            presence.missed()
+            self._drain()
+            return self._reply(401, {"ok": False, "error": "Wrong key."})
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if not 0 <= length <= 1024:
+            self.close_connection = True
+            return self._reply(413, {"ok": False, "error": "Say home or away, nothing more."})
+        raw = self.rfile.read(length) if length else b""
+        try:
+            body = json.loads(raw or b"{}")
+        except ValueError:
+            body = {}
+        state = body.get("state") if isinstance(body, dict) else None
+        try:
+            out = presence.report(who, state or self._query.get("state", ""))
+        except ValueError as e:
+            return self._reply(400, {"ok": False, "error": str(e)})
+        return self._reply(200, {"ok": True, "who": who,
+                                 "state": out["people"][who]["state"],
+                                 "anyone_home": out["anyone_home"]})
 
     def _drain(self) -> None:
         """Reads a body the reply does not need, so the next request on this
