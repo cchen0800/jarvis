@@ -10096,7 +10096,10 @@ def main() -> int:
     savings.start(
         living=lambda: livingidle.state().get("last"),
         bedroom=lambda: bedroomhold.state().get("last"),
-        bedroom_saver=lambda: bool(_TVOS_STANDBY.get("on")),
+        # The page says so once a minute while it shows. Older than that,
+        # the page has gone quiet, and a quiet page is not a screensaver.
+        bedroom_saver=lambda: bool(_TVOS_STANDBY.get("on"))
+        and time.time() - _TVOS_STANDBY.get("at", 0.0) < 150,
         home=lambda: presence.status().get("anyone_home"))
     # The record of presses: a line for this start, then a look at the
     # bedroom's own stage state every few seconds. No TV is asked anything.
