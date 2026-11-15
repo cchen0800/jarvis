@@ -38,6 +38,9 @@ UNUSED_S = 15 * 60
 NIGHT_FROM, NIGHT_TO = 1, 8          # hours, local time
 EVERY_S = 60.0
 HEARTBEAT_S = 30 * 60
+# The room rules' first read after a restart comes before the server has
+# seen either TV, and says "off" for a lit TV. Not counted until then.
+WARMUP_S = 150
 LOG = config.APP_DIR / "var" / ("savings.dev.jsonl" if devmode.ACTIVE else "savings.jsonl")
 # Rated or guessed watts while lit (Jarvis memory, living-room-power-cost),
 # and the price of one more kWh on his LADWP bill of 2026-11-06.
@@ -93,6 +96,7 @@ class Watch:
         self.said: dict[str, tuple] = {}
         self.said_at: dict[str, float] = {}
         self.last: dict = {}
+        self.started = clock()
 
     def judge(self, room: str, lit: bool | None, unused: bool, why: str,
               home: bool | None, now: float) -> dict:
@@ -118,8 +122,11 @@ class Watch:
             home = self.home()
         except Exception:
             home = None
-        views = {"living": living_view(self.living()),
-                 "bedroom": bedroom_view(self.bedroom(), bool(self.bedroom_saver()))}
+        if now - self.started < WARMUP_S:
+            views = {room: (None, False, "just started") for room in WATTS}
+        else:
+            views = {"living": living_view(self.living()),
+                     "bedroom": bedroom_view(self.bedroom(), bool(self.bedroom_saver()))}
         out = {}
         for room, (lit, unused, why) in views.items():
             got = self.judge(room, lit, unused, why, home, now)

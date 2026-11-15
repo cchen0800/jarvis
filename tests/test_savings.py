@@ -38,6 +38,7 @@ class Watch(unittest.TestCase):
         self.w = savings.Watch(living=lambda: self.room.living, bedroom=lambda: self.room.bedroom,
                                bedroom_saver=lambda: self.room.saver, home=lambda: self.room.home,
                                clock=lambda: self.now, log=Path(self.files.name) / "s.jsonl")
+        self.w.started -= savings.WARMUP_S
 
     def run_for(self, minutes: int) -> dict:
         out = {}
@@ -63,6 +64,7 @@ class Watch(unittest.TestCase):
 
     def test_living_room_goes_off_at_night_when_home(self):
         self.now = at(1, 0)
+        self.w.started = self.now - savings.WARMUP_S
         self.room.living, self.room.home = SAVER, True
         got = self.run_for(16)["living"]
         self.assertTrue(got["would_off"])
@@ -70,6 +72,7 @@ class Watch(unittest.TestCase):
 
     def test_bedroom_has_no_night_window(self):
         self.now = at(2, 0)
+        self.w.started = self.now - savings.WARMUP_S
         self.room.bedroom, self.room.saver, self.room.home = ON_JARVIS, True, True
         self.assertFalse(self.run_for(60)["bedroom"]["would_off"])
 
@@ -113,6 +116,14 @@ class Watch(unittest.TestCase):
         self.assertEqual(got["off_h"], 1.0)
         self.assertEqual(got["away_h"], 1.0)
         self.assertEqual(got["saved_usd"], round(0.150 * savings.PRICE_KWH, 2))
+
+    def test_the_first_reads_after_a_start_are_not_counted(self):
+        self.w.started = self.now
+        self.room.living = SAVER
+        got = self.w.tick()["living"]
+        self.assertIsNone(got["lit"])
+        self.now += savings.WARMUP_S
+        self.assertTrue(self.w.tick()["living"]["lit"])
 
     def test_a_long_gap_is_not_counted(self):
         t0 = at(10)
