@@ -10096,10 +10096,13 @@ def main() -> int:
     savings.start(
         living=lambda: livingidle.state().get("last"),
         bedroom=lambda: bedroomhold.state().get("last"),
-        # The page says so once a minute while it shows. Older than that,
-        # the page has gone quiet, and a quiet page is not a screensaver.
+        # The page says so at each new theme while it shows, about every
+        # 5.5 minutes (read off the Mini's log, 2026-11-15; its once a minute
+        # line does not run). 150 s here made the bedroom read "in use" for
+        # two days. Past 12 minutes the page has gone quiet, and a quiet page
+        # is not a screensaver.
         bedroom_saver=lambda: bool(_TVOS_STANDBY.get("on"))
-        and time.time() - _TVOS_STANDBY.get("at", 0.0) < 150,
+        and time.time() - _TVOS_STANDBY.get("at", 0.0) < 12 * 60,
         home=lambda: presence.status().get("anyone_home"))
     # The record of presses: a line for this start, then a look at the
     # bedroom's own stage state every few seconds. No TV is asked anything.
