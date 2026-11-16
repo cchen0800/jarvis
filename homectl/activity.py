@@ -262,6 +262,8 @@ class Recorder:
         self.rooms: dict[str, _Room] = {}
         self.looks: dict[str, Callable[[], dict]] = {}
         self._wake = threading.Event()
+        self.started = clock()
+        self.press_at: dict[str, float] = {}
 
     def _room(self, room: str) -> _Room:
         return self.rooms.setdefault(room, _Room())
@@ -367,9 +369,21 @@ class Recorder:
             with self.lock:
                 now = self.clock()
                 before = self._snapshot(self._room(room), now)
+                if names:
+                    self.press_at[room] = now
             return Press(self, room, names, via, now, before)
         except Exception:
             return Press(self, room, [], via, self.clock(), None)
+
+    def home_quiet_s(self, room: str) -> float | None:
+        """Seconds since the last press in a room whose TV app sits on its
+        Home, or None when it shows anything else or was never seen. With
+        no press since this server started, it counts from the start."""
+        with self.lock:
+            r = self.rooms.get(room)
+            if r is None or r.screen is None or r.screen.get("app"):
+                return None
+            return self.clock() - self.press_at.get(room, self.started)
 
     def _pressed(self, p: "Press", answer) -> None:
         answer = answer if isinstance(answer, dict) else {}

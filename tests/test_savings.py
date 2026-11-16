@@ -27,6 +27,7 @@ def at(hour: int, minute: int = 0) -> float:
 class Room:
     def __init__(self):
         self.living, self.bedroom, self.saver, self.home = DARK, DARK, False, True
+        self.home_quiet = None
 
 
 class Watch(unittest.TestCase):
@@ -37,6 +38,7 @@ class Watch(unittest.TestCase):
         self.now = at(15)
         self.w = savings.Watch(living=lambda: self.room.living, bedroom=lambda: self.room.bedroom,
                                bedroom_saver=lambda: self.room.saver, home=lambda: self.room.home,
+                               bedroom_home_quiet=lambda: self.room.home_quiet,
                                clock=lambda: self.now, log=Path(self.files.name) / "s.jsonl")
         self.w.started -= savings.WARMUP_S
 
@@ -86,6 +88,19 @@ class Watch(unittest.TestCase):
         self.assertFalse(got["unused"])
         self.assertFalse(got["would_off"])
 
+    def test_bedroom_home_with_no_press_is_unused(self):
+        self.room.bedroom, self.room.home = ON_JARVIS, False
+        self.room.home_quiet = savings.HOME_IDLE_S
+        got = self.run_for(16)["bedroom"]
+        self.assertTrue(got["unused"])
+        self.assertTrue(got["would_off"])
+
+    def test_bedroom_home_just_pressed_is_in_use(self):
+        self.room.bedroom, self.room.home = ON_JARVIS, False
+        self.room.home_quiet = 60
+        got = self.run_for(30)["bedroom"]
+        self.assertFalse(got["unused"])
+
     def test_a_press_resets_the_clock(self):
         self.room.living, self.room.home = SAVER, False
         self.run_for(10)
@@ -131,6 +146,23 @@ class Watch(unittest.TestCase):
                  "because": "night"}]
         got = savings.summarise(rows, t0 + 10 * 3600)["living"]
         self.assertLessEqual(got["off_h"], 0.6)
+
+
+
+class HomeQuiet(unittest.TestCase):
+    def test_counts_from_the_last_press_on_home_only(self):
+        from homectl import activity
+        now = [1000.0]
+        rec = activity.Recorder(path=Path(tempfile.mkdtemp()) / "a.jsonl", clock=lambda: now[0])
+        self.assertIsNone(rec.home_quiet_s("bedroom"))
+        rec._room("bedroom").screen = {"app": None, "title": "Home"}
+        now[0] = 1600.0
+        self.assertEqual(rec.home_quiet_s("bedroom"), 600.0)
+        rec.press("bedroom", names=["home"])
+        now[0] = 1660.0
+        self.assertEqual(rec.home_quiet_s("bedroom"), 60.0)
+        rec._room("bedroom").screen = {"app": "hulu"}
+        self.assertIsNone(rec.home_quiet_s("bedroom"))
 
 
 if __name__ == "__main__":

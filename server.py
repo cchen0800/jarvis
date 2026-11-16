@@ -10103,7 +10103,8 @@ def main() -> int:
         # is not a screensaver.
         bedroom_saver=lambda: bool(_TVOS_STANDBY.get("on"))
         and time.time() - _TVOS_STANDBY.get("at", 0.0) < 12 * 60,
-        home=lambda: presence.status().get("anyone_home"))
+        home=lambda: presence.status().get("anyone_home"),
+        bedroom_home_quiet=lambda: _ACTIVITY.home_quiet_s("bedroom"))
     # The record of presses: a line for this start, then a look at the
     # bedroom's own stage state every few seconds. No TV is asked anything.
     _ACTIVITY.note("start")

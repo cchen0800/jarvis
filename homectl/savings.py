@@ -47,6 +47,11 @@ LOG = config.APP_DIR / "var" / ("savings.dev.jsonl" if devmode.ACTIVE else "savi
 WATTS = {"living": 150, "bedroom": 80}
 PRICE_KWH = 0.36
 
+# Jarvis's Home on the bedroom TV with no press this long is unused too.
+# 2026-11-16: the morning screen sat lit on Home from 08:35 with nobody
+# home, and the screensaver never comes up over it.
+HOME_IDLE_S = 15 * 60
+
 LIVING_UNUSED = ("the screensaver is up", "the TV's own screensaver is up")
 
 
@@ -62,8 +67,10 @@ def living_view(last: dict | None) -> tuple[bool | None, bool, str]:
     return True, bool(last.get("idle")) or why in LIVING_UNUSED, why
 
 
-def bedroom_view(last: dict | None, saver_on: bool) -> tuple[bool | None, bool, str]:
-    """(lit, unused, why) from bedroomhold's last read and the screensaver."""
+def bedroom_view(last: dict | None, saver_on: bool,
+                 home_quiet_s: float | None = None) -> tuple[bool | None, bool, str]:
+    """(lit, unused, why) from bedroomhold's last read, the screensaver, and
+    how long Jarvis's Home has had no press (None: not on Home)."""
     if not last:
         return None, False, "no read yet"
     why = str(last.get("why", ""))
@@ -74,7 +81,11 @@ def bedroom_view(last: dict | None, saver_on: bool) -> tuple[bool | None, bool, 
     if why == "Amazon's screensaver is up":
         return True, True, why
     if why == "on Jarvis":
-        return True, saver_on, "Jarvis's screensaver is up" if saver_on else "on Jarvis, in use"
+        if saver_on:
+            return True, True, "Jarvis's screensaver is up"
+        if home_quiet_s is not None and home_quiet_s >= HOME_IDLE_S:
+            return True, True, f"Jarvis's Home, no press for {int(home_quiet_s // 60)} min"
+        return True, False, "on Jarvis, in use"
     return True, False, why
 
 
@@ -88,8 +99,10 @@ class Watch:
 
     def __init__(self, *, living: Callable[[], dict | None], bedroom: Callable[[], dict | None],
                  bedroom_saver: Callable[[], bool], home: Callable[[], bool | None],
+                 bedroom_home_quiet: Callable[[], float | None] = lambda: None,
                  clock: Callable[[], float] = time.time, log: Path | None = None):
         self.living, self.bedroom, self.bedroom_saver, self.home = living, bedroom, bedroom_saver, home
+        self.bedroom_home_quiet = bedroom_home_quiet
         self.clock = clock
         self.log = log or LOG
         self.unused_since: dict[str, float | None] = {"living": None, "bedroom": None}
@@ -126,7 +139,8 @@ class Watch:
             views = {room: (None, False, "just started") for room in WATTS}
         else:
             views = {"living": living_view(self.living()),
-                     "bedroom": bedroom_view(self.bedroom(), bool(self.bedroom_saver()))}
+                     "bedroom": bedroom_view(self.bedroom(), bool(self.bedroom_saver()),
+                                             self.bedroom_home_quiet())}
         out = {}
         for room, (lit, unused, why) in views.items():
             got = self.judge(room, lit, unused, why, home, now)
