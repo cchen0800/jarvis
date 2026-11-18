@@ -1,0 +1,263 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Cell glass</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@450;500;700&display=swap">
+<link rel="stylesheet" href="frame.css">
+<style>.fr-stage{background:#0e1020}</style>
+</head><body>
+<script src="frame.js" data-id="99-cell-glass" data-name="Cell glass" data-for-you="own"></script>
+<script data-from="future.js">
+/*
+  The words for the Future themes (2026-11-18). Chris: "Make 20 new themes
+  tonight ... futuristic, modernistic ... Don't do any of those basic 3D".
+  Each theme is one shader or canvas; this file sets the words flat on it in
+  the rule for every new theme (2026-10-27): the time is the biggest thing,
+  every word is in Geist, no boxes, For you is the theme's own, each thing
+  once. The type is Pinwheel's (Under the sky's poster type), so the twenty
+  read as one family with the Shapes.
+
+  Load it after frame.js, then call it once:
+    Future.words({layout: 'col', place: 'left:120px;top:120px',
+                  ink: '#f2f1ec', soft: .72, glow: 'rgb(0 0 0 / .35)'})
+  layout  col (title over the story, notes on the right), diag (title top
+          left, notes bottom right) or band (one row along the top or foot)
+  place   CSS for where the block stands on the 1920x1080 stage
+  ink     the text colour; soft is the small lines' strength
+  glow    a soft text shadow so words read over a busy picture, or '' for none
+  Frame.face is told the clock's face, so the home clock wears it too.
+*/
+(function () {
+  const css = `
+.fr-top{display:none}.fr-shade{display:none}.fr-cards{display:none}
+.sw{position:absolute;display:grid;color:var(--fu-ink);font-family:"Geist","Helvetica Neue",Arial,sans-serif;font-size:26px;line-height:1.26;font-weight:450;text-shadow:var(--fu-glow);font-variant-numeric:tabular-nums}
+.sw b{font-weight:700}
+.sw-soft{color:var(--fu-soft)}
+.sw .fr-clock{font-family:inherit;font-size:188px;font-weight:700;letter-spacing:-.06em;line-height:.84;color:var(--fu-ink);margin-left:-10px;white-space:nowrap;text-shadow:var(--fu-glow);gap:0}
+.sw .fr-ampm{font-family:inherit;font-size:32px;font-weight:700;letter-spacing:-.02em;text-transform:lowercase;color:var(--fu-ink);margin-left:14px}
+.sw-say{font-size:64px;font-weight:700;letter-spacing:-.05em;line-height:1;margin-top:18px;white-space:nowrap}
+.sw-story{width:500px;font-size:32px;line-height:1.24;font-weight:450;letter-spacing:-.01em;text-wrap:balance;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.sw-from{margin-top:24px}
+.sw-rule{width:150px;border-top:2px solid var(--fu-ink)}
+.sw-date{display:flex;align-items:center;gap:16px;white-space:nowrap}
+.sw-date .n{font-size:44px;font-weight:700;letter-spacing:-.04em;line-height:.8}
+.sw-note{display:flex;flex-direction:column;gap:24px}
+.sw-hl{display:flex;gap:22px}
+.sw-days{display:grid;grid-template-columns:repeat(5,76px)}
+.sw-days b{display:block}
+.sw-fy{position:relative;display:flex;flex-direction:column;gap:24px}
+.sw-fy::before{content:"\\201C";position:absolute;left:-38px;top:-12px;font-size:64px;font-weight:700;line-height:1}
+.sw-fy[hidden],.sw-song[hidden],.sw-days[hidden]{display:none}
+.sw-song div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:24px;margin:-24px}
+.sw-a,.sw-b,.sw-c,.sw-d,.sw-e,.sw-f,.sw-g{display:flex;flex-direction:column}
+.sw-col{grid-template-columns:560px 400px;grid-template-areas:'a c' 'b c'}
+.sw-col .sw-a{grid-area:a}.sw-col .sw-b{grid-area:b;margin-top:56px}.sw-col .sw-c{grid-area:c;padding-top:14px}
+.sw-col .sw-story{height:160px}.sw-col .sw-rule,.sw-col .sw-date{margin-top:40px}
+.sw-col .sw-fy{margin-top:48px;max-width:400px}.sw-col .sw-song{margin-top:auto}
+.sw-diag .sw-a,.sw-diag .sw-d{position:absolute}
+.sw-diag .sw-a{left:0;top:0}.sw-diag .sw-d{right:0;bottom:0;width:440px}
+.sw-diag .sw-date{margin-top:40px}.sw-diag .sw-note{margin-top:40px}
+.sw-diag .sw-story{width:440px}.sw-diag .sw-fy{margin-top:48px}.sw-diag .sw-song{margin-top:48px}
+.sw-band{grid-template-columns:660px 560px 1fr;grid-template-areas:'a b c' 'e f g';align-items:start;row-gap:48px}
+.sw-band .sw-a{grid-area:a}.sw-band .sw-b{grid-area:b;padding-top:14px}.sw-band .sw-c{grid-area:c;padding-top:14px}
+.sw-band .sw-e{grid-area:e}.sw-band .sw-f{grid-area:f}.sw-band .sw-g{grid-area:g}
+.sw-band .sw-note{flex-direction:row;gap:40px}.sw-band .sw-hl{white-space:nowrap}.sw-band .sw-days{grid-template-columns:repeat(5,70px)}
+`;
+
+  function words(o = {}) {
+    const layout = o.layout || 'col';
+    const root = document.documentElement.style;
+    root.setProperty('--fu-ink', o.ink || '#f2f1ec');
+    root.setProperty('--fu-soft', mix(o.ink || '#f2f1ec', o.soft == null ? .72 : o.soft));
+    root.setProperty('--fu-glow', o.glow == null ? '0 1px 22px rgb(0 0 0 / .35)' : (o.glow || 'none'));
+    root.setProperty('--clock-font', '"Geist",ui-sans-serif,system-ui,sans-serif');
+    root.setProperty('--ui-font', '"Geist",ui-sans-serif,system-ui,sans-serif');
+    root.setProperty('--ink', o.ink || '#f2f1ec');
+    const st = document.createElement('style');
+    st.textContent = css;
+    document.head.append(st);
+    if (Frame.face) Frame.face({family: 'Geist', weight: 700, style: 'normal'});
+
+    const el = Frame.el;
+    const time = el('div', 'sw-time', Frame.overlay.querySelector('.fr-clock'));
+    const say = el('div', 'sw-say'), story = el('div', 'sw-story'), from = el('div', 'sw-from sw-soft');
+    const day = el('span', 'n'), month = el('span'), weekday = el('div', 'sw-soft');
+    const date = el('div', 'sw-date', day, month), rule = el('div', 'sw-rule');
+    const now = el('div'), days = el('div', 'sw-days'), note = el('div', 'sw-note', now, days);
+    const fy = el('div', 'sw-fy'), song = el('div', 'sw-song');
+    song.hidden = fy.hidden = true;
+    const PART = {time, say, story, from, rule, date, note, fy, song};
+    const GROUPS = {
+      col: {a: 'time say', b: 'story from rule date', c: 'note fy song'},
+      diag: {a: 'time say date note', d: 'story from fy song'},
+      band: {a: 'time say', b: 'story from', c: 'fy', e: 'note', f: 'date', g: 'song'},
+    }[layout];
+    const box = el('div', 'sw sw-' + layout, ...Object.entries(GROUPS).map(([g, names]) =>
+      el('div', 'sw-' + g, ...names.split(' ').map(n => PART[n]))));
+    box.style.cssText = o.place || 'left:120px;top:120px';
+    Frame.overlay.append(box);
+
+    const lines = (...rows) => rows.filter(Boolean).map(r => el('div', '', r));
+    // The weather's sentence stays on one line: a long sky is set smaller.
+    const fitSay = () => {
+      say.style.fontSize = '';
+      const room = say.parentElement.clientWidth || 600;
+      for (let px = 64; px > 36 && say.scrollWidth > room; px -= 4) say.style.fontSize = px + 'px';
+    };
+    Frame.onMinute(d => {
+      day.textContent = d.getDate();
+      weekday.textContent = '( ' + d.toLocaleDateString('en-US', {weekday: 'long'}).toLowerCase() + ' )';
+      month.replaceChildren(el('div', '', d.toLocaleDateString('en-US', {month: 'long'}) + ", '" + String(d.getFullYear()).slice(2)), weekday);
+    });
+    Frame.onData((d, changed) => {
+      if (changed.has('weather')) {
+        const w = d.weather, num = Number.isFinite;
+        say.textContent = w && num(w.temp) ? String(w.sky || '').toLowerCase() + ', ' + Math.round(w.temp) + '°.' : '';
+        fitSay();
+        const hl = el('div', 'sw-hl', ...[num(w && w.high) ? 'High ' + Math.round(w.high) + '°' : '',
+          num(w && w.low) ? 'Low ' + Math.round(w.low) + '°' : ''].filter(Boolean).map(x => el('span', '', x)));
+        now.replaceChildren(...(w ? [hl, ...(w.where ? [el('div', 'sw-soft', w.where)] : [])] : []));
+        // The next five days: a day's name over its high. No forecast yet, no days.
+        const next = w ? Frame.days(5) : [];
+        days.hidden = !next.length;
+        days.replaceChildren(...next.map(x => el('div', '', x.name.toLowerCase(), el('b', '', x.high + '°'))));
+      }
+      if (changed.has('music')) {
+        const m = d.music;
+        song.hidden = !(m && m.track);
+        song.replaceChildren(...(song.hidden ? [] : [el('div', '', el('b', '', m.track)), el('div', 'sw-soft', m.artist || '')]));
+      }
+      if (changed.has('forYou')) {
+        const list = (d.forYou || []).filter(x => x && x.title).slice(0, 3);
+        fy.hidden = !list.length;
+        fy.replaceChildren(...list.map(x => el('div', '', el('b', '', x.title), ...(x.body ? [el('div', 'sw-soft', x.body)] : []))));
+      }
+      if (changed.has('headline')) {
+        const h = d.headline;
+        story.textContent = h && h.title || '';
+        from.replaceChildren(...(h && h.title ? lines(h.source, h.ago) : []));
+        if (story.animate && !changed.has('weather'))
+          story.animate([{opacity: 0}, {opacity: 1}], {duration: 700, easing: 'ease-out'});
+      }
+    });
+    document.fonts.ready.then(fitSay);
+    return box;
+  }
+
+  // The ink at strength a, as an rgb() with alpha.
+  function mix(hex, a) {
+    const n = parseInt(hex.replace('#', ''), 16);
+    return `rgb(${n >> 16 & 255} ${n >> 8 & 255} ${n & 255} / ${a})`;
+  }
+
+  window.Future = {words};
+})();
+</script>
+<script>
+// A wall of frosted glass cells in front of a soft coloured light. The
+// cells are a Voronoi pattern whose seeds drift slowly. Each cell is a lens
+// that is flat in its middle and curves hard at its rim, like liquid glass:
+// near the rim it bends the light behind it strongly, and red, green and
+// blue bend by a little more or less, so the rims carry a faint rainbow.
+// The light behind is a few wide glows mixed in OKLab, so their blends stay
+// clean. The edges are a thin bright line on the side that faces the light
+// and a dark hairline on the other, measured in screen pixels.
+const c = document.createElement('canvas');
+c.width = 1920; c.height = 1080;
+Frame.scene.append(c);
+Frame.fps = 30;
+Frame.edgeMode = 'edge';
+const s = Frame.gl(c, `float t;
+vec2 hash2(vec2 p){p=vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3)));return fract(sin(p)*43758.5453);}
+float h1(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+// A cell's seed, drifting slowly inside its square.
+vec2 seed(vec2 g){vec2 o=hash2(g);return .5+.38*sin(t*(.05+.04*o.yx)+6.2832*o);}
+// Voronoi: x is the distance to the nearest edge, yz the vector to the
+// nearest seed, w a number that names the cell.
+vec4 cells(vec2 x){
+  vec2 n=floor(x),f=fract(x),mg,mr;float md=8.;
+  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+    vec2 g=vec2(float(i),float(j));vec2 r=g+seed(n+g)-f;float d=dot(r,r);
+    if(d<md){md=d;mr=r;mg=g;}
+  }
+  // a soft minimum of the distances to each edge, so the corners come out
+  // round, like poured glass
+  float sum=0.;
+  for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++){
+    vec2 g=mg+vec2(float(i),float(j));vec2 r=g+seed(n+g)-f;
+    vec2 dd=r-mr;
+    if(dot(dd,dd)>1e-5)sum+=exp(-14.*dot(.5*(mr+r),normalize(dd)));
+  }
+  md=-log(sum)/14.;
+  return vec4(md,mr,h1(n+mg));
+}
+// OKLab, so two glows mix without going grey between them.
+vec3 toLab(vec3 c){
+  vec3 l=vec3(dot(c,vec3(.4122,.5363,.0514)),dot(c,vec3(.2119,.6807,.1074)),dot(c,vec3(.0883,.2817,.6300)));
+  l=pow(max(l,0.),vec3(1./3.));
+  return vec3(dot(l,vec3(.2105,.7936,-.0041)),dot(l,vec3(1.978,-2.4286,.4506)),dot(l,vec3(.0259,.7828,-.8087)));
+}
+vec3 fromLab(vec3 c){
+  vec3 l=vec3(c.x+.3963*c.y+.2158*c.z,c.x-.1056*c.y-.0639*c.z,c.x-.0895*c.y-1.2915*c.z);
+  l=l*l*l;
+  return vec3(dot(l,vec3(4.0767,-3.3077,.2310)),dot(l,vec3(-1.2684,2.6098,-.3413)),dot(l,vec3(-.0042,-.7034,1.7076)));
+}
+// A disc of light with a soft but definite edge, so the lenses have an
+// edge to bend.
+float disc(vec2 p,vec2 c,float r){return smoothstep(r+.22,r-.10,length(p-c));}
+// The light behind the glass: a deep ink field, a wide dim wash under the
+// words, and three slow discs of colour that drift and overlap.
+vec3 back(vec2 p){
+  vec3 ink=toLab(mix(vec3(.012,.014,.04),vec3(.03,.025,.07),smoothstep(-1.5,1.5,p.y-p.x*.3)));
+  vec3 A=toLab(vec3(1.,.52,.34)),B=toLab(vec3(.52,.44,1.)),C=toLab(vec3(1.,.84,.74)),D=toLab(vec3(.14,.48,.62));
+  vec2 a=vec2(1.35+.35*sin(t*.031),-.45+.3*cos(t*.027));
+  vec2 b=vec2(1.15+.3*cos(t*.023),.62+.3*sin(t*.034));
+  vec2 cc=vec2(1.85+.25*sin(t*.041+1.),.55+.4*sin(t*.019));
+  vec2 dd=vec2(-.9+.5*sin(t*.017),-1.25+.15*cos(t*.029));
+  float wa=disc(p,a,.78),wb=disc(p,b,.55),wc=disc(p,cc,.34)*.9,wd=disc(p,dd,.7)*.45;
+  float w=wa+wb+wc+wd;
+  vec3 hue=(A*wa+B*wb+C*wc+D*wd)/max(w,1e-4);
+  vec3 lab=mix(ink,hue,min(w,1.));
+  // fine soft bands across the light, so the lenses show it bend
+  lab.x*=1.+.06*sin(dot(p,vec2(.8,.6))*9.+t*.05)*min(w,1.);
+  return max(fromLab(lab),0.);
+}
+void main(){t=u_time;
+  vec2 v=gl_FragCoord.xy/u_res;
+  float k=2.6/u_res.y;
+  vec2 p=(gl_FragCoord.xy-.5*u_res)*k;
+  float sc=1.7;                         // cells per sheet unit
+  vec4 vc=cells(p*sc+vec2(t*.006,0.));
+  float ed=vc.x/sc;                     // distance to the edge, sheet units
+  vec2 toC=vc.yz/sc;                    // vector to the cell's seed
+  // the gap between panes, about six screen pixels wide
+  float gap=3.*k;
+  float px=(ed-gap)/k;                  // pixels in from the pane's edge
+  vec3 behind=back(p)*.35;
+  // the lens: flat inside, bending hard within the rim's width
+  float rim=.13;
+  float e2=max(ed-gap,0.);
+  float bend=pow(1.-smoothstep(0.,rim,e2),2.);
+  vec2 dir=-normalize(toC+1e-5);        // outward, from the seed to the edge
+  // a thick lens turns the picture over: each pane shows a small upside
+  // down view of the light around its middle, pulled out at the rim
+  vec2 off=toC*1.8+dir*bend*.22;
+  vec3 col=vec3(back(p+off*1.05).r,back(p+off).g,back(p+off*.95).b);
+  // frost: a little lift and a fine grain fixed to the glass
+  col=col*.88+.03;
+  col+=(h1(floor((p+toC)/k))-.5)*.03;
+  col*=.94+.12*vc.w;
+  // light caught inside the rim, brightest on the side facing up and left
+  float face=dot(dir,normalize(vec2(-.6,.8)));
+  col+=vec3(1.,.96,.92)*bend*(.05+.20*smoothstep(-.2,1.,face));
+  // a crisp highlight one or two pixels wide right on the edge
+  col+=vec3(1.)*exp(-px*px/1.5)*(.10+.55*smoothstep(.1,1.,face));
+  col*=1.-.45*exp(-px*px/3.)*smoothstep(.1,-.7,face);
+  // the gap shows the light behind, dim and unbent
+  col=mix(behind,col,smoothstep(-.6,.6,px));
+  col*=1.-.05*smoothstep(.6,1.6,length((v-.5)*vec2(1.5,1.)));
+  gl_FragColor=vec4(col,1.);
+}`);
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+Frame.loop(t => s.draw(t + 40 + at));
+Future.words({layout: 'col', place: 'left:120px;top:120px', ink: '#f3f0ea', glow: '0 1px 18px rgb(8 8 20 / .5)'});
+</script></body></html>

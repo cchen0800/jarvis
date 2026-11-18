@@ -788,5 +788,285 @@ window.THEMES = [
   "family": "shape / soft wreath",
   "pitch": "A wreath of fat soft petals rolls inside out like a smoke ring in Puff flower's colours, with the time and the day along the foot in Under the sky's type.",
   "lights": ["e73451", "ffcbdf", "fff2c8", "88b808", "4171ff"]
+ },
+ {
+  "id": "99-moire",
+  "name": "Moire",
+  "group": "Future",
+  "family": "future / moire",
+  "pitch": "Light shines through two fine black line screens, and broad curved bands of white and orange flow across the screen as they slowly turn.",
+  "lights": [
+   "050505",
+   "1a0e08",
+   "f2efe8",
+   "ff8040",
+   "f2efe8"
+  ]
+ },
+ {
+  "id": "99-thermal",
+  "name": "Thermal",
+  "group": "Future",
+  "family": "future / science",
+  "pitch": "A heat camera watches a few warm shapes drift and merge, with thin lines of equal heat and a small crosshair on the warmest one.",
+  "lights": [
+   "140d26",
+   "5a2058",
+   "c4446a",
+   "f39a46",
+   "1a1030"
+  ]
+ },
+ {
+  "id": "99-glyph-sea",
+  "name": "Glyph sea",
+  "group": "Future",
+  "family": "future / ascii",
+  "pitch": "A night sea drawn only in typewriter letters, swells rolling in and a moon's gold path broken across the water.",
+  "lights": [
+   "03070a",
+   "0b1a22",
+   "2a6b7a",
+   "ffc785",
+   "0a1418"
+  ]
+ },
+ {
+  "id": "99-frost",
+  "name": "Frost",
+  "group": "Future",
+  "family": "future / growth",
+  "pitch": "Feathered ice crystals grow in from the edges of a dark window, catch a low side light, melt away, then grow back in a new pattern.",
+  "lights": [
+   "dbe9f7",
+   "a9c3de",
+   "6f8fb3",
+   "2c3e55",
+   "0b111a"
+  ]
+ },
+ {
+  "id": "99-gyroid",
+  "name": "Gyroid",
+  "group": "Future",
+  "family": "future / architecture",
+  "pitch": "A slow drift through endless curved tunnels of pale 3D-printed ceramic, fading into soft daylight haze.",
+  "lights": [
+   "e9e4dc",
+   "d8d2c8",
+   "c4c0ba",
+   "a9aeb8",
+   "6e6c69"
+  ]
+ },
+ {
+  "id": "99-flip-grid",
+  "name": "Flip grid",
+  "group": "Future",
+  "family": "future / kinetic",
+  "pitch": "A wall of small tiles flips over in waves, changing from one bold Swiss poster (a disc, a gradient, bands, a quarter circle) to the next.",
+  "lights": [
+   "ede9df",
+   "ff5220",
+   "2645d8",
+   "f8c238",
+   "121214"
+  ]
+ },
+ {
+  "id": "99-waterfall",
+  "name": "Waterfall",
+  "group": "Future",
+  "family": "future / science",
+  "pitch": "A radio's spectrum scrolls slowly down the screen: thin carrier lines, a flat digital block, diagonal chirps and hopping bursts, in deep blue to amber.",
+  "lights": [
+   "0a1230",
+   "1d3f9a",
+   "8a5ab0",
+   "f6a24a",
+   "0b0f22"
+  ]
+ },
+ {
+  "id": "99-holo-foil",
+  "name": "Holo foil",
+  "group": "Future",
+  "family": "future / material",
+  "pitch": "Creased silver holographic foil ripples slowly, and soft pastel rainbow bands slide across it as it tilts.",
+  "lights": [
+   "f2c4dc",
+   "cfc6ff",
+   "b8e2ff",
+   "bff5dc",
+   "fff0c0"
+  ]
+ },
+ {
+  "id": "99-caustics",
+  "name": "Caustics",
+  "group": "Future",
+  "family": "future / light",
+  "pitch": "Sunlight through a calm pool draws sharp moving lines on a pale aqua floor, with a faint rainbow at their edges.",
+  "lights": [
+   "f6f1e4",
+   "e8f6f2",
+   "bfe3e2",
+   "9fd2d4",
+   "7fbfc4"
+  ]
+ },
+ {
+  "id": "99-fibre",
+  "name": "Fibre",
+  "group": "Future",
+  "family": "future / lines",
+  "pitch": "A tight cable of 1,500 glass fibres fans out across the screen while soft pulses of cyan, amber and lilac light run along them.",
+  "lights": [
+   "6fdcff",
+   "ffb86b",
+   "c3a8ff",
+   "27323f",
+   "0a0e14"
+  ]
+ },
+ {
+  "id": "99-silk-lines",
+  "name": "Silk lines",
+  "group": "Future",
+  "family": "future / lines",
+  "pitch": "A ribbon of silk made of about a hundred hair-thin lines folds and twists slowly across the dark, ivory on the front and pale blue on the back.",
+  "lights": [
+   "efe8dc",
+   "e2c7ae",
+   "c99a7e",
+   "a7b4dc",
+   "2a2622"
+  ]
+ },
+ {
+  "id": "99-pixel-sort",
+  "name": "Pixel sort",
+  "group": "Future",
+  "family": "future / glitch",
+  "pitch": "A dusk sky whose sun and glow melt down into the water in long sorted streaks that slowly drip and draw back.",
+  "lights": [
+   "141432",
+   "3a2a6a",
+   "b4507e",
+   "f0875e",
+   "ffe6b8"
+  ]
+ },
+ {
+  "id": "99-lidar",
+  "name": "Lidar",
+  "group": "Future",
+  "family": "future / science",
+  "pitch": "A night scanner sweeps over sand dunes and lights them up as a cloud of fine points that glow white, then cool to blue and amber.",
+  "lights": [
+   "0b1020",
+   "1f3a78",
+   "6f93d8",
+   "e8c79e",
+   "141a26"
+  ]
+ },
+ {
+  "id": "99-chrome-silk",
+  "name": "Chrome silk",
+  "group": "Future",
+  "family": "future / material",
+  "pitch": "A sheet of liquid chrome folds slowly in a dark studio, with crisp white light lines running along each fold.",
+  "lights": [
+   "c9d2e6",
+   "6b6488",
+   "2a2d38",
+   "7a4a30",
+   "0b0b0f"
+  ]
+ },
+ {
+  "id": "99-chladni",
+  "name": "Chladni",
+  "group": "Future",
+  "family": "future / science",
+  "pitch": "A steel plate turns slowly on a stand in a dark studio, and the sand on it settles into a new vibration pattern every half minute.",
+  "lights": [
+   "141313",
+   "3a3836",
+   "eee4d2",
+   "8a8580",
+   "0e0d0d"
+  ]
+ },
+ {
+  "id": "99-monolith",
+  "name": "Monolith",
+  "group": "Future",
+  "family": "future / architecture",
+  "pitch": "A bare concrete room with one tall slot of sunlight, where the beam swings slowly through fine haze and its bright patch walks across the floor.",
+  "lights": [
+   "fff0d6",
+   "ffd9a0",
+   "c9a77a",
+   "5a5650",
+   "1a1a1c"
+  ]
+ },
+ {
+  "id": "99-halftone-moon",
+  "name": "Halftone moon",
+  "group": "Future",
+  "family": "future / halftone",
+  "pitch": "A huge moon printed like a two-colour risograph, blue and orange dots on warm paper, its shadow sweeping round as the light turns.",
+  "lights": [
+   "24357a",
+   "2b3f8f",
+   "f3e3d0",
+   "ff7a4d",
+   "24357a"
+  ]
+ },
+ {
+  "id": "99-dither-sun",
+  "name": "Dither sun",
+  "group": "Future",
+  "family": "future / dither",
+  "pitch": "A big sun sets over the sea, printed in two inks of crisp square dots like a one-bit poster, with thin clouds drifting across it.",
+  "lights": [
+   "121638",
+   "2a2350",
+   "f05438",
+   "e04a33",
+   "121638"
+  ]
+ },
+ {
+  "id": "99-cell-glass",
+  "name": "Cell glass",
+  "group": "Future",
+  "family": "future / material",
+  "pitch": "A wall of rounded frosted glass pebbles drifts slowly, and each one bends the peach and lilac glow behind it like a lens.",
+  "lights": [
+   "6f5cff",
+   "ffd6c2",
+   "ff8a5c",
+   "2a6f86",
+   "14122a"
+  ]
+ },
+ {
+  "id": "99-corona",
+  "name": "Corona",
+  "group": "Future",
+  "family": "future / science",
+  "pitch": "The edge of the sun in gold on black, as a space telescope sees it, with loops of plasma made of fine threads rising off it.",
+  "lights": [
+   "ffe9b0",
+   "f0b048",
+   "c87818",
+   "5a2a06",
+   "1a0a02"
+  ]
  }
 ];

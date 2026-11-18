@@ -1,0 +1,258 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Corona</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@450;500;700&display=swap">
+<link rel="stylesheet" href="frame.css">
+<style>.fr-stage{background:#000}</style>
+</head><body>
+<script src="frame.js" data-id="99-corona" data-name="Corona" data-for-you="own"></script>
+<script data-from="future.js">
+/*
+  The words for the Future themes (2026-11-18). Chris: "Make 20 new themes
+  tonight ... futuristic, modernistic ... Don't do any of those basic 3D".
+  Each theme is one shader or canvas; this file sets the words flat on it in
+  the rule for every new theme (2026-10-27): the time is the biggest thing,
+  every word is in Geist, no boxes, For you is the theme's own, each thing
+  once. The type is Pinwheel's (Under the sky's poster type), so the twenty
+  read as one family with the Shapes.
+
+  Load it after frame.js, then call it once:
+    Future.words({layout: 'col', place: 'left:120px;top:120px',
+                  ink: '#f2f1ec', soft: .72, glow: 'rgb(0 0 0 / .35)'})
+  layout  col (title over the story, notes on the right), diag (title top
+          left, notes bottom right) or band (one row along the top or foot)
+  place   CSS for where the block stands on the 1920x1080 stage
+  ink     the text colour; soft is the small lines' strength
+  glow    a soft text shadow so words read over a busy picture, or '' for none
+  Frame.face is told the clock's face, so the home clock wears it too.
+*/
+(function () {
+  const css = `
+.fr-top{display:none}.fr-shade{display:none}.fr-cards{display:none}
+.sw{position:absolute;display:grid;color:var(--fu-ink);font-family:"Geist","Helvetica Neue",Arial,sans-serif;font-size:26px;line-height:1.26;font-weight:450;text-shadow:var(--fu-glow);font-variant-numeric:tabular-nums}
+.sw b{font-weight:700}
+.sw-soft{color:var(--fu-soft)}
+.sw .fr-clock{font-family:inherit;font-size:188px;font-weight:700;letter-spacing:-.06em;line-height:.84;color:var(--fu-ink);margin-left:-10px;white-space:nowrap;text-shadow:var(--fu-glow);gap:0}
+.sw .fr-ampm{font-family:inherit;font-size:32px;font-weight:700;letter-spacing:-.02em;text-transform:lowercase;color:var(--fu-ink);margin-left:14px}
+.sw-say{font-size:64px;font-weight:700;letter-spacing:-.05em;line-height:1;margin-top:18px;white-space:nowrap}
+.sw-story{width:500px;font-size:32px;line-height:1.24;font-weight:450;letter-spacing:-.01em;text-wrap:balance;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.sw-from{margin-top:24px}
+.sw-rule{width:150px;border-top:2px solid var(--fu-ink)}
+.sw-date{display:flex;align-items:center;gap:16px;white-space:nowrap}
+.sw-date .n{font-size:44px;font-weight:700;letter-spacing:-.04em;line-height:.8}
+.sw-note{display:flex;flex-direction:column;gap:24px}
+.sw-hl{display:flex;gap:22px}
+.sw-days{display:grid;grid-template-columns:repeat(5,76px)}
+.sw-days b{display:block}
+.sw-fy{position:relative;display:flex;flex-direction:column;gap:24px}
+.sw-fy::before{content:"\\201C";position:absolute;left:-38px;top:-12px;font-size:64px;font-weight:700;line-height:1}
+.sw-fy[hidden],.sw-song[hidden],.sw-days[hidden]{display:none}
+.sw-song div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:24px;margin:-24px}
+.sw-a,.sw-b,.sw-c,.sw-d,.sw-e,.sw-f,.sw-g{display:flex;flex-direction:column}
+.sw-col{grid-template-columns:560px 400px;grid-template-areas:'a c' 'b c'}
+.sw-col .sw-a{grid-area:a}.sw-col .sw-b{grid-area:b;margin-top:56px}.sw-col .sw-c{grid-area:c;padding-top:14px}
+.sw-col .sw-story{height:160px}.sw-col .sw-rule,.sw-col .sw-date{margin-top:40px}
+.sw-col .sw-fy{margin-top:48px;max-width:400px}.sw-col .sw-song{margin-top:auto}
+.sw-diag .sw-a,.sw-diag .sw-d{position:absolute}
+.sw-diag .sw-a{left:0;top:0}.sw-diag .sw-d{right:0;bottom:0;width:440px}
+.sw-diag .sw-date{margin-top:40px}.sw-diag .sw-note{margin-top:40px}
+.sw-diag .sw-story{width:440px}.sw-diag .sw-fy{margin-top:48px}.sw-diag .sw-song{margin-top:48px}
+.sw-band{grid-template-columns:660px 560px 1fr;grid-template-areas:'a b c' 'e f g';align-items:start;row-gap:48px}
+.sw-band .sw-a{grid-area:a}.sw-band .sw-b{grid-area:b;padding-top:14px}.sw-band .sw-c{grid-area:c;padding-top:14px}
+.sw-band .sw-e{grid-area:e}.sw-band .sw-f{grid-area:f}.sw-band .sw-g{grid-area:g}
+.sw-band .sw-note{flex-direction:row;gap:40px}.sw-band .sw-hl{white-space:nowrap}.sw-band .sw-days{grid-template-columns:repeat(5,70px)}
+`;
+
+  function words(o = {}) {
+    const layout = o.layout || 'col';
+    const root = document.documentElement.style;
+    root.setProperty('--fu-ink', o.ink || '#f2f1ec');
+    root.setProperty('--fu-soft', mix(o.ink || '#f2f1ec', o.soft == null ? .72 : o.soft));
+    root.setProperty('--fu-glow', o.glow == null ? '0 1px 22px rgb(0 0 0 / .35)' : (o.glow || 'none'));
+    root.setProperty('--clock-font', '"Geist",ui-sans-serif,system-ui,sans-serif');
+    root.setProperty('--ui-font', '"Geist",ui-sans-serif,system-ui,sans-serif');
+    root.setProperty('--ink', o.ink || '#f2f1ec');
+    const st = document.createElement('style');
+    st.textContent = css;
+    document.head.append(st);
+    if (Frame.face) Frame.face({family: 'Geist', weight: 700, style: 'normal'});
+
+    const el = Frame.el;
+    const time = el('div', 'sw-time', Frame.overlay.querySelector('.fr-clock'));
+    const say = el('div', 'sw-say'), story = el('div', 'sw-story'), from = el('div', 'sw-from sw-soft');
+    const day = el('span', 'n'), month = el('span'), weekday = el('div', 'sw-soft');
+    const date = el('div', 'sw-date', day, month), rule = el('div', 'sw-rule');
+    const now = el('div'), days = el('div', 'sw-days'), note = el('div', 'sw-note', now, days);
+    const fy = el('div', 'sw-fy'), song = el('div', 'sw-song');
+    song.hidden = fy.hidden = true;
+    const PART = {time, say, story, from, rule, date, note, fy, song};
+    const GROUPS = {
+      col: {a: 'time say', b: 'story from rule date', c: 'note fy song'},
+      diag: {a: 'time say date note', d: 'story from fy song'},
+      band: {a: 'time say', b: 'story from', c: 'fy', e: 'note', f: 'date', g: 'song'},
+    }[layout];
+    const box = el('div', 'sw sw-' + layout, ...Object.entries(GROUPS).map(([g, names]) =>
+      el('div', 'sw-' + g, ...names.split(' ').map(n => PART[n]))));
+    box.style.cssText = o.place || 'left:120px;top:120px';
+    Frame.overlay.append(box);
+
+    const lines = (...rows) => rows.filter(Boolean).map(r => el('div', '', r));
+    // The weather's sentence stays on one line: a long sky is set smaller.
+    const fitSay = () => {
+      say.style.fontSize = '';
+      const room = say.parentElement.clientWidth || 600;
+      for (let px = 64; px > 36 && say.scrollWidth > room; px -= 4) say.style.fontSize = px + 'px';
+    };
+    Frame.onMinute(d => {
+      day.textContent = d.getDate();
+      weekday.textContent = '( ' + d.toLocaleDateString('en-US', {weekday: 'long'}).toLowerCase() + ' )';
+      month.replaceChildren(el('div', '', d.toLocaleDateString('en-US', {month: 'long'}) + ", '" + String(d.getFullYear()).slice(2)), weekday);
+    });
+    Frame.onData((d, changed) => {
+      if (changed.has('weather')) {
+        const w = d.weather, num = Number.isFinite;
+        say.textContent = w && num(w.temp) ? String(w.sky || '').toLowerCase() + ', ' + Math.round(w.temp) + '°.' : '';
+        fitSay();
+        const hl = el('div', 'sw-hl', ...[num(w && w.high) ? 'High ' + Math.round(w.high) + '°' : '',
+          num(w && w.low) ? 'Low ' + Math.round(w.low) + '°' : ''].filter(Boolean).map(x => el('span', '', x)));
+        now.replaceChildren(...(w ? [hl, ...(w.where ? [el('div', 'sw-soft', w.where)] : [])] : []));
+        // The next five days: a day's name over its high. No forecast yet, no days.
+        const next = w ? Frame.days(5) : [];
+        days.hidden = !next.length;
+        days.replaceChildren(...next.map(x => el('div', '', x.name.toLowerCase(), el('b', '', x.high + '°'))));
+      }
+      if (changed.has('music')) {
+        const m = d.music;
+        song.hidden = !(m && m.track);
+        song.replaceChildren(...(song.hidden ? [] : [el('div', '', el('b', '', m.track)), el('div', 'sw-soft', m.artist || '')]));
+      }
+      if (changed.has('forYou')) {
+        const list = (d.forYou || []).filter(x => x && x.title).slice(0, 3);
+        fy.hidden = !list.length;
+        fy.replaceChildren(...list.map(x => el('div', '', el('b', '', x.title), ...(x.body ? [el('div', 'sw-soft', x.body)] : []))));
+      }
+      if (changed.has('headline')) {
+        const h = d.headline;
+        story.textContent = h && h.title || '';
+        from.replaceChildren(...(h && h.title ? lines(h.source, h.ago) : []));
+        if (story.animate && !changed.has('weather'))
+          story.animate([{opacity: 0}, {opacity: 1}], {duration: 700, easing: 'ease-out'});
+      }
+    });
+    document.fonts.ready.then(fitSay);
+    return box;
+  }
+
+  // The ink at strength a, as an rgb() with alpha.
+  function mix(hex, a) {
+    const n = parseInt(hex.replace('#', ''), 16);
+    return `rgb(${n >> 16 & 255} ${n >> 8 & 255} ${n & 255} / ${a})`;
+  }
+
+  window.Future = {words};
+})();
+</script>
+<script>
+// The edge of the sun as a space telescope sees it in extreme ultraviolet
+// (like NASA's SDO at 171 angstrom): gold on black. Only the lower right of
+// the sun is on screen. Loops of hot plasma stand on its edge, each a
+// bundle of fine threads that trace the magnetic field. Every loop is a
+// half ellipse in the sun's own round coordinates; a thread is one level
+// of that ellipse, so it stays one or two screen pixels wide at any size.
+// Bright knots of plasma climb the threads slowly. Brightness runs
+// through SDO's own gold colour scale: black, brown, gold, pale yellow.
+const c = document.createElement('canvas');
+c.width = 1920; c.height = 1080;
+Frame.scene.append(c);
+Frame.fps = 30;
+Frame.edgeMode = 'edge';
+const s = Frame.gl(c, `float t;
+vec2 C;                         // the sun's centre, off the screen
+const float R=2.6;             // its radius
+float h1(float x){return fract(sin(x*127.1)*43758.5453);}
+float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.07+vec2(3.1,1.7);a*=.5;}return s;}
+// SDO's 171 colour scale.
+vec3 gold(float x){
+  x=clamp(x,0.,1.);
+  vec3 c=mix(vec3(0.),vec3(.30,.13,.02),smoothstep(0.,.28,x));
+  c=mix(c,vec3(.78,.47,.10),smoothstep(.22,.55,x));
+  c=mix(c,vec3(1.,.82,.42),smoothstep(.5,.82,x));
+  return mix(c,vec3(1.,.97,.86),smoothstep(.8,1.,x));
+}
+void main(){t=u_time;
+  // the sun drifts a little over many minutes, so its edge never sits still
+  C=vec2(3.0,-2.25)+.12*vec2(sin(t*.011),cos(t*.008));
+  vec2 v=gl_FragCoord.xy/u_res;
+  float k=2.6/u_res.y;
+  vec2 p=(gl_FragCoord.xy-.5*u_res)*k;
+  vec2 d=p-C;
+  float r=length(d);
+  float ang=atan(d.y,d.x);
+  float hgt=r-R;                       // height above the edge
+  float I=0.;
+  // the disc: a mottled glow, brighter toward its edge
+  if(hgt<0.){
+    vec2 q=d*1.6+vec2(t*.004,0.);
+    float m=fbm(q*2.2)*.7+fbm(q*7.)*.3;
+    float edge=smoothstep(-.9,0.,hgt);
+    float fine=fbm(q*14.);
+    I+=.16+.42*m*m*m+.30*edge*edge+.18*fine*fine;
+    // a few bright active regions, slow to change
+    I+=.8*smoothstep(.6,.9,fbm(q*.9+3.))*(.4+.6*fbm(q*9.));
+  }
+  // the corona above the edge: a soft glow and fine radial rays
+  float up=max(hgt,0.);
+  float rays=vn(vec2(ang*90.,t*.01))*.6+vn(vec2(ang*260.,1.))*.4;
+  I+=step(0.,hgt)*(.75*exp(-up/.10)+.30*exp(-up/.45)*(.5+.8*rays));
+  // a crisp bright rim right on the edge
+  I+=.6*exp(-pow(hgt/k/1.6,2.));
+  // the loops
+  for(int i=0;i<14;i++){
+    float fi=float(i);
+    float a=h1(fi+.3),b=h1(fi+7.1),e=h1(fi+3.7);
+    float tc=1.80+.80*a;                       // where it stands on the edge
+    float w=.03+.075*b;                        // its half width, in radians
+    // its height: a few tall faint arches, the rest low and bright
+    float tall=step(.78,h1(fi+9.9));
+    float H=mix(.14+.42*e,.8+.4*e,tall)*(tc>2.38?.5:1.);
+    H*=.93+.07*sin(t*.04+fi*1.9);
+    // each loop fades in and out over about four minutes, in turn
+    float life=smoothstep(.0,.3,sin(t*.026+fi*2.4)*.5+.5)*mix(1.,.45,tall);
+    // loops lean a little to one side, as the field above them pulls
+    float lean=(h1(fi+5.3)-.5)*1.1;
+    vec2 q=vec2((ang-tc)/w,hgt/H);
+    q.x-=lean*q.y*q.y;
+    float rho=length(q);
+    if(q.y<-.05||rho>1.25)continue;
+    // how fast rho changes across one pixel
+    float g=length(vec2(q.x/(w*r),q.y/H))/max(rho,1e-3)*k;
+    float along=atan(q.y,abs(q.x)+1e-4);       // 0 at a foot, 1.57 at the top
+    // the bundle: threads between rho .74 and 1, gently twisted, so they
+    // drift across each other along the loop
+    float band=smoothstep(.66,.78,rho)*smoothstep(1.05,.98,rho);
+    float N=26.+18.*e;
+    float sN=rho*N+.9*sin(along*2.3+q.x*1.1+fi)+fi*.37;
+    float f=fract(sN);
+    float gap=1./N/g;                          // pixels between threads
+    float px=min(f,1.-f)/N/g;                  // pixels to the nearest thread
+    float hs=h2(vec2(floor(sN+.5),fi));
+    float thread=exp(-px*px/1.1)*(.15+.85*hs*hs);
+    thread=mix(.3,thread,smoothstep(2.5,5.,gap));
+    // knots of plasma climbing from both feet
+    float knot=.5+.5*sin(along*6.-t*.12+fi*3.+hs*2.);
+    float foot=1.+.6*smoothstep(.5,0.,along);
+    I+=life*band*thread*(.45+.55*knot)*foot*1.3*smoothstep(-.05,.03,q.y);
+    // a faint halo round the bundle
+    I+=life*.09*exp(-abs(rho-.88)*8.)*smoothstep(-.05,.1,q.y);
+  }
+  vec3 col=gold(1.-exp(-I*1.1));
+  col+=(h2(gl_FragCoord.xy+fract(t*7.)*91.)-.5)*.008;
+  gl_FragColor=vec4(col,1.);
+}`);
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+Frame.loop(t => s.draw(t + 40 + at));
+Future.words({layout: 'col', place: 'left:120px;top:120px', ink: '#f6ecd9', glow: ''});
+</script></body></html>

@@ -1,0 +1,245 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Waterfall</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@450;500;700&display=swap">
+<link rel="stylesheet" href="frame.css">
+<style>.fr-stage{background:#040917}</style>
+</head><body>
+<script src="frame.js" data-id="99-waterfall" data-name="Waterfall" data-for-you="own"></script>
+<script data-from="future.js">
+/*
+  The words for the Future themes (2026-11-18). Chris: "Make 20 new themes
+  tonight ... futuristic, modernistic ... Don't do any of those basic 3D".
+  Each theme is one shader or canvas; this file sets the words flat on it in
+  the rule for every new theme (2026-10-27): the time is the biggest thing,
+  every word is in Geist, no boxes, For you is the theme's own, each thing
+  once. The type is Pinwheel's (Under the sky's poster type), so the twenty
+  read as one family with the Shapes.
+
+  Load it after frame.js, then call it once:
+    Future.words({layout: 'col', place: 'left:120px;top:120px',
+                  ink: '#f2f1ec', soft: .72, glow: 'rgb(0 0 0 / .35)'})
+  layout  col (title over the story, notes on the right), diag (title top
+          left, notes bottom right) or band (one row along the top or foot)
+  place   CSS for where the block stands on the 1920x1080 stage
+  ink     the text colour; soft is the small lines' strength
+  glow    a soft text shadow so words read over a busy picture, or '' for none
+  Frame.face is told the clock's face, so the home clock wears it too.
+*/
+(function () {
+  const css = `
+.fr-top{display:none}.fr-shade{display:none}.fr-cards{display:none}
+.sw{position:absolute;display:grid;color:var(--fu-ink);font-family:"Geist","Helvetica Neue",Arial,sans-serif;font-size:26px;line-height:1.26;font-weight:450;text-shadow:var(--fu-glow);font-variant-numeric:tabular-nums}
+.sw b{font-weight:700}
+.sw-soft{color:var(--fu-soft)}
+.sw .fr-clock{font-family:inherit;font-size:188px;font-weight:700;letter-spacing:-.06em;line-height:.84;color:var(--fu-ink);margin-left:-10px;white-space:nowrap;text-shadow:var(--fu-glow);gap:0}
+.sw .fr-ampm{font-family:inherit;font-size:32px;font-weight:700;letter-spacing:-.02em;text-transform:lowercase;color:var(--fu-ink);margin-left:14px}
+.sw-say{font-size:64px;font-weight:700;letter-spacing:-.05em;line-height:1;margin-top:18px;white-space:nowrap}
+.sw-story{width:500px;font-size:32px;line-height:1.24;font-weight:450;letter-spacing:-.01em;text-wrap:balance;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.sw-from{margin-top:24px}
+.sw-rule{width:150px;border-top:2px solid var(--fu-ink)}
+.sw-date{display:flex;align-items:center;gap:16px;white-space:nowrap}
+.sw-date .n{font-size:44px;font-weight:700;letter-spacing:-.04em;line-height:.8}
+.sw-note{display:flex;flex-direction:column;gap:24px}
+.sw-hl{display:flex;gap:22px}
+.sw-days{display:grid;grid-template-columns:repeat(5,76px)}
+.sw-days b{display:block}
+.sw-fy{position:relative;display:flex;flex-direction:column;gap:24px}
+.sw-fy::before{content:"\\201C";position:absolute;left:-38px;top:-12px;font-size:64px;font-weight:700;line-height:1}
+.sw-fy[hidden],.sw-song[hidden],.sw-days[hidden]{display:none}
+.sw-song div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:24px;margin:-24px}
+.sw-a,.sw-b,.sw-c,.sw-d,.sw-e,.sw-f,.sw-g{display:flex;flex-direction:column}
+.sw-col{grid-template-columns:560px 400px;grid-template-areas:'a c' 'b c'}
+.sw-col .sw-a{grid-area:a}.sw-col .sw-b{grid-area:b;margin-top:56px}.sw-col .sw-c{grid-area:c;padding-top:14px}
+.sw-col .sw-story{height:160px}.sw-col .sw-rule,.sw-col .sw-date{margin-top:40px}
+.sw-col .sw-fy{margin-top:48px;max-width:400px}.sw-col .sw-song{margin-top:auto}
+.sw-diag .sw-a,.sw-diag .sw-d{position:absolute}
+.sw-diag .sw-a{left:0;top:0}.sw-diag .sw-d{right:0;bottom:0;width:440px}
+.sw-diag .sw-date{margin-top:40px}.sw-diag .sw-note{margin-top:40px}
+.sw-diag .sw-story{width:440px}.sw-diag .sw-fy{margin-top:48px}.sw-diag .sw-song{margin-top:48px}
+.sw-band{grid-template-columns:660px 560px 1fr;grid-template-areas:'a b c' 'e f g';align-items:start;row-gap:48px}
+.sw-band .sw-a{grid-area:a}.sw-band .sw-b{grid-area:b;padding-top:14px}.sw-band .sw-c{grid-area:c;padding-top:14px}
+.sw-band .sw-e{grid-area:e}.sw-band .sw-f{grid-area:f}.sw-band .sw-g{grid-area:g}
+.sw-band .sw-note{flex-direction:row;gap:40px}.sw-band .sw-hl{white-space:nowrap}.sw-band .sw-days{grid-template-columns:repeat(5,70px)}
+`;
+
+  function words(o = {}) {
+    const layout = o.layout || 'col';
+    const root = document.documentElement.style;
+    root.setProperty('--fu-ink', o.ink || '#f2f1ec');
+    root.setProperty('--fu-soft', mix(o.ink || '#f2f1ec', o.soft == null ? .72 : o.soft));
+    root.setProperty('--fu-glow', o.glow == null ? '0 1px 22px rgb(0 0 0 / .35)' : (o.glow || 'none'));
+    root.setProperty('--clock-font', '"Geist",ui-sans-serif,system-ui,sans-serif');
+    root.setProperty('--ui-font', '"Geist",ui-sans-serif,system-ui,sans-serif');
+    root.setProperty('--ink', o.ink || '#f2f1ec');
+    const st = document.createElement('style');
+    st.textContent = css;
+    document.head.append(st);
+    if (Frame.face) Frame.face({family: 'Geist', weight: 700, style: 'normal'});
+
+    const el = Frame.el;
+    const time = el('div', 'sw-time', Frame.overlay.querySelector('.fr-clock'));
+    const say = el('div', 'sw-say'), story = el('div', 'sw-story'), from = el('div', 'sw-from sw-soft');
+    const day = el('span', 'n'), month = el('span'), weekday = el('div', 'sw-soft');
+    const date = el('div', 'sw-date', day, month), rule = el('div', 'sw-rule');
+    const now = el('div'), days = el('div', 'sw-days'), note = el('div', 'sw-note', now, days);
+    const fy = el('div', 'sw-fy'), song = el('div', 'sw-song');
+    song.hidden = fy.hidden = true;
+    const PART = {time, say, story, from, rule, date, note, fy, song};
+    const GROUPS = {
+      col: {a: 'time say', b: 'story from rule date', c: 'note fy song'},
+      diag: {a: 'time say date note', d: 'story from fy song'},
+      band: {a: 'time say', b: 'story from', c: 'fy', e: 'note', f: 'date', g: 'song'},
+    }[layout];
+    const box = el('div', 'sw sw-' + layout, ...Object.entries(GROUPS).map(([g, names]) =>
+      el('div', 'sw-' + g, ...names.split(' ').map(n => PART[n]))));
+    box.style.cssText = o.place || 'left:120px;top:120px';
+    Frame.overlay.append(box);
+
+    const lines = (...rows) => rows.filter(Boolean).map(r => el('div', '', r));
+    // The weather's sentence stays on one line: a long sky is set smaller.
+    const fitSay = () => {
+      say.style.fontSize = '';
+      const room = say.parentElement.clientWidth || 600;
+      for (let px = 64; px > 36 && say.scrollWidth > room; px -= 4) say.style.fontSize = px + 'px';
+    };
+    Frame.onMinute(d => {
+      day.textContent = d.getDate();
+      weekday.textContent = '( ' + d.toLocaleDateString('en-US', {weekday: 'long'}).toLowerCase() + ' )';
+      month.replaceChildren(el('div', '', d.toLocaleDateString('en-US', {month: 'long'}) + ", '" + String(d.getFullYear()).slice(2)), weekday);
+    });
+    Frame.onData((d, changed) => {
+      if (changed.has('weather')) {
+        const w = d.weather, num = Number.isFinite;
+        say.textContent = w && num(w.temp) ? String(w.sky || '').toLowerCase() + ', ' + Math.round(w.temp) + '°.' : '';
+        fitSay();
+        const hl = el('div', 'sw-hl', ...[num(w && w.high) ? 'High ' + Math.round(w.high) + '°' : '',
+          num(w && w.low) ? 'Low ' + Math.round(w.low) + '°' : ''].filter(Boolean).map(x => el('span', '', x)));
+        now.replaceChildren(...(w ? [hl, ...(w.where ? [el('div', 'sw-soft', w.where)] : [])] : []));
+        // The next five days: a day's name over its high. No forecast yet, no days.
+        const next = w ? Frame.days(5) : [];
+        days.hidden = !next.length;
+        days.replaceChildren(...next.map(x => el('div', '', x.name.toLowerCase(), el('b', '', x.high + '°'))));
+      }
+      if (changed.has('music')) {
+        const m = d.music;
+        song.hidden = !(m && m.track);
+        song.replaceChildren(...(song.hidden ? [] : [el('div', '', el('b', '', m.track)), el('div', 'sw-soft', m.artist || '')]));
+      }
+      if (changed.has('forYou')) {
+        const list = (d.forYou || []).filter(x => x && x.title).slice(0, 3);
+        fy.hidden = !list.length;
+        fy.replaceChildren(...list.map(x => el('div', '', el('b', '', x.title), ...(x.body ? [el('div', 'sw-soft', x.body)] : []))));
+      }
+      if (changed.has('headline')) {
+        const h = d.headline;
+        story.textContent = h && h.title || '';
+        from.replaceChildren(...(h && h.title ? lines(h.source, h.ago) : []));
+        if (story.animate && !changed.has('weather'))
+          story.animate([{opacity: 0}, {opacity: 1}], {duration: 700, easing: 'ease-out'});
+      }
+    });
+    document.fonts.ready.then(fitSay);
+    return box;
+  }
+
+  // The ink at strength a, as an rgb() with alpha.
+  function mix(hex, a) {
+    const n = parseInt(hex.replace('#', ''), 16);
+    return `rgb(${n >> 16 & 255} ${n >> 8 & 255} ${n & 255} / ${a})`;
+  }
+
+  window.Future = {words};
+})();
+</script>
+<script>
+// A software radio's waterfall. Frequency runs across the screen and time
+// runs down it: each new row of the spectrum appears at the top and the rows
+// slide slowly down. Steady carriers draw fine vertical lines, a digital
+// block sits as a flat band, chirps cut diagonals and short bursts hop
+// around. Power is coloured from deep blue to amber, mixed in OKLab.
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+Frame.fps = 30;
+Frame.edgeMode = 'edge';
+const s = Frame.gl(c, `float t; vec2 r;
+float h1(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float h0(float x){return fract(sin(x*91.17)*43758.5453);}
+vec3 toOk(vec3 c){c=pow(c,vec3(2.2));
+  float l=pow(.4122214708*c.r+.5363325363*c.g+.0514459929*c.b,1./3.);
+  float m=pow(.2119034982*c.r+.6806995451*c.g+.1073969566*c.b,1./3.);
+  float s=pow(.0883024619*c.r+.2817188376*c.g+.6299787005*c.b,1./3.);
+  return vec3(.2104542553*l+.7936177850*m-.0040720468*s,1.9779984951*l-2.4285922050*m+.4505937099*s,.0259040371*l+.7827717662*m-.8086757660*s);}
+vec3 fromOk(vec3 c){
+  float l=c.x+.3963377774*c.y+.2158037573*c.z; float m=c.x-.1055613458*c.y-.0638541728*c.z; float s=c.x-.0894841775*c.y-1.2914855480*c.z;
+  l=l*l*l;m=m*m*m;s=s*s*s;
+  vec3 o=vec3(4.0767416621*l-3.3077115913*m+.2309699292*s,-1.2684380046*l+2.6097574011*m-.3413193965*s,-.0041960863*l-.7034186147*m+1.7076147010*s);
+  return pow(max(o,0.),vec3(1./2.2));}
+// A carrier at f as seen from frequency x: a sharp core w wide and a faint
+// skirt around it, as a real receiver shows one.
+float line(float x,float f,float w){float d=(x-f)/w;return exp(-d*d)+.03*exp(-abs(x-f)/(w*14.));}
+// The power at frequency x (stage units, 0 to 1920) at the moment ts, in
+// plain power: the noise floor is about .01, a strong carrier about 1.
+float power(float x,float ts,float row){
+  float sp=h1(vec2(floor(x/1.5),row));
+  float p=.008*(.3+1.6*sp*sp)*(1.+.5*sin(x*.003+ts*.04));
+  // a wide, faint band of noise far to the left, for depth
+  p*=1.+1.4*exp(-pow((x-430.)/260.,2.))*(.8+.2*sin(ts*.05));
+  // steady carriers, each drifting and fading a little
+  p+=.9*line(x,1240.+3.*sin(ts*.07),1.4)*(.7+.3*sin(ts*.31));
+  p+=.25*line(x,1262.,1.1);
+  p+=.4*line(x,1312.,1.2)*(.6+.4*sin(ts*.9));
+  p+=.7*line(x,1795.+2.*sin(ts*.05+1.),1.6);
+  p+=.12*line(x,1838.,1.);
+  p+=.18*line(x,1140.,1.2)*step(.4,h0(floor(ts/7.)+3.));
+  // a broadcast station: a soft hump that breathes with its programme,
+  // with its pilot tones beside it
+  float fm=1530.+6.*sin(ts*.8)*sin(ts*.13);
+  float hum=exp(-pow((x-fm)/15.,2.));
+  p+=.35*hum*(.6+.4*h1(vec2(floor(x/3.),row)))+.6*line(x,1530.,1.2)+.08*line(x,1511.,1.)+.08*line(x,1549.,1.);
+  // a digital block with sharp shoulders, sent in frames
+  float fr=floor(ts/2.6); float fp=fract(ts/2.6);
+  float on=step(.3,h0(fr))*smoothstep(.0,.03,fp)*smoothstep(1.,.93,fp);
+  float blk=smoothstep(1606.,1611.,x)*smoothstep(1714.,1709.,x);
+  p+=blk*.11*(.6+.8*h1(vec2(floor(x/3.),row)))*on;
+  // chirps: packets of slow sweeps up in frequency, then a rest
+  float pk=floor(ts/26.); float ph=ts-pk*26.;
+  if(ph<18.&&h0(pk*3.1)>.2){float sym=fract(ph/4.5);p+=.55*line(x,1375.+sym*80.,2.2);}
+  // short bursts that hop between channels
+  float slot=floor(ts/1.6);
+  float ch=1100.+floor(h0(slot)*4.)*28.;
+  p+=.25*smoothstep(10.,7.,abs(x-ch))*step(.5,h0(slot*7.3))*step(fract(ts/1.6),.5);
+  return p;
+}
+void main(){t=u_time;r=u_res;
+  float u=r.y/1080.;
+  vec2 p=gl_FragCoord.xy/u;
+  float v=14.;
+  float rowH=1.5;
+  // newest row at the top; a row's moment is when it arrived
+  float back=(1080.-p.y);
+  float ts=t-back/v;
+  float row=floor(ts*v/rowH);
+  ts=row*rowH/v;
+  float pw=power(p.x,ts,row);
+  // fade old rows a little toward the bottom
+  pw*=1.-.35*smoothstep(300.,1080.,back);
+  // in decibels: the floor near -21, a strong carrier near 0
+  float e=clamp((10.*log(pw)/2.3026+23.)/24.,0.,1.);
+  vec3 c0=toOk(vec3(.012,.022,.06)),c1=toOk(vec3(.05,.15,.42)),c2=toOk(vec3(.50,.32,.66)),c3=toOk(vec3(.98,.64,.30)),c4=toOk(vec3(1.,.95,.84));
+  vec3 ok=e<.3?mix(c0,c1,e/.3):e<.5?mix(c1,c2,(e-.3)/.2):e<.75?mix(c2,c3,(e-.5)/.25):mix(c3,c4,(e-.75)/.25);
+  vec3 col=fromOk(ok);
+  // the grid: a fine line every 120 units across, every 10 seconds down
+  float gx=mod(gl_FragCoord.x,120.*u);
+  float lx=step(gx,1.)*.06;
+  float gy=mod((t*v-back)*u,140.*u);
+  float ly=step(gy,1.)*.035;
+  col+=vec3(.75,.85,1.)*max(lx,ly);
+  col+=(h1(gl_FragCoord.xy+fract(t*7.)*91.)-.5)*.012;
+  gl_FragColor=vec4(col,1.);
+}`);
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+Frame.loop(t => s.draw(t + 120 + at));
+Future.words({layout: 'col', place: 'left:120px;top:120px', ink: '#f3efe6'});
+</script></body></html>

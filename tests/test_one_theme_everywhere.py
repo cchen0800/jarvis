@@ -138,7 +138,9 @@ class EveryChoiceHasItsPosters(unittest.TestCase):
                 self.assertTrue(path.is_file(), path.name)
                 self.assertTrue(server.THEME_POSTER.match(f"posters/{name}{end}.jpg"), path.name)
         size = sum(p.stat().st_size for p in (THEMES / "posters").glob("*.jpg"))
-        self.assertLess(size, 30_000_000, "the posters stay small enough to push")
+        # 36 MB since the Future themes (2026-11-18): dithered dots, halftone
+        # and fine lines stay large as JPEGs, about 5.6 MB for twenty.
+        self.assertLess(size, 36_000_000, "the posters stay small enough to push")
 
     def test_each_theme_has_its_card(self) -> None:
         """Chris, 2026-11-03: "make sure all the theme cards line up to what

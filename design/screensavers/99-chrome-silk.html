@@ -1,0 +1,238 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Chrome silk</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@450;500;700&display=swap">
+<link rel="stylesheet" href="frame.css">
+<style>.fr-stage{background:#050507}</style>
+</head><body>
+<script src="frame.js" data-id="99-chrome-silk" data-name="Chrome silk" data-for-you="own"></script>
+<script data-from="future.js">
+/*
+  The words for the Future themes (2026-11-18). Chris: "Make 20 new themes
+  tonight ... futuristic, modernistic ... Don't do any of those basic 3D".
+  Each theme is one shader or canvas; this file sets the words flat on it in
+  the rule for every new theme (2026-10-27): the time is the biggest thing,
+  every word is in Geist, no boxes, For you is the theme's own, each thing
+  once. The type is Pinwheel's (Under the sky's poster type), so the twenty
+  read as one family with the Shapes.
+
+  Load it after frame.js, then call it once:
+    Future.words({layout: 'col', place: 'left:120px;top:120px',
+                  ink: '#f2f1ec', soft: .72, glow: 'rgb(0 0 0 / .35)'})
+  layout  col (title over the story, notes on the right), diag (title top
+          left, notes bottom right) or band (one row along the top or foot)
+  place   CSS for where the block stands on the 1920x1080 stage
+  ink     the text colour; soft is the small lines' strength
+  glow    a soft text shadow so words read over a busy picture, or '' for none
+  Frame.face is told the clock's face, so the home clock wears it too.
+*/
+(function () {
+  const css = `
+.fr-top{display:none}.fr-shade{display:none}.fr-cards{display:none}
+.sw{position:absolute;display:grid;color:var(--fu-ink);font-family:"Geist","Helvetica Neue",Arial,sans-serif;font-size:26px;line-height:1.26;font-weight:450;text-shadow:var(--fu-glow);font-variant-numeric:tabular-nums}
+.sw b{font-weight:700}
+.sw-soft{color:var(--fu-soft)}
+.sw .fr-clock{font-family:inherit;font-size:188px;font-weight:700;letter-spacing:-.06em;line-height:.84;color:var(--fu-ink);margin-left:-10px;white-space:nowrap;text-shadow:var(--fu-glow);gap:0}
+.sw .fr-ampm{font-family:inherit;font-size:32px;font-weight:700;letter-spacing:-.02em;text-transform:lowercase;color:var(--fu-ink);margin-left:14px}
+.sw-say{font-size:64px;font-weight:700;letter-spacing:-.05em;line-height:1;margin-top:18px;white-space:nowrap}
+.sw-story{width:500px;font-size:32px;line-height:1.24;font-weight:450;letter-spacing:-.01em;text-wrap:balance;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.sw-from{margin-top:24px}
+.sw-rule{width:150px;border-top:2px solid var(--fu-ink)}
+.sw-date{display:flex;align-items:center;gap:16px;white-space:nowrap}
+.sw-date .n{font-size:44px;font-weight:700;letter-spacing:-.04em;line-height:.8}
+.sw-note{display:flex;flex-direction:column;gap:24px}
+.sw-hl{display:flex;gap:22px}
+.sw-days{display:grid;grid-template-columns:repeat(5,76px)}
+.sw-days b{display:block}
+.sw-fy{position:relative;display:flex;flex-direction:column;gap:24px}
+.sw-fy::before{content:"\\201C";position:absolute;left:-38px;top:-12px;font-size:64px;font-weight:700;line-height:1}
+.sw-fy[hidden],.sw-song[hidden],.sw-days[hidden]{display:none}
+.sw-song div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:24px;margin:-24px}
+.sw-a,.sw-b,.sw-c,.sw-d,.sw-e,.sw-f,.sw-g{display:flex;flex-direction:column}
+.sw-col{grid-template-columns:560px 400px;grid-template-areas:'a c' 'b c'}
+.sw-col .sw-a{grid-area:a}.sw-col .sw-b{grid-area:b;margin-top:56px}.sw-col .sw-c{grid-area:c;padding-top:14px}
+.sw-col .sw-story{height:160px}.sw-col .sw-rule,.sw-col .sw-date{margin-top:40px}
+.sw-col .sw-fy{margin-top:48px;max-width:400px}.sw-col .sw-song{margin-top:auto}
+.sw-diag .sw-a,.sw-diag .sw-d{position:absolute}
+.sw-diag .sw-a{left:0;top:0}.sw-diag .sw-d{right:0;bottom:0;width:440px}
+.sw-diag .sw-date{margin-top:40px}.sw-diag .sw-note{margin-top:40px}
+.sw-diag .sw-story{width:440px}.sw-diag .sw-fy{margin-top:48px}.sw-diag .sw-song{margin-top:48px}
+.sw-band{grid-template-columns:660px 560px 1fr;grid-template-areas:'a b c' 'e f g';align-items:start;row-gap:48px}
+.sw-band .sw-a{grid-area:a}.sw-band .sw-b{grid-area:b;padding-top:14px}.sw-band .sw-c{grid-area:c;padding-top:14px}
+.sw-band .sw-e{grid-area:e}.sw-band .sw-f{grid-area:f}.sw-band .sw-g{grid-area:g}
+.sw-band .sw-note{flex-direction:row;gap:40px}.sw-band .sw-hl{white-space:nowrap}.sw-band .sw-days{grid-template-columns:repeat(5,70px)}
+`;
+
+  function words(o = {}) {
+    const layout = o.layout || 'col';
+    const root = document.documentElement.style;
+    root.setProperty('--fu-ink', o.ink || '#f2f1ec');
+    root.setProperty('--fu-soft', mix(o.ink || '#f2f1ec', o.soft == null ? .72 : o.soft));
+    root.setProperty('--fu-glow', o.glow == null ? '0 1px 22px rgb(0 0 0 / .35)' : (o.glow || 'none'));
+    root.setProperty('--clock-font', '"Geist",ui-sans-serif,system-ui,sans-serif');
+    root.setProperty('--ui-font', '"Geist",ui-sans-serif,system-ui,sans-serif');
+    root.setProperty('--ink', o.ink || '#f2f1ec');
+    const st = document.createElement('style');
+    st.textContent = css;
+    document.head.append(st);
+    if (Frame.face) Frame.face({family: 'Geist', weight: 700, style: 'normal'});
+
+    const el = Frame.el;
+    const time = el('div', 'sw-time', Frame.overlay.querySelector('.fr-clock'));
+    const say = el('div', 'sw-say'), story = el('div', 'sw-story'), from = el('div', 'sw-from sw-soft');
+    const day = el('span', 'n'), month = el('span'), weekday = el('div', 'sw-soft');
+    const date = el('div', 'sw-date', day, month), rule = el('div', 'sw-rule');
+    const now = el('div'), days = el('div', 'sw-days'), note = el('div', 'sw-note', now, days);
+    const fy = el('div', 'sw-fy'), song = el('div', 'sw-song');
+    song.hidden = fy.hidden = true;
+    const PART = {time, say, story, from, rule, date, note, fy, song};
+    const GROUPS = {
+      col: {a: 'time say', b: 'story from rule date', c: 'note fy song'},
+      diag: {a: 'time say date note', d: 'story from fy song'},
+      band: {a: 'time say', b: 'story from', c: 'fy', e: 'note', f: 'date', g: 'song'},
+    }[layout];
+    const box = el('div', 'sw sw-' + layout, ...Object.entries(GROUPS).map(([g, names]) =>
+      el('div', 'sw-' + g, ...names.split(' ').map(n => PART[n]))));
+    box.style.cssText = o.place || 'left:120px;top:120px';
+    Frame.overlay.append(box);
+
+    const lines = (...rows) => rows.filter(Boolean).map(r => el('div', '', r));
+    // The weather's sentence stays on one line: a long sky is set smaller.
+    const fitSay = () => {
+      say.style.fontSize = '';
+      const room = say.parentElement.clientWidth || 600;
+      for (let px = 64; px > 36 && say.scrollWidth > room; px -= 4) say.style.fontSize = px + 'px';
+    };
+    Frame.onMinute(d => {
+      day.textContent = d.getDate();
+      weekday.textContent = '( ' + d.toLocaleDateString('en-US', {weekday: 'long'}).toLowerCase() + ' )';
+      month.replaceChildren(el('div', '', d.toLocaleDateString('en-US', {month: 'long'}) + ", '" + String(d.getFullYear()).slice(2)), weekday);
+    });
+    Frame.onData((d, changed) => {
+      if (changed.has('weather')) {
+        const w = d.weather, num = Number.isFinite;
+        say.textContent = w && num(w.temp) ? String(w.sky || '').toLowerCase() + ', ' + Math.round(w.temp) + '°.' : '';
+        fitSay();
+        const hl = el('div', 'sw-hl', ...[num(w && w.high) ? 'High ' + Math.round(w.high) + '°' : '',
+          num(w && w.low) ? 'Low ' + Math.round(w.low) + '°' : ''].filter(Boolean).map(x => el('span', '', x)));
+        now.replaceChildren(...(w ? [hl, ...(w.where ? [el('div', 'sw-soft', w.where)] : [])] : []));
+        // The next five days: a day's name over its high. No forecast yet, no days.
+        const next = w ? Frame.days(5) : [];
+        days.hidden = !next.length;
+        days.replaceChildren(...next.map(x => el('div', '', x.name.toLowerCase(), el('b', '', x.high + '°'))));
+      }
+      if (changed.has('music')) {
+        const m = d.music;
+        song.hidden = !(m && m.track);
+        song.replaceChildren(...(song.hidden ? [] : [el('div', '', el('b', '', m.track)), el('div', 'sw-soft', m.artist || '')]));
+      }
+      if (changed.has('forYou')) {
+        const list = (d.forYou || []).filter(x => x && x.title).slice(0, 3);
+        fy.hidden = !list.length;
+        fy.replaceChildren(...list.map(x => el('div', '', el('b', '', x.title), ...(x.body ? [el('div', 'sw-soft', x.body)] : []))));
+      }
+      if (changed.has('headline')) {
+        const h = d.headline;
+        story.textContent = h && h.title || '';
+        from.replaceChildren(...(h && h.title ? lines(h.source, h.ago) : []));
+        if (story.animate && !changed.has('weather'))
+          story.animate([{opacity: 0}, {opacity: 1}], {duration: 700, easing: 'ease-out'});
+      }
+    });
+    document.fonts.ready.then(fitSay);
+    return box;
+  }
+
+  // The ink at strength a, as an rgb() with alpha.
+  function mix(hex, a) {
+    const n = parseInt(hex.replace('#', ''), 16);
+    return `rgb(${n >> 16 & 255} ${n >> 8 & 255} ${n & 255} / ${a})`;
+  }
+
+  window.Future = {words};
+})();
+</script>
+<script>
+// A sheet of liquid chrome folds slowly in a dark studio. The sheet is a
+// height field of long silk folds. Each point mirrors the studio in the
+// direction its slope sends the view: a flat point sees the dark room
+// behind the camera, a tilted one sees the soft boxes and the floor line.
+// So the folds carry crisp bright lines on black, like a studio chrome shot.
+// The edge of every light is softened by exactly one screen pixel, measured
+// from how fast the mirrored direction changes, so the lines stay sharp at 4K.
+const c = document.createElement('canvas');
+c.width = 1920; c.height = 1080;
+Frame.scene.append(c);
+Frame.fps = 30;
+Frame.edgeMode = 'edge';
+const s = Frame.gl(c, `float t;
+// How tall the folds are here. The top left, where the words sit, is calmer.
+// quiet is 1 over the words' block and falls slowly to 0 away from it.
+float quiet(vec2 p){vec2 d=max(abs(p-vec2(-.95,.2))-vec2(1.05,.8),0.);return smoothstep(1.1,0.,length(d));}
+// How tall the folds are: low on the left, where the words sit.
+float amp(vec2 p){return mix(.4,1.,smoothstep(-2.4,1.4,p.x-.45*p.y));}
+// The sheet's height at p: long silk folds that run on a slant, bent by a
+// slow warp, with a finer ripple riding on them.
+float H(vec2 p){
+  vec2 q=p+.38*vec2(sin(p.y*1.1+t*.06),.6*sin(p.x*.8-t*.05));
+  float a=sin(q.x*1.35+q.y*.55+t*.10)*.60;
+  a+=sin(q.x*2.3+q.y*.9+sin(q.y*.9-t*.07)*1.6-t*.07)*.24;
+  a+=sin(q.x*.5-q.y*1.25+t*.05+1.3)*.42;
+  a+=sin(q.x*4.2+q.y*1.5+sin(q.y*1.3+t*.04)*2.2+t*.12)*.05;
+  return a*amp(p);
+}
+// A band of light along one line of the mirrored-direction space, with a
+// soft border w and a fade toward its two ends.
+float band(float x,float c,float h,float w){return smoothstep(h+w,h-w,abs(x-c));}
+// What the chrome mirrors in tilt q (0 is straight back at the camera).
+// A studio cove: a smooth sky above, a crisp horizon, a dark floor below,
+// and two long strip lights that the folds pick up as continuous lines.
+vec3 env(vec2 q,float w){
+  float y=q.y+.08*q.x*q.x;
+  // the sky: dark at the camera, cool grey up high, a lilac cast to the left
+  vec3 sky=mix(vec3(.05,.055,.07),vec3(.36,.40,.48),smoothstep(-.15,.95,y));
+  sky=mix(sky,sky*vec3(1.12,.92,1.18),smoothstep(.2,-.9,q.x)*.8);
+  // the floor: warm and dark, with a faint glow right under the horizon
+  vec3 flo=mix(vec3(.30,.17,.10),vec3(.006,.006,.007),smoothstep(-.25,-.42,y));
+  vec3 col=mix(flo,sky,smoothstep(-.24-w,-.24+w,y));
+  // the horizon line itself: a hairline of white light
+  col+=vec3(.9,.92,1.)*band(y,-.235,.004,w)*1.2;
+  // two strip lights overhead, white with hard edges, fading at their ends
+  float ends=smoothstep(.95,.55,abs(q.x-.1));
+  col+=vec3(1.,.99,.97)*band(y,.42,.028,w)*ends*2.4;
+  col+=vec3(.85,.92,1.)*band(y,.68,.012,w)*smoothstep(.8,.3,abs(q.x+.15))*1.8;
+  // a tall warm strip on the right wall
+  col+=vec3(1.,.74,.55)*band(q.x,.72,.02,w)*smoothstep(-.3,.1,y)*1.5;
+  return col;
+}
+// The mirrored tilt for slope g.
+vec2 tilt(vec2 g){vec3 n=normalize(vec3(-g,1.));return 2.*n.z*n.xy;}
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+void main(){t=u_time;
+  vec2 v=gl_FragCoord.xy/u_res;
+  float k=2.6/u_res.y;           // one screen pixel in sheet units
+  vec2 p=(gl_FragCoord.xy-.5*u_res)*k;
+  float e=k;
+  float h0=H(p),hx=H(p+vec2(e,0.)),hy=H(p+vec2(0.,e));
+  float hxx=H(p+vec2(2.*e,0.)),hyy=H(p+vec2(0.,2.*e)),hxy=H(p+vec2(e,e));
+  vec2 q=tilt(vec2(hx-h0,hy-h0)/e);
+  vec2 qx=tilt(vec2(hxx-hx,hxy-hx)/e);
+  vec2 qy=tilt(vec2(hxy-hy,hyy-hy)/e);
+  // how far the mirrored direction moves across one pixel
+  float w=max(length(qx-q),length(qy-q))*.75+.0015;
+  vec3 col=env(q,w);
+  // a cool silver tint, and the steepest folds a touch brighter
+  col*=vec3(.94,.97,1.03)*(.85+.3*smoothstep(.4,1.,length(q)));
+  // the words' block sits in a soft shade
+  col*=1.-.74*quiet(p);
+  // a soft fall into black at the far edges
+  col*=smoothstep(1.5,.35,length((v-.5)*vec2(1.25,1.)));
+  col=col/(1.+col*.55);
+  col=pow(col,vec3(.9));
+  col+=(h(gl_FragCoord.xy+fract(t*7.)*91.)-.5)*.012;
+  gl_FragColor=vec4(col,1.);
+}`);
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+Frame.loop(t => s.draw(t + 40 + at));
+Future.words({layout: 'col', place: 'left:120px;top:120px', ink: '#f2f1ec'});
+</script></body></html>

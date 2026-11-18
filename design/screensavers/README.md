@@ -864,3 +864,31 @@ the type of Under the sky, "a constant font that looks really artistic".
   scenes, written into each page. `tools/glow_themes.py` writes the five
   pages (the `SHAPES` block); never edit the pages by hand.
   `tests/test_soft_shapes.py` holds the rules above.
+
+## Future: twenty modern themes (99, 2026-11-18)
+
+Chris: "Make 20 new themes tonight ... futuristic, modernistic, look at
+online for research. Don't do any of those basic 3D ... I want really cool
+stuff." Group "Future", at the end of `themes.js`, with the strongest last
+so they show first.
+
+- **The twenty:** Chrome silk, Holo foil, Caustics, Cell glass, Corona,
+  Dither sun, Glyph sea, Halftone moon, Pixel sort, Moire, Lidar, Waterfall,
+  Thermal, Chladni, Flip grid, Silk lines, Fibre, Gyroid, Monolith, Frost.
+  Each is one shader (Glyph sea and Frost also hand it a picture drawn once).
+- **Where the ideas came from:** the 2026 trend lists (chrome and liquid
+  metal, holographic finishes, liquid glass, dithering and ASCII, halftone,
+  scientific and data imagery, kinetic Swiss graphics) and his own past
+  picks (soft, a few colours at once, slow).
+- **One word layer for all twenty:** `future.js`, Pinwheel's type in Geist
+  under the rule for every new theme (the time is the biggest thing, no
+  boxes, For you is the theme's own). Each page carries its own copy, so
+  neither TV's server needs a new file name. Edit `future.js`, then run
+  `.venv/bin/python tools/future_themes.py`.
+- **Weakest, by our own look:** Thermal (close to the soft blobs he turned
+  down) and Moire (dark, the orange can read brown). Delete either from the
+  phone if he agrees.
+- **Speed:** every one draws at 3840 wide at 60 fps on the laptop. None was
+  timed on the living room PC. Gyroid (64 march steps) and Cell glass are the
+  heaviest; Frame.gl gives a slow TV a smaller picture by itself.
+- **Gyroid is a light theme** with dark words, so it is bright at night.
