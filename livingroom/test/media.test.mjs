@@ -476,3 +476,36 @@ test('YouTube pauses and plays through its own player', () => {
   const other = site({host: 'www.example.com', videos: [{at: [0, 0, 1536, 864]}]});
   other.call('toggle'); assert.equal(other.videos[0].paused, true);
 });
+
+test('The P3 answers a video press as soon as the page says it landed', async () => {
+  // The living room waited a flat 0.35 s before its one read, the same
+  // beat the bedroom dropped on 2026-11-13: 386 ms a press (2026-11-19).
+  const {Browser, says} = await import('../browser.mjs');
+  assert.equal(says({paused: true}, {paused: true}), true);
+  assert.equal(says({paused: false}, {paused: true}), false);
+  assert.equal(says({at: 91.2}, {at: 92}), true, 'a playing video moves while the read travels');
+  assert.equal(says({at: 80}, {at: 92}), false);
+  assert.equal(says({}, {fullscreen: true}), false);
+  assert.equal(says({at: true}, {at: 1}), false, 'a yes is not a time');
+  const reads = [];
+  const fake = (landAfter) => {
+    const b = Object.create(Browser.prototype);
+    b.homeId = 'home';
+    let n = 0;
+    b.active = async () => ({page: {id: 'tab'}, session: {send: async (_m, {expression}) => {
+      const status = expression.includes('"status"');
+      if (status) { n++; reads.push(n); }
+      return {result: {value: status ? {ok: true, found: true, paused: n >= landAfter} : {ok: true, say: 'Paused', want: {paused: true}}}};
+    }}});
+    return b;
+  };
+  let t = Date.now();
+  let got = await fake(1).media('pause');
+  const quick = Date.now() - t;
+  assert.equal(got.paused, true); assert.equal('want' in got, false);
+  assert.ok(quick < 200, `answered in ${quick} ms, not after the old 350 ms beat`);
+  reads.length = 0; t = Date.now();
+  got = await fake(99).media('pause');
+  assert.equal(reads.length, 6, 'six looks at most');
+  assert.ok(Date.now() - t < 700, 'and then it answers with what the page says');
+});

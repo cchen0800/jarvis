@@ -7,6 +7,15 @@ import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Does this read of the page say what a press expects (tvos/media.js
+// `want`)? A yes or no must match exactly. A time within 1.5 s is near
+// enough, because a video that plays moves while the read is on its way.
+export const says=(row,want)=>Object.entries(want).every(([key,asked])=>{
+  const got=row[key];
+  if(typeof asked==='boolean') return got===asked;
+  if(typeof asked==='number') return typeof got==='number' && Math.abs(got-asked)<=1.5;
+  return false;
+});
 // The longest a new app loads behind Home before it comes to the front.
 export const LOAD_BEHIND_MS=1800;
 export const keys = {
@@ -200,6 +209,7 @@ export class Browser {
     // A server that stopped with Ultra scroll on left the taskbar hidden.
     this.taskbar(true,true);
     await this.fill(await this.session(home),home.id);
+    await this.quiet(await this.session(home));
     if(this.process)await (await this.session(home)).send('Page.bringToFront');
     else {
       // Reattaching after an app update must preserve the programme on screen.
@@ -220,6 +230,16 @@ export class Browser {
       if(bounds?.windowState!=='normal') await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});
       await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'fullscreen'}});
     } catch {}   // never the reason the TV does not start or go home
+  }
+  // No site puts a notification on the TV: YouTube and the rest are told no
+  // for every address, and they never ask. Windows' own pop-ups for the TV's
+  // user were switched off on 2026-11-19 (Chris: "the Windows notifications
+  // will show up, so find a way to block those"). The answer holds while
+  // this server is connected, so it is given again at every start.
+  async quiet(session) {
+    if(this.headless) return;
+    try {await session.send('Browser.setPermission',{permission:{name:'notifications'},setting:'denied'});}
+    catch {}   // never the reason the TV does not start
   }
   async active() {
     const pages = await this.pages();
@@ -448,10 +468,24 @@ export class Browser {
         if(was===null) break;
       }
     }
-    // A beat, then look: play() and a seek settle on their own time.
-    await sleep(350);
-    const now=await run('status',{});
-    return {...got,...(now.ok?now:{}),say:got.say};
+    // play() and a seek settle on their own time, so the answer is the page
+    // read back. A press that says what it expects (tvos/media.js `want`)
+    // is read until the page says it: six looks, 0.39 s at most. Before,
+    // every press waited a flat 0.35 s for one read, and that was the whole
+    // cost of a video button in the living room: 386 ms a press in the
+    // record, where a click costs 40 ms (2026-11-19). The bedroom has done
+    // this since 2026-11-13 (BrowserPanel.readSettled).
+    const want=got.want;
+    let now={};
+    if(!want) {await sleep(350);now=await run('status',{});}
+    else for(let look=0;look<6;look++) {
+      await sleep(look===0?40:70);
+      now=await run('status',{});
+      if(now.ok && says(now,want)) break;
+    }
+    const out={...got,...(now.ok?now:{}),say:got.say};
+    delete out.want;
+    return out;
   }
   // Video sync (videosync.mjs): tvos/videosync.js in the playing tab, about
   // 20 times a second, in a script world of its own that the site can
