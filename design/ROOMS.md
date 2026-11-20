@@ -208,6 +208,22 @@ through all the different themes for the living room".
 4. From then on they have Aaron's remote: every panel, fixed to the living
    room, nothing of the bedroom.
 
+**Or a link that works on its own.** The same day Chris asked for less:
+"i just want to give a link to share". He chose a link that lets a friend
+add themselves. In House guests, Share makes an invite link
+(`jarvis.leveragedxlabs.com/join/<code>`) and opens the phone's share
+sheet. A friend opens it, types their Gmail, and is on the list; then
+Google sign-in and the tour, as above. Anyone who has the link can do
+that, so it runs out: three days, six people, one link at a time (a new
+one ends the old one), and Stop ends it at once. Ten wrong codes in a
+minute and `/join` stops answering for that minute.
+
+`/join/*` is the second path Caddy lets past the Google gate on the Mini
+(the first is `/presence/report`). The code is its only lock, and all it
+can do is add a house guest: Google still checks that the person owns the
+address, and the guest still gets the living room only. The page loads
+nothing from behind the gate; its icon is `/join/icon.png`.
+
 **How the server knows them.** `homectl/house_guests.py` keeps the list in
 `house-guests.txt`, beside the gate's own list, and adds each address to the
 gate's list too. `sso_role` reads a house guest as `living_room_remote`,

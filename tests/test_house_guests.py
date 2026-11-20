@@ -168,5 +168,116 @@ class TheDoor(unittest.TestCase):
         self.assertNotIn(b'href="/welcome"', out)
 
 
+
+class TheInviteLink(unittest.TestCase):
+    """Chris, 2026-11-20: "i just want to give a link to share"."""
+
+    def setUp(self) -> None:
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.gate = Path(d.name) / "emails.txt"
+        self.gate.write_text(f"{CHRIS}\n{AARON}\n")
+        self.guests = house_guests.Guests(Path(d.name) / "house-guests.txt", gate=self.gate,
+                                          seen=Path(d.name) / "welcomed.json")
+        self.invites = house_guests.Invites(Path(d.name) / "invite.json")
+        friends = island_friends.Friends(Path(d.name) / "island-friends.txt", gate=self.gate)
+        gate = lambda: frozenset(self.gate.read_text().split())
+        for p in (patch.object(server, "sso_emails", gate),
+                  patch.object(server, "HOUSE_GUESTS", self.guests),
+                  patch.object(server, "HOUSE_INVITES", self.invites),
+                  patch.object(server, "ISLAND_FRIENDS", friends)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def make(self) -> str:
+        status, _, out = ask("/house-guests/invite", CHRIS, {"make": True})
+        self.assertEqual(status, 200, out)
+        link = json.loads(out)["invite"]["link"]
+        self.assertTrue(link.startswith("https://jarvis.leveragedxlabs.com/join/"))
+        return link.rsplit("/", 1)[1]
+
+    def join(self, code, email):
+        status, _, out = ask(f"/join/{code}", "", {"email": email})
+        return status, json.loads(out)
+
+    def test_a_friend_joins_from_the_link(self):
+        code = self.make()
+        status, _, out = ask(f"/join/{code}", "")
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-open="1"', out)
+        status, v = self.join(code, " Pal.Sleepover@Gmail.com ")
+        self.assertEqual(status, 200, v)
+        self.assertTrue(v["go"])
+        self.assertIn(GUEST, self.gate.read_text().split())
+        self.assertEqual(server.sso_role(GUEST), server.LIVING_ROOM_REMOTE)
+        status, _, out = ask("/house-guests/invite", CHRIS)
+        self.assertEqual(json.loads(out)["invite"]["used"], 1)
+
+    def test_a_wrong_or_stopped_link_adds_nobody(self):
+        code = self.make()
+        status, _ = self.join("not-the-code", GUEST)
+        self.assertEqual(status, 404)
+        status, _, out = ask("/join/not-the-code", "")
+        self.assertEqual(status, 404)
+        self.assertIn(b'data-open=""', out)
+        ask("/house-guests/invite", CHRIS, {"stop": True})
+        status, _ = self.join(code, GUEST)
+        self.assertEqual(status, 404)
+        self.assertNotIn(GUEST, self.gate.read_text())
+
+    def test_a_new_link_ends_the_old_one(self):
+        old = self.make()
+        self.make()
+        status, _ = self.join(old, GUEST)
+        self.assertEqual(status, 404)
+
+    def test_a_link_runs_out(self):
+        got = self.invites.make(hours=-1)
+        status, _ = self.join(got["code"], GUEST)
+        self.assertEqual(status, 404)
+        self.assertNotIn(GUEST, self.gate.read_text())
+
+    def test_a_full_link_takes_no_more(self):
+        got = self.invites.make(most=1)
+        self.assertEqual(self.join(got["code"], GUEST)[0], 200)
+        status, v = self.join(got["code"], "second.friend@gmail.com")
+        self.assertEqual(status, 403, v)
+        self.assertNotIn("second.friend@gmail.com", self.gate.read_text())
+        self.assertEqual(self.join(got["code"], GUEST)[0], 200, "the same friend again is fine")
+
+    def test_someone_who_can_sign_in_already_changes_nothing(self):
+        code = self.make()
+        before = self.gate.read_text()
+        for who in (CHRIS, AARON):
+            status, v = self.join(code, who)
+            self.assertEqual(status, 200, v)
+        self.assertEqual(self.gate.read_text(), before)
+        self.assertEqual(server.sso_role(CHRIS), server.OWNER)
+        self.assertEqual(server.sso_role(AARON), server.LIVING_ROOM_REMOTE)
+
+    def test_only_chris_makes_a_link(self):
+        self.guests.add(GUEST, frozenset({CHRIS, AARON}))
+        for who in (GUEST, AARON, "someone@example.org", ""):
+            status, _, _ = ask("/house-guests/invite", who, {"make": True})
+            self.assertIn(status, (401, 403), who)
+        self.assertIsNone(self.invites.current())
+
+    def test_guessing_codes_is_cut_off(self):
+        code = self.make()
+        for i in range(house_guests.WRONG_CODES):
+            self.join(f"guess{i}", GUEST)
+        status, _ = self.join(code, GUEST)
+        self.assertEqual(status, 429)
+        self.assertNotIn(GUEST, self.gate.read_text())
+
+    def test_the_page_loads_nothing_from_behind_the_gate(self):
+        code = self.make()
+        status, _, out = ask(f"/join/{code}", "")
+        for src in __import__("re").findall(rb'(?:src|href)="(/[^"]*)"', out):
+            self.assertTrue(src.startswith(b"/join/"), src)
+        status, headers, _ = ask("/join/icon.png", "")
+        self.assertEqual((status, headers.get("content-type")), (200, "image/png"))
+
+
 if __name__ == "__main__":
     unittest.main()

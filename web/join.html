@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07080c">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Burse's Apartment</title>
+<!--
+  The invite link (Chris, 2026-11-20). It loads nothing from behind the
+  gate: the icon comes from /join/icon.png. A friend opens /join/<code>, types
+  their Gmail, and server.py adds it to the house guests; then Google
+  sign-in, then the welcome tour. This page is past the Google gate, so it
+  holds nothing but the form. data-open is empty when the link ran out.
+-->
+<style>
+:root { --bg: #07080c; --ink: #fff; --ink-2: rgba(255,255,255,.72); --ink-3: rgba(255,255,255,.5); --line: rgba(255,255,255,.16); --fill: rgba(255,255,255,.1);
+  --top: max(env(safe-area-inset-top, 0px), 18px); --bottom: max(env(safe-area-inset-bottom, 0px), 18px); color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); overflow: hidden;
+  font: 17px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; }
+.aura { position: fixed; inset: -20%; pointer-events: none; }
+.aura i { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; filter: blur(60px); opacity: .5; }
+.aura i:nth-child(1) { left: -10%; top: -12%; background: #6b4bff; }
+.aura i:nth-child(2) { right: -18%; bottom: -8%; background: #ff9a52; opacity: .35; }
+.aura::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 40%, transparent 0, var(--bg) 72%); }
+main { position: relative; min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: calc(var(--top) + 24px) 28px calc(var(--bottom) + 24px); text-align: center; }
+.icon { width: 96px; height: 96px; border-radius: 23px; margin-bottom: 28px; box-shadow: 0 20px 50px -10px rgba(255,170,90,.45); }
+h1 { margin: 0 0 10px; font-size: 32px; line-height: 1.1; letter-spacing: -.02em; }
+p { margin: 0; color: var(--ink-2); max-width: 340px; }
+form { width: 100%; max-width: 360px; margin-top: 32px; display: flex; flex-direction: column; gap: 12px; }
+input { width: 100%; height: 54px; border-radius: 16px; border: 1px solid var(--line); background: var(--fill); color: var(--ink);
+  font: inherit; padding: 0 18px; outline: none; -webkit-appearance: none; }
+input:focus { border-color: rgba(255,255,255,.5); }
+button { height: 54px; border: 0; border-radius: 16px; background: #fff; color: #0b0d12; font: inherit; font-weight: 600; cursor: pointer; transition: transform .14s ease; }
+button:active { transform: scale(.97); }
+button[disabled] { opacity: .6; }
+.err { min-height: 1.3em; font-size: 14px; color: #ffa594; }
+.small { margin-top: 18px; font-size: 13px; color: var(--ink-3); }
+[hidden] { display: none !important; }
+/* Past the gate this page cannot load the app's shared motion file, so its
+   one arrival is written here: rise and fade, 280 ms, the app's ease out. */
+main > * { animation: rise .28s cubic-bezier(.23, 1, .32, 1) both; }
+main > :nth-child(2) { animation-delay: .05s; } main > :nth-child(3) { animation-delay: .1s; }
+main > :nth-child(4) { animation-delay: .15s; } main > :nth-child(5) { animation-delay: .2s; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+@media (prefers-reduced-motion: reduce) { main > * { animation: none; } }
+</style>
+</head>
+<body data-open="__JOIN_OPEN__">
+<div class="aura" aria-hidden="true"><i></i><i></i></div>
+<main>
+  <img class="icon" src="/join/icon.png" alt="">
+  <h1>Welcome to Burse's Apartment</h1>
+  <p id="lead">Enter your Gmail to get the living room remote.</p>
+  <form id="form" novalidate>
+    <input id="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Gmail" aria-label="Gmail" required>
+    <button type="submit" id="go">Continue</button>
+    <span class="err" id="err" role="status"></span>
+  </form>
+  <p class="small" id="next">Next, sign in with Google.</p>
+</main>
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const form = $('#form'), go = $('#go'), err = $('#err');
+  if (!document.body.dataset.open) {
+    $('#lead').textContent = 'This link has run out. Ask for a new one.';
+    form.hidden = true; $('#next').hidden = true;
+  }
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const email = $('#email').value.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { err.textContent = 'That is not an email address.'; return; }
+    go.disabled = true; err.textContent = '';
+    try {
+      const r = await fetch(location.pathname, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({email})});
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok || !out.go) throw new Error(out.error || 'That did not go through. Try again.');
+      location.assign(out.go);
+    } catch (e) {
+      err.textContent = e.message;
+      go.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>

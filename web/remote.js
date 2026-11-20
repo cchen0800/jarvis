@@ -1377,7 +1377,7 @@
       if (!here().looks.length) loadLooks();
     }
     if (next === 'tj') { paintTj(); loadTj(true); }
-    if (next === 'settings') { paintSettings(); paintTalk(); loadScenes(); readTv(); loadFriends(); loadGuests(); loadRoomSwitches(); readWake(); }
+    if (next === 'settings') { paintSettings(); paintTalk(); loadScenes(); readTv(); loadFriends(); loadGuests(); loadInvite(); loadRoomSwitches(); readWake(); }
     if (prev === 'settings' && next !== 'settings') talkLeave();
     if (next === 'tv') { poll(); readMediaSoon(0); takeShot(); }
     paintCredit();
@@ -3752,10 +3752,35 @@
     if (!email) return;
     if (await guestChange({email}, 'Added')) box.value = '';
   });
+  // The invite link (Chris, 2026-11-20: "i just want to give a link to
+  // share"). Share makes one when none is live, then hands it to the
+  // phone's share sheet. Stop ends it at once.
+  let invite = null;
+  function paintInvite(got) {
+    invite = got?.invite || null;
+    const note = $('#invite-note');
+    if (!note) return;
+    $('#invite-stop').hidden = !invite;
+    if (!invite) { note.textContent = '3 days, up to 6 people'; return; }
+    const until = new Date(invite.until * 1000).toLocaleString([], {weekday: 'short', hour: 'numeric', minute: '2-digit'});
+    note.textContent = `Until ${until} · ${invite.used} of ${invite.most} joined`;
+  }
+  async function loadInvite() {
+    if (!$('#invite-row')) return;
+    try { paintInvite(await call('/house-guests/invite')); } catch { /* stays as it was */ }
+  }
   $('#guest-share')?.addEventListener('click', async () => {
-    const url = 'https://jarvis.leveragedxlabs.com', text = 'The living room remote. Sign in with your Gmail.';
+    try {
+      if (!invite) paintInvite(await call('/house-guests/invite', {make: true}));
+    } catch (e) { say(e.message || 'That did not work.', true); return; }
+    if (!invite) return;
+    const url = invite.link, text = "The living room remote at Burse's Apartment.";
     try { if (navigator.share) { await navigator.share({title: 'Jarvis', text, url}); return; } } catch (e) { if (e?.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(url); say('Link copied'); } catch { say(url); }
+  });
+  $('#invite-stop')?.addEventListener('click', async () => {
+    try { paintInvite(await call('/house-guests/invite', {stop: true})); say('Link stopped'); }
+    catch (e) { say(e.message || 'That did not work.', true); }
   });
 
   // Today: the island's own page over the remote, and Back to the pad.

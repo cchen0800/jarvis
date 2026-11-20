@@ -585,10 +585,13 @@
     <div id="friend-list" class="friend-list"></div><!--/island-->
 
     <!-- Friends staying over (Chris, 2026-11-20). Their Gmail goes on the
-         login's list, and they get the living room remote only. Share sends
-         them the address. A guest's copy has the tour link instead. -->
-    <!--owner--><div class="row-head"><h2>House guests</h2><button type="button" class="pill" id="guest-share">Share link</button></div>
+         login's list, and they get the living room remote only. The invite link
+         lets them add themselves. A guest's copy has the tour link instead. -->
+    <!--owner--><div class="row-head"><h2>House guests</h2></div>
     <p class="note">Living room only. They sign in with Google.</p>
+    <!-- The invite link: anyone who has it can join for three days, up to
+         six people. Share makes one when there is none. -->
+    <div class="row" id="invite-row"><span class="lines"><span>Invite link</span><span class="note" id="invite-note">3 days, up to 6 people</span></span><span class="lay-tools"><button type="button" class="pill" id="invite-stop" hidden>Stop</button><button type="button" class="pill white" id="guest-share">Share</button></span></div>
     <form class="row friend-add" id="guest-form"><input type="email" id="guest-email" placeholder="Gmail" aria-label="Gmail" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" required><button type="submit" class="pill" id="guest-go">Add</button></form>
     <div id="guest-list" class="friend-list"></div><!--/owner-->
     <!--guest--><a class="row link" href="/welcome">Welcome tour</a><!--/guest-->

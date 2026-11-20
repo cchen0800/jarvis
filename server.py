@@ -312,6 +312,35 @@ def house_guests() -> frozenset | None:
 def house_guest(email: str) -> bool:
     return bool(email) and email.strip().lower() in (house_guests() or ())
 
+
+# The invite link (Chris, 2026-11-20: "i just want to give a link to
+# share"). /join/<code> is the one other path Caddy lets past the Google
+# gate. The code is its only lock, and it adds a house guest and nothing
+# else; the friend then signs in with Google like anyone on the list.
+HOUSE_INVITES = house_guests_mod.Invites()
+PUBLIC_ORIGIN = "https://jarvis.leveragedxlabs.com"
+JOIN_SIGN_IN = config.ENV.get(
+    "HOMECTL_JOIN_SIGN_IN",
+    "/" if devmode.ACTIVE else
+    "https://auth.leveragedxlabs.com/oauth2/start?rd=" + PUBLIC_ORIGIN + "/")
+
+
+def _invite_view(got: dict | None) -> dict | None:
+    if not got:
+        return None
+    return {"link": f"{PUBLIC_ORIGIN}/join/{got['code']}", "until": got["until"],
+            "used": len(got.get("used") or []), "most": got.get("most")}
+
+
+def _house_invite(body: dict | None) -> dict:
+    """GET and POST /house-guests/invite, the owner's: the live invite link,
+    a new one ({"make": true}, which ends the old one) or none ({"stop": true})."""
+    if isinstance(body, dict) and body.get("make"):
+        HOUSE_INVITES.make()
+    elif isinstance(body, dict) and body.get("stop"):
+        HOUSE_INVITES.stop()
+    return {"ok": True, "invite": _invite_view(HOUSE_INVITES.current())}
+
 # Who may play Smiski Island (design/village/game/HOW.md, "The door"): the
 # owner, and the island's friends. `island_player` says as which player. No
 # /island path is in GUEST_PATHS or REMOTE_PATHS, so a living room guest is
@@ -8626,6 +8655,7 @@ ROUTES = {
         "/island/tv": lambda q, b: _island_tv(q),
         "/island-friends": lambda q, b: _island_friends(None),
         "/house-guests": lambda q, b: _house_guests(None),
+        "/house-guests/invite": lambda q, b: _house_invite(None),
         # One Smiski on every screen: news of where each one stands (island_live.py).
         "/island/live": lambda q, b: island_live.wait(int(q.get("after") or 0), float(q.get("wait") or 0)),
     },
@@ -8635,6 +8665,7 @@ ROUTES = {
         "/island/at": lambda q, b: _island_at(q, b),
         "/island-friends": lambda q, b: _island_friends(b),
         "/house-guests": lambda q, b: _house_guests(b),
+        "/house-guests/invite": lambda q, b: _house_invite(b),
         # A gradient is for a floor lamp: its bulbs from top to bottom.
         "/set":      lambda q, b: lights.set_gradient(
                         b.get("name", "the lamps"), list(b["gradient"])[:8], room=b.get("room"),
@@ -9332,6 +9363,10 @@ class Handler(BaseHTTPRequestHandler):
         # own key is the lock, and that key opens nothing but this.
         if path == "/presence/report":
             return self._presence_report(method)
+        # The invite link: the other path Caddy lets past the Google gate.
+        # Its code is the lock, and it only adds a house guest.
+        if path.startswith("/join/"):
+            return self._join(method, path[len("/join/"):])
 
         # The face clips for /os, packed into web/face/ by tools/facegen.py.
         # A prefix rule rather than six STATIC_FILES entries, and the name is
@@ -9850,7 +9885,7 @@ class Handler(BaseHTTPRequestHandler):
         # while the button was down, the same raw 16 kHz PCM hold-to-talk
         # sends, with the room and the voice in the address. The bedroom's TV
         # page fetches its clip back by id; nothing is written to disk.
-        if method == "POST" and path in ("/intercom", "/fx", "/fx/stop", "/island-friends", "/house-guests", "/welcome/done") and self._proxied() \
+        if method == "POST" and path in ("/intercom", "/fx", "/fx/stop", "/island-friends", "/house-guests", "/house-guests/invite", "/welcome/done") and self._proxied() \
                 and self.headers.get("X-Jarvis-Remote") != "1":
             # Through the public door the Google cookie signs the request, so
             # only the remote page may ask: another site cannot add this header.
@@ -9996,6 +10031,69 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(400, {"ok": False, "error": str(e)})
         except Exception as e:
             self._reply(500, {"ok": False, "error": str(e)})
+
+    def _join(self, method: str, code: str) -> None:
+        """A friend opens the invite link (GET) and sends their Gmail (POST).
+        Judged on the link's code alone, wherever it came from. A good code
+        adds the address to the house guests and answers where to sign in."""
+        if code == "icon.png" and method == "GET":
+            # The page's one picture: the app's icon, which is behind the gate
+            # at its usual address.
+            body = (config.APP_DIR / "web" / "icon-180.png").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if HOUSE_INVITES.too_many_misses():
+            self._drain()
+            return self._reply(429, {"ok": False, "error": "Too many tries. Wait a minute."})
+        got = HOUSE_INVITES.open(code)
+        if method == "GET":
+            text = (config.APP_DIR / "web" / "join.html").read_text()
+            text = text.replace("__JOIN_OPEN__", "1" if got and not HOUSE_INVITES.full(got) else "")
+            body = text.encode()
+            self.send_response(200 if got else 404)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if method != "POST":
+            self._drain()
+            return self._reply(405, {"ok": False, "error": "Open the link."})
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if not 0 <= length <= 1024:
+            self.close_connection = True
+            return self._reply(413, {"ok": False, "error": "Just the email address."})
+        raw = self.rfile.read(length) if length else b""
+        if not got:
+            return self._reply(404, {"ok": False, "error": "This link has run out. Ask for a new one."})
+        try:
+            body = json.loads(raw or b"{}")
+        except ValueError:
+            body = {}
+        who = str(body.get("email") or "").strip().lower() if isinstance(body, dict) else ""
+        if not house_guests_mod.EMAIL.fullmatch(who) or len(who) > 120:
+            return self._reply(400, {"ok": False, "error": "That is not an email address."})
+        if sso_role(who) is None and not house_guest(who):
+            if HOUSE_INVITES.full(got):
+                return self._reply(403, {"ok": False, "error": "This link is full. Ask for a new one."})
+            try:
+                HOUSE_GUESTS.add(who, sso_emails() | GUEST_EMAILS | TV_GUEST_EMAILS | REMOTE_GUEST_EMAILS
+                                 | (island_friends() or frozenset()))
+            except house_guests_mod.Refused as e:
+                return self._reply(400, {"ok": False, "error": str(e)})
+            HOUSE_INVITES.used_by(got["code"], who)
+        # Already able to sign in, or just added: either way, sign in next.
+        return self._reply(200, {"ok": True, "go": JOIN_SIGN_IN})
 
     def _presence_report(self, method: str) -> None:
         """One phone says home or away. Judged on its presence key alone,

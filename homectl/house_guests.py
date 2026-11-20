@@ -178,3 +178,94 @@ class Guests:
         seen = self._seen()
         if seen.pop(who, None) is not None:
             self.seen.write_text(json.dumps(seen, indent=1))
+
+
+# ---------------------------------------------------------------- invite link
+# Chris, 2026-11-20: "i just want to give a link to share". He chose a link
+# that works on its own: a friend opens it, types their Gmail, and is added
+# to the list above, then signs in with Google as usual. Anyone who has the
+# link can do that until it runs out, which is why it runs out: three days,
+# six people, and one link at a time (a new one ends the old one).
+#
+# The link's code is the only lock on /join, the one path Caddy lets past
+# the Google gate for this (server.py, _join). It adds a guest and nothing
+# else: Google still checks that the person owns the address.
+INVITE_HOURS = 72
+INVITE_MOST = 6
+WRONG_CODES = 10          # wrong codes a minute before /join stops answering
+
+
+def invite_file() -> Path:
+    name = "house_invite.dev.json" if devmode.ACTIVE else "house_invite.json"
+    return config.APP_DIR / "var" / name
+
+
+class Invites:
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path or invite_file()
+        self._lock = threading.Lock()
+        self._misses: list[float] = []
+
+    def _read(self) -> dict | None:
+        try:
+            got = json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return None
+        if not isinstance(got, dict) or not isinstance(got.get("code"), str):
+            return None
+        return got
+
+    def current(self, now: float | None = None) -> dict | None:
+        """The live link, or None when there is none or it ran out."""
+        got = self._read()
+        if not got or got.get("until", 0) <= (now or time.time()):
+            return None
+        return got
+
+    def make(self, hours: float = INVITE_HOURS, most: int = INVITE_MOST) -> dict:
+        import secrets
+        made = time.time()
+        got = {"code": secrets.token_urlsafe(9), "made": int(made),
+               "until": int(made + hours * 3600), "most": int(most), "used": []}
+        with self._lock:
+            _write_list_json(self.path, got)
+        return got
+
+    def stop(self) -> None:
+        with self._lock:
+            self.path.unlink(missing_ok=True)
+
+    def too_many_misses(self) -> bool:
+        cut = time.time() - 60
+        self._misses = [t for t in self._misses if t > cut]
+        return len(self._misses) >= WRONG_CODES
+
+    def open(self, code: str) -> dict | None:
+        """The live link this code belongs to, or None. A wrong code counts
+        towards the minute's limit."""
+        import hmac
+        got = self.current()
+        if got and isinstance(code, str) and hmac.compare_digest(code.encode(), got["code"].encode()):
+            return got
+        self._misses.append(time.time())
+        return None
+
+    def full(self, got: dict) -> bool:
+        return len(got.get("used") or []) >= got.get("most", INVITE_MOST)
+
+    def used_by(self, code: str, email: str) -> None:
+        with self._lock:
+            got = self.current()
+            if not got or got["code"] != code:
+                return
+            if email not in got["used"]:
+                got["used"].append(email)
+                _write_list_json(self.path, got)
+
+
+def _write_list_json(path: Path, data: dict) -> None:
+    import os
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=1))
+    os.replace(tmp, path)

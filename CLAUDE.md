@@ -113,6 +113,9 @@ for the last physical inch.
   the owner's only); `homectl/house_guests.py` writes the gate's list
   the same way as the island's, and the first visit shows the welcome
   tour (`web/welcome.html`). Same role as Aaron: no bedroom.
+  He also chose an invite link that works on its own: `/join/<code>`
+  skips the Google gate in Caddy (like `/presence/report`), and its code
+  only adds a house guest. Three days, six people, one link at a time.
   Jarvis's own `public_url` permission stays `deny`, which is a different
   question and did not change.
 
