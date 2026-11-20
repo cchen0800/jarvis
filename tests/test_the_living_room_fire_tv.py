@@ -93,7 +93,10 @@ class PretendFireTv:
             self.asks.append(want)
             if self.direct == "refused" or livingtv.SWITCHER not in cmd:
                 return 0, "Error: Requires permission not exported from uid 1000"
-            if self.direct == "works":
+            if getattr(self, "ignore", 0):
+                # Says yes and drops it: seen 2026-11-20, a TV short of memory.
+                self.ignore -= 1
+            elif self.direct == "works":
                 self.pending = [{2: "HW2", 3: "HW3", 4: "HW4"}[want], self.slow]
                 # The real TV's request wakes a dark panel too (2026-10-23).
                 self.on = True
@@ -322,6 +325,38 @@ class Presses(Base):
         got = livingtv.switch("ps5")
         self.assertEqual(got["input"], "HDMI_3")
         self.assertEqual(self.tv.keys, [])
+
+    def _ticking(self):
+        """A clock that moves one second with each read the code waits on."""
+        now = [0.0]
+        p = patch.object(livingtv, "_clock", lambda: now[0])
+        p.start()
+        self.addCleanup(p.stop)
+        q = patch.object(livingtv.time, "sleep", lambda s: now.__setitem__(0, now[0] + 1.0))
+        q.start()
+        self.addCleanup(q.stop)
+
+    def test_a_tv_that_drops_the_request_is_asked_again_not_walked(self):
+        self._ticking()
+        self.tv.ignore = 1
+        got = livingtv.switch("HDMI_1")
+        self.assertEqual(got["input"], "HDMI_1")
+        self.assertEqual(self.tv.asks, [2, 2])
+        self.assertEqual(self.tv.keys, [])
+
+    def test_a_tv_that_moves_in_time_is_asked_once(self):
+        self._ticking()
+        self.tv.slow = 4
+        self.assertEqual(livingtv.switch("ps5")["input"], "HDMI_3")
+        self.assertEqual(self.tv.asks, [4])
+
+    def test_a_tv_that_drops_both_requests_gets_the_list(self):
+        self._ticking()
+        self.tv.ignore = 2
+        got = livingtv.switch("ps5")
+        self.assertEqual(got["input"], "HDMI_3")
+        self.assertEqual(self.tv.asks, [4, 4])
+        self.assertEqual(self.tv.keys, ["KEYCODE_TV_INPUT", "KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_CENTER"])
 
     def test_switch_on_the_input_it_shows_sends_nothing(self):
         self.assertEqual(livingtv.switch("pc")["input"], "HDMI_2")

@@ -120,6 +120,11 @@ SWITCHER = "com.amazon.tv.inputpreference.service/.KaminoInputSwitchService"
 TYPE = {"HDMI_1": 2, "HDMI_2": 3, "HDMI_3": 4}
 # 12 to 17 seconds of reads. The slowest change seen took 17.
 DIRECT_READS = 24
+# On 2026-11-20 the TV moved 0.9 to 5.8 s after a request, and once it
+# ignored one outright (it was short of memory and closing its own helpers).
+# A TV that has not moved by then is asked once more, not left for the list.
+ASK_AGAIN_AFTER = 6.0
+_clock = time.monotonic
 PANEL = "com.amazon.tv.quicksettings"
 # One read of the panel takes about 4 seconds on the TV.
 PANEL_SETTLE = 1.5
@@ -607,14 +612,20 @@ def _walk(want: str) -> str:
 def _direct(want: str) -> dict | None:
     """Ask the TV's own switch service for one input, and read until the TV
     shows it. None when the TV refused the request or never moved."""
-    out = _adb("shell", "am", "start-foreground-service", "-n", SWITCHER,
-               "--ei", "inputType", str(TYPE[want]))
-    if "Starting service" not in out or "Error" in out:
+    def ask() -> bool:
+        out = _adb("shell", "am", "start-foreground-service", "-n", SWITCHER,
+                   "--ei", "inputType", str(TYPE[want]))
+        return "Starting service" in out and "Error" not in out
+    if not ask():
         return None
+    asked, again = _clock(), False
     for _ in range(DIRECT_READS):
         got = _read_tv()
         if got["on"] and got["input"] == want:
             return got
+        if not again and _clock() - asked >= ASK_AGAIN_AFTER:
+            again = True
+            ask()
         time.sleep(0.25)
     return None
 
