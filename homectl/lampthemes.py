@@ -135,6 +135,9 @@ def apply(name: str) -> dict:
             pair[0], **pair[1], fade_s=fade.OFF_S if pair[1].get("on") is False else fade.LOOK_S), plan))
     for light, settings in plan:
         lights.claim([light["name"]], look=settings)
+    # A tap on the remote: the screensaver's theme leaves the lamps alone
+    # until a theme is picked again (themelights, "the remote is the master").
+    config.hand_on_lights(where)
     if woke:
         lights.again_soon(plan)
     out = {"ok": all(r.get("ok") for r in results), "name": theme["name"],
