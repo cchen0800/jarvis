@@ -10036,14 +10036,18 @@ class Handler(BaseHTTPRequestHandler):
         """A friend opens the invite link (GET) and sends their Gmail (POST).
         Judged on the link's code alone, wherever it came from. A good code
         adds the address to the house guests and answers where to sign in."""
-        if code == "icon.png" and method == "GET":
-            # The page's one picture: the app's icon, which is behind the gate
-            # at its usual address.
-            body = (config.APP_DIR / "web" / "icon-180.png").read_bytes()
+        if code in ("icon.png", "consent.js") and method == "GET":
+            # The page's picture (the app's icon, which is behind the gate at
+            # its usual address) and the joke it opens with (web/consent.js,
+            # which the welcome tour loads from here too).
+            name, kind = (("icon-180.png", "image/png") if code == "icon.png"
+                          else ("consent.js", "text/javascript; charset=utf-8"))
+            body = (config.APP_DIR / "web" / name).read_bytes()
             self.send_response(200)
-            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "public, max-age=86400")
+            # The joke can change; the icon does not.
+            self.send_header("Cache-Control", "public, max-age=86400" if code == "icon.png" else "no-cache")
             self.end_headers()
             self.wfile.write(body)
             return

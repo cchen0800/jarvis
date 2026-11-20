@@ -8,6 +8,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <title>Burse's Apartment</title>
+<script src="/join/consent.js"></script>
 <!--
   The invite link (Chris, 2026-11-20). It loads nothing from behind the
   gate: the icon comes from /join/icon.png. A friend opens /join/<code>, types
@@ -68,6 +69,8 @@ main > :nth-child(4) { animation-delay: .15s; } main > :nth-child(5) { animation
 (() => {
   const $ = s => document.querySelector(s);
   const form = $('#form'), go = $('#go'), err = $('#err');
+  // The joke first (web/consent.js), on a link that still works.
+  if (document.body.dataset.open) window.Consent?.show();
   if (!document.body.dataset.open) {
     $('#lead').textContent = 'This link has run out. Ask for a new one.';
     form.hidden = true; $('#next').hidden = true;

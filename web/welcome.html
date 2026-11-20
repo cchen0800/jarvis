@@ -14,6 +14,7 @@
 <link rel="apple-touch-icon" href="/icon-180.png?v=2">
 <title>Welcome</title>
 <script src="/motion.js?v=__REMOTE_VERSION__" defer></script>
+<script src="/join/consent.js"></script>
 <!--
   The welcome tour for a friend staying over (Chris, 2026-11-20). server.py
   sends a house guest here the first time they open the remote, and the
@@ -659,7 +660,9 @@ h2 { font-size: 30px; line-height: 1.1; }
   };
 
   paint();
-  arrive(pages[0]);
+  // The joke first (web/consent.js), unless this phone agreed on the join
+  // page. The first page rises once it is out of the way.
+  if (window.Consent) window.Consent.show(() => arrive(pages[0])); else arrive(pages[0]);
 })();
 </script>
 </body>

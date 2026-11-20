@@ -278,6 +278,17 @@ class TheInviteLink(unittest.TestCase):
         status, headers, _ = ask("/join/icon.png", "")
         self.assertEqual((status, headers.get("content-type")), (200, "image/png"))
 
+    def test_the_joke_comes_first_on_both_pages(self):
+        code = self.make()
+        status, headers, out = ask("/join/consent.js", "")
+        self.assertEqual(status, 200)
+        self.assertIn(b"I CONSENT TO THE HARVESTING OF MY BIOLOGICAL MATERIALS", out)
+        self.assertIn(b"No actual medical or legal consent is created", out)
+        for path, who in ((f"/join/{code}", ""), ("/welcome", CHRIS)):
+            status, _, page = ask(path, who)
+            self.assertEqual(status, 200, path)
+            self.assertIn(b'src="/join/consent.js"', page, path)
+
 
 if __name__ == "__main__":
     unittest.main()
