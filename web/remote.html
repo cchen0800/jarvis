@@ -584,6 +584,15 @@
     <form class="row friend-add" id="friend-form"><input type="email" id="friend-email" placeholder="Email" aria-label="Email" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" required><button type="submit" class="pill" id="friend-go">Add</button></form>
     <div id="friend-list" class="friend-list"></div><!--/island-->
 
+    <!-- Friends staying over (Chris, 2026-11-20). Their Gmail goes on the
+         login's list, and they get the living room remote only. Share sends
+         them the address. A guest's copy has the tour link instead. -->
+    <!--owner--><div class="row-head"><h2>House guests</h2><button type="button" class="pill" id="guest-share">Share link</button></div>
+    <p class="note">Living room only. They sign in with Google.</p>
+    <form class="row friend-add" id="guest-form"><input type="email" id="guest-email" placeholder="Gmail" aria-label="Gmail" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" required><button type="submit" class="pill" id="guest-go">Add</button></form>
+    <div id="guest-list" class="friend-list"></div><!--/owner-->
+    <!--guest--><a class="row link" href="/welcome">Welcome tour</a><!--/guest-->
+
     <!-- A switch row flips at its switch only, never at its words: a stray
          tap on "Hands off the TV" left every app a card in the middle of the
          bedroom TV for two hours (2026-10-26). -->

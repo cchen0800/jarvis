@@ -107,6 +107,12 @@ for the last physical inch.
   the web island from its address, so `/` must redirect there, not show
   it in place. So a file the island's phone app loads needs a path that starts with
   `/island`. `ISLAND_PLAYERS` in `server.py` says who may play.
+  Since 2026-11-20 friends staying over get the living room remote, by
+  his choice ("give them access to jarvis on the p3 in the living room").
+  Chris adds each Gmail in Settings ("House guests", `POST /house-guests`,
+  the owner's only); `homectl/house_guests.py` writes the gate's list
+  the same way as the island's, and the first visit shows the welcome
+  tour (`web/welcome.html`). Same role as Aaron: no bedroom.
   Jarvis's own `public_url` permission stays `deny`, which is a different
   question and did not change.
 

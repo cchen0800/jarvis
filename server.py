@@ -70,6 +70,7 @@ from homectl import lampthemes
 from homectl import remote_scenes
 from homectl import fx as fx_mod
 from homectl import island as island_mod, island_store, island_live, island_town, island_friends as island_friends_mod
+from homectl import house_guests as house_guests_mod
 from homectl import fxlights, themelights, wallshow
 from homectl import videosync
 
@@ -258,6 +259,7 @@ REMOTE_PATHS = frozenset({
     "/rtc/offer", "/rtc/status",      # the Wi-Fi line, living room presses only
     "/youtube/search",        # YouTube's results, read only; nothing in either room
     "/youtube/next",          # what YouTube plays after a video, read only too
+    "/welcome/done",          # a house guest has seen the welcome tour
 })
 
 # Friends who may play Smiski Island and reach nothing else (Chris,
@@ -289,6 +291,26 @@ ISLAND_FRIENDS = island_friends_mod.Friends(
 
 def island_friends() -> frozenset | None:
     return ISLAND_FRIENDS.emails()
+
+
+# Friends staying over (Chris, 2026-11-20): the living room remote, the same
+# as Aaron's, and nothing of the bedroom. Chris adds each Gmail address in
+# the remote's Settings ("House guests", POST /house-guests), and
+# homectl/house_guests.py puts it on the gate's list too. The first time a
+# guest opens the remote they see the welcome tour (web/welcome.html).
+# `house_guests()` is None when the file cannot be read: then nobody is an
+# owner through the public door, as with the island's friends.
+HOUSE_GUESTS = house_guests_mod.Guests(
+    house_guests_mod.default_file(SSO_EMAILS_FILE),
+    gate=Path(SSO_EMAILS_FILE) if SSO_EMAILS_FILE and not devmode.ACTIVE else None)
+
+
+def house_guests() -> frozenset | None:
+    return HOUSE_GUESTS.emails()
+
+
+def house_guest(email: str) -> bool:
+    return bool(email) and email.strip().lower() in (house_guests() or ())
 
 # Who may play Smiski Island (design/village/game/HOW.md, "The door"): the
 # owner, and the island's friends. `island_player` says as which player. No
@@ -328,15 +350,18 @@ def sso_role(email: str) -> str | None:
     friends = island_friends()
     if friends and who in friends:
         return ISLAND_GUEST
+    staying = house_guests()
+    if staying and who in staying:
+        return LIVING_ROOM_REMOTE
     if who in TV_GUEST_EMAILS:
         return LIVING_ROOM_AND_TV
     if who in REMOTE_GUEST_EMAILS:
         return LIVING_ROOM_REMOTE
     if who in GUEST_EMAILS:
         return LIVING_ROOM_GUEST
-    if friends is None:
-        # The friends' list cannot be read, so a friend cannot be told from
-        # an owner. Nobody is an owner by this door until it is mended.
+    if friends is None or staying is None:
+        # A guest list cannot be read, so a guest cannot be told from an
+        # owner. Nobody is an owner by this door until it is mended.
         return None
     if who in sso_emails():
         return OWNER
@@ -353,8 +378,24 @@ def _island_friends(body: dict | None) -> dict:
             ISLAND_FRIENDS.remove(body.get("email"))
         else:
             ISLAND_FRIENDS.add(body.get("email"),
-                               sso_emails() | GUEST_EMAILS | TV_GUEST_EMAILS | REMOTE_GUEST_EMAILS)
+                               sso_emails() | GUEST_EMAILS | TV_GUEST_EMAILS | REMOTE_GUEST_EMAILS
+                               | (house_guests() or frozenset()))
     return {"ok": True, "friends": ISLAND_FRIENDS.listing(), "most": island_friends_mod.MOST}
+
+
+def _house_guests(body: dict | None) -> dict:
+    """GET and POST /house-guests, the owner's: friends staying over, and
+    one added ({"email": ...}) or removed ({"email": ..., "remove": true})."""
+    if body is not None:
+        if not isinstance(body, dict):
+            raise ValueError("That is not an email address.")
+        if body.get("remove"):
+            HOUSE_GUESTS.remove(body.get("email"))
+        else:
+            HOUSE_GUESTS.add(body.get("email"),
+                             sso_emails() | GUEST_EMAILS | TV_GUEST_EMAILS | REMOTE_GUEST_EMAILS
+                             | (island_friends() or frozenset()))
+    return {"ok": True, "guests": HOUSE_GUESTS.listing(), "most": house_guests_mod.MOST}
 
 
 GUEST_ROLES = (LIVING_ROOM_GUEST, LIVING_ROOM_AND_TV, LIVING_ROOM_REMOTE)
@@ -8584,6 +8625,7 @@ ROUTES = {
         "/island/playback": lambda q, b: _island_playback(q),
         "/island/tv": lambda q, b: _island_tv(q),
         "/island-friends": lambda q, b: _island_friends(None),
+        "/house-guests": lambda q, b: _house_guests(None),
         # One Smiski on every screen: news of where each one stands (island_live.py).
         "/island/live": lambda q, b: island_live.wait(int(q.get("after") or 0), float(q.get("wait") or 0)),
     },
@@ -8592,6 +8634,7 @@ ROUTES = {
         "/island/act": lambda q, b: _island(q, b),
         "/island/at": lambda q, b: _island_at(q, b),
         "/island-friends": lambda q, b: _island_friends(b),
+        "/house-guests": lambda q, b: _house_guests(b),
         # A gradient is for a floor lamp: its bulbs from top to bottom.
         "/set":      lambda q, b: lights.set_gradient(
                         b.get("name", "the lamps"), list(b["gradient"])[:8], room=b.get("room"),
@@ -8950,6 +8993,21 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _serve_welcome(self) -> None:
+        """The welcome tour (web/welcome.html): how a friend staying over
+        uses the living room remote. Pictures and words only; nothing in it
+        reaches a light or a TV."""
+        text = (config.APP_DIR / "web" / "welcome.html").read_text()
+        text = text.replace("__REMOTE_VERSION__", _remote_version())
+        body = text.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.end_headers()
+        self.wfile.write(body)
+
     def _serve_remote(self, room: str, locked: bool = False) -> None:
         """The phone remote (web/remote.html), for both rooms.
 
@@ -8968,6 +9026,9 @@ class Handler(BaseHTTPRequestHandler):
             # Smiski Island is the owner's (ISLAND_PLAYERS). A guest never
             # sees its button.
             text = re.sub(r"<!--island-->.*?<!--/island-->", "", text, flags=re.S)
+        # The house guests' list is the owner's; the tour link is a guest's.
+        text = re.sub(r"<!--owner-->.*?<!--/owner-->" if locked else r"<!--guest-->.*?<!--/guest-->",
+                      "", text, flags=re.S)
         for key, value in (("__REMOTE_ROOM__", room),
                            ("__REMOTE_LOCK__", room if locked else ""),
                            ("__REMOTE_VERSION__", _remote_version()),
@@ -9469,6 +9530,17 @@ class Handler(BaseHTTPRequestHandler):
         # the living room, with no token in it.
         if (method == "GET" and self._proxied()
                 and sso_role(self._sso()) == LIVING_ROOM_REMOTE):
+            # A friend staying over sees the welcome tour once, the first
+            # time they open the remote (Chris, 2026-11-20).
+            if path == "/welcome":
+                return self._serve_welcome()
+            if (path in ("/", "/app", "/remote", "/livingroom", "/living-room", "/living-room/remote")
+                    and house_guest(self._sso()) and not HOUSE_GUESTS.welcomed(self._sso())):
+                self.send_response(302)
+                self.send_header("Location", "/welcome")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if path in ("/living-room", "/living-room/remote"):
                 return self._serve_remote("living", locked=True)
             if path in ("/", "/app", "/remote", "/livingroom"):
@@ -9492,6 +9564,13 @@ class Handler(BaseHTTPRequestHandler):
             # the launcher itself, with the bridge to the app's panel in it;
             # the old stage (web/os.html) still answers /tv and /os.
             return self._serve_tvos("home.html", stage=path == "/stage")
+
+        # The welcome tour, for the owner to look at what a guest sees.
+        if method == "GET" and path == "/welcome" and not guest_at_the_door:
+            if not page_allowed(self.client_address[0], self._sent_token(query),
+                                self._proxied(), self._sso(), self._by_device()):
+                return self._page_denied(path)
+            return self._serve_welcome()
 
         if method == "GET" and path in STATIC_FILES:
             asset = config.APP_DIR / "web" / path.lstrip("/")
@@ -9771,12 +9850,19 @@ class Handler(BaseHTTPRequestHandler):
         # while the button was down, the same raw 16 kHz PCM hold-to-talk
         # sends, with the room and the voice in the address. The bedroom's TV
         # page fetches its clip back by id; nothing is written to disk.
-        if method == "POST" and path in ("/intercom", "/fx", "/fx/stop", "/island-friends") and self._proxied() \
+        if method == "POST" and path in ("/intercom", "/fx", "/fx/stop", "/island-friends", "/house-guests", "/welcome/done") and self._proxied() \
                 and self.headers.get("X-Jarvis-Remote") != "1":
             # Through the public door the Google cookie signs the request, so
             # only the remote page may ask: another site cannot add this header.
             self._drain()
             return self._reply(403, {"ok": False, "error": "Use the Jarvis remote."})
+        if method == "POST" and path == "/welcome/done":
+            # The tour's last button. Only a house guest is written down;
+            # the owner looking at the tour changes nothing.
+            self._drain()
+            if self._proxied():
+                HOUSE_GUESTS.mark_welcomed(self._sso())
+            return self._reply(200, {"ok": True})
         if method == "POST" and path == "/intercom":
             try:
                 length = int(self.headers.get("Content-Length") or 0)

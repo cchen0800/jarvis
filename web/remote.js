@@ -1377,7 +1377,7 @@
       if (!here().looks.length) loadLooks();
     }
     if (next === 'tj') { paintTj(); loadTj(true); }
-    if (next === 'settings') { paintSettings(); paintTalk(); loadScenes(); readTv(); loadFriends(); loadRoomSwitches(); readWake(); }
+    if (next === 'settings') { paintSettings(); paintTalk(); loadScenes(); readTv(); loadFriends(); loadGuests(); loadRoomSwitches(); readWake(); }
     if (prev === 'settings' && next !== 'settings') talkLeave();
     if (next === 'tv') { poll(); readMediaSoon(0); takeShot(); }
     paintCredit();
@@ -3722,6 +3722,42 @@
     if (!email) return;
     if (await friendChange({email}, 'Added')) box.value = '';
   });
+  // ------------------------------------------------------------ house guests
+  // Friends staying over (Settings). An address added here goes on the
+  // login's list, and that person gets the living room remote and the
+  // welcome tour (web/welcome.html). A guest's copy of this page has no
+  // such part (server.py takes it out).
+  function paintGuests(got) {
+    const list = $('#guest-list');
+    if (!list) return;
+    list.replaceChildren(...(got.guests || []).map(g => el('div', {class: 'row'},
+      el('span', {class: 'lines'}, el('span', {}, g.email), el('span', {class: 'note'}, g.welcomed ? 'Signed in' : 'Not signed in yet')),
+      el('button', {type: 'button', class: 'pill', 'aria-label': 'Remove ' + g.email,
+        onclick: () => guestChange({email: g.email, remove: true}, 'Removed')}, 'Remove'))));
+  }
+  async function loadGuests() {
+    if (!$('#guest-form')) return;
+    try { paintGuests(await call('/house-guests')); } catch { /* the list stays as it was */ }
+  }
+  async function guestChange(body, done) {
+    const go = $('#guest-go');
+    go.disabled = true;
+    try { paintGuests(await call('/house-guests', body)); say(done); return true; }
+    catch (e) { say(e.message || 'That did not work.', true); return false; }
+    finally { go.disabled = false; }
+  }
+  $('#guest-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const box = $('#guest-email'), email = box.value.trim().toLowerCase();
+    if (!email) return;
+    if (await guestChange({email}, 'Added')) box.value = '';
+  });
+  $('#guest-share')?.addEventListener('click', async () => {
+    const url = 'https://jarvis.leveragedxlabs.com', text = 'The living room remote. Sign in with your Gmail.';
+    try { if (navigator.share) { await navigator.share({title: 'Jarvis', text, url}); return; } } catch (e) { if (e?.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(url); say('Link copied'); } catch { say(url); }
+  });
+
   // Today: the island's own page over the remote, and Back to the pad.
   const islandSheet = $('#island-sheet');
   $('#island-today').addEventListener('click', () => {

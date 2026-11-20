@@ -187,6 +187,49 @@ Aaron's address has to go on the gate's own allow-list on the Mini, the file
 any of this runs. That is the line that genuinely widens who can open the
 door, so it is not one to add on somebody's behalf.
 
+## House guests get the remote and a welcome tour
+
+Built 2026-11-20. Chris: "i have friends that are staying over and i want
+to give them access to jarvis on the p3 in the living room where they are
+sleeping ... Make it like a really nice apple splash screen walk through on
+how to use the lights and the living room apps", then "how to use the power
+and volume button, explain that their phone is the remote" and "walk
+through all the different themes for the living room".
+
+**How a friend gets in.**
+
+1. Chris opens Settings on his remote, goes to House guests, types the
+   friend's Gmail and taps Add. Share link sends them the address.
+2. The friend opens jarvis.leveragedxlabs.com and signs in with Google.
+3. The first time, they see the welcome tour (`web/welcome.html`): the
+   phone is the remote, power, volume, the apps, the lights, every theme.
+   The last button lets them through to the remote, and the tour does not
+   come back. Their Settings has a Welcome tour link to see it again.
+4. From then on they have Aaron's remote: every panel, fixed to the living
+   room, nothing of the bedroom.
+
+**How the server knows them.** `homectl/house_guests.py` keeps the list in
+`house-guests.txt`, beside the gate's own list, and adds each address to the
+gate's list too. `sso_role` reads a house guest as `living_room_remote`,
+the same role as Aaron. The list follows the island friends' rules: on this
+list before the gate's list, off the gate's list first, written whole or not
+at all, and a list that cannot be read lets no one in as an owner.
+
+**The tour reaches nothing.** Its pictures can be tapped (the TV turns on,
+the lamps change colour, the volume moves), but they are drawings. The
+Themes page reads the theme list (`/wallpapers`) and the posters, and
+changes no theme. Who has seen the tour is in
+`var/house_guests_welcomed.json`. Losing that file only shows the tour
+again.
+
+**To take a guest away:** Remove beside their address in House guests. It
+takes them off the gate's list in the same step.
+
+**To see what a guest sees, with nothing real behind it:** add an address
+to `var/house_guests.dev.txt` in the checkout, then
+`.venv/bin/python tools/remote_preview.py 18152 --as that@address` and open
+`/`. The owner sees the tour at `/welcome`.
+
 ## What I need from Chris
 
 1. **Aaron's address on the gate's allow-list on the Mini**, and a push,
