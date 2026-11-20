@@ -22,6 +22,7 @@ from . import support  # noqa: F401  (dev profile before any actuator import)
 from homectl import config, devmode, lights, themelights, wallshow
 
 BED = config.DEFAULT_ROOM
+REAL_MAY_TAKE = themelights.may_take
 ROW = ["0b2a8c", "4a3cc8", "c85a8c", "ff9a3c"]
 
 
@@ -472,3 +473,72 @@ class TheLampPlugIsNotALightTests(unittest.TestCase):
                 mock.patch.object(lights, "snapshot", return_value=[{"name": plug["name"], "on": True},
                                                                     {"name": bulb["name"], "on": True}]):
             self.assertEqual(themelights.lit(LIVING), 1)
+
+
+class TheRemoteIsTheMasterTests(_Theme):
+    """Chris, 2026-11-20: "The living room theme keeps changing and the
+    lights don't seem to be working properly ... whatever we set on the
+    remote is the master." In the living room a theme takes the lights only
+    when it was picked on the remote after the last light set by hand, and
+    no clock gives the room back to the theme."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        p = mock.patch.object(themelights, "may_take", REAL_MAY_TAKE)
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(lambda: (wallshow.stop(LIVING), wallshow.wait(LIVING)))
+        lights.set_light("all", room=LIVING, on=True, brightness=40, color="warm")
+        lights.clear_claims()
+
+    def times(self, hand: float, picked: float) -> None:
+        now = time.time()
+        config.update_state(hand_at={LIVING: now - hand}, theme_picked_at={LIVING: now - picked},
+                            last_manual_at=now - hand)
+
+    def test_a_light_set_on_the_remote_holds_past_any_grace(self) -> None:
+        self.times(hand=5 * themelights.HAND_GRACE_S, picked=6 * themelights.HAND_GRACE_S)
+        out = themelights.follow(LIVING, True, "51-dusk-train", screen_strip=True)
+        self.assertIsNone(out["following"])
+        self.assertIsNone(wallshow.playing(LIVING))
+
+    def test_a_theme_never_picked_never_takes_the_lights(self) -> None:
+        config.update_state(hand_at={}, theme_picked_at={}, last_manual_at=0.0)
+        self.assertIsNone(themelights.follow(LIVING, True, "51-dusk-train")["following"])
+
+    def test_a_theme_picked_after_the_light_takes_the_room(self) -> None:
+        self.times(hand=60, picked=5)
+        out = themelights.follow(LIVING, True, "51-dusk-train", screen_strip=True)
+        self.assertEqual(out["following"], "51-dusk-train")
+        self.assertEqual(wallshow.playing(LIVING), wallshow.THEME_PREFIX + "51-dusk-train")
+
+    def test_a_light_set_while_the_theme_plays_ends_it(self) -> None:
+        self.times(hand=60, picked=5)
+        themelights.follow(LIVING, True, "51-dusk-train", screen_strip=True)
+        self.times(hand=1, picked=5)
+        out = themelights.follow(LIVING, True, "51-dusk-train", screen_strip=True)
+        self.assertIsNone(out["following"])
+        wallshow.wait(LIVING)
+        self.assertIsNone(wallshow.playing(LIVING))
+
+    def test_a_light_set_by_hand_is_stamped_for_its_room(self) -> None:
+        config.update_state(hand_at={})
+        lights.set_light("all", room=LIVING, on=True, brightness=30, color="warm")
+        self.assertIn(LIVING, config.read_state()["hand_at"])
+        self.assertNotIn(BED, config.read_state()["hand_at"])
+
+    def test_the_bedroom_keeps_its_grace(self) -> None:
+        self.assertTrue(themelights.may_take(None, 2, themelights.HAND_GRACE_S))
+        self.assertFalse(themelights.may_take(None, 2, 60))
+
+    def test_a_pick_on_the_remote_is_written_down_and_the_idle_rule_is_not(self) -> None:
+        import server
+        with mock.patch.object(server, "_living_tv_follow"):
+            config.update_state(theme_picked_at={})
+            server._living_after([{"type": "standby"}])
+            self.assertNotIn(LIVING, config.read_state().get("theme_picked_at") or {})
+            server._living_after([{"type": "ambient_settings", "saver": "75-under-the-sky"}])
+            self.assertIn(LIVING, config.read_state()["theme_picked_at"])
+            config.update_state(theme_picked_at={})
+            server._living_after(json.dumps({"actions": [{"type": "standby", "scene": "75-under-the-sky"}]}))
+            self.assertIn(LIVING, config.read_state()["theme_picked_at"])

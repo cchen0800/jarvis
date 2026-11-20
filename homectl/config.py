@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, TypeVar
@@ -291,6 +292,29 @@ def update_state(**changes) -> dict:
         return dict(state)
 
     return mutate_state(apply)
+
+
+def hand_on_lights(room: str | None) -> None:
+    """Someone set a room's lights by hand: a light, a look, a show. The mood
+    clock waits after any of them (last_manual_at). In that room a
+    screensaver theme also leaves the lights alone until a theme is picked
+    on the remote again (hand_at, read by themelights)."""
+    now = time.time()
+
+    def apply(state: dict) -> None:
+        state["last_manual_at"] = now
+        if room:
+            state["hand_at"] = {**(state.get("hand_at") or {}), resolve_room(room): now}
+    mutate_state(apply)
+
+
+def theme_picked(room: str) -> None:
+    """A screensaver theme was picked on the room's remote (themelights)."""
+    now = time.time()
+
+    def apply(state: dict) -> None:
+        state["theme_picked_at"] = {**(state.get("theme_picked_at") or {}), resolve_room(room): now}
+    mutate_state(apply)
 
 
 def write_state(state: dict) -> None:

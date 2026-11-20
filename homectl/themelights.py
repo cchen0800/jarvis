@@ -21,6 +21,11 @@ How it runs:
 - A show he started himself is his. A theme never replaces it, and never
   ends it.
 - Whether a theme may take the lights at all is may_take().
+- The living room's remote is the master (Chris, 2026-11-20: "whatever we
+  set on the remote is the master"). There a theme takes the lights only
+  when it was picked on the remote after the last light set by hand, and a
+  light set by hand holds until the next pick: no clock gives the room back
+  to the theme. The bedroom keeps HAND_GRACE_S.
 
 The strip behind the TV wears the screen itself (Chris, 2026-10-15, "yes
 build 1 and 2": the strip copies the moving picture, the lamps loop the
@@ -106,20 +111,39 @@ def palette(theme_id: str | None, at_night: bool | None = None) -> list[str] | N
     return list(row) if isinstance(row, list) and row else None
 
 
-def may_take(playing: str | None, lit: int, since_hand_s: float) -> bool:
+def may_take(playing: str | None, lit: int, since_hand_s: float,
+             picked_after_hand: bool | None = None) -> bool:
     """May a theme put its colours on the room's lights now?
 
     playing       the show on the room now: None, a theme's show (its name
                   starts with wallshow.THEME_PREFIX), or one he started
     lit           how many of the room's lights are on
     since_hand_s  seconds since he last set a light by hand (anywhere)
+    picked_after_hand  the living room: was the theme picked on the remote
+                  after the room's last light set by hand? None elsewhere.
     """
     if playing:
         # A theme's show gives way to the next theme. His own show stays.
         return playing.startswith(wallshow.THEME_PREFIX)
     if lit == 0:
         return False    # a dark room is asleep or empty: a theme never turns a light on
+    if picked_after_hand is not None:
+        return picked_after_hand
     return since_hand_s >= HAND_GRACE_S
+
+
+def remote_rules(room: str) -> bool:
+    """The rooms where the remote is the master over the theme."""
+    return config.resolve_room(room) == config.resolve_room(config.LIVING_ROOM)
+
+
+def picked_after_hand(room: str) -> bool:
+    """Was a theme picked on this room's remote after its last light set by
+    hand? Never picked is no."""
+    state, where = config.read_state(), config.resolve_room(room)
+    picked = float((state.get("theme_picked_at") or {}).get(where) or 0.0)
+    hand = float((state.get("hand_at") or {}).get(where) or 0.0)
+    return picked > hand
 
 
 def away() -> bool:
@@ -202,11 +226,16 @@ def _follow(room: str, on: bool, view: str | None, screen_strip: bool = False) -
             wallshow.stop(room)
         return {"ok": True, "following": None, "why": why}
     name = wallshow.THEME_PREFIX + view
+    master = picked_after_hand(room) if remote_rules(room) else None
+    if master is False and ours:
+        # A light set on the remote since the pick: the remote holds the room.
+        wallshow.stop(room)
+        return {"ok": True, "following": None}
     if playing == name:
         wallshow.extend(room, name, KEEP_S)
         return {"ok": True, "following": view}
     since = time.time() - float(config.read_state().get("last_manual_at") or 0.0)
-    if not may_take(playing, lit(room), since):
+    if not may_take(playing, lit(room), since, master):
         if ours:
             wallshow.stop(room)     # the theme that played may not go on as another
         return {"ok": True, "following": None}

@@ -1923,7 +1923,7 @@ def start(show: str | None = None, room: str | None = None, minutes=None, speed=
         previous = run.name
         run.switch(name, secs)
         if run.thread.is_alive() and not run.halt.is_set():
-            _his_hand(name)
+            _his_hand(name, where)
             return dict(status(where), started=True, switched_from=previous)
     with _lock:
         before = _runs.get(where)
@@ -1940,17 +1940,17 @@ def start(show: str | None = None, room: str | None = None, minutes=None, speed=
             run.after = before
         _runs[where] = run
         run.thread.start()
-    _his_hand(name)
+    _his_hand(name, where)
     return dict(status(where), started=True)
 
 
-def _his_hand(name: str) -> None:
+def _his_hand(name: str, where: str | None = None) -> None:
     """A show he starts is his hand on the lights, as a light he sets is
     (lights.set_light): the clock's mood leaves the room alone for a while
     after (ambient.mood_tick), as lightshow.py has always said. A
     screensaver's show is not his."""
     if not name.startswith(THEME_PREFIX):
-        config.update_state(last_manual_at=time.time())
+        config.hand_on_lights(where)
 
 
 def screen_frame(room: str | None, strips, theme_only: bool = True) -> dict:

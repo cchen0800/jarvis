@@ -964,7 +964,7 @@ def set_light(name: str | None, claim_look: bool = True,
     if claim_look:
         claim((t["name"] for t in picked), look=kw)
         # Chris moving a light by hand pauses the ambient mood schedule.
-        config.update_state(last_manual_at=time.time())
+        config.hand_on_lights(picked[0].get("room"))
     out = {"ok": all(r["ok"] for r in results), "results": results}
     if observed is not None:
         out["observed"] = observed
@@ -1029,7 +1029,7 @@ def set_gradient(name: str, colours: list[str], room: str | None = None, strict:
         results = list(pool.map(lambda pair: apply(pair[0], **pair[1], fade_s=fade_s), looks))
     for bulb, kw in looks:
         claim([bulb["name"]], look=kw)
-    config.update_state(last_manual_at=time.time())
+    config.hand_on_lights(picked[0].get("room"))
     out = {"ok": all(r["ok"] for r in results), "results": results}
     if woke:
         again_soon(looks)

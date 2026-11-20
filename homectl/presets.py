@@ -688,7 +688,8 @@ def apply(name: str, chosen: bool = True, room: str | None = None,
     # the bedroom is what they mean. Other rooms go in the map beside it.
     wearing = dict(config.read_state().get("room_scenes") or {})
     wearing[where] = preset["name"]
-    fields = {"room_scenes": wearing, "last_manual_at": time.time()}
+    fields = {"room_scenes": wearing, "last_manual_at": time.time(),
+              "hand_at": {**(config.read_state().get("hand_at") or {}), where: time.time()}}
     if where == config.DEFAULT_ROOM:
         fields["scene"] = preset["name"]
     config.update_state(**fields)

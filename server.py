@@ -7136,6 +7136,13 @@ def _living_after(actions) -> None:
     if any(isinstance(a, dict) and a.get("type") == "game" and a.get("id") in tvos_mod.ISLAND
            for a in actions if isinstance(actions, list)):
         _living_island_push()
+    # A screensaver picked on the remote: the room's lights may wear it again
+    # (themelights, "the remote is the master"). The idle rule's standby
+    # names no scene, so it is not a pick.
+    if any(isinstance(a, dict) and ((a.get("type") == "ambient_settings" and a.get("saver"))
+                                    or (a.get("type") == "standby" and a.get("scene")))
+           for a in actions if isinstance(actions, list)):
+        config.theme_picked(config.LIVING_ROOM)
     # Light sync on the living room TV streams to the strip from the P3. A
     # light show streams to the same strip from here, and two streams on one
     # strip flicker. The one he pressed last wins: the show ends.
