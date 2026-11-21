@@ -868,7 +868,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         return respond(206,body.subarray(first,last+1),{...head,'Content-Range':`bytes ${first}-${last}/${size}`});
       }
       // frame.css asks for the clock fonts at /tvos/fonts/, the bedroom's address.
-      if(req.method==='GET' && (/^\/logos\/[a-z]+\.svg$/.test(path) || /^(\/tvos)?\/fonts\/[a-zA-Z0-9.-]+\.(woff2|ttf)$/.test(path))) {
+      if(req.method==='GET' && (/^\/logos\/[a-z0-9]+\.svg$/.test(path) || /^(\/tvos)?\/fonts\/[a-zA-Z0-9.-]+\.(woff2|ttf)$/.test(path))) {
         const file=shared(path.replace(/^\/tvos/,'').slice(1));
         if(!existsSync(file))return respond(404,{error:'No such asset.'});
         return respond(200,readFileSync(file),{'Content-Type':path.endsWith('.svg')?'image/svg+xml':path.endsWith('.woff2')?'font/woff2':'font/ttf'});

@@ -289,6 +289,8 @@ test("ambient, wake and standby preserve pairing and CSRF boundaries", async (t)
   const svg = await fetch(base + "/logos/netflix.svg");
   assert.equal(svg.status, 200);
   assert.equal(svg.headers.get("content-type"), "image/svg+xml");
+  // An app named with digits has its logo too (2048, Chris 2026-11-20).
+  assert.equal((await fetch(base + "/logos/2048.svg")).status, 200);
   const font = await fetch(base + "/fonts/geist.woff2");
   assert.equal(font.status, 200);
   assert.equal(font.headers.get("content-type"), "font/woff2");
