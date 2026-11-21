@@ -302,5 +302,13 @@
   "artwork": "wordmark in brand colours, no artwork; replace with the official tile when one is sourced",
   "retrieved": "2026-10-29",
   "tile": "teams.svg"
+ },
+ {
+  "id": "2048",
+  "source": "drawn here",
+  "page": "https://play2048.co/",
+  "artwork": "the game's own gold 2048 tile, drawn here; no artwork copied",
+  "retrieved": "2026-11-20",
+  "tile": "2048.svg"
  }
 ]

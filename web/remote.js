@@ -978,7 +978,10 @@
     padFor = room.key + ' ' + app; store.set('padFor', padFor);
     const a = BY_ID[app];
     const first = a && a.arrows && features().has('arrows') ? 'arrows' : 'pointer';
-    if (pad !== first) setPad(first);
+    // A page played with the arrow keys themselves (2048, `keys`) needs
+    // no highlight to wake, so it opens on Arrows in every room.
+    const want = a && a.keys ? 'arrows' : first;
+    if (pad !== want) setPad(want);
   }
   // A face that takes the place of another by itself (a video started or
   // ended on the TV) takes no press for the first 350 ms. A tap already on
@@ -3691,6 +3694,9 @@
   $('#open-island')?.addEventListener('click', () => openGame('island'));
   GAME_NAMES.minecraft = 'Minecraft';
   $('#open-minecraft')?.addEventListener('click', () => openGame('minecraft'));
+  // 2048 is the real website (play2048.co), opened as an app of either
+  // TV, so the face is Browse on the arrow pad and each arrow moves the tiles.
+  $('#open-2048')?.addEventListener('click', () => openApp('2048'));
 
   // ------------------------------------------------------------ island friends
   // Who may play Smiski Island (Settings). An address added here goes on the

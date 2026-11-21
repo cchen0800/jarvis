@@ -79,8 +79,11 @@ class ThePhoneOpensOnThePointer(unittest.TestCase):
         # highlight (tests/test_the_arrows_wake_the_apps_own_highlight.py).
         # A feed of short videos has its own card since 2026-10-26, and its
         # pad starts on the pointer (tests/test_a_feed_keeps_the_arrows.py).
+        # A page played with the arrow keys themselves (2048, `keys`) starts
+        # on Arrows in every room (tests/test_2048_on_the_tv.py).
         self.assertIn("const first = a && a.arrows && features().has('arrows') ? 'arrows' : 'pointer';", PAGE)
-        self.assertIn("if (pad !== first) setPad(first);", PAGE)
+        self.assertIn("const want = a && a.keys ? 'arrows' : first;", PAGE)
+        self.assertIn("if (pad !== want) setPad(want);", PAGE)
         self.assertRegex(PAGE, r"face = next;\s*\}[^}]{0,160}padForApp\(\);")
 
     def test_the_phone_looks_again_soon_after_a_click_ok_or_back(self) -> None:

@@ -1836,7 +1836,7 @@ async function gamesPad(browser, width, height) {
   const sent = [];
   page.on('request', r => {
     if (r.method() !== 'POST' || !r.url().endsWith('/living-room/api/actions')) return;
-    try { for (const a of JSON.parse(r.postData()).actions) if (a.type !== 'media') sent.push(a.type === 'key' ? a.key : a.type === 'game' ? 'game:' + (a.id || '') : a.type); } catch {}
+    try { for (const a of JSON.parse(r.postData()).actions) if (a.type !== 'media') sent.push(a.type === 'key' ? a.key : a.type === 'game' ? 'game:' + (a.id || '') : a.type === 'launch' ? 'launch:' + a.service : a.type); } catch {}
   });
   const state = () => page.evaluate(() => ({
     up: [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(','),
@@ -2153,6 +2153,22 @@ async function gamesPad(browser, width, height) {
   ok(home === 'home' && left < 400, 'Home leaves the game pad at once', `${home} after ${left} ms`);
   await sleep(1800);
   ok((await state()).up === 'home', 'and Home stays');
+
+  // 2048, the real website (Chris, 2026-11-20): the Play tile opens it as an
+  // app, the face is Browse on the arrow pad, and each arrow goes in as a key.
+  sent.length = 0;
+  await page.locator('#open-2048').scrollIntoViewIfNeeded();
+  await page.tap('#open-2048');
+  const b48 = await face('browse');
+  await sleep(600);
+  const arrowsUp = await page.evaluate(() => !document.querySelector('#dpad').hidden);
+  ok(sent.join() === 'launch:2048' && b48 === 'browse' && arrowsUp, 'a tap on 2048 opens it on the TV, with the arrow pad up', `${sent.join(' ')}; ${b48}; arrows ${arrowsUp}`);
+  if (SHOTS) await page.screenshot({path: join(SHOTS, `${tag}-2048.png`)});
+  sent.length = 0;
+  for (const k of ['up', 'left', 'down', 'right']) { await page.tap(`[data-arrow=${k}]`); await sleep(250); }
+  ok(sent.join() === 'up,left,down,right', 'each arrow on the pad sends that arrow key, once', sent.join(' '));
+  await page.locator('[data-home]:visible').first().tap();
+  ok(await face('home', 6000) === 'home', 'Home closes 2048');
   await ctx.close();
 }
 

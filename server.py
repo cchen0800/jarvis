@@ -7897,6 +7897,7 @@ def _remote_boot(only: str | None = None) -> str:
     apps = [{k: a[k] for k in ("id", "name", "group", "color", "ink") if k in a}
             | {"search": bool(a.get("search"))}
             | ({"arrows": True} if a.get("arrows") else {})
+            | ({"keys": True} if a.get("keys") else {})
             | ({"feed": True} if a.get("feed") else {})
             | ({"rooms": a["rooms"]} if a.get("rooms") else {}) for a in tvos_mod.APPS]
     boot = {"apps": apps, "groups": tvos_mod.GROUPS, "scenes": remote_scenes.load()}

@@ -205,6 +205,27 @@ for a steady hand (birdie is its normal score).
    is on each machine's own graphics, how late the TV draws a picture (its
    Game mode cuts that), and how tennis feels with the real delay of a press.
 
+## 2048, the real website
+
+Chris, 2026-11-20: "can you put 2048 the website version on the tv". It is
+play2048.co itself, opened as one of the TV's apps in both rooms. It is not
+one of the games above, and it is not the room's own copy in `web/2048.html`
+(the browser pilot plays that one).
+
+- **The phone opens it from Play**, the tile beside Ultra scroll. The face
+  turns to Browse on the arrow pad (`keys` in `tvos/apps.json`).
+- **Each arrow goes in as a real key**, with no Tab first. An app marked
+  `arrows` (HBO Max) gets a Tab when nothing is selected; on 2048 that Tab
+  would select "Play Tutorial", and OK would then press it.
+- **OK is Enter.** With the welcome card up, OK starts the site's tutorial.
+  The arrows work with the card up.
+- **Checked:** a hidden Chrome took arrow keys through the living room's own
+  key path and the score went up; `tools/remote_real.py` does the same in
+  the real bedroom TV app; `tools/remote_rpa.mjs --only games` taps the Play
+  tile and the arrows on the phone page.
+- **The living room needs its `apps.json` and the logo copied to the P3**,
+  then a server restart: the P3 reads the list of apps only when it starts.
+
 ## Not built
 
 - **Two phones, two players.** Every phone sends the same keys, so the TV

@@ -114,9 +114,9 @@ class TheButton(unittest.TestCase):
         self.assertRegex(page, r'Games</span></button>\s*<!--island--><button[^>]*class="app own"[^>]*id="open-island"[^>]*data-needs="island"')
         self.assertIn(">Island</span></button>", page)
         own = page[page.index('id="own-apps"'):page.index('id="home-chips"')]
-        for mark in ('data-go="games"', 'id="open-island"', 'id="open-minecraft"', 'data-go="ultra"'):
+        for mark in ('data-go="games"', 'id="open-island"', 'id="open-minecraft"', 'data-go="ultra"', 'id="open-2048"'):
             self.assertIn(mark, own)
-        self.assertEqual(own.count('class="app own"'), 4)
+        self.assertEqual(own.count('class="app own"'), 5)
 
     def test_a_guest_has_none(self) -> None:
         self.assertNotIn("open-island", remote_page("living", locked=True))

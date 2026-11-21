@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import os
 import secrets
 import shutil
@@ -749,6 +750,34 @@ def main() -> int:
         ok(until(lambda: selected() == "Banner", 4) is not None,
            "and the next arrow wakes it again", selected())
         print(f"      (the room {'can' if sees else 'cannot'} ask the page what is selected)")
+        press({"type": "home"})
+
+        # --- 2048, the real website (Chris, 2026-11-20): the arrows go in as
+        # they are, with no Tab, and each one moves the tiles. Needs the
+        # internet: play2048.co is the real site, not a test page.
+        def score_2048() -> int | None:
+            got = server._act({"do": "dom", "selector": "div.bg-sand"})
+            for d in (got.get("dom") or []) if got.get("ok") else []:
+                m = re.match(r"\s*score\D*(\d+)", d.get("text") or "", re.I)
+                if m:
+                    return int(m.group(1))
+            return None
+
+        press({"type": "launch", "service": "2048"})
+        ok(until(lambda: "2048" in (call("/tvos/api/status").get("title") or ""), 20),
+           "2048 opens the real website in the TV app", call("/tvos/api/status").get("title"))
+        ok(call("/tvos/api/status").get("app") == "2048", "the room names the app 2048",
+           call("/tvos/api/status").get("app"))
+        ok(until(lambda: score_2048() is not None, 10) is not None, "the page shows its score", score_2048())
+        moved = None
+        for key in ("left", "up", "right", "down") * 6:
+            press({"type": "key", "key": key})
+            time.sleep(0.35)
+            if (score_2048() or 0) > 0:
+                moved = score_2048()
+                break
+        ok(moved is not None, "the arrows from the phone move the tiles: the score goes up", moved)
+        tv_picture("5-2048")
         press({"type": "home"})
 
         # --- the games (design/GAMES.md): the TV app's own browser runs them,
