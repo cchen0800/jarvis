@@ -72,7 +72,7 @@
   photo   true: the clip itself fills the screen, sharp, behind the words, and
           the words take a tone that stands out from it (light on the sky,
           navy on the bright cloud). bg then dims the clip; inkAlpha is how
-          strong the words are (0.6).
+          strong the words are (0.6); contrast stretches the clip (1).
 
   ?lab shows a small panel (H hides it).
 */
@@ -104,7 +104,7 @@ precision highp float;
 uniform sampler2D uScene; uniform sampler2D uAtlas; uniform highp usampler2D uText;
 uniform vec2 uCell; uniform float uN; uniform vec2 uGrid; uniform float uPop;
 uniform vec3 uFloor; uniform float uSat; uniform float uBg;
-uniform sampler2D uPicA, uPicB; uniform float uMix, uPhoto, uInk;
+uniform sampler2D uPicA, uPicB; uniform float uMix, uPhoto, uInk, uCon;
 out vec4 o;
 void main(){
   vec2 cell = floor(gl_FragCoord.xy / uCell);
@@ -127,6 +127,7 @@ void main(){
     // that stands out from it: light on the sky, navy on the bright cloud.
     vec2 uv = gl_FragCoord.xy / (uGrid * uCell); uv.y = 1. - uv.y;
     vec3 photo = mix(texture(uPicA, uv).rgb, texture(uPicB, uv).rgb, uMix);
+    photo = clamp((photo - 0.5) * uCon + 0.5, 0., 1.);
     vec3 light = min(s.rgb * 1.3 + 0.16, vec3(1.));
     vec3 navy = mix(vec3(0.043, 0.22, 0.314), s.rgb * 0.45, 0.25);
     vec3 word = mix(light, navy, smoothstep(0.74, 0.88, g));
@@ -395,7 +396,7 @@ vec3 pic(vec2 p){ return mix(picAt(uPicA, p), picAt(uPicB, p), uMix); }
       gl.uniform2f(P2.u.uGrid, cols, rows); gl.uniform1f(P2.u.uPop, opt.pop);
       gl.uniform3f(P2.u.uFloor, opt.floor[0], opt.floor[1], opt.floor[2]);
       gl.uniform1f(P2.u.uSat, opt.sat); gl.uniform1f(P2.u.uBg, opt.bg);
-      gl.uniform1f(P2.u.uPhoto, opt.photo ? 1 : 0); gl.uniform1f(P2.u.uInk, opt.inkAlpha || 0.6);
+      gl.uniform1f(P2.u.uPhoto, opt.photo ? 1 : 0); gl.uniform1f(P2.u.uInk, opt.inkAlpha || 0.6); gl.uniform1f(P2.u.uCon, opt.contrast || 1);
       gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, picTex[0]); gl.uniform1i(P2.u.uPicA, 3);
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, picTex[1]); gl.uniform1i(P2.u.uPicB, 4);
       gl.uniform1f(P2.u.uMix, mixing); gl.activeTexture(gl.TEXTURE0);
