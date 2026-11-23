@@ -65,7 +65,8 @@
   stage   the colour behind everything ('#0d141b')
   ink     the clock's colour ('#eef3f7'); shadow its soft glow
   clock   CSS for where the clock stands on the 1920x1080 stage
-  cols    letters across the screen (136)
+  cols    letters across the screen (200; Chris, 2026-11-22: "more zoomed out
+          ... more characters on the screen")
 
   ?lab shows a small panel (H hides it).
 */
@@ -196,7 +197,7 @@ void main(){
 
   function run(o = {}) {
     const opt = Object.assign({ lo: .25, hi: .97, gamma: 1.5, floor: [.17, .21, .26], sat: 1.5, bg: .10,
-      stage: '#0d141b', ink: '#eef3f7', shadow: 'rgba(13,20,27,.9)', clock: 'left:120px;top:96px', cols: 136, pop: .85 }, o);
+      stage: '#0d141b', ink: '#eef3f7', shadow: 'rgba(13,20,27,.9)', clock: 'left:120px;top:96px', cols: 200, pop: .85 }, o);
     const lab = new URLSearchParams(location.search).has('lab');
 
     const css = document.createElement('style');
@@ -334,6 +335,7 @@ void main(){
 </script>
 <script>
 Letters.run({
+  bg: 0.16,
   // Grey-blue storm clouds seen from below, in Under the sky's colours.
   scene: `
 // How thick the cloud is at p (below 0 is open sky). Billows come from
@@ -341,14 +343,16 @@ Letters.run({
 float field(vec2 p){
   // The clouds always move: the whole sky slides left to right (one screen
   // width in about a minute and a half), and the billows keep turning over.
+  // Zoomed out (Chris: "more zoomed out ... so the cloud is more visible"):
+  // the sky is 1.8 times wider, so whole clouds fit on the screen.
   float t = uT * 0.035;
-  vec2 w = p - vec2(uT * 0.02, 0.);
+  vec2 w = p * 1.8 - vec2(uT * 0.036, 0.);
   vec2 q = vec2(fbm(w*0.9 + vec2(0., t)), fbm(w*0.9 + vec2(5.2, 1.3 - t)));
   float d = fbm(w*1.4 + q*1.5 + vec2(t*0.5, 0.));
   float puffs = 1. - abs(fbm(w*3.0 + q*2.0 - vec2(0., t)) * 2. - 1.);
   // More cloud toward the bottom right, open sky behind the clock at the top left.
   float mass = 1. - smoothstep(-0.1, 1.15, p.y + 0.35*(1. - p.x/uA));
-  return d*0.8 + puffs*0.28 + mass*0.45 - 0.66;
+  return d*0.8 + puffs*0.28 + mass*0.38 - 0.68;
 }
 
 vec3 scene(vec2 p){
@@ -358,10 +362,10 @@ vec3 scene(vec2 p){
   // and the side facing the upper right is brighter.
   vec2 L = normalize(vec2(0.6, 0.8)) * 0.03;
   float thick = smoothstep(0.0, 0.2, f);
-  float lit = clamp(mix(1.0, 0.5, thick) + clamp((f - field(p + L)) * 5.0, -0.25, 0.35), 0., 1.);
+  float lit = clamp(mix(1.0, 0.72, thick) + clamp((f - field(p + L)) * 5.0, -0.25, 0.35), 0., 1.);
   vec3 skyTop = vec3(0.36, 0.46, 0.56), skyLow = vec3(0.58, 0.66, 0.74);
   vec3 sky = mix(skyLow, skyTop, smoothstep(0.1, 1.0, p.y));
-  vec3 c = mix(sky * 0.8, mix(vec3(0.42, 0.48, 0.56), vec3(0.98, 0.98, 0.99), lit), d);
+  vec3 c = mix(sky * 0.62, mix(vec3(0.42, 0.48, 0.56), vec3(0.98, 0.98, 0.99), lit), d);
   return c;
 }
 `,

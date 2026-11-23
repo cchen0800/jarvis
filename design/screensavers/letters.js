@@ -32,7 +32,8 @@
   stage   the colour behind everything ('#0d141b')
   ink     the clock's colour ('#eef3f7'); shadow its soft glow
   clock   CSS for where the clock stands on the 1920x1080 stage
-  cols    letters across the screen (136)
+  cols    letters across the screen (200; Chris, 2026-11-22: "more zoomed out
+          ... more characters on the screen")
 
   ?lab shows a small panel (H hides it).
 */
@@ -163,7 +164,7 @@ void main(){
 
   function run(o = {}) {
     const opt = Object.assign({ lo: .25, hi: .97, gamma: 1.5, floor: [.17, .21, .26], sat: 1.5, bg: .10,
-      stage: '#0d141b', ink: '#eef3f7', shadow: 'rgba(13,20,27,.9)', clock: 'left:120px;top:96px', cols: 136, pop: .85 }, o);
+      stage: '#0d141b', ink: '#eef3f7', shadow: 'rgba(13,20,27,.9)', clock: 'left:120px;top:96px', cols: 200, pop: .85 }, o);
     const lab = new URLSearchParams(location.search).has('lab');
 
     const css = document.createElement('style');

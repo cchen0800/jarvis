@@ -134,7 +134,7 @@ window.JARVIS_SKINS = {"smiski":{"s":"soft","bg":"#cfe9c6","ink":"#2f5a3a","acc"
 "99-letter-clouds":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#ff2a1f"},
 "99-fog-forest":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#ff2a1f"},
 "99-dune-moon":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#ff2a1f"},
-"99-aurora-ridge":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#3da595"},
+"99-aurora-ridge":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#338175"},
 "99-night-sea":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#ff2a1f"},
 "99-rain-city":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#ff2a1f"},
 "99-chrome-bloom":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#ff2a1f"},
