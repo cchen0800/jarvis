@@ -6790,6 +6790,10 @@ TVOS_ASSETS = {"/tvos/os.css": "text/css; charset=utf-8",
                "/tvos/fx.js": "text/javascript; charset=utf-8",
                "/tvos/standby.js": "text/javascript; charset=utf-8",
                "/tvos/standby.css": "text/css; charset=utf-8",
+               # The app tiles wear the theme (tvos/skins.css).
+               "/tvos/skins.css": "text/css; charset=utf-8",
+               "/tvos/skins.js": "text/javascript; charset=utf-8",
+               "/tvos/skins-data.js": "text/javascript; charset=utf-8",
                "/tvos/fonts/geist-latin.woff2": "font/woff2",
                "/tvos/fonts/geist-latin-ext.woff2": "font/woff2",
                **{f"/tvos/fonts/{name}-latin.woff2": "font/woff2" for name in (
@@ -9402,6 +9406,24 @@ class Handler(BaseHTTPRequestHandler):
         # and the style carry nothing secret and are open like the icons; the
         # two pages carry the token and pass the ordinary page rule. The home
         # screen is what the stage's own browser panel loads, from loopback.
+        # The one-colour logo a theme paints in its own ink
+        # (tools/logo_marks.mjs), the same rule as the brand logo below.
+        if method == "GET" and path.startswith("/tvos/logos/marks/"):
+            name = path.removeprefix("/tvos/logos/marks/")
+            if not name.endswith(".png") or name[:-4] not in tvos_mod.BY_ID:
+                return self._reply(404, {"ok": False, "error": "unknown app logo"})
+            asset = config.APP_DIR / "livingroom" / "public" / "logos" / "marks" / name
+            if not asset.is_file():
+                return self._reply(404, {"ok": False, "error": "missing app logo"})
+            body = asset.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if method == "GET" and path.startswith("/tvos/logos/"):
             name = path.removeprefix("/tvos/logos/")
             if not name.endswith(".svg") or name[:-4] not in tvos_mod.BY_ID:

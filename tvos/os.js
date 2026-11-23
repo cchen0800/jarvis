@@ -327,13 +327,22 @@
   // A tile: `row` on the home screen, `small` in More services. A tile in
   // the row for an app watched lately opens where it was left (resume).
   function tile(app,kind,again=false) {
-    const logo=el('img',{src:app.logo || '/tvos/logos/'+encodeURIComponent(app.id)+'.svg',alt:'',onerror:()=>logo.replaceWith(el('span',{class:'word'},app.name))});
+    const logo=el('img',{class:'skin-brand',src:app.logo || '/tvos/logos/'+encodeURIComponent(app.id)+'.svg',alt:'',onerror:()=>logo.replaceWith(el('span',{class:'word skin-brand'},app.name))});
     const face=el('span',{class:'face'},logo,again && resume[app.id]?el('span',{class:'badge'},'Resume'):null);
     const node=el('button',{type:'button',class:'tile focusable '+kind,data:{service:app.id,...(again?{again:'1'}:{})},'aria-label':'Open '+app.name,
       onclick:()=>send({type:'launch',service:app.id,...(again?{resume:true}:{})}),onmouseenter:()=>focusOn(node,true),
       onfocus:()=>{if(kind==='small') caption(app.name);}},face);
-    paint(face,app);return node;
+    paint(face,app);
+    // The tile wears the theme under the home screen (tvos/skins.js): its
+    // logo in one colour, painted in the theme's ink. An app with a logo of
+    // its own (app.logo) keeps it.
+    if(!app.logo) window.JarvisSkins?.dress(face,app.id,'/tvos/logos/marks/');
+    return node;
   }
+  // The look of the theme that shows under the home screen, or of the
+  // screensaver while it is up, so the tiles match it the moment it goes.
+  // The photos, and anything else with no look, keep the brand tiles.
+  const wearSkin=()=>window.JarvisSkins?.wear(document.documentElement,saver?.where?.()?.scene);
   function renderTv() {
     const main=catalog.filter(a=>a.group==='main');
     const first=!$('#tv-row').children.length;
@@ -637,7 +646,7 @@
     // Waking: the picture dissolves off the home screen and the big clock
     // shrinks onto the home clock (tvos/standby.js runs all of it). Both
     // clocks say the same minute first, so no digit changes on the way.
-    standbyOn=false;saverMovedAt=Date.now();clock();saver?.hide();focusFirst();sayStandby(true);
+    standbyOn=false;saverMovedAt=Date.now();clock();saver?.hide();wearSkin();focusFirst();sayStandby(true);
   }
   function startStandby(fresh=false) {
     if(dark || standbyOn || morningUp || !saver || !features.has('standby') || screenNow()?.dataset.screen!=='home') return;
@@ -739,7 +748,7 @@
     if(!always && key===pickShown) return;
     pickShown=key;
     // With the home screen up, a theme in the pick runs on under it.
-    if(!standbyOn) {saver.rest?.(pick);return;}
+    if(!standbyOn) {saver.rest?.(pick);wearSkin();return;}
     saver.show(pick);
     // The phone names what is up, so a pick that changed it is said at once.
     if(saver.where?.()?.scene!==saidView) sayStandby(true);
@@ -1021,7 +1030,7 @@
     },onUnder(id) {
       // A theme under the page: the page goes see-through where the
       // wallpaper was, so the theme shows through it.
-      document.body.classList.toggle('under',Boolean(id));underRun();
+      document.body.classList.toggle('under',Boolean(id));underRun();wearSkin();
       // The phone wears what rests under the home screen, so it is told.
       if(!standbyOn) sayStandby(true);
     },onThemeFault(info) {
@@ -1029,11 +1038,12 @@
       // view with the fault.
       sayStandby(true,info);
     }}) || null;
+    wearSkin();
     setInterval(()=>{
       if(document.hidden) return;
       if(!standbyOn && Date.now()-lastActive>IDLE_MS) startStandby();
       else if(features.has('standby')) loadExtras();
-      showBackdrop();sayStandby();
+      showBackdrop();sayStandby();wearSkin();
     },10000);
     setInterval(()=>{if(!document.hidden && features.has('lights')) loadLights();},30000);
   }

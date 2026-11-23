@@ -101,6 +101,9 @@ body.under .mn-sky,body.under .mn-photo{display:none}
   display:flex;align-items:center;font-size:12px;font-weight:500;letter-spacing:.12em;text-transform:uppercase}
 .tile::before{content:"";position:absolute;border:3px solid var(--ink);opacity:0;pointer-events:none}
 .tile:focus::before,.tile.is-focus::before{opacity:1}
+/* A tile that wears the theme (tvos/skins.css) shows the highlight in the
+   theme's own way, so the square ring stays away. */
+[data-skin] .tile:has(>.skin-tile)::before{display:none}
 .tile.row{flex:0 0 256px;width:256px;height:144px;border-radius:14px}
 .tile.row::before{inset:-7px;border-radius:21px;box-shadow:0 20px 60px rgb(0 0 0 / .5)}
 .tile.more-tile .face{background:rgb(20 21 28 / .72);border:1px dashed rgb(255 252 225 / .3);font-size:22px;font-weight:400;letter-spacing:0;color:var(--ink)}

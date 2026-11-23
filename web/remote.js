@@ -1072,7 +1072,7 @@
   // open like the icons). It lies over the app's colours and its name or
   // letter, so a logo that does not load takes itself out and they show.
   function logoFor(a, onGone) {
-    const img = el('img', {class: 'logo', src: '/tvos/logos/' + encodeURIComponent(a.id) + '.svg', alt: '', decoding: 'async', draggable: 'false'});
+    const img = el('img', {class: 'logo skin-brand', src: '/tvos/logos/' + encodeURIComponent(a.id) + '.svg', alt: '', decoding: 'async', draggable: 'false'});
     img.addEventListener('error', () => { img.remove(); if (onGone) onGone(); });
     return img;
   }
@@ -2864,6 +2864,8 @@
     resume ? el('span', {class: 'resume'}, (resume.video ? 'Back' : 'Resume') + (resume.at ? ' · ' + ageOf(resume.at) : '')) : null,
     el('span', {class: 'name'}, a.name),
     where ? el('span', {class: 'more'}, where) : more ? el('span', {class: 'more'}, more) : null);
+    // The tile wears the room's theme, as the TV's own row does (tvos/skins.js).
+    window.JarvisSkins?.dress(b, a.id, '/tvos/logos/marks/');
     let hold = 0, held = false, from = null;
     b.addEventListener('pointerdown', e => {
       held = false; clearTimeout(hold); from = {x: e.clientX, y: e.clientY};
@@ -6124,6 +6126,8 @@
     paintHomeThemes();
   }
   function paintWall() {
+    // The app tiles wear the look of what the room's TV shows (tvos/skins.js).
+    window.JarvisSkins?.wear(document.documentElement, saverShown());
     const w = currentWall();
     paintCredit(w);
     wearKept();

@@ -631,6 +631,8 @@
     ring.classList.toggle("no-glide", jump);
     ring.classList.toggle("is-compact", Boolean(tile.closest(".compact")));
     ring.classList.toggle("is-row", Boolean(tile.closest(".app-row")));
+    // A tile that wears the theme shows the highlight its own way.
+    ring.classList.toggle("on-skin", tile.classList.contains("skin-tile"));
     ring.style.width = tile.offsetWidth + pad + "px";
     ring.style.height = tile.offsetHeight + pad + "px";
     ring.style.transform = at;
@@ -702,7 +704,10 @@
             img.src = "/logos/" + s.id + ".svg";
             img.alt = "";
             img.draggable = false;
+            img.className = "skin-brand";
             b.append(img);
+            // The tile wears the theme under Home (tvos/skins.js).
+            window.JarvisSkins?.dress(b, s.id, "/logos/marks/");
           } else b.textContent = s.name;
           b.addEventListener("focus", () => focusService(s.id));
           if (tv && container.closest(".app-row")) hoverFocus(b, s.id);
@@ -2138,6 +2143,11 @@
   let standbySaid = "",
     standbySaidAt = 0,
     stripBusy = false;
+  // The app tiles wear the look of the theme under Home, or of the
+  // screensaver while it shows (tvos/skins.js). The photos keep the brand
+  // tiles.
+  const wearSkin = () =>
+    window.JarvisSkins?.wear(document.documentElement, saver?.where?.()?.scene);
   async function sayStandby() {
     if (!saver?.edge) return;
     const on = sleeping() && !waking,
@@ -2222,6 +2232,7 @@
         },
         onUnder(id) {
           document.body.classList.toggle("under", Boolean(id));
+          wearSkin();
         },
         onEdge: stripFrame,
         // A theme that stopped drawing (tvos/standby.js, the watchdog). This
@@ -2231,7 +2242,8 @@
         },
       }) || null;
     restKept();
-    setInterval(sayStandby, 2500);
+    wearSkin();
+    setInterval(() => { sayStandby(); wearSkin(); }, 2500);
     $("#tv-ambient").addEventListener("click", () => sleepKept());
     const more = $(".more-tile");
     more.addEventListener("focus", () => focusService("more"));

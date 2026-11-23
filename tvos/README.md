@@ -139,6 +139,28 @@ the `remote-preview` entry in `.claude/launch.json`) and open
 `http://127.0.0.1:18147/remote`. Use `127.0.0.1`, not `localhost`: the
 pretend living room checks the address the page came from.
 
+## The app tiles wear the theme
+
+Since 2026-11-22 the app tiles on both TVs and on the phone take the look of
+the theme the room's TV shows (Chris: "redesign the apps, and the app icons
+... to match the theme", then "Theme colours" for the logos).
+
+- **Each logo has a one-colour copy** in `livingroom/public/logos/marks/`,
+  white on clear. A theme paints it in its own ink. `tools/logo_marks.mjs`
+  makes them; run it again after a logo is added or changed.
+- **Each theme has a look** in `skins-data.js`: one of eight styles (glass,
+  paper, riso, dot, pixel, soft, block, neon) and colours read from the
+  theme's poster. `tools/theme_skins.mjs` makes it, and `--sheet DIR` takes a
+  picture of every look over its poster. Pick a style for a new theme in
+  `STYLE` there; a theme left out gets glass, or paper when its poster is
+  light.
+- **`skins.css` and `skins.js` are the same file on all three screens.**
+  `JarvisSkins.dress` readies a tile, `JarvisSkins.wear` puts on a look. A
+  TV wears the theme under its Home; the phone wears what the room's TV
+  shows. The photos have no look, and keep the brand tiles.
+- **The P3 needs its own copy:** `skins.css`, `skins.js`, `skins-data.js`
+  beside `tv.html` in `public/`, and the `logos/marks` folder.
+
 ## The two rooms
 
 | | Living room | Bedroom |

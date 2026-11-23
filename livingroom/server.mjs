@@ -873,7 +873,13 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!existsSync(file))return respond(404,{error:'No such asset.'});
         return respond(200,readFileSync(file),{'Content-Type':path.endsWith('.svg')?'image/svg+xml':path.endsWith('.woff2')?'font/woff2':'font/ttf'});
       }
-      if(req.method==='GET' && ['/','/remote','/tv','/style.css','/app.js','/standby.css','/standby.js'].includes(path)) {
+      // The one-colour logo a theme paints in its own ink (tools/logo_marks.mjs).
+      if(req.method==='GET' && /^\/logos\/marks\/[a-z0-9]+\.png$/.test(path)) {
+        const file=join(ROOT,'public',path.slice(1));
+        if(!existsSync(file))return respond(404,{error:'No such asset.'});
+        return respond(200,readFileSync(file),{'Content-Type':'image/png','Cache-Control':'max-age=86400'});
+      }
+      if(req.method==='GET' && ['/','/remote','/tv','/style.css','/app.js','/standby.css','/standby.js','/skins.css','/skins.js','/skins-data.js'].includes(path)) {
         const file=path==='/tv'?'tv.html':path==='/'||path==='/remote'?'remote.html':path.slice(1);
         const type=file.endsWith('.css')?'text/css':file.endsWith('.js')?'text/javascript':'text/html';
         return respond(200,readFileSync(shared(file),'utf8'),{'Content-Type':type+'; charset=utf-8',

@@ -265,6 +265,10 @@ body[data-view="tv"] {
 .focus-ring.is-on {
   opacity: 1;
 }
+/* A tile that wears the theme (tvos/skins.css) has its own highlight. */
+[data-skin] .focus-ring.on-skin {
+  opacity: 0;
+}
 .focus-ring.no-glide {
   transition: opacity 200ms ease;
 }

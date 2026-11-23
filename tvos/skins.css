@@ -1,0 +1,81 @@
+/* The app tiles wear the theme (Chris, 2026-11-22). One file for the three
+   screens: the bedroom TV (tvos/os.js), the living room TV
+   (livingroom/public/app.js) and the phone (web/remote.js).
+
+   A screen marks each tile's face `skin-tile`, its brand logo `skin-brand`,
+   and puts an <i class="skin-mark"> first in it (tvos/skins.js,
+   JarvisSkins.dress). Then `data-skin` on an ancestor (the page's <html>)
+   names the style, and the colours come in as --sk-bg (the tile), --sk-ink
+   (the logo), --sk-acc (the highlight), --sk-ink2 (riso's second ink) and
+   --sk-b0..3 / --sk-k0..3 (block's four blocks and their inks). With no
+   data-skin, nothing here shows and the brand tiles stay as they were.
+
+   The mark is the whole tile: its box is the tile's surface, ::before is
+   the logo, ::after riso's second print. It sits inside the face, so cqh
+   (a hundredth of the face's height) sizes it, and one rule fits a 62 px
+   phone tile and a 256 px TV tile. The face itself goes clear. (A cqh on
+   the face itself would measure the screen, not the face.)
+
+   A tile with the highlight is `.skin-on`, the face inside a focused tile
+   on the bedroom TV, or a tile with `.is-focused` on the living room TV. */
+
+.skin-mark{display:none}
+[data-skin] .skin-tile{container-type:size;background:transparent!important;border-color:transparent!important;box-shadow:none!important;overflow:visible!important}
+[data-skin] .skin-tile .skin-brand{display:none!important}
+[data-skin] .skin-mark{--li:18cqh 18%;display:block;position:absolute;inset:0;pointer-events:none;font-style:normal;
+  background:var(--sk-bg);border-radius:inherit;transition:background-color .2s ease-out,box-shadow .2s ease-out,border-color .2s ease-out}
+[data-skin] .skin-mark::before,[data-skin] .skin-mark::after{content:"";position:absolute;inset:var(--li);background:var(--sk-ink);
+  -webkit-mask:var(--mark) center/contain no-repeat;mask:var(--mark) center/contain no-repeat;transition:background-color .2s ease-out}
+[data-skin] .skin-mark::after{display:none}
+
+/* Glass: frosted, over the theme. */
+[data-skin=glass] .skin-mark{--li:16cqh 18%;background:color-mix(in srgb,var(--sk-bg) 42%,transparent);
+  -webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);
+  border:1px solid rgb(255 255 255/.28);box-shadow:inset 0 1px 0 rgb(255 255 255/.4),0 6cqh 16cqh rgb(0 0 0/.22);border-radius:16cqh}
+[data-skin=glass] :is(.skin-on,.skin-tile.is-focused,.is-focus>.skin-tile,:focus>.skin-tile)>.skin-mark{background:color-mix(in srgb,var(--sk-bg) 62%,rgb(255 255 255/.5));
+  border-color:rgb(255 255 255/.85);box-shadow:0 0 0 2cqh rgb(255 255 255/.45),0 6cqh 16cqh rgb(0 0 0/.22)}
+
+/* Paper: a light card and dark ink, a round stamp on the one you are on. */
+[data-skin=paper] .skin-mark{border-radius:3cqh;box-shadow:0 1px 0 rgb(0 0 0/.18),0 5cqh 14cqh rgb(0 0 0/.14)}
+[data-skin=paper] .skin-mark::before{opacity:.9}
+[data-skin=paper] :is(.skin-on,.skin-tile.is-focused,.is-focus>.skin-tile,:focus>.skin-tile)>.skin-mark{
+  background:radial-gradient(circle at calc(100% - 14cqh) calc(100% - 14cqh),var(--sk-acc) 6cqh,transparent 6.6cqh),var(--sk-bg)}
+
+/* Riso: paper, the logo printed twice in two inks, a little out of line. */
+[data-skin=riso] .skin-mark{border:max(1px,1.2cqh) solid color-mix(in srgb,var(--sk-ink) 60%,#222);border-radius:2cqh}
+[data-skin=riso] .skin-mark::before,[data-skin=riso] .skin-mark::after{mix-blend-mode:multiply}
+[data-skin=riso] .skin-mark::before{transform:translate(-1.6cqh,-1.2cqh)}
+[data-skin=riso] .skin-mark::after{display:block;background:var(--sk-ink2);transform:translate(1.2cqh,1.2cqh)}
+[data-skin=riso] :is(.skin-on,.skin-tile.is-focused,.is-focus>.skin-tile,:focus>.skin-tile)>.skin-mark{background:var(--sk-acc)}
+
+/* Dot: black, a dot grid, white logo, one coloured dot on the one you are on. */
+[data-skin=dot] .skin-mark{--li:20cqh 20%;border-radius:4cqh;
+  background:radial-gradient(rgb(255 255 255/.16) .9cqh,transparent 1.1cqh) 0 0/6cqh 6cqh,var(--sk-bg)}
+[data-skin=dot] :is(.skin-on,.skin-tile.is-focused,.is-focus>.skin-tile,:focus>.skin-tile)>.skin-mark{box-shadow:0 0 0 max(1px,1.4cqh) var(--sk-ink);
+  background:radial-gradient(circle at calc(100% - 11cqh) 11cqh,var(--sk-acc) 4cqh,transparent 4.6cqh),radial-gradient(rgb(255 255 255/.16) .9cqh,transparent 1.1cqh) 0 0/6cqh 6cqh,var(--sk-bg)}
+
+/* Pixel: stepped corners and a hard shadow; the one you are on turns over. */
+[data-skin=pixel] .skin-mark{--li:20cqh 20%;--st:6cqh;border-radius:0;box-shadow:inset 0 calc(var(--st)*-1) rgb(0 0 0/.35);
+  clip-path:polygon(0 var(--st),var(--st) var(--st),var(--st) 0,calc(100% - var(--st)) 0,calc(100% - var(--st)) var(--st),100% var(--st),100% calc(100% - var(--st)),calc(100% - var(--st)) calc(100% - var(--st)),calc(100% - var(--st)) 100%,var(--st) 100%,var(--st) calc(100% - var(--st)),0 calc(100% - var(--st)))}
+[data-skin=pixel] :is(.skin-on,.skin-tile.is-focused,.is-focus>.skin-tile,:focus>.skin-tile)>.skin-mark{background:var(--sk-ink)}
+[data-skin=pixel] :is(.skin-on,.skin-tile.is-focused,.is-focus>.skin-tile,:focus>.skin-tile)>.skin-mark::before{background:var(--sk-bg)}
+
+/* Soft: a pill of pastel that glows on the one you are on. */
+[data-skin=soft] .skin-mark{--li:20cqh 22%;border-radius:50cqh;box-shadow:0 0 0 1.5cqh color-mix(in srgb,var(--sk-acc) 22%,transparent),0 2cqh 10cqh color-mix(in srgb,var(--sk-acc) 18%,transparent)}
+[data-skin=soft] :is(.skin-on,.skin-tile.is-focused,.is-focus>.skin-tile,:focus>.skin-tile)>.skin-mark{box-shadow:0 0 0 2.5cqh color-mix(in srgb,var(--sk-ink) 55%,transparent),0 0 30cqh color-mix(in srgb,var(--sk-acc) 60%,transparent)}
+
+/* Block: Bauhaus. Each app gets one of four blocks and a shape of its own. */
+[data-skin=block] .skin-mark{--li:20cqh 20%;border-radius:0;background:var(--sk-b0);--sk-ink:var(--sk-k0)}
+[data-skin=block] .skin-tile[data-n="1"]>.skin-mark{background:var(--sk-b1);--sk-ink:var(--sk-k1)}
+[data-skin=block] .skin-tile[data-n="2"]>.skin-mark{background:var(--sk-b2);--sk-ink:var(--sk-k2);border-radius:0 50cqh 50cqh 0}
+[data-skin=block] .skin-tile[data-n="3"]>.skin-mark{background:var(--sk-b3);--sk-ink:var(--sk-k3);border-radius:50cqh 0 0 0}
+[data-skin=block] :is(.skin-on,.skin-tile.is-focused,.is-focus>.skin-tile,:focus>.skin-tile)>.skin-mark{box-shadow:0 0 0 max(2px,2.6cqh) var(--sk-acc)}
+
+/* Neon: dark glass, the edge lit in the theme's colour, the logo in it. */
+[data-skin=neon] .skin-mark{--li:20cqh 20%;background:color-mix(in srgb,var(--sk-bg) 78%,transparent);
+  border:max(1px,1cqh) solid color-mix(in srgb,var(--sk-ink) 55%,transparent);border-radius:10cqh;
+  box-shadow:0 0 14cqh color-mix(in srgb,var(--sk-ink) 25%,transparent),inset 0 0 14cqh color-mix(in srgb,var(--sk-ink) 12%,transparent)}
+[data-skin=neon] :is(.skin-on,.skin-tile.is-focused,.is-focus>.skin-tile,:focus>.skin-tile)>.skin-mark{border-color:var(--sk-ink);
+  box-shadow:0 0 28cqh color-mix(in srgb,var(--sk-ink) 55%,transparent),inset 0 0 18cqh color-mix(in srgb,var(--sk-ink) 22%,transparent)}
+
+@media (prefers-reduced-motion:reduce){[data-skin] .skin-mark,[data-skin] .skin-mark::before{transition:none}}
