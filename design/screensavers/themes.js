@@ -1068,5 +1068,19 @@ window.THEMES = [
    "5a2a06",
    "1a0a02"
   ]
+ },
+ {
+  "id": "99-letter-clouds",
+  "name": "Letter clouds",
+  "group": "Design",
+  "family": "ASCII / type",
+  "pitch": "Storm clouds drifting across a dark sky, drawn entirely in words: the news, the weather, the next days and the song, glowing white where the cloud catches the light.",
+  "lights": [
+   "eef3f7",
+   "b9c7d3",
+   "7c93a8",
+   "465a6e",
+   "1a2633"
+  ]
  }
 ];

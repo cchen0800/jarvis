@@ -27,9 +27,13 @@ def future_rows() -> list[dict]:
 
 class FutureThemesTests(unittest.TestCase):
 
-    def test_there_are_twenty_at_the_end_of_the_list(self) -> None:
+    def test_there_are_twenty_together_in_the_list(self) -> None:
+        # A newer theme goes after them at the end of the list (Letter
+        # clouds, 2026-11-22), so the twenty sit together, not last.
+        rows = all_rows()
         self.assertEqual(len(future_rows()), 20)
-        self.assertEqual([r["group"] for r in all_rows()[-20:]], ["Future"] * 20)
+        first = next(i for i, r in enumerate(rows) if r.get("group") == "Future")
+        self.assertEqual([r["group"] for r in rows[first:first + 20]], ["Future"] * 20)
 
     def test_each_page_carries_the_current_word_layer(self) -> None:
         code = future_themes.SOURCE.read_text()
