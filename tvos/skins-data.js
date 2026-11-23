@@ -132,6 +132,12 @@ window.JARVIS_SKINS = {"smiski":{"s":"soft","bg":"#cfe9c6","ink":"#2f5a3a","acc"
 "99-cell-glass":{"s":"glass","bg":"#0a090f","ink":"#eae6f7","acc":"#ffffff"},
 "99-corona":{"s":"neon","bg":"#010101","ink":"#dcb78a","acc":"#dcb78a"},
 "99-letter-clouds":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#ff2a1f"},
+"99-fog-forest":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#ff2a1f"},
+"99-dune-moon":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#ff2a1f"},
+"99-aurora-ridge":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#3da595"},
+"99-night-sea":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#ff2a1f"},
+"99-rain-city":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#ff2a1f"},
+"99-chrome-bloom":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#ff2a1f"},
 "flow":{"s":"glass","bg":"#0d0e12","ink":"#d7d7d8","acc":"#ffffff"},
 "aurora":{"s":"glass","bg":"#05070c","ink":"#dfe9ec","acc":"#ffffff"},
 "sky":{"s":"glass","bg":"#091026","ink":"#d9d8da","acc":"#ffffff"}};

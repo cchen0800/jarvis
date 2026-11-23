@@ -1082,5 +1082,89 @@ window.THEMES = [
    "465a6e",
    "1a2633"
   ]
+ },
+ {
+  "id": "99-fog-forest",
+  "name": "Fog forest",
+  "group": "Design",
+  "family": "ASCII / type",
+  "pitch": "Rows of pointed pines under the moon, each row paler as it goes back into the fog, with fog drifting between them, all drawn in the day's words.",
+  "lights": [
+   "eef5ef",
+   "bccabd",
+   "869887",
+   "4c5a4e",
+   "18201a"
+  ]
+ },
+ {
+  "id": "99-dune-moon",
+  "name": "Dune moon",
+  "group": "Design",
+  "family": "ASCII / type",
+  "pitch": "A big pale moon over rows of sharp desert dunes, their faces glowing sand gold and their far sides falling into shadow, with sand blowing off the crests, all drawn in the day's words.",
+  "lights": [
+   "fff0d8",
+   "f2c58a",
+   "c48a52",
+   "6e4426",
+   "1e110a"
+  ]
+ },
+ {
+  "id": "99-aurora-ridge",
+  "name": "Aurora ridge",
+  "group": "Design",
+  "family": "ASCII / type",
+  "pitch": "Tall green curtains of northern light ripple and drift over a row of snowy peaks, with stars between them, all drawn in the day's words.",
+  "lights": [
+   "d9fbe9",
+   "7fe8b4",
+   "2fbf8a",
+   "137a5c",
+   "06261f"
+  ]
+ },
+ {
+  "id": "99-night-sea",
+  "name": "Night sea",
+  "group": "Design",
+  "family": "ASCII / type",
+  "pitch": "A low moon over the sea with a glittering path down the water, long swells rolling in and breaking into white foam, all drawn in the day's words.",
+  "lights": [
+   "e8eef7",
+   "b4c3d6",
+   "6f86a3",
+   "34465e",
+   "0b1220"
+  ]
+ },
+ {
+  "id": "99-rain-city",
+  "name": "Rain city",
+  "group": "Design",
+  "family": "ASCII / type",
+  "pitch": "A city skyline across the water at night, amber windows switching on and off, slanting rain and the towers' light wobbling in the water, all drawn in the day's words.",
+  "lights": [
+   "ffe2b0",
+   "e0a048",
+   "8a6a48",
+   "3a4a5c",
+   "10161e"
+  ]
+ },
+ {
+  "id": "99-chrome-bloom",
+  "name": "Chrome bloom",
+  "group": "Design",
+  "family": "ASCII / type",
+  "pitch": "Puff flower's big flower of fat soft petals, turned to polished chrome on black, its petals rolling over one after another as white glints slide across them, all drawn in the day's words.",
+  "lights": [
+   "f2f5fa",
+   "c3cad6",
+   "8a93a3",
+   "4a4f5c",
+   "15161c"
+  ]
  }
 ];

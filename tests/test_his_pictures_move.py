@@ -55,8 +55,8 @@ class ThePicturesAreHisTests(unittest.TestCase):
         # A new theme goes at the end of the list, so the picker shows it
         # first. These two did on 2026-10-25; Skyspace, Soft knots, Clay
         # clock, the five soft shapes (2026-11-05), the twenty Future
-        # themes (2026-11-18) and Letter clouds (2026-11-22) came after.
-        self.assertLess(len(listed) - list(listed).index("99-smear"), 32)
+        # themes (2026-11-18) and the seven word themes (2026-11-22) came after.
+        self.assertLess(len(listed) - list(listed).index("99-smear"), 38)
         self.assertEqual(list(listed).index("99-sky-panes"), list(listed).index("99-smear") + 1)
         for theme_id in ("99-smear", "99-sky-panes"):
             with self.subTest(theme_id):

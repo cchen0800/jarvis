@@ -24,7 +24,7 @@ const POSTERS = join(ROOT, 'design/screensavers/posters');
 // The themes whose own look names the style. Everything else: GROUP_STYLE,
 // then glass. A glass theme whose poster is mostly light becomes paper.
 const STYLE = {
-  dot: ['04-dot-signal', '08-test-pattern', '24-raw-signal', '38-pulsar', '70-dot-flow', '99-flip-grid', '99-moire', '99-glyph-sea', '99-letter-clouds'],
+  dot: ['04-dot-signal', '08-test-pattern', '24-raw-signal', '38-pulsar', '70-dot-flow', '99-flip-grid', '99-moire', '99-glyph-sea', '99-letter-clouds', '99-chrome-bloom', '99-night-sea', '99-dune-moon', '99-aurora-ridge', '99-fog-forest', '99-rain-city'],
   pixel: ['36-pixel-dusk', '99-pixel-sort', '25-pocket-synth', '99-dither-sun'],
   riso: ['09-riso-overprint', '99-halftone-moon', '71-painted-sky'],
   paper: ['06-kanso', '27-ink-mountains', '31-paper-hills', '20-evening-edition', '34-rams', '97-ink-harbour', '77-blue-hill-town', '76-bokeh', '99-caustics', '99-gyroid', '63-paper-layers'],
