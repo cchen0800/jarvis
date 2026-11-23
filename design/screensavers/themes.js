@@ -1074,13 +1074,13 @@ window.THEMES = [
   "name": "Letter clouds",
   "group": "Design",
   "family": "ASCII / type",
-  "pitch": "Puffy white clouds sailing across a deep blue sky under a slow sweep of light, drawn entirely in words: the news, the weather, the next days and the song.",
+  "pitch": "Under the sky's own tall cloud, billowing up behind a fine veil of words: the news, the weather, the next days and the song, light on the sky and navy on the bright cloud.",
   "lights": [
-   "fff8ef",
-   "ffcc80",
-   "5a8ce8",
-   "1c4fd8",
-   "0b1f8c"
+   "eef2f5",
+   "c6d0d9",
+   "8fa0b2",
+   "52677e",
+   "1f344a"
   ]
  },
  {

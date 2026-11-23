@@ -61,6 +61,16 @@
   clock   CSS for where the clock stands on the 1920x1080 stage
   cols    letters across the screen (200; Chris, 2026-11-22: "more zoomed out
           ... more characters on the screen")
+  video   a clip to light the words from, instead of a scene drawn in code
+          (Chris, 2026-11-22: Letter clouds should "match the under the sky
+          theme photo as closely as possible"). The scene then calls pic(p)
+          for the clip's colour at p, filling the screen. The clip plays and
+          each round fades into the next over fade seconds (3). image is a
+          still to show until the clip's first frame is ready.
+  photo   true: the clip itself fills the screen, sharp, behind the words, and
+          the words take a tone that stands out from it (light on the sky,
+          navy on the bright cloud). bg then dims the clip; inkAlpha is how
+          strong the words are (0.6).
 
   ?lab shows a small panel (H hides it).
 */
@@ -92,6 +102,7 @@ precision highp float;
 uniform sampler2D uScene; uniform sampler2D uAtlas; uniform highp usampler2D uText;
 uniform vec2 uCell; uniform float uN; uniform vec2 uGrid; uniform float uPop;
 uniform vec3 uFloor; uniform float uSat; uniform float uBg;
+uniform sampler2D uPicA, uPicB; uniform float uMix, uPhoto, uInk;
 out vec4 o;
 void main(){
   vec2 cell = floor(gl_FragCoord.xy / uCell);
@@ -109,6 +120,16 @@ void main(){
   ink = max(ink, uFloor);
   vec3 bg = s.rgb * mix(0.55, uBg, uPop);
   o = vec4(mix(bg, ink, m), 1.);
+  if (uPhoto > 0.5) {
+    // The clip itself, sharp, behind the words; the words take the tone
+    // that stands out from it: light on the sky, navy on the bright cloud.
+    vec2 uv = gl_FragCoord.xy / (uGrid * uCell); uv.y = 1. - uv.y;
+    vec3 photo = mix(texture(uPicA, uv).rgb, texture(uPicB, uv).rgb, uMix);
+    vec3 light = min(s.rgb * 1.3 + 0.16, vec3(1.));
+    vec3 navy = mix(vec3(0.043, 0.22, 0.314), s.rgb * 0.45, 0.25);
+    vec3 word = mix(light, navy, smoothstep(0.74, 0.88, g));
+    o = vec4(mix(photo * uBg, word, m * uInk), 1.);
+  }
 }`;
 
   // ---------- the words ----------
@@ -234,7 +255,19 @@ void main(){
       const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
       for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
       return { p, u }; }
-    const P1 = prog(HEAD + opt.scene + tail(opt)), P2 = prog(DRAW);
+    // A clip to light the words: two textures, the round playing and the next
+    // one fading in. pic(p) samples four points inside each letter's cell,
+    // so a big clip shrunk to a few letters does not sparkle.
+    const PIC = opt.video || opt.image ? `
+uniform sampler2D uPicA, uPicB; uniform float uMix;
+vec3 picAt(sampler2D t, vec2 p){
+  vec2 uv = vec2(p.x / uA, 1. - p.y), d = 0.25 / uRes;
+  return (texture(t, uv + vec2(-d.x,-d.y)).rgb + texture(t, uv + vec2(d.x,-d.y)).rgb
+        + texture(t, uv + vec2(-d.x, d.y)).rgb + texture(t, uv + vec2(d.x, d.y)).rgb) * 0.25;
+}
+vec3 pic(vec2 p){ return mix(picAt(uPicA, p), picAt(uPicB, p), uMix); }
+` : '';
+    const P1 = prog(HEAD + PIC + opt.scene + tail(opt)), P2 = prog(DRAW);
     gl.bindVertexArray(gl.createVertexArray());
 
     function tex(filter) {
@@ -247,6 +280,39 @@ void main(){
     }
     const atlasTex = tex(gl.LINEAR), sceneTex = tex(gl.NEAREST), textTex = tex(gl.NEAREST);
     const fbo = gl.createFramebuffer();
+    const picTex = [tex(gl.LINEAR), tex(gl.LINEAR)];
+    let clips = [], mixing = 0;
+    if (opt.image) {
+      const im = new Image();
+      im.onload = () => picTex.forEach(t => { gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); });
+      im.src = opt.image;
+    }
+    if (opt.video) {
+      clips = [0, 1].map(() => {
+        const v = document.createElement('video');
+        v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = opt.video;
+        v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
+        return v;
+      });
+      clips[0].play().catch(() => {});
+    }
+    window.Letters.clips = () => clips;   // for a look from the console
+    // The round playing is clips[0]. Near its end the next one starts and
+    // fades in; when the old one ends the two swap places.
+    function stepClips() {
+      if (!clips.length) return;
+      const [a, b] = clips, fade = opt.fade || 3, dur = a.duration;
+      if (a.paused && !a.ended && a.readyState >= 2) a.play().catch(() => {});
+      mixing = 0;
+      if (dur && a.currentTime > dur - fade) {
+        if (b.paused) { b.currentTime = 0; b.play().catch(() => {}); }
+        mixing = Math.min(1, (a.currentTime - (dur - fade)) / fade);
+      }
+      if (a.ended || mixing >= 1) { a.pause(); clips = [b, a]; picTex.reverse(); mixing = 0; }
+      const show = (v, t) => { if (v.readyState >= 2) { gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v); } };
+      show(clips[0], picTex[0]);
+      if (mixing > 0) show(clips[1], picTex[1]);
+    }
     function uploadAtlas() {
       gl.bindTexture(gl.TEXTURE_2D, atlasTex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -308,6 +374,13 @@ void main(){
       gl.useProgram(P1.p);
       gl.uniform2f(P1.u.uRes, cols, rows); gl.uniform1f(P1.u.uT, t);
       gl.uniform1f(P1.u.uA, (cols * cellW) / (rows * cellH));
+      if (PIC) {
+        stepClips();
+        gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, picTex[0]); gl.uniform1i(P1.u.uPicA, 3);
+        gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, picTex[1]); gl.uniform1i(P1.u.uPicB, 4);
+        gl.uniform1f(P1.u.uMix, mixing);
+        gl.activeTexture(gl.TEXTURE0);
+      }
       gl.uniform1f(P1.u.uLo, opt.lo); gl.uniform1f(P1.u.uHi, opt.hi); gl.uniform1f(P1.u.uGamma, opt.gamma);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -320,6 +393,10 @@ void main(){
       gl.uniform2f(P2.u.uGrid, cols, rows); gl.uniform1f(P2.u.uPop, opt.pop);
       gl.uniform3f(P2.u.uFloor, opt.floor[0], opt.floor[1], opt.floor[2]);
       gl.uniform1f(P2.u.uSat, opt.sat); gl.uniform1f(P2.u.uBg, opt.bg);
+      gl.uniform1f(P2.u.uPhoto, opt.photo ? 1 : 0); gl.uniform1f(P2.u.uInk, opt.inkAlpha || 0.6);
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, picTex[0]); gl.uniform1i(P2.u.uPicA, 3);
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, picTex[1]); gl.uniform1i(P2.u.uPicB, 4);
+      gl.uniform1f(P2.u.uMix, mixing); gl.activeTexture(gl.TEXTURE0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     });
   }
