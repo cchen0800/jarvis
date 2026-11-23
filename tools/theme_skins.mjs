@@ -75,6 +75,45 @@ async function palette(file) {
   }, data);
 }
 
+// How busy each part of a poster is: the mean change in lightness between
+// neighbouring pixels of a 96x54 copy, for the two bands the row may sit in
+// (bottom, lifted) and the three thirds across each band.
+async function busy(file) {
+  const data = 'data:image/jpeg;base64,' + (await readFile(file)).toString('base64');
+  return page.evaluate(async data => {
+    const img = new Image(); img.src = data; await img.decode();
+    const W = 96, H = 54, c = new OffscreenCanvas(W, H), x = c.getContext('2d');
+    x.drawImage(img, 0, 0, W, H);
+    const p = x.getImageData(0, 0, W, H).data, L = (i, j) => { const k = (j * W + i) * 4; return .3 * p[k] + .59 * p[k + 1] + .11 * p[k + 2]; };
+    const area = (x0, x1, y0, y1) => { let s = 0, n = 0;
+      for (let j = Math.floor(y0 * H); j < Math.min(H - 1, Math.ceil(y1 * H)); j++)
+        for (let i = Math.floor(x0 * W); i < Math.min(W - 1, Math.ceil(x1 * W)); i++) { s += Math.abs(L(i + 1, j) - L(i, j)) + Math.abs(L(i, j + 1) - L(i, j)); n++; }
+      return s / Math.max(1, n); };
+    const band = (y0, y1) => ({all: area(0, 1, y0, y1), left: area(.03, .62, y0, y1), center: area(.24, .76, y0, y1), right: area(.38, .97, y0, y1)});
+    return {bottom: band(.7, .95), lifted: band(.52, .78)};
+  }, data);
+}
+
+// Where the row sits and what shape its tiles are (tvos/skins.js turns it
+// into sizes). The shape follows the style, with a second choice so two
+// themes of one style do not look the same. The row goes where the poster is
+// calm: the bottom, unless it is much busier than a little higher up; the
+// whole width, or a shorter row on the calmest side when one side is busy.
+// A poster calm all over gets a place by its name, so the row still moves.
+const SHAPES = {glass: ['wide', 'small', 'square'], paper: ['tall', 'square'], riso: ['square', 'wide'], dot: ['small', 'square'],
+  pixel: ['square', 'wide'], soft: ['round', 'wide'], block: ['square', 'tall'], neon: ['wide', 'tall', 'small']};
+const hashOf = s => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+function layout(id, style, b) {
+  const h = hashOf(id);
+  const shape = (SHAPES[style] || ['wide'])[h % (SHAPES[style] || ['wide']).length];
+  const y = b.bottom.all > 1.5 * b.lifted.all ? 'lifted' : 'bottom';
+  const band = b[y], sides = ['left', 'center', 'right'].map(k => [k, band[k]]).sort((p, q) => p[1] - q[1]);
+  let x;
+  if (sides[2][1] > 1.35 * sides[0][1]) x = sides[0][0];
+  else x = ['full', 'full', 'center', 'left', 'right'][h % 5];
+  return {shape, x, y};
+}
+
 // Colour helpers, in sRGB 0..255.
 const lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
@@ -154,12 +193,16 @@ function look(id, group, pal) {
 const skins = {...FIXED};
 for (const t of themes) skins[t.id] = look(t.id, t.group, await palette(join(POSTERS, t.id + '.jpg')));
 for (const id of SCENES) skins[id] = look(id, '', await palette(join(POSTERS, id + '.jpg')));
+for (const id of Object.keys(skins)) {
+  const file = join(POSTERS, (id === 'smiski' ? 'smiski-day' : id) + '.jpg');
+  if (existsSync(file)) skins[id].l = layout(id, skins[id].s, await busy(file));
+}
 const count = Object.values(skins).reduce((m, k) => (m[k.s] = (m[k.s] || 0) + 1, m), {});
 await writeFile(join(ROOT, 'tvos/skins-data.js'),
   '// Made by tools/theme_skins.mjs from each theme\'s poster. Do not edit by hand:\n' +
   '// change STYLE there and run it again. s: the style (tvos/skins.css); bg: the\n' +
   '// tile; ink: the logo; acc: the highlight; ink2: a second ink (riso) or the\n' +
-  '// four blocks, each as [block, ink] (block).\n' +
+  '// four blocks, each as [block, ink] (block); l: the row (shape, x, y).\n' +
   'window.JARVIS_SKINS = ' + JSON.stringify(skins, null, 0).replace(/},"/g, '},\n"') + ';\n');
 console.log('skins:', Object.keys(skins).length, JSON.stringify(count));
 

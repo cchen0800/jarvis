@@ -78,4 +78,30 @@
 [data-skin=neon] :is(.skin-on,.skin-tile.is-focused,.is-focus>.skin-tile,:focus>.skin-tile)>.skin-mark{border-color:var(--sk-ink);
   box-shadow:0 0 28cqh color-mix(in srgb,var(--sk-ink) 55%,transparent),inset 0 0 18cqh color-mix(in srgb,var(--sk-ink) 22%,transparent)}
 
+/* The layout varies with the theme (tvos/skins.js, place). `data-row` on
+   <html> is the tile's shape; the sizes come in as --tile-*, --row-* and
+   --label-*. On a TV: the home row's box (.mn-row on the bedroom, .app-row
+   in the living room), its track, its tiles and the name over it. */
+:root[data-row] :is(.mn-row,.app-row){left:var(--row-left)!important;right:auto!important;width:var(--row-width)!important;
+  bottom:var(--row-bottom)!important;height:var(--row-box-h)!important;
+  -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 var(--fade-l),#000 calc(100% - var(--fade-r)),transparent)!important;
+  mask-image:linear-gradient(90deg,transparent 0,#000 var(--fade-l),#000 calc(100% - var(--fade-r)),transparent)!important}
+:root[data-row] :is(.row-track,.app-track){left:var(--row-pad)!important;gap:var(--tile-gap)!important}
+:root[data-row] :is(.tile.row,.app-track>button){flex:0 0 var(--tile-w)!important;width:var(--tile-w)!important;height:var(--tile-h)!important}
+:root[data-row] :is(.mn-label,.tv-home .focus-row){left:var(--label-left)!important;right:var(--label-right)!important;bottom:var(--label-bottom)!important}
+:root[data-row=round] :is(.tile.row,.app-track>button){border-radius:50%!important}
+:root[data-row=round] .more-tile .face,:root[data-row=round] .app-track>.more-tile{font-size:18px!important;text-align:center}
+/* A logo in a tall tile or a circle needs more room at its sides. */
+:root[data-row=tall][data-skin] .skin-mark{--li:30cqh 12%}
+:root[data-row=round][data-skin] .skin-mark{--li:30cqh 18%;border-radius:50%}
+
+/* On the phone the grid stays three across; the shape changes. */
+:root[data-row=square] .app-grid .app,:root[data-row=round] .app-grid .app{aspect-ratio:1/1}
+:root[data-row=tall] .app-grid .app{aspect-ratio:3/4}
+:root[data-row=small] .app-grid .app{aspect-ratio:2/1}
+:root[data-row=round] :is(.app-grid,.recent-row) .app{border-radius:50%}
+:root[data-row=square] .recent-row .app,:root[data-row=round] .recent-row .app{width:96px;height:96px}
+:root[data-row=tall] .recent-row .app{width:90px;height:120px}
+:root[data-row=small] .recent-row .app{width:136px;height:68px}
+
 @media (prefers-reduced-motion:reduce){[data-skin] .skin-mark,[data-skin] .skin-mark::before{transition:none}}

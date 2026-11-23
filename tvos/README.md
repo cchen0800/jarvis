@@ -158,6 +158,12 @@ the theme the room's TV shows (Chris: "redesign the apps, and the app icons
   `JarvisSkins.dress` readies a tile, `JarvisSkins.wear` puts on a look. A
   TV wears the theme under its Home; the phone wears what the room's TV
   shows. The photos have no look, and keep the brand tiles.
+- **The layout varies too** (Chris: "make it vary for each theme"). A
+  look's `l` names the tile's shape (wide, small, square, tall, round), where
+  the row sits (the whole width, or a shorter row at the left, centre or
+  right, placed where the poster is calm) and whether it sits a little
+  higher. `JarvisSkins.row()` gives each TV the sizes its slide needs. The
+  phone changes only the tile's shape.
 - **The P3 needs its own copy:** `skins.css`, `skins.js`, `skins-data.js`
   beside `tv.html` in `public/`, and the `logos/marks` folder.
 

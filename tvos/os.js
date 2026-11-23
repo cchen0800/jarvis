@@ -342,7 +342,12 @@
   // The look of the theme that shows under the home screen, or of the
   // screensaver while it is up, so the tiles match it the moment it goes.
   // The photos, and anything else with no look, keep the brand tiles.
-  const wearSkin=()=>window.JarvisSkins?.wear(document.documentElement,saver?.where?.()?.scene);
+  // A new layout moves the row, so it slides again to keep the highlight in view.
+  const wearSkin=()=> {
+    const root=document.documentElement,was=root.dataset.skinFor;
+    window.JarvisSkins?.wear(root,saver?.where?.()?.scene);
+    if(root.dataset.skinFor!==was) slideRow(rowAt);
+  };
   function renderTv() {
     const main=catalog.filter(a=>a.group==='main');
     const first=!$('#tv-row').children.length;
@@ -404,11 +409,14 @@
   // pointer moves the row only when it is partly off the screen, so the
   // row never slides out from under a pointer that is resting on it.
   function slideRow(i,byPointer=false) {
-    const n=rowTiles().length,max=Math.max(0,n*STEP-24-ROW_VIEW+48);
-    let shift=Math.max(0,Math.min((i-2)*STEP,max));
+    // The theme's layout may change the tile's size and the row's length
+    // (tvos/skins.js, row); with no theme worn these are STEP and ROW_VIEW.
+    const r=window.JarvisSkins?.row?.() || {step:STEP,view:ROW_VIEW,w:256,lead:2};
+    const n=rowTiles().length,max=Math.max(0,n*r.step-(r.step-r.w)-r.view+48);
+    let shift=Math.max(0,Math.min((i-r.lead)*r.step,max));
     if(byPointer) {
-      const x=i*STEP-rowShift;
-      shift=x<0?Math.max(0,i*STEP):x+256>ROW_VIEW?Math.min(max,i*STEP+256-ROW_VIEW):rowShift;
+      const x=i*r.step-rowShift;
+      shift=x<0?Math.max(0,i*r.step):x+r.w>r.view?Math.min(max,i*r.step+r.w-r.view):rowShift;
     }
     rowShift=shift;
     const track=$('#tv-row');if(track) track.style.transform=shift?`translateX(${-shift}px)`:'';

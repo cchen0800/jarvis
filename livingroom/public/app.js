@@ -568,14 +568,17 @@
   // The home row slides so the focused tile stays near the third place.
   // One step is a 256 px tile plus a 24 px gap. The track starts 96 px in,
   // and the last tile stops short of the right edge.
+  // The theme's layout may change the tile's size and the row's length
+  // (tvos/skins.js, row).
   const ROW_STEP = 280;
   function scrollRow(tile) {
     const track = tile?.closest(".app-track");
     if (!track) return;
+    const r = window.JarvisSkins?.row?.() || { step: ROW_STEP, view: 1728, w: 256, lead: 2 };
     const items = [...track.children].filter((e) => e.matches("button")),
       i = items.indexOf(tile),
-      max = Math.max(0, items.length * ROW_STEP - 24 - 1728 + 48),
-      shift = Math.min(Math.max((i - 2) * ROW_STEP, 0), max);
+      max = Math.max(0, items.length * r.step - (r.step - r.w) - r.view + 48),
+      shift = Math.min(Math.max((i - r.lead) * r.step, 0), max);
     track.style.transform = `translateX(${-shift}px)`;
   }
   // The TV's focus highlight: one ring per screen that glides from tile to
@@ -2146,8 +2149,18 @@
   // The app tiles wear the look of the theme under Home, or of the
   // screensaver while it shows (tvos/skins.js). The photos keep the brand
   // tiles.
-  const wearSkin = () =>
-    window.JarvisSkins?.wear(document.documentElement, saver?.where?.()?.scene);
+  // A new layout moves the row, so it slides and the ring moves with it.
+  const wearSkin = () => {
+    const root = document.documentElement,
+      was = root.dataset.skinFor;
+    window.JarvisSkins?.wear(root, saver?.where?.()?.scene);
+    if (root.dataset.skinFor === was) return;
+    const on = $(".app-track .is-focused");
+    if (on) {
+      scrollRow(on);
+      placeRing(on);
+    }
+  };
   async function sayStandby() {
     if (!saver?.edge) return;
     const on = sleeping() && !waking,

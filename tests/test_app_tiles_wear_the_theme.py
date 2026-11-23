@@ -12,6 +12,9 @@ Shown a mockup, he chose the logos in the theme's own colours.
 - The bedroom TV (tvos/os.js), the living room TV
   (livingroom/public/app.js) and the phone (web/remote.js) load the same
   three files and dress their tiles with the same helper.
+- The layout varies with the theme too (Chris, the same evening: "modify
+  the layout and make it vary for each theme"): the tile's shape, where the
+  row sits across the screen, and how high.
 """
 from __future__ import annotations
 
@@ -117,6 +120,37 @@ class EveryThemeHasALook(unittest.TestCase):
                 self.assertGreaterEqual((a + .05) / (b + .05), 3, sid)
 
 
+class TheLayoutVariesWithTheTheme(unittest.TestCase):
+    def test_every_look_names_a_layout(self) -> None:
+        got = skins()
+        for sid, k in got.items():
+            l = k.get("l")
+            self.assertIsInstance(l, dict, sid)
+            self.assertIn(l["shape"], {"wide", "small", "square", "tall", "round"}, sid)
+            self.assertIn(l["x"], {"full", "left", "center", "right"}, sid)
+            self.assertIn(l["y"], {"bottom", "lifted"}, sid)
+        # It really varies: more than one of each.
+        for key in ("shape", "x", "y"):
+            self.assertGreater(len({k["l"][key] for k in got.values()}), 1, key)
+
+    def test_both_tvs_take_the_row_from_the_layout(self) -> None:
+        css = (ROOT / "tvos" / "skins.css").read_text()
+        self.assertIn(":root[data-row] :is(.mn-row,.app-row)", css)
+        self.assertIn(":root[data-row] :is(.tile.row,.app-track>button)", css)
+        # Each TV slides by the layout's tile size, not a fixed 280 px.
+        os_js = (ROOT / "tvos" / "os.js").read_text()
+        living = (ROOT / "livingroom" / "public" / "app.js").read_text()
+        self.assertIn("window.JarvisSkins?.row?.()", os_js)
+        self.assertIn("window.JarvisSkins?.row?.()", living)
+        self.assertIn("(i-r.lead)*r.step", os_js)
+        self.assertIn("(i - r.lead) * r.step", living)
+
+    def test_the_photos_keep_the_old_row(self) -> None:
+        helper = (ROOT / "tvos" / "skins.js").read_text()
+        self.assertIn("unplace(root);\n    if (!k)", helper)
+        self.assertIn("const DEFAULT_ROW = {step: 280, view: 1728, w: 256, lead: 2};", helper)
+
+
 class AllThreeScreensWearIt(unittest.TestCase):
     def test_each_page_loads_the_three_files(self) -> None:
         home = (ROOT / "tvos" / "home.html").read_text()
@@ -143,8 +177,8 @@ class AllThreeScreensWearIt(unittest.TestCase):
         self.assertIn("JarvisSkins?.dress(b, a.id, '/tvos/logos/marks/')", remote)
         self.assertIn('JarvisSkins?.dress(b, s.id, "/logos/marks/")', living)
         # A TV wears what rests under Home; the phone what the room's TV shows.
-        self.assertIn("wear(document.documentElement,saver?.where?.()?.scene)", os_js)
-        self.assertIn("wear(document.documentElement, saver?.where?.()?.scene)", living)
+        self.assertIn("window.JarvisSkins?.wear(root,saver?.where?.()?.scene)", os_js)
+        self.assertIn("window.JarvisSkins?.wear(root, saver?.where?.()?.scene)", living)
         self.assertIn("wear(document.documentElement, saverShown())", remote)
         # The brand logo hides only while a look is worn.
         for js in (os_js, remote, living):
