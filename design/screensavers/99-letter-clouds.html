@@ -77,6 +77,13 @@
           the words take a tone that stands out from it (light on the sky,
           navy on the bright cloud). bg then dims the clip; inkAlpha is how
           strong the words are (0.6); contrast stretches the clip (1).
+  symbols the share of letters that turn into a symbol for a moment (0, off).
+          Chris, 2026-11-23: "make the letters change more, incorporate more
+          symbols, give it a super cool look". Each one flickers through
+          symbols flicker times a second (7), then turns back into its letter.
+  sweep   seconds for one band of symbols to cross the screen (0, none). Match
+          it to the scene's own sweep of light, and the light seems to decode
+          the words as it passes. symInk is the symbols' tint on the sky.
 
   ?lab shows a small panel (H hides it).
 */
@@ -109,13 +116,37 @@ uniform sampler2D uScene; uniform sampler2D uAtlas; uniform highp usampler2D uTe
 uniform vec2 uCell; uniform float uN; uniform vec2 uGrid; uniform float uPop;
 uniform vec3 uFloor; uniform float uSat; uniform float uBg;
 uniform sampler2D uPicA, uPicB; uniform float uMix, uPhoto, uInk, uCon;
+uniform float uT, uA, uSym, uSym0, uSymN, uFlick, uSweep; uniform vec3 uSymInk;
 out vec4 o;
+// A whole-number hash: steady over hours, where sin() of a big number is not.
+float hu(uvec3 v){ v = v * 1664525u + 1013904223u; v.x += v.y*v.z; v.y += v.z*v.x; v.z += v.x*v.y;
+  v ^= v >> 16u; v.x += v.y*v.z; return float(v.x & 0xffffffu) / 16777216.; }
 void main(){
   vec2 cell = floor(gl_FragCoord.xy / uCell);
   vec2 local = fract(gl_FragCoord.xy / uCell);
   ivec2 ic = ivec2(min(cell, uGrid - 1.));
   vec4 s = texelFetch(uScene, ic, 0);
   float idx = float(texelFetch(uText, ic, 0).r);
+  // Symbols: a few letters at a time flicker through symbols and back, and
+  // a band of them rides the sweep of light across the screen.
+  float sym = 0.;
+  if (uSym > 0.) {
+    uvec2 uc = uvec2(ic);
+    float k = floor(uT * uFlick + hu(uvec3(uc, 7u)) * 9.);
+    uint ku = uint(k);
+    vec2 q = vec2((cell.x + .5) / uGrid.x * uA, (cell.y + .5) / uGrid.y);
+    float band = 0.;
+    if (uSweep > 0.) {
+      float along = dot(q, normalize(vec2(1., .55)));
+      float at = fract(uT / uSweep) * (uA + 1.6) - 0.6;
+      band = exp(-pow((along - at) / 0.07, 2.)) * 0.75;
+    }
+    float chance = uSym * (idx > 0.5 ? 1. : 0.35) + band * (idx > 0.5 ? 1. : 0.5);
+    if (hu(uvec3(uc, ku)) < chance) {
+      idx = uSym0 + floor(hu(uvec3(uc.yx, ku + 101u)) * uSymN);
+      sym = 1.;
+    }
+  }
   float reg = texture(uAtlas, vec2((idx + local.x) / uN, local.y * 0.5)).r;
   float bold = texture(uAtlas, vec2((idx + local.x) / uN, 0.5 + local.y * 0.5)).r;
   float m = mix(reg, bold, smoothstep(0.35, 0.7, s.a));
@@ -124,6 +155,7 @@ void main(){
   vec3 hue = mix(vec3(g), s.rgb, uSat);
   vec3 ink = min(hue * mix(1.1, 0.22 + 1.2*s.a, uPop) + 0.02, vec3(1.));
   ink = max(ink, uFloor);
+  ink = mix(ink, uSymInk, sym * 0.7);
   vec3 bg = s.rgb * mix(0.55, uBg, uPop);
   o = vec4(mix(bg, ink, m), 1.);
   if (uPhoto > 0.5) {
@@ -134,13 +166,19 @@ void main(){
     photo = clamp((photo - 0.5) * uCon + 0.5, 0., 1.);
     vec3 light = min(s.rgb * 1.3 + 0.16, vec3(1.));
     vec3 navy = mix(vec3(0.043, 0.22, 0.314), s.rgb * 0.45, 0.25);
-    vec3 word = mix(light, navy, smoothstep(0.74, 0.88, g));
-    o = vec4(mix(photo * uBg, word, m * uInk), 1.);
+    float onCloud = smoothstep(0.74, 0.88, g);
+    vec3 word = mix(light, navy, onCloud);
+    // A symbol glows in its own tint on the sky and stays navy on the cloud.
+    word = mix(word, mix(uSymInk, navy * 0.8, onCloud), sym);
+    o = vec4(mix(photo * uBg, word, m * min(1., uInk * (1. + 0.6 * sym))), 1.);
   }
 }`;
 
   // ---------- the words ----------
-  const CHARS = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:;'\"!?&%°·/-()$+#@*";
+  // The symbols come after the letters; only a theme with symbols shows them.
+  const SYMS = "░▒▓█▀▄▌▐■□▪◆◇○●◢◣◤◥▲▼◀▶╱╲╳┼╋─│═║╬※×÷±≈≠<>{}[]|~^_\\=";
+  const TEXT = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:;'\"!?&%°·/-()$+#@*";
+  const CHARS = TEXT + SYMS;
   const CODE = new Map([...CHARS].map((c, i) => [c, i]));
   // Curly quotes and long dashes in a headline become plain ones the font picture has.
   const chr = (...n) => new RegExp('[' + String.fromCharCode(...n) + ']', 'g');
@@ -219,7 +257,8 @@ void main(){
 
   function run(o = {}) {
     const opt = Object.assign({ lo: .25, hi: .97, gamma: 1.5, floor: [.17, .21, .26], sat: 1.5, bg: .10,
-      stage: '#0d141b', ink: '#eef3f7', shadow: 'rgba(13,20,27,.9)', clock: 'left:120px;top:96px', cols: 200, pop: .85 }, o);
+      stage: '#0d141b', ink: '#eef3f7', shadow: 'rgba(13,20,27,.9)', clock: 'left:120px;top:96px', cols: 200, pop: .85,
+      symbols: 0, flicker: 7, sweep: 0, symInk: [0.62, 0.95, 1.0] }, o);
     const lab = new URLSearchParams(location.search).has('lab');
 
     const css = document.createElement('style');
@@ -373,7 +412,7 @@ vec3 pic(vec2 p){ return mix(picAt(uPicA, p), picAt(uPicB, p), uMix); }
         const e = performance.now() / 1000 - flipStart;
         const frame = new Uint8Array(target.length);
         for (let i = 0; i < target.length; i++)
-          frame[i] = settle[i] < 0 || e >= settle[i] ? target[i] : 1 + Math.floor(Math.random() * (CHARS.length - 1));
+          frame[i] = settle[i] < 0 || e >= settle[i] ? target[i] : 1 + Math.floor(Math.random() * ((opt.symbols ? CHARS : TEXT).length - 1));
         uploadText(frame);
         if (e > FLIP_S) { flipStart = -1; shown = target.slice(); }
       }
@@ -404,6 +443,10 @@ vec3 pic(vec2 p){ return mix(picAt(uPicA, p), picAt(uPicB, p), uMix); }
       gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, picTex[0]); gl.uniform1i(P2.u.uPicA, 3);
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, picTex[1]); gl.uniform1i(P2.u.uPicB, 4);
       gl.uniform1f(P2.u.uMix, mixing); gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1f(P2.u.uT, t); gl.uniform1f(P2.u.uA, (cols * cellW) / (rows * cellH));
+      gl.uniform1f(P2.u.uSym, opt.symbols); gl.uniform1f(P2.u.uSym0, TEXT.length);
+      gl.uniform1f(P2.u.uSymN, [...SYMS].length); gl.uniform1f(P2.u.uFlick, opt.flicker);
+      gl.uniform1f(P2.u.uSweep, opt.sweep); gl.uniform3f(P2.u.uSymInk, ...opt.symInk);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     });
   }
@@ -425,6 +468,13 @@ Letters.run({
   // Chris: "little more contrast": the clip stretched, the words firmer.
   inkAlpha: 0.58,
   contrast: 1.3,
+  // Chris, 2026-11-23: "make the letters change more, incorporate more
+  // symbols, give it a super cool look". Letters flicker into symbols and
+  // back, and the sweep of light decodes a band of them as it passes.
+  symbols: 0.06,
+  flicker: 7,
+  sweep: 13,
+  symInk: [0.62, 0.95, 1.0],
   clock: 'left:636px;top:236px',
   sat: 1.2,
   floor: [0.10, 0.16, 0.24],
