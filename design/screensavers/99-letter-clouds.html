@@ -381,7 +381,7 @@ vec3 scene(vec2 p){
     float fi = float(i);
     float s = 0.12 + 0.035 * fi + 0.02 * h2(vec2(fi, 7.));
     float y = 0.60 - 0.12 * fi + 0.06 * h2(vec2(fi, 2.));
-    float x = mod((fi * 0.43 + 0.15 * h2(vec2(fi, 5.))) * span + uT * (0.010 + 0.005 * fi), span) - 1.1;
+    float x = mod((fi * 0.43 + 0.15 * h2(vec2(fi, 5.))) * span + uT * (0.020 + 0.006 * fi), span) - 1.1;
     vec3 cl = cloud(p, vec2(x, y), s, fi * 4.7 + 1.0);
     vec3 col = mix(shade, white, smoothstep(0.25, 0.9, cl.y));
     // The sunny edge of each billow takes a little gold.
@@ -389,6 +389,15 @@ vec3 scene(vec2 p){
     col = mix(col, c, 0.18 * (1.0 - fi / float(N - 1)));
     c = mix(c, col, smoothstep(0.0, 0.012, cl.x));
   }
+  // A soft band of light sweeps across the whole view every 11 seconds,
+  // lifting the sky and the clouds as it passes (Chris: "add more shine
+  // across the whole view as well, not too much").
+  float along = dot(p, normalize(vec2(1.0, 0.55)));
+  float at = fract(uT / 11.0) * (uA + 1.6) - 0.6;
+  float shine = exp(-pow((along - at) / 0.13, 2.0));
+  // A fainter glow stays in the upper right, where the sun is.
+  float glow = 0.18 * exp(-dot(p - vec2(uA, 1.05), p - vec2(uA, 1.05)) / 0.35);
+  c += (shine * 0.30 + glow) * vec3(0.75, 0.85, 1.0);
   return c;
 }
 `,
