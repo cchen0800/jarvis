@@ -31,7 +31,8 @@ of a press on the phone or on the TV's own remote, or of a change in what
 the TV shows (someone just picked it), and not again for COOLDOWN_S after
 the rule acted.
 
-What it does: the PC shows its screensaver ({"type": "standby"}, which
+What it does: the PC shows the screensaver Chris picked for the room
+({"type": "standby", "scene": <his pick>}, server._kept_standby; which
 keeps the app's place first), then the TV turns to HDMI 2 if it is
 elsewhere. Each time is one row in var/living_idle.jsonl.
 

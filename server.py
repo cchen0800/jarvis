@@ -7846,6 +7846,47 @@ def _living_media() -> dict | None:
         return None
 
 
+def _kept_standby(ambient: dict | None, chosen: dict | None) -> dict:
+    """The standby action for the screensaver the living room was given.
+
+    A standby with no scene is "auto" on the P3 (livingroom/browser.mjs),
+    which rotates its scenes and opens on Smiski. The idle rule sent that
+    16 times from 2026-11-04 to 12-02, and each time the TV dropped the
+    theme Chris picked (12-02: "I specifically chose a theme for the living
+    room"). So it names the pick, as the phone's own hold for night does:
+    the TV's own word for it first, then the pick this machine keeps."""
+    a = ambient if isinstance(ambient, dict) else {}
+    scene, photo = a.get("saver"), a.get("saverWallpaper")
+    if not isinstance(scene, str) or not scene:
+        scene = (chosen or {}).get("saver") if isinstance(chosen, dict) else None
+        photo = None
+    if not isinstance(scene, str) or not scene:
+        scene = "auto"
+    out = {"type": "standby", "scene": scene}
+    if isinstance(photo, str) and re.fullmatch(r"[a-f0-9]{16}", photo):
+        out["wallpaper"] = photo
+    return out
+
+
+def _living_kept_standby() -> dict:
+    """_kept_standby, read now from the P3 and this machine."""
+    ambient = None
+    try:
+        from homectl import livingroom_gateway as gw
+        gate = gw.Gateway.from_file()
+        if gate is not None:
+            status, data, _mime, _csp = gate.request(gw.PREFIX + "/api/status", "GET", None)
+            if status == 200:
+                ambient = (json.loads(data or b"{}") or {}).get("ambient")
+    except Exception:
+        ambient = None
+    try:
+        chosen = wallpapers.chosen().get(config.LIVING_ROOM)
+    except Exception:
+        chosen = None
+    return _kept_standby(ambient, chosen)
+
+
 def _living_idle_start() -> None:
     if config.ENV.get("JARVIS_PROFILE") == "dev" or not livingtv.paired():
         return
@@ -7855,7 +7896,7 @@ def _living_idle_start() -> None:
         read_p3=_living_p3,
         read_media=_living_media,
         ps5=livingidle.ps5_state,
-        standby=lambda: _living_actions([{"type": "standby"}], via="idle"),
+        standby=lambda: _living_actions([_living_kept_standby()], via="idle"),
         to_pc=lambda: _living_tv_switch_watched("pc"),
         phone_press=lambda: _LIVING_PRESS["at"])
 
