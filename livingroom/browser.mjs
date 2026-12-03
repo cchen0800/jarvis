@@ -314,7 +314,7 @@ export class Browser {
     const result=await session.send('Runtime.evaluate',{expression:'Boolean(window.jarvisStage?.wake())',returnByValue:true});
     return Boolean(result.result?.value);
   }
-  async standby(scene='auto',wallpaper) {
+  async standby(scene,wallpaper) {
     if(wallpaper) {
       const home=(await this.pages()).find(p=>p.id===this.homeId);
       if(!home)throw new Error('Start the Jarvis browser first.');

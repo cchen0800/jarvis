@@ -7860,9 +7860,11 @@ def _kept_standby(ambient: dict | None, chosen: dict | None) -> dict:
     if not isinstance(scene, str) or not scene:
         scene = (chosen or {}).get("saver") if isinstance(chosen, dict) else None
         photo = None
-    if not isinstance(scene, str) or not scene:
-        scene = "auto"
-    out = {"type": "standby", "scene": scene}
+    out = {"type": "standby"}
+    # Nothing known here: a bare standby, which the P3 page shows as its
+    # own kept pick. Never "auto", which starts on Smiski.
+    if isinstance(scene, str) and scene:
+        out["scene"] = scene
     if isinstance(photo, str) and re.fullmatch(r"[a-f0-9]{16}", photo):
         out["wallpaper"] = photo
     return out

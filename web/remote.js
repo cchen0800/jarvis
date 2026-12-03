@@ -1606,8 +1606,8 @@
     say('Good night');
     const jobs = [call('/presets/apply', {name: NIGHT_LOOK[r.key], room: r.lights}, {timeout: 30000})];
     if (r.key === 'living' && tvAt() !== 'off') {
-      jobs.push(ordered(r.api + '/actions', {actions: [{type: 'standby', scene: a?.saver || 'auto',
-        ...(a?.saverWallpaper ? {wallpaper: a.saverWallpaper} : {})}]}));
+      jobs.push(ordered(r.api + '/actions', {actions: [a?.saver ? {type: 'standby', scene: a.saver,
+        ...(a.saverWallpaper ? {wallpaper: a.saverWallpaper} : {})} : {type: 'standby'}]}));
     }
     const [lit, tv] = await Promise.allSettled(jobs);
     s.scene = NIGHT_LOOK[r.key];
@@ -3661,7 +3661,7 @@
       const a = s.status?.ambient;
       if (!send(room.key === 'bedroom' ? {type: 'ambient'}
         : a?.saver ? {type: 'standby', scene: a.saver, ...(a.saverWallpaper ? {wallpaper: a.saverWallpaper} : {})}
-        : {type: 'standby', scene: 'auto'})) return;
+        : {type: 'standby'})) return;
       if (s.status) saverSaid(true, s);
       shown = ''; paintStatus(); pollSoon(500, 2000);
       return;

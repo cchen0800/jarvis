@@ -750,8 +750,13 @@
   // photo scene, when the photos do), so a scene chosen on the TV with left
   // or right is not undone every minute.
   let pickShown='';
+  // The pick the phone made, kept on this TV too, so a page that has not
+  // read it from the Mini yet (just started, or the read failed) shows his
+  // pick, not Smiski (Chris, 2026-12-02).
+  const lastPick=()=>{try {const p=JSON.parse(localStorage.getItem('jarvis-pick') || 'null');return p?.scene?p:null;} catch {return null;}};
   function showPick(always=false) {
-    const pick=extras.pick?.scene?extras.pick:{scene:'smiski'};
+    const pick=extras.pick?.scene?extras.pick:lastPick() || {scene:'smiski'};
+    if(extras.pick?.scene) try {localStorage.setItem('jarvis-pick',JSON.stringify(extras.pick));} catch {}
     const key=JSON.stringify([pick,pick.scene==='photos'?(extras.photos || []).map(p=>p.src):0]);
     if(!always && key===pickShown) return;
     pickShown=key;

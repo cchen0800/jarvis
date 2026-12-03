@@ -189,7 +189,8 @@ class TheHoldOnThePhone(unittest.TestCase):
         night = self.js[self.js.index("async function goodNight(r)"):]
         night = night[:night.index("\n  }\n")]
         self.assertIn("if (r.key === 'living' && tvAt() !== 'off')", night)
-        self.assertIn("type: 'standby', scene: a?.saver || 'auto'", night)
+        self.assertIn("a?.saver ? {type: 'standby', scene: a.saver,", night)
+        self.assertIn(": {type: 'standby'}]", night)
         self.assertIn("call('/presets/apply', {name: NIGHT_LOOK[r.key], room: r.lights}", night)
         self.assertIn("if (s.status && r.key === 'living') saverSaid(true, s);", night)
 

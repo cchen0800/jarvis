@@ -2062,7 +2062,7 @@
       canSelectWallpaper(kept.scene, kept.wallpaper) ? kept.wallpaper : undefined,
     ) || sleepStage("smiski");
   // "auto" rotates the scenes.
-  function sleepStage(pick = "smiski", cycle, wallpaper) {
+  function sleepStage(pick = kept.scene, cycle, wallpaper) {
     if (
       !tv ||
       !saver ||
@@ -2194,7 +2194,10 @@
   if (tv) {
     window.jarvisStage = {
       wake: wakeStage,
-      sleep: sleepStage,
+      // A screensaver asked for with no name is the one he picked on the
+      // phone, never a default (Chris, 2026-12-02).
+      sleep: (pick, cycle, wallpaper) =>
+        pick ? sleepStage(pick, cycle, wallpaper) : sleepKept(),
       canSelect: canSelectWallpaper,
       configure: configureAmbient,
       keep: keepSaver,
@@ -2203,7 +2206,7 @@
       step: (dir) => {
         if (!saver?.step) return null;
         if (!sleeping() || waking) {
-          if (!sleepStage(activeSaver || undefined)) sleepKept();
+          if (!(activeSaver && sleepStage(activeSaver))) sleepKept();
           return saver.where();
         }
         return saver.step(dir);
