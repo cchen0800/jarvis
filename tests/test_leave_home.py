@@ -135,6 +135,31 @@ class Everything(unittest.TestCase):
         self.assertEqual(out["missed"], ["living tv"])
         self.assertEqual(out["said"], "Off, except the living room TV.")
 
+    def test_just_one_room(self):
+        tvs, lights = [], []
+        out = leavehome.everything_off(tv_off=lambda r: (tvs.append(r), {"ok": True})[1],
+                                       lights_off=lambda r: (lights.append(r), {"ok": True})[1],
+                                       rooms=("living",))
+        self.assertTrue(out["ok"])
+        self.assertEqual((tvs, lights), (["living"], ["living room"]))
+
+    def test_the_route_reads_the_room(self):
+        import server
+        from unittest import mock
+        with mock.patch.object(leavehome, "everything_off", return_value={"ok": True}) as off:
+            server._all_off({"room": "bedroom"})
+            self.assertEqual(off.call_args.kwargs["rooms"], ("bedroom",))
+            server._all_off({})
+            self.assertEqual(off.call_args.kwargs["rooms"], leavehome.ROOMS)
+            server._all_off({"room": "kitchen"})
+            self.assertEqual(off.call_args.kwargs["rooms"], leavehome.ROOMS)
+
+    def test_the_phone_has_both_rows(self):
+        from pathlib import Path
+        html = (Path(__file__).resolve().parent.parent / "web/remote.html").read_text()
+        self.assertIn('id="room-off"', html)
+        self.assertIn('id="all-off"', html)
+
 
 if __name__ == "__main__":
     unittest.main()

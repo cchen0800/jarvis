@@ -152,11 +152,13 @@ def state() -> dict:
             "wait_min": AWAY_WAIT_S // 60, "last": dict(r.last) if r else None}
 
 
-def everything_off(*, tv_off: Callable[[str], dict], lights_off: Callable[[str], dict]) -> dict:
-    """Both TVs and both rooms' lights, all at once. A TV can take ten
-    seconds to say it went dark, so the four go side by side."""
-    jobs = {f"{room} tv": (tv_off, room) for room in ROOMS}
-    jobs |= {f"{room} lights": (lights_off, LIGHT_ROOM[room]) for room in ROOMS}
+def everything_off(*, tv_off: Callable[[str], dict], lights_off: Callable[[str], dict],
+                   rooms: tuple[str, ...] = ROOMS) -> dict:
+    """The TVs and lights of these rooms (both, or just one), all at once.
+    A TV can take ten seconds to say it went dark, so they go side by side."""
+    rooms = tuple(r for r in ROOMS if r in rooms) or ROOMS
+    jobs = {f"{room} tv": (tv_off, room) for room in rooms}
+    jobs |= {f"{room} lights": (lights_off, LIGHT_ROOM[room]) for room in rooms}
 
     def run(fn, arg):
         try:

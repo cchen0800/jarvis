@@ -1059,6 +1059,7 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
 .send-what { margin: 0 4px 12px; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
 .power-row.send-two { margin-top: 8px; }
 /* The master switch, under the TV's own: both rooms at once. */
+.power-row.all-off.both { margin-top: 6px; }
 .power-row.all-off { margin-top: 8px; background: var(--fill-2); color: var(--ink); }
 .power-row.all-off .note { color: var(--ink-2, rgba(255, 255, 255, .62)); }
 .power-row.all-off.busy .ic { animation: breathe 1.4s ease-in-out infinite; }

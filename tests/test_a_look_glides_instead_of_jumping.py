@@ -179,14 +179,14 @@ class ALampBulbFadesByItselfTests(unittest.TestCase):
         began = time.time()
         got = lights.apply(LAMP, on=True, brightness=40, color="ff0000", fade_s=1.0)
         self.assertEqual([c[1] for c in self.calls], ["brightness"], "the colour waits for the level")
-        self.assertEqual(self.calls[0][3].get("fade_s"), 1.0)
+        self.assertEqual(self.calls[0][3].get("fade_s"), fade.MATTER_MAX_S)
         self.assertTrue(got["ok"])
         _wait_for("fade-matter")
         self.assertEqual([c[1] for c in self.calls], ["brightness", "color"])
         colour = self.calls[1]
         self.assertEqual(colour[2], (NODE, 255, 0, 0))
-        self.assertEqual(colour[3].get("fade_s"), 1.0)
-        self.assertGreaterEqual(colour[0] - began, 1.0 + matter.GAP_S - 0.05)
+        self.assertEqual(colour[3].get("fade_s"), fade.MATTER_MAX_S)
+        self.assertGreaterEqual(colour[0] - began, fade.MATTER_MAX_S + matter.GAP_S - 0.05)
 
     def test_a_newer_change_cancels_the_colour_still_to_come(self) -> None:
         lights.apply(LAMP, on=True, brightness=40, color="ff0000", fade_s=1.0)

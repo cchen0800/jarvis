@@ -6460,6 +6460,8 @@
     const awake = going && going.what !== 'input' ? going.what === 'on' : tvIsOn(tv);
     const unpaired = living && Boolean(tv) && tv.paired === false;
     $('#tv-sheet-title').textContent = room.name + ' TV';
+    const roomOffText = $('#room-off-text');
+    if (roomOffText) roomOffText.textContent = room.name + ' off';
     $('#tv-power').hidden = unpaired;
     $('#tv-pair').hidden = !unpaired;
     $('#tv-pair-text').textContent = pairing ? 'Waiting…' : 'Connect';
@@ -6600,24 +6602,29 @@
   // Everything off (Chris, 2026-12-02: "an all-off master button for both
   // rooms"): both TVs and every light in both rooms, from either room's
   // sheet. Not on a guest's remote, and the server refuses it there too.
-  const allOff = $('#all-off');
-  if (allOff) allOff.addEventListener('click', async () => {
-    if (allOff.classList.contains('busy')) return;
+  // Two rows since the same evening ("just the room i called it in or
+  // both rooms"): the room the remote is on, or both.
+  async function offRooms(btn, one) {
+    if (btn.classList.contains('busy')) return;
     haptic();
-    allOff.classList.add('busy');
-    for (const k of Object.keys(ROOMS)) st[k].pending = {on: false, until: Date.now() + 12000};
+    btn.classList.add('busy');
+    const keys = one ? [room.key] : Object.keys(ROOMS);
+    for (const k of keys) st[k].pending = {on: false, until: Date.now() + 12000};
     paintStatus();
     try {
-      const out = await call('/all-off', {}, {timeout: 45000});
+      const out = await call('/all-off', one ? {room: room.key} : {}, {timeout: 45000});
       say(out.said || 'Everything is off.', out.ok === false);
       if (out.ok !== false) closeSheet(tvSheet);
     } catch (e) { say(e.message, true); }
-    for (const k of Object.keys(ROOMS)) st[k].pending = null;
-    allOff.classList.remove('busy');
-    readTv(ROOMS.bedroom); readTv(ROOMS.living);
+    for (const k of keys) st[k].pending = null;
+    btn.classList.remove('busy');
+    for (const k of keys) readTv(ROOMS[k]);
     paintStatus();
     if (panel === 'lights') loadLights();
-  });
+  }
+  const allOff = $('#all-off'), roomOff = $('#room-off');
+  if (allOff) allOff.addEventListener('click', () => offRooms(allOff, false));
+  if (roomOff) roomOff.addEventListener('click', () => offRooms(roomOff, true));
   // The TV asks to allow Jarvis on its own screen, once, and waits a minute.
   $('#tv-pair').addEventListener('click', async () => {
     if (pairing) return;

@@ -7765,10 +7765,14 @@ def _room_lights_off(where: str) -> dict:
     return lights.set_light("all", on=False, room=where, strict=True, fade_s=fade.OFF_S)
 
 
-def _all_off() -> dict:
-    """The master switch on the phone's power sheet (Chris, 2026-12-02)."""
+def _all_off(b: dict | None = None) -> dict:
+    """The master switch on the phone's power sheet (Chris, 2026-12-02):
+    `room` "bedroom" or "living" for that room's TV and lights, or none for
+    both rooms."""
+    room = (b or {}).get("room") if isinstance(b, dict) else None
+    rooms = (room,) if room in leavehome.ROOMS else leavehome.ROOMS
     return leavehome.everything_off(tv_off=lambda r: _room_tv_off(r, press=True),
-                                    lights_off=_room_lights_off)
+                                    lights_off=_room_lights_off, rooms=rooms)
 
 
 def _living_tv_press(b: dict | None) -> dict:
@@ -8800,7 +8804,7 @@ ROUTES = {
         "/home":     lambda q, b: _go_home_action(),
         "/tv":       lambda q, b: _tv_action(b),
         # The power sheet's master switch: both TVs, both rooms' lights.
-        "/all-off":  lambda q, b: _all_off(),
+        "/all-off":  lambda q, b: _all_off(b),
         "/music":    lambda q, b: _music_action(b),
         "/watch":    lambda q, b: _watch_action(b),
         "/browse":   lambda q, b: _browse_action(b),
