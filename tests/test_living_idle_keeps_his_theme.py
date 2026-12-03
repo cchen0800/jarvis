@@ -45,7 +45,7 @@ class NothingFallsBackToADefault(unittest.TestCase):
 
     def test_the_living_page_sleeps_on_his_pick(self):
         app = self.read("livingroom/public/app.js")
-        self.assertIn("pick ? sleepStage(pick, cycle, wallpaper) : sleepKept()", app)
+        self.assertIn('pick && pick !== "auto" ? sleepStage(pick, cycle, wallpaper) : sleepKept()', app)
         self.assertIn("function sleepStage(pick = kept.scene", app)
 
     def test_the_bedroom_page_remembers_his_pick(self):

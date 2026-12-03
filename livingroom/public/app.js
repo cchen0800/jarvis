@@ -2195,9 +2195,10 @@
     window.jarvisStage = {
       wake: wakeStage,
       // A screensaver asked for with no name is the one he picked on the
-      // phone, never a default (Chris, 2026-12-02).
+      // phone, never a default (Chris, 2026-12-02). "auto" is no one's
+      // pick: an older browser.mjs sends it for a bare standby.
       sleep: (pick, cycle, wallpaper) =>
-        pick ? sleepStage(pick, cycle, wallpaper) : sleepKept(),
+        pick && pick !== "auto" ? sleepStage(pick, cycle, wallpaper) : sleepKept(),
       canSelect: canSelectWallpaper,
       configure: configureAmbient,
       keep: keepSaver,
