@@ -340,3 +340,28 @@ class TheBedroomByAnotherName(AtTheDoor):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EverythingOffIsTheOwners(AtTheDoor):
+    """The power sheet's master switch and the Play on sheet (2026-12-02)
+    reach both rooms, so a guest's page has neither and the door refuses."""
+
+    def test_the_door_refuses_him_everything_off(self) -> None:
+        self.assertFalse(allowed("/all-off"))
+        self.assertTrue(allowed("/all-off", CHRIS))
+
+    def test_his_page_has_no_master_switch_and_no_play_on(self) -> None:
+        code, _, page = ask("/living-room/")
+        self.assertEqual(code, 200)
+        self.assertNotIn(b'id="all-off"', page)
+        self.assertNotIn(b'id="send-sheet"', page)
+        code, _, page = ask("/", CHRIS)
+        self.assertIn(b'id="all-off"', page)
+        self.assertIn(b'id="send-sheet"', page)
+
+    def test_the_page_copy_worker_is_served_fresh(self) -> None:
+        code, fields, body = ask("/remote-sw.js")
+        self.assertEqual(code, 200)
+        self.assertIn("javascript", fields.get("content-type", ""))
+        self.assertEqual(fields.get("cache-control"), "no-store")
+        self.assertIn(b"remote-v1", body)

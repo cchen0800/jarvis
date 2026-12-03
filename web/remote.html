@@ -765,6 +765,7 @@
 <dialog id="tv-sheet" class="glass sheet" aria-labelledby="tv-sheet-title" autofocus>
   <div class="head"><h3 id="tv-sheet-title">Bedroom TV</h3><button type="button" class="pill" data-close>Done</button></div>
   <button type="button" class="power-row" id="tv-power"><svg class="ic s22" aria-hidden="true"><use href="#i-power"/></svg><span class="lines"><span id="tv-power-text">Turn the TV off</span><span class="note" id="tv-power-note"></span></span></button>
+  <!--owner--><button type="button" class="power-row all-off" id="all-off"><svg class="ic s22" aria-hidden="true"><use href="#i-power"/></svg><span class="lines"><span id="all-off-text">Everything off</span><span class="note">Both TVs and all lights</span></span></button><!--/owner-->
   <button type="button" class="power-row" id="tv-pair" hidden><svg class="ic s22" aria-hidden="true"><use href="#i-tv"/></svg><span class="lines"><span id="tv-pair-text">Connect</span><span class="note" id="tv-pair-note"></span></span></button>
   <div class="row column" id="tv-input-row"><span>Input</span>
     <div class="seg" id="living-inputs" role="group" aria-label="TV input" hidden></div>
@@ -775,6 +776,15 @@
   </div>
   <label class="row column" id="tv-bright-row"><span class="lines across"><span>Brightness</span><span class="sub" id="tv-bright-text"></span></span><input type="range" id="tv-bright" min="10" max="255" step="1" value="128"></label>
 </dialog>
+
+<!-- A link sent from another app (YouTube's share sheet, by the "Send to
+     Jarvis" Shortcut): which TV plays it. -->
+<!--owner--><dialog id="send-sheet" class="glass sheet" aria-labelledby="send-sheet-title" autofocus>
+  <div class="head"><h3 id="send-sheet-title">Play on</h3><button type="button" class="pill" data-close>Cancel</button></div>
+  <p class="send-what" id="send-what"></p>
+  <button type="button" class="power-row" data-send-room="bedroom"><svg class="ic s22" aria-hidden="true"><use href="#i-bed"/></svg><span class="lines"><span>Bedroom TV</span></span></button>
+  <button type="button" class="power-row send-two" data-send-room="living"><svg class="ic s22" aria-hidden="true"><use href="#i-sofa"/></svg><span class="lines"><span>Living room TV</span></span></button>
+</dialog><!--/owner-->
 
 <!-- A scene: a name, a look, an app and (bedroom) a sleep timer. -->
 <dialog id="scene-dialog" class="glass sheet" aria-labelledby="scene-dialog-title" autofocus>

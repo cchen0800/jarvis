@@ -186,7 +186,10 @@ def start(**kw) -> Watch | None:
 def state() -> dict:
     """GET /savings: what the watch saw last, and that it only watches."""
     w = _watch
-    return {"running": w is not None, "acts": False, "unused_min": UNUSED_S // 60,
+    # It still acts on nothing itself. Since 2026-12-02 leavehome.py turns
+    # a TV off on its "nobody is home" verdict (never on "night").
+    return {"running": w is not None, "acts": False, "acted_on_by": "leavehome (nobody home only)",
+            "unused_min": UNUSED_S // 60,
             "night": f"{NIGHT_FROM:02d}:00-{NIGHT_TO:02d}:00 (living room)",
             "last": dict(w.last) if w else None}
 

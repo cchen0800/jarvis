@@ -126,9 +126,12 @@ class WakingIsOnePress(unittest.TestCase):
     def test_the_power_key_turns_an_off_tv_on(self) -> None:
         off = _block(JS, "function offNow() {", 300)
         self.assertIn("return Boolean(s.tv) && !tvGoing(s) && !tvIsOn(s.tv) && tvOff();", off)
-        key = _block(JS, "$('#power').addEventListener('click', () => {", 300)
+        key = _block(JS, "powerKey.addEventListener('click', () => {", 300)
         self.assertIn("if (offNow()) { turnOn(); return; }", key)
-        self.assertIn("openSheet(tvSheet);", key)
+        self.assertIn("openTvSheet();", key)
+        self.assertIn("openSheet(tvSheet);", _block(JS, "function openTvSheet() {", 200))
+        # A hold opens the sheet even on an off TV, for Everything off.
+        self.assertIn("openTvSheet(); }, 500);", _block(JS, "powerKey.addEventListener('pointerdown'", 300))
 
     def test_an_app_over_the_screensaver_shows_at_once(self) -> None:
         for start in ("function openApp(", "function openLink("):

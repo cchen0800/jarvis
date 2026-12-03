@@ -89,7 +89,7 @@ class ThePhone(unittest.TestCase):
         self.assertIn("call(TV_PATH[r.key], {action: 'brightness'}", self.js)
 
     def test_the_sheet_reads_the_level_when_it_opens(self) -> None:
-        opener = self.js[self.js.index("$('#power').addEventListener('click'"):]
+        opener = self.js[self.js.index("function openTvSheet() {"):]
         opener = opener[:opener.index("});")]
         self.assertIn("readBright();", opener)
 

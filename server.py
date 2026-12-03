@@ -62,6 +62,7 @@ from homectl import livingtv
 from homectl import livingidle
 from homectl import presence
 from homectl import savings
+from homectl import leavehome
 from homectl import bedroomhold
 from homectl import devices
 from homectl import rtc
@@ -6833,7 +6834,10 @@ REMOTE_ASSETS = {"/remote.js": "text/javascript; charset=utf-8",
                  "/island-map.js": "text/javascript; charset=utf-8",
                  # Framer Motion, for the TV screen's wake and sleep
                  # (tools/motion_build.sh)
-                 "/motion.js": "text/javascript; charset=utf-8"}
+                 "/motion.js": "text/javascript; charset=utf-8",
+                 # the worker that keeps a copy of the page on the phone, so
+                 # an open draws at once (web/remote-sw.js, 2026-12-02)
+                 "/remote-sw.js": "text/javascript; charset=utf-8"}
 # The island's phone page script and style. Code, no secrets, so open like
 # the remote's; the page itself (GET /island) carries the token.
 ISLAND_ASSETS = {"/island.js": "text/javascript; charset=utf-8",
@@ -7737,6 +7741,36 @@ def _living_watch(tail: str, body: bytes | None, via: str = "web"):
         return None
 
 
+def _room_tv_off(room: str, press: bool = False) -> dict:
+    """One room's TV off: "bedroom" or "living". `press` when a person's tap
+    asked for it, so the record of presses has it."""
+    if room == "living":
+        return (_living_tv_press if press else _living_tv_action)({"action": "off"})
+    if press:
+        p = _ACTIVITY.press("bedroom", via="web", names=["tv:off"])
+        got = _tv_action({"action": "off"})
+        p.done(got)
+        return got
+    return _tv_action({"action": "off"})
+
+
+def _room_lights_off(where: str) -> dict:
+    """Every light in one room off ("bedroom" or "living room"). A light show
+    there ends first, or it paints the bulbs again. The lamp plug stays on
+    (lights.feeds_lamps), as with the phone's All off."""
+    try:
+        wallshow.stop(where)
+    except Exception:
+        pass
+    return lights.set_light("all", on=False, room=where, strict=True, fade_s=fade.OFF_S)
+
+
+def _all_off() -> dict:
+    """The master switch on the phone's power sheet (Chris, 2026-12-02)."""
+    return leavehome.everything_off(tv_off=lambda r: _room_tv_off(r, press=True),
+                                    lights_off=_room_lights_off)
+
+
 def _living_tv_press(b: dict | None) -> dict:
     """A press on the living room TV itself (power, input, sleep), kept in
     the record of presses like the bedroom's. The phone's own looks at the
@@ -8601,6 +8635,7 @@ ROUTES = {
         # The living room's idle rule: what it last saw, and the TV's link.
         "/bedroom-hold": lambda q, b: bedroomhold.state(),
         "/savings": lambda q, b: savings.state(),
+        "/leave-home": lambda q, b: leavehome.state(),
         "/living-idle": lambda q, b: {**livingidle.state(), "link": livingtv.link_state()},
         # The TV's power and input the moment they change: the phone holds
         # one of these open (homectl/tvwatch.py).
@@ -8721,6 +8756,8 @@ ROUTES = {
         "/reactive/stop":   lambda q, b: audio.stop(),
         "/home":     lambda q, b: _go_home_action(),
         "/tv":       lambda q, b: _tv_action(b),
+        # The power sheet's master switch: both TVs, both rooms' lights.
+        "/all-off":  lambda q, b: _all_off(),
         "/music":    lambda q, b: _music_action(b),
         "/watch":    lambda q, b: _watch_action(b),
         "/browse":   lambda q, b: _browse_action(b),
@@ -10323,6 +10360,12 @@ def main() -> int:
         and time.time() - _TVOS_STANDBY.get("at", 0.0) < 12 * 60,
         home=lambda: presence.status().get("anyone_home"),
         bedroom_home_quiet=lambda: _ACTIVITY.home_quiet_s("bedroom"))
+    # When Chris leaves, his room goes dark, and an unwatched TV goes off
+    # (Chris, 2026-12-02). It acts on the watch's verdict above. Never on a
+    # dev run.
+    leavehome.start(home=lambda: presence.status().get("anyone_home"),
+                    judged=lambda: savings.state().get("last"),
+                    tv_off=_room_tv_off, lights_off=_room_lights_off)
     # The record of presses: a line for this start, then a look at the
     # bedroom's own stage state every few seconds. No TV is asked anything.
     _ACTIVITY.note("start")

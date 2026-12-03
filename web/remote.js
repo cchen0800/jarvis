@@ -145,7 +145,11 @@
   // null when it did not answer. `wakeAsked`: read since Home came up.
   // `wakeDue`: when that answer goes stale (a sunrise starts or ends).
   let wake = null, wakeAsked = false, wakeDue = 0;
-  if (BOOT.bedroom && typeof BOOT.bedroom === 'object') Object.assign(st.bedroom, {status: BOOT.bedroom, goodAt: Date.now()});
+  // A page drawn from the phone's own copy (web/remote-sw.js) carries the
+  // status of its last open: it draws the face, and the first read replaces
+  // it. Counted as old, so a failed first read does not keep it.
+  const CACHED = body.dataset.cached === '1';
+  if (BOOT.bedroom && typeof BOOT.bedroom === 'object') Object.assign(st.bedroom, {status: BOOT.bedroom, goodAt: CACHED ? 0 : Date.now()});
   const here = () => st[room.key];
   let panel = 'tv', pad = 'pointer', editing = false, typeTo = 'tv';
   // A face the phone shows over the TV's own for a moment: 'apps' (Now was
@@ -6433,7 +6437,7 @@
     a.onfinish = shut;
     try { d._shade = d.animate([{opacity: 1}, {opacity: 0}], {duration: 160, fill: 'forwards', pseudoElement: '::backdrop'}); } catch { /* older Safari */ }
   }
-  for (const d of [sceneSheet, $('#tv-sheet'), $('#colour')]) {
+  for (const d of [sceneSheet, $('#tv-sheet'), $('#colour'), $('#send-sheet')].filter(Boolean)) {
     d.addEventListener('cancel', e => { e.preventDefault(); closeSheet(d); });
     // A tap on the shade around the sheet closes it.
     d.addEventListener('click', e => {
@@ -6516,12 +6520,27 @@
     if (handsOff()) { say('Hands off the TV is on, so the phone cannot turn the TV on. Switch it off in Settings.', true); return; }
     tvPower(true);
   }
-  $('#power').addEventListener('click', () => {
-    if (offNow()) { turnOn(); return; }
+  function openTvSheet() {
     openSheet(tvSheet);
     paintTvSheet();
     readTv();
     readBright();
+  }
+  // A hold on the power key always opens the sheet, so Everything off is
+  // there while this room's TV is already off (a tap would turn it on).
+  const powerKey = $('#power');
+  let powerHold = 0, powerHeld = false;
+  powerKey.addEventListener('pointerdown', () => {
+    powerHeld = false; clearTimeout(powerHold);
+    powerHold = setTimeout(() => { powerHeld = true; haptic('strong'); openTvSheet(); }, 500);
+  });
+  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) powerKey.addEventListener(t, () => clearTimeout(powerHold));
+  powerKey.addEventListener('contextmenu', e => e.preventDefault());
+  powerKey.addEventListener('click', () => {
+    // The finger lifting after a hold is a click too. It changes nothing.
+    if (powerHeld) { powerHeld = false; return; }
+    if (offNow()) { turnOn(); return; }
+    openTvSheet();
   });
   // The TV's own brightness (Chris, 2026-10-16), from 10, the darkest its
   // backlight goes, to 255. Read when the sheet opens. A slide sends only
@@ -6577,6 +6596,27 @@
   $('#tv-power').addEventListener('click', () => {
     const s = here(), on = !(s.pending ? s.pending.on : tvIsOn(s.tv));
     if (on) turnOn(); else tvPower(false);
+  });
+  // Everything off (Chris, 2026-12-02: "an all-off master button for both
+  // rooms"): both TVs and every light in both rooms, from either room's
+  // sheet. Not on a guest's remote, and the server refuses it there too.
+  const allOff = $('#all-off');
+  if (allOff) allOff.addEventListener('click', async () => {
+    if (allOff.classList.contains('busy')) return;
+    haptic();
+    allOff.classList.add('busy');
+    for (const k of Object.keys(ROOMS)) st[k].pending = {on: false, until: Date.now() + 12000};
+    paintStatus();
+    try {
+      const out = await call('/all-off', {}, {timeout: 45000});
+      say(out.said || 'Everything is off.', out.ok === false);
+      if (out.ok !== false) closeSheet(tvSheet);
+    } catch (e) { say(e.message, true); }
+    for (const k of Object.keys(ROOMS)) st[k].pending = null;
+    allOff.classList.remove('busy');
+    readTv(ROOMS.bedroom); readTv(ROOMS.living);
+    paintStatus();
+    if (panel === 'lights') loadLights();
   });
   // The TV asks to allow Jarvis on its own screen, once, and waits a minute.
   $('#tv-pair').addEventListener('click', async () => {
@@ -7150,6 +7190,82 @@
     },
   };
 
+  // ================================================== sent from another app
+  // A link that came in the address (?send=), from the "Send to Jarvis"
+  // Shortcut in YouTube's share sheet (Chris, 2026-12-02: "send a video I'm
+  // watching to Jarvis to put it on one of the TVs"). The phone asks which
+  // TV, then plays it there the way a pick from the phone's own list does.
+  // A guest's remote has one TV, so it plays there at once.
+  function youtubeOf(text) {
+    let u;
+    try { u = new URL(text); } catch { return null; }
+    const host = u.hostname.replace(/^(www|m|music)\./, '');
+    let id = '', short = false;
+    if (host === 'youtu.be') id = u.pathname.slice(1).split('/')[0];
+    else if (host === 'youtube.com') {
+      const p = u.pathname.split('/').filter(Boolean);
+      if (p[0] === 'watch') id = u.searchParams.get('v') || '';
+      else if (['shorts', 'live', 'embed'].includes(p[0])) { id = p[1] || ''; short = p[0] === 'shorts'; }
+    }
+    if (!/^[\w-]{6,20}$/.test(id)) return null;
+    const t = parseInt(u.searchParams.get('t') || '', 10);
+    return {id, short, list: u.searchParams.get('list') || '', t: t > 0 ? t : 0};
+  }
+  async function playSent(key, link) {
+    const r = ROOMS[key];
+    if (!r) return;
+    if (room !== r) changeRoom(key);
+    // The room's first read, so the TV is known before the press goes.
+    for (let i = 0; i < 40 && !st[key].status; i++) {
+      if (i % 10 === 0) poll(r);
+      await new Promise(done => setTimeout(done, 200));
+    }
+    const v = youtubeOf(link);
+    // A start time rides in the address; the list's own tap has none.
+    if (v && !v.t) ytPlay({id: v.id, short: v.short, list: v.list, title: 'YouTube'}, '', true);
+    else if (v) openLink('https://www.youtube.com/watch?v=' + encodeURIComponent(v.id) + '&t=' + v.t + 's');
+    else openLink(link);
+  }
+  function takeSent() {
+    const q = new URLSearchParams(location.search), link = (q.get('send') || '').trim();
+    if (!q.has('send')) return;
+    q.delete('send');
+    try { history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); } catch { /* file preview */ }
+    if (!looksLikeLink(link)) { if (link) say('That was not a link', true); return; }
+    if (LOCK || !sendSheet) { playSent(LOCK || room.key, link); return; }
+    const v = youtubeOf(link);
+    $('#send-what').textContent = v ? 'YouTube video' : link.replace(/^https?:\/\//, '').slice(0, 80);
+    sendSheet._link = link;
+    openSheet(sendSheet);
+  }
+  const sendSheet = $('#send-sheet');
+  if (sendSheet) {
+    sendSheet.addEventListener('click', e => {
+      const b = e.target.closest('[data-send-room]');
+      if (!b) return;
+      haptic();
+      closeSheet(sendSheet);
+      playSent(b.dataset.sendRoom, sendSheet._link);
+    });
+  }
+
+  // ============================================================ the copy
+  // The phone keeps a copy of this page and draws it at once (Chris,
+  // 2026-12-02: "as close to instant as possible"). Not inside the iPhone
+  // app or on a plain http page: neither runs a worker.
+  let reloadWhenHidden = false;
+  if ('serviceWorker' in navigator && window.isSecureContext && !APP) {
+    navigator.serviceWorker.register('/remote-sw.js', {scope: '/'}).catch(() => { /* the network, as before */ });
+    navigator.serviceWorker.addEventListener('message', e => {
+      const m = e.data && e.data.remote;
+      // The Google sign-in ran out: the copy is gone, and a reload signs in.
+      if (m === 'signin' && CACHED) location.reload();
+      // A new remote went live: take it the next time the phone hides this.
+      if (m === 'update' && CACHED) reloadWhenHidden = true;
+    });
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden && reloadWhenHidden) location.reload(); });
+
   // ============================================================== start
   // The page came with the bedroom's status, so the first face draws before
   // any request returns.
@@ -7159,6 +7275,7 @@
   show('tv');
   loadWalls();
   wifiOpen();
+  takeSent();
   setInterval(() => { if (!document.hidden) poll(); }, 3000);
   // The held request restarts itself if it died (a dropped connection).
   setInterval(() => { if (!document.hidden) watchTv(); }, 5000);

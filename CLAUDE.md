@@ -55,6 +55,15 @@ for the last physical inch.
   HDMI 2 after 5 minutes on Amazon's Home with no key, or when Amazon's own
   screensaver is up. It never wakes a dark TV and never touches a Fire TV
   app or another input. `touch var/bedroom-hold-off` stops it.
+- **And one when Chris leaves home: the rooms go dark.** Chris,
+  2026-12-02: "When I leave home ... my room turns off at least. Assuming
+  the TV is not being watched and the same goes for the living room."
+  `homectl/leavehome.py` waits until his phone has said away for 5
+  minutes. Then the bedroom lights go off, and a TV goes off only when the
+  TV-off watch (`homectl/savings.py`) says it sat on a screensaver or idle
+  for 15 minutes. The living room lights go off only with its TV. Nothing
+  turns back on when he comes home. `touch var/leave-home-off` stops it,
+  and `var/leave_home.jsonl` has every act.
 - **The living room TV is shared too, and it is a Fire TV, not the LG.**
   On 2026-10-04 `homectl/lgtv.py` and `POST /living-tv` were built for an LG
   found on the Wi-Fi (192.168.1.101). That LG is someone else's TV in the
