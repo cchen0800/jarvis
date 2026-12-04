@@ -382,6 +382,8 @@ def play(room: str, uri: str = "", track: str = "", shuffle: bool | None = None,
     the song tapped in it, and the list goes on from there. A song with no
     list (a search result) plays alone."""
     track = str(track or "")
+    if room not in PLAYERS:
+        raise ValueError("Name a room.")
     if track and not track.startswith("spotify:track:"):
         raise ValueError("That is not a song.")
     kind, _ = _kind(uri) if uri else ("", "")

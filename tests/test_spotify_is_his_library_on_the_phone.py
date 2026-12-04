@@ -85,6 +85,8 @@ class Library(unittest.TestCase):
                 spotlib.tracks(bad)
         with self.assertRaises(ValueError):
             spotlib.play("bedroom", "", "spotify:album:a1")
+        with self.assertRaises(ValueError):
+            spotlib.play("garage", "liked")
 
 
 class Door(unittest.TestCase):

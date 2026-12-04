@@ -8604,6 +8604,26 @@ def _youtube_next(q: dict) -> dict:
     return ytsearch.related(q["v"])
 
 
+def _spotify_play(b: dict) -> dict:
+    """POST /spotify/play {room, uri, track, shuffle, sort}: a pick from the
+    phone's Spotify library, played on that room's TV (homectl/spotlib.py).
+    It is a press, so it gets a row in the record of presses: the name only,
+    never the song."""
+    room = str(b.get("room") or "")
+    press = _ACTIVITY.press(room, via="web", names=["spotify:play"]) if room in spotlib.PLAYERS else None
+    try:
+        out = spotlib.play(room, str(b.get("uri") or ""), str(b.get("track") or ""),
+                           b.get("shuffle") if isinstance(b.get("shuffle"), bool) else None,
+                           str(b.get("sort") or "added"))
+    except Exception as e:
+        if press:
+            press.done({"ok": False, "error": str(e)})
+        raise
+    if press:
+        press.done({"ok": True, "message": "Playing on " + str(out.get("device") or "the TV")})
+    return out
+
+
 ROUTES = {
     "GET": {
         "/health":   lambda q, b: {"ok": True, "service": "homectl",
@@ -8813,10 +8833,7 @@ ROUTES = {
         "/all-off":  lambda q, b: _all_off(b),
         "/music":    lambda q, b: _music_action(b),
         # A pick from the phone's Spotify library, played on that room's TV.
-        "/spotify/play": lambda q, b: spotlib.play(
-            str(b.get("room") or ""), str(b.get("uri") or ""), str(b.get("track") or ""),
-            b.get("shuffle") if isinstance(b.get("shuffle"), bool) else None,
-            str(b.get("sort") or "added")),
+        "/spotify/play": lambda q, b: _spotify_play(b),
         "/watch":    lambda q, b: _watch_action(b),
         "/browse":   lambda q, b: _browse_action(b),
         "/remember": lambda q, b: journal.remember(b.get("fact", b.get("text", ""))),
