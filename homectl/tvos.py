@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from homectl import config
+from homectl import autofull, config
 from homectl import mcpad
 
 APPS_FILE = config.APP_DIR / "tvos" / "apps.json"
@@ -1293,6 +1293,9 @@ class Remote:
             if app:
                 self.recent.add(app)
             self.x, self.y = 0.5, 0.5
+            # A YouTube video goes full screen once it plays (homectl/autofull.py).
+            if got.get("ok") is not False:
+                autofull.follow("bedroom", url, lambda: h.media("status"), lambda: h.media("fullscreen"))
             return self._said(got, f"Opened {link_name(url)}")
         if kind == "home":
             self._leaving()

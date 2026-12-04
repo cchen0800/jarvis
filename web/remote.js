@@ -1769,7 +1769,17 @@
     paintStatus();
     pollSoon(300, 1500);
   }
-  for (const b of $$('[data-home]')) onPress(b, goHome);
+  // Two quick presses on Home are Back (Chris, 2026-12-04: "if I double
+  // press the home button it goes back"). So one press waits HOME_TWICE_MS
+  // for a second before it goes Home: a Home sent at once could not be
+  // taken back, because Home closes the app on the TV.
+  const HOME_TWICE_MS = 300;
+  let homeWait = 0;
+  function homeTap() {
+    if (homeWait) { clearTimeout(homeWait); homeWait = 0; keyPress('back'); return; }
+    homeWait = setTimeout(() => { homeWait = 0; goHome(); }, HOME_TWICE_MS);
+  }
+  for (const b of $$('[data-home]')) onPress(b, homeTap);
   // Back says where it goes (Chris, 2026-10-26: "back button is confusing
   // and is hard to expect what it will go back to"). A small tag over the
   // arrow names the place: "Recommended", "TV home". With the comments open
@@ -3389,6 +3399,7 @@
   function fullBase(s) {
     if (s.fullDone === undefined && s.status && s.status.app !== 'youtube') s.fullDone = '';
   }
+  const FULL_FAR_S = 600;
   function fullWhenPlaying(r, s, m) {
     if (!m) { if (s.fullDone !== '') s.fullDone = ''; return; }
     const id = fullKey(m);
@@ -3401,8 +3412,16 @@
     // 2026-11-13: full screen takes too long). While a new video starts,
     // look every 400 ms instead, for 20 s at most: a video that never
     // reaches a second is stuck, and quick looks will not unstick it.
-    if (m.paused || !(m.at >= 1)) {
-      if (s.fullWaitFor !== id) { s.fullWaitFor = id; s.fullWait = 0; }
+    // A clock that starts far in (FULL_FAR_S) must move first. A live
+    // channel's clock reads 13:00:00 from the first frame, so a clock past
+    // one second pressed at once, before YouTube had a player on the page:
+    // "No video on this page", then 8 s small (Chris, 2026-12-04: "the news
+    // thing not going to full screen immediately"). The Mini presses too,
+    // the moment an opened video plays (homectl/autofull.py); this press is
+    // for the rest.
+    if (s.fullWaitFor !== id) { s.fullWaitFor = id; s.fullWait = 0; s.fullFromAt = m.at; }
+    const played = m.at >= 1 && (s.fullFromAt < FULL_FAR_S || m.at > s.fullFromAt);
+    if (m.paused || !played) {
       if (!m.paused && ++s.fullWait <= 50) readMediaSoon(400);
       return;
     }
@@ -7217,7 +7236,9 @@
       const pic = c.video ? el('img', {src: 'https://i.ytimg.com/vi/' + c.video + '/mqdefault.jpg', alt: '', loading: 'lazy', decoding: 'async'})
         : el('i', {class: 'live-site', 'aria-hidden': 'true'}, c.name);
       return el('button', {type: 'button', class: 'wall-pick live-pick', 'aria-label': 'Watch ' + c.name + ' live on the TV',
-        onclick: () => { if (send({type: 'open', url: c.url})) haptic(); }},
+        // A YouTube channel opens the way a YouTube pick does (ytPlay), so
+        // the phone shows it at once and treats it as a new video.
+        onclick: () => { if (c.video) ytPlay({id: c.video, title: c.title || c.name}, '', true); else if (send({type: 'open', url: c.url})) haptic(); }},
       pic, c.live ? el('b', {class: 'live-tag'}, 'LIVE') : null, el('span', {}, c.name));
     }));
     if (fresh) box.scrollLeft = 0;

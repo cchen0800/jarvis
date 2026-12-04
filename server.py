@@ -50,7 +50,7 @@ from homectl import (agenda, ambient, attention, audio, cloud, config, convo, co
                      firetv, initiative, keys, lanepick, lights, presets, scenes, settings, speech,
                      doodle as doodle_mod, shape as shape_mod, today,
                      tvlock, wallpapers, ytsearch,
-                     maps, projects, spotify, spotlib, stage, livenews, standby, suggest, tvqueue,
+                     maps, projects, spotify, spotlib, stage, livenews, autofull, standby, suggest, tvqueue,
                      voice_intents, voices, weather)
 from homectl import airmusic, keysend, tvwatch
 from homectl import tvos as tvos_mod
@@ -7728,7 +7728,17 @@ def _living_watch(tail: str, body: bytes | None, via: str = "web"):
                 "living", status=read(data) if status == 200 else {"connected": False})
         if tail == "/api/actions":
             _living_touched(via)
-            press = _ACTIVITY.press("living", read(body).get("actions"), via)
+            acts = read(body).get("actions")
+            press = _ACTIVITY.press("living", acts, via)
+            opened = [a.get("url") for a in acts or [] if isinstance(a, dict) and a.get("type") == "open"]
+            if opened:
+                def done(status, data):
+                    press.done(dict(read(data), ok=False) if status >= 400 else read(data))
+                    # A YouTube video goes full screen once it plays
+                    # (homectl/autofull.py), as in the bedroom.
+                    if status < 400 and read(data).get("ok") is not False:
+                        autofull.follow("living", str(opened[-1] or ""), _living_media, _living_full)
+                return done
         elif tail == "/api/command":
             # "Ask Jarvis" in words. The words are typed text and stay out.
             _living_touched(via)
@@ -7813,6 +7823,21 @@ def _living_actions(actions: list, via: str = "scene") -> dict:
         return {"ok": False, "error": out.get("error") or "The living room TV did not answer."}
     _living_tv_follow(actions)
     return out
+
+
+def _living_full() -> dict:
+    """Full screen on the living room PC's video, sent the way the phone
+    sends it. Not a press of his, so not in the record of presses."""
+    from homectl import livingroom_gateway as gw
+    gate = gw.Gateway.from_file()
+    if gate is None:
+        return {"ok": False}
+    body = json.dumps({"actions": [{"type": "media", "verb": "fullscreen"}]}).encode()
+    status, data, _mime, _csp = gate.request(gw.PREFIX + "/api/actions", "POST", body)
+    try:
+        return json.loads(data or b"{}") if status == 200 else {"ok": False}
+    except ValueError:
+        return {"ok": False}
 
 
 def _living_p3() -> dict | None:

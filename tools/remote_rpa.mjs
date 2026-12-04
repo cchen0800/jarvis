@@ -322,6 +322,20 @@ async function pressVolume(page, touch, id, ms = 60) {
 // One touch on a part of the page that is no button, so it presses nothing.
 // A finger counts as the button beside it: Chrome gives a tap 2 px left of
 // an app tile to the tile, as a phone does, so no button may be within 24 px.
+// Back: two quick presses on Home (Chris, 2026-12-04). The Back key is
+// hidden; the phone counts a second press within 300 ms as Back.
+async function homeTwice(page) {
+  await page.evaluate(async () => {
+    const b = document.querySelector('#home-key'), r = b.getBoundingClientRect();
+    const at = {bubbles: true, pointerId: 43, button: 0, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2};
+    for (let i = 0; i < 2; i++) {
+      b.dispatchEvent(new PointerEvent('pointerdown', at));
+      b.dispatchEvent(new PointerEvent('pointerup', at));
+      await new Promise(done => setTimeout(done, 90));
+    }
+  });
+}
+
 async function tapBlank(page) {
   const at = await page.evaluate(() => {
     const blank = (x, y) => {
@@ -635,7 +649,7 @@ async function phoneRoom(browser, room, path, dark = false) {
   s = await state();
   ok(s.faces === 'browse' && s.player, 'Done puts it away: the pad and the small player again', `face ${s.faces}`);
   // 5. Back leaves the video: the pointer comes back.
-  await tap('#back-key');
+  await homeTwice(page);
   t = await waitFace('browse', 6000);
   ok(t >= 0 && t < 4000, 'Back from a video brings the pointer back', `${t} ms`);
   await shot('4-back-to-menus');
@@ -678,7 +692,7 @@ async function phoneRoom(browser, room, path, dark = false) {
   await tap('[data-arrow="enter"]');
   t = await waitFace('video', 5000);
   ok(t >= 0, 'OK on the arrows starts a video', `${t} ms`);
-  await tap('#back-key');
+  await homeTwice(page);
   t = await waitFace('browse', 6000);
   s = await state();
   ok(t >= 0 && s.pad === 'arrows', 'back on the menus, the arrows stay for this app', `pad ${s.pad}`);
@@ -701,7 +715,7 @@ async function phoneRoom(browser, room, path, dark = false) {
     if (img) await page.touchscreen.tap(img.x + img.width / 2, img.y + img.height / 2);
     t = await waitFace('video', 5000);
     ok(t >= 0, 'a tap on the picture starts a video', `${t} ms`);
-    await tap('#back-key');
+    await homeTwice(page);
     ok(await waitFace('browse', 6000) >= 0, 'Back from it: the picture again');
     await tap('#pad [data-pad="pointer"]');
   }
@@ -712,7 +726,7 @@ async function phoneRoom(browser, room, path, dark = false) {
   await page.reload();
   t = await waitFace('video', 8000);
   ok(t >= 0, 'the remote opens on the playback buttons while a video plays', `${t} ms after load`);
-  await tap('#back-key');
+  await homeTwice(page);
   ok(await waitFace('browse', 6000) >= 0, 'Back: the pointer');
   await page.reload();
   t = await waitFace('browse', 8000);
@@ -917,7 +931,7 @@ async function phoneRoom(browser, room, path, dark = false) {
     ok(fits, 'the card and the row under it fit the face');
     ok((await state()).back === 'Close the comments', 'Back says it closes the comments', (await state()).back);
     posts.length = 0;
-    await tap('#back-key');
+    await homeTwice(page);
     await sleep(700);
     ok(posts.some(p => /"type":"media","verb":"comments"/.test(p)) && !posts.some(p => /"key":"back"/.test(p)), 'and Back closes them, with no Back to the page', posts.join(' ').slice(0, 120));
     // 2x (Chris, 2026-10-12): one key, lit while the TV plays at 2x.
@@ -1303,7 +1317,7 @@ async function phoneReal(browser, url) {
   await tap('#pad-close');
   await until(s => s.faces === 'tube', 1500);
   await look();
-  await tap('#back-key');
+  await homeTwice(page);
   t = await until(s => s.up === 'tube', 6000);
   ok(t >= 0 && t < 4500, 'Back from the film brings the YouTube face back', `${t} ms`);
   const calm = await holds('tube', 5000);
@@ -1365,7 +1379,7 @@ async function livingTv(browser) {
     // `face` is the phone's face, `tv` the TV's own (Home shows for both
     // Off and Screensaver since 2026-11-03).
     return {face: [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(','),
-      tv: document.body.dataset.face, bar: ['#mode-key', '#back-key', '#home-key', '#room-button'].every(seen),
+      tv: document.body.dataset.face, bar: ['#mode-key', '#lights-key', '#home-key', '#room-button'].every(seen),
       resting: document.body.classList.contains('resting'), off: text('#off-note'),
       toast: q('#toast').hidden ? '' : text('#toast-text'), waking: q('#power').classList.contains('waking'),
       key: q('#power').getAttribute('aria-label'), keyHidden: q('#power').hidden, title: text('#tv-sheet-title'),
@@ -1800,7 +1814,7 @@ async function saverFaces(browser, room, url) {
   const looks = () => page.evaluate(() => {
     const shows = q => { const n = document.querySelector(q); return Boolean(n && n.getClientRects().length && getComputedStyle(n).visibility === 'visible'); };
     return {resting: document.body.classList.contains('resting'),
-      bar: ['#mode-key', '#back-key', '#home-key', '#vol-key', '#room-button'].filter(shows).length,
+      bar: ['#mode-key', '#lights-key', '#home-key', '#vol-key', '#room-button'].filter(shows).length,
       top: ['#now', '#power'].filter(shows).length,
       apps: [...document.querySelectorAll('#apps .app')].filter(b => shows('#apps') && b.getClientRects().length).length,
       words: document.querySelector('#off-note').textContent.trim()};
@@ -2173,7 +2187,7 @@ async function gamesPad(browser, width, height) {
   ok(sent.join() === 'game:' && list.up === 'game' && list.title === 'Games', 'Games puts the list on the TV and keeps the pad', `${sent.join(' ')}; ${list.title}`);
   // The dock's own Back is the same Back.
   sent.length = 0;
-  await page.tap('#back-key');
+  await homeTwice(page);
   await sleep(400);
   ok(sent.join() === 'back', 'the Back key in the dock reaches the game too', sent.join(' '));
 
@@ -2271,7 +2285,7 @@ async function phoneSlips(browser) {
   const seen = new Set();
   for (let i = 0; i < 6; i++) { seen.add(await face()); await sleep(100); }
   pressed.length = 0;
-  await page.tap('#back-key');
+  await homeTwice(page);
   await sleep(500);
   ok(statusFailed > 0 && [...seen].every(f => f === 'home'), 'a status read that fails leaves the face as it was', `${statusFailed} failed, faces ${[...seen].join(' then ')}`);
   ok(pressed.some(a => a.key === 'back'), 'and a key pressed then still reaches the TV', JSON.stringify(pressed));

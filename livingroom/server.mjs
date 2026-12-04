@@ -277,7 +277,9 @@ export const MEDIA_VERBS=['status','toggle','pause','seek','back','forward','nex
 const mediaRow=got=>got?{app:got.app || null,kind:got.kind==='music'?'music':'video',title:got.title || '',artist:got.artist || '',
   at:got.at || 0,length:got.length || 0,paused:Boolean(got.paused),skip:got.skip || null,next:Boolean(got.next),
   previous:Boolean(got.previous),captions:got.captions ?? null,fullscreen:Boolean(got.fullscreen),liked:got.liked ?? null,shuffle:got.shuffle ?? null,
-  ad:Boolean(got.ad),ad_left:Number.isFinite(got.ad_left)?got.ad_left:null}:null;
+  ad:Boolean(got.ad),ad_left:Number.isFinite(got.ad_left)?got.ad_left:null,
+  // The page's address, so the Mini knows which video is on (homectl/autofull.py).
+  url:typeof got.url==='string'?got.url.slice(0,300):''}:null;
 // The videos a YouTube page shows (tvos/media.js, list), each checked, since
 // a page wrote them (homectl/tvos.py _list_row and server.py _video_row).
 const short=(v,n)=>String(v ?? '').slice(0,n);

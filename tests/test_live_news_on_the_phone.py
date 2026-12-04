@@ -112,10 +112,25 @@ class LightsKey(unittest.TestCase):
     html = (ROOT / "web/remote.html").read_text()
     js = (ROOT / "web/remote.js").read_text()
 
-    def test_the_bar_has_a_lights_key_beside_the_volume(self):
+    def test_lights_stands_where_back_was_and_back_is_hidden(self):
+        # Chris, 2026-12-04: "Go back to the original layout but replace the
+        # back button with lights."
         strip = self.html[self.html.index('id="key-strip"'):self.html.index('<nav id="bar"')]
-        self.assertLess(strip.index('id="lights-key"'), strip.index('id="vol-key"'))
-        self.assertIn('#i-bulb', strip[strip.index('id="lights-key"'):][:300])
+        left = strip[strip.index('keys-left'):strip.index('id="home-key"')]
+        self.assertLess(left.index('id="mode-key"'), left.index('id="lights-key"'))
+        self.assertIn('#i-bulb', left[left.index('id="lights-key"'):][:300])
+        back = left[left.index('id="back-key"'):]
+        self.assertIn(' hidden>', back[:back.index('>') + 1])
+        right = strip[strip.index('keys-right'):]
+        self.assertNotIn('lights-key', right)
+
+    def test_two_quick_presses_on_home_are_back(self):
+        # "Make it so if I double press the home button it goes back."
+        self.assertIn("const HOME_TWICE_MS = 300;", self.js)
+        tap = self.js[self.js.index("function homeTap()"):][:300]
+        self.assertIn("keyPress('back'); return;", tap)
+        self.assertIn("setTimeout(() => { homeWait = 0; goHome(); }, HOME_TWICE_MS);", tap)
+        self.assertIn("onPress(b, homeTap);", self.js)
 
     def test_a_tap_opens_lights_and_a_second_tap_goes_back(self):
         self.assertIn("show(panel === 'lights' && !wide ? 'tv' : 'lights');", self.js)

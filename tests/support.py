@@ -14,3 +14,10 @@ config.ENV["JARVIS_PROFILE"] = "dev"
 from homectl import devmode  # noqa: E402
 
 assert devmode.ACTIVE, "QA must never drive real room hardware"
+
+# A YouTube link opened in a test would start the full screen follow
+# (homectl/autofull.py): a thread that reads the pretend TV for 20 s and may
+# press it. Tests that want it turn it on themselves.
+from homectl import autofull  # noqa: E402
+
+autofull.ON = False
