@@ -27,7 +27,10 @@ CLIENT_ID = config.ENV.get("SPOTIFY_CLIENT_ID", "")
 REDIRECT = "http://127.0.0.1:8988/callback"
 SCOPES = ("user-modify-playback-state user-read-playback-state "
           "user-read-currently-playing playlist-read-private "
-          "playlist-read-collaborative user-library-read")
+          "playlist-read-collaborative user-library-read "
+          # The artists he follows, for the phone's library (spotlib.py).
+          # The sign-in saved before 2026-12-03 does not have it.
+          "user-follow-read")
 TOKENS = config.APP_DIR / "var" / "spotify_tokens.json"
 API = "https://api.spotify.com/v1"
 AUTH_TIMEOUT_S = 300

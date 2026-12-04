@@ -900,7 +900,8 @@
     const s = here(), a = BY_ID[(s.opening && s.opening.app) || s.status?.app];
     return Boolean(a && a.feed && features().has('feed_buttons'));
   }
-  function appFace() { return tubeApp() ? 'tube' : feedApp() ? 'feed' : 'browse'; }
+  // Spotify is his library on the phone ("Spotify on the phone", below).
+  function appFace() { return tubeApp() ? 'tube' : spotApp() ? 'music' : feedApp() ? 'feed' : 'browse'; }
   // A video (not a song) is playing in the open app.
   function videoOn() {
     const m = here().media;
@@ -917,6 +918,7 @@
     if (x.game === 'minecraft') return 'minecraft';
     if (x.game) return 'game';
     if (atHome(x)) return 'home';
+    if (spotApp()) return 'music';
     if (s.media && s.media.kind === 'music') return 'music';
     return appFace();
   }
@@ -1038,6 +1040,7 @@
     else if (want === 'browse') paintBrowse();
     else if (want === 'feed') paintFeed();
     else if (want === 'tube') paintTube();
+    else if (want === 'music') paintSpot();
     else if (want === 'ultra') paintUltra();
     // The small player, under the pad or the YouTube list while a video
     // plays, and under the apps when they are up over one of those.
@@ -3564,6 +3567,293 @@
     tubeInput.blur();
     ytLoad(q);
   });
+
+  // ------------------------------------------------- Spotify on the phone
+  // Chris, 2026-12-03: "make the spotify app on the remote actually like
+  // the mobile spotify app so i can choose songs from my phone and it is
+  // organized just like how it is on my phone by song artist album etc".
+  // While Spotify is the app on the TV, the Music face is his library:
+  // Playlists, Albums, Artists and Songs (his liked songs), with Spotify's
+  // search over them. The Mini reads the library from Spotify
+  // (homectl/spotlib.py), and a tap plays the pick on the TV's own Spotify
+  // page. The song on the TV sits in a small player under the list; a tap
+  // on it opens the big player, and Library comes back.
+  // The owner's only: the library is his account, so a guest keeps the
+  // song's buttons and the pad.
+  const spotBox = $('#spot'), spotBody = $('#spot-body'), spotInput = $('#spot-search');
+  const SPOT_TABS = [['playlists', 'Playlists'], ['albums', 'Albums'], ['artists', 'Artists'], ['songs', 'Songs']];
+  const SPOT_SORTS = [['added', 'Recent'], ['title', 'Title'], ['artist', 'Artist'], ['album', 'Album']];
+  const spot = {lib: null, at: 0, loading: false, err: '', open: null, stack: [], songs: null, song: false,
+    q: '', found: null, asked: 0, busy: false, drawn: false, marked: null,
+    tab: store.get('spotTab', 'playlists'), sort: store.get('spotSort', 'added')};
+  if (!SPOT_TABS.some(t => t[0] === spot.tab)) spot.tab = 'playlists';
+  if (!SPOT_SORTS.some(t => t[0] === spot.sort)) spot.sort = 'added';
+  function spotApp() {
+    const s = here(), x = s.status || {};
+    return !LOCK && ((s.opening && s.opening.app) || x.app) === 'spotify' && features().has('media');
+  }
+  const many = (n, word) => Number(n || 0).toLocaleString('en-US') + ' ' + word + (Number(n) === 1 ? '' : 's');
+  const rise = node => queueMicrotask(() => playSplit(node, [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 200}));
+  function paintSpot() {
+    const on = spotApp(), m = here().media, music = Boolean(m && m.kind === 'music');
+    if (!on) spot.song = false;
+    const song = !on || (spot.song && music), view = $('#song-view');
+    if (spotBox.hidden !== song) { spotBox.hidden = song; view.hidden = !song; rise(song ? view : spotBox); }
+    $('#song-library').hidden = !on;
+    $('#song-pointer').classList.toggle('wide-act', !on);
+    $('#spot-mini').hidden = song || !music;
+    if (!on) return;
+    if (music) {
+      put($('#spot-mini-title'), m.title || 'Music');
+      put($('#spot-mini-artist'), m.artist || '');
+      playIcon($('#spot-mini-play'), m.paused);
+      $('#spot-mini-next').disabled = !m.next;
+    }
+    if (!spot.loading && !spot.err && (!spot.lib || Date.now() - spot.at > 300000)) spotLoad();
+    if (!spot.drawn) drawSpot();
+    spotMark();
+  }
+  async function spotLoad() {
+    spot.loading = true;
+    try {
+      // The first read ever fetches every liked song: up to half a minute.
+      const out = await call('/spotify/library', undefined, {timeout: 45000});
+      const same = spot.lib && spot.lib.at === out.at;
+      spot.lib = out; spot.at = Date.now(); spot.err = '';
+      spot.loading = false;
+      if (!same) { spot.songs = null; if (!spot.open) drawSpot(); }
+    } catch (e) {
+      spot.loading = false; spot.at = Date.now();
+      if (!spot.lib) { spot.err = e.message; drawSpot(); }
+    }
+  }
+
+  // One row: a picture, a name, a line under it.
+  function spotPic(src, cls = '', inside = null) {
+    const box = el('span', {class: ('spot-art ' + cls).trim()}, inside);
+    if (src) {
+      const img = el('img', {alt: '', decoding: 'async', loading: 'lazy', src});
+      img.addEventListener('load', () => img.classList.add('in'), {once: true});
+      if (img.complete && img.naturalWidth) img.classList.add('in');
+      box.append(img);
+    }
+    return box;
+  }
+  const spotRow = (pic, name, sub, onclick, {label = '', len = '', song = '', off = false} = {}) =>
+    el('button', {type: 'button', class: 'spot-row', role: 'listitem', 'aria-label': label || name, disabled: off,
+      data: song ? {song} : {}, onclick}, pic,
+      el('span', {class: 'spot-text'}, el('span', {class: 'spot-name'}, name), sub ? el('span', {class: 'spot-sub'}, sub) : null),
+      len ? el('span', {class: 'spot-len'}, len) : null);
+  const spotList = rows => el('div', {class: 'spot-list glass', role: 'list'}, ...rows);
+  const spotHead = text => el('div', {class: 'row-head'}, el('h3', {}, text));
+  const playlistRow = p => spotRow(spotPic(p.art), p.name, ['Playlist', p.owner].filter(Boolean).join(' · '),
+    () => spotOpen({uri: p.uri, kind: 'playlist', name: p.name, art: p.art, sub: ['Playlist', p.owner].filter(Boolean).join(' · ')}));
+  const albumWord = a => (a.kind === 'single' ? 'Single' : a.kind === 'compilation' ? 'Compilation' : 'Album');
+  const albumRow = a => spotRow(spotPic(a.art), a.name, [albumWord(a), a.artist, a.year].filter(Boolean).join(' · '),
+    () => spotOpen({uri: a.uri, kind: 'album', name: a.name, art: a.art, sub: [albumWord(a), a.artist, a.year].filter(Boolean).join(' · ')}));
+  const artistRow = a => spotRow(spotPic(a.art, 'who'), a.name,
+    a.songs ? many(a.songs, 'liked song') : a.albums ? many(a.albums, 'saved album') : 'Artist',
+    () => spotOpen({uri: a.uri, kind: 'artist', name: a.name, art: a.art, sub: 'Artist'}));
+  function songRow(t, v, i) {
+    const pic = v && v.kind === 'album' ? spotPic('', '', String(i + 1)) : spotPic(t.art);
+    const sub = v && v.sort === 'album' ? [t.album, t.artist].filter(Boolean).join(' · ') : t.artist;
+    const b = spotRow(pic, t.name, sub, () => spotPlay(v && v.uri ? v : null, t, undefined, b),
+      {label: 'Play ' + t.name + (t.artist ? ' by ' + t.artist : '') + ' on the TV', len: t.ms ? clockOf(t.ms / 1000) : '',
+        song: t.name, off: t.playable === false});
+    return b;
+  }
+
+  // The library's first page: four kinds, one list.
+  function spotRoot() {
+    const chips = el('div', {class: 'chips', role: 'group', 'aria-label': 'Library'},
+      ...SPOT_TABS.map(([k, name]) => el('button', {type: 'button', 'aria-pressed': String(spot.tab === k), onclick: () => {
+        if (spot.tab === k) return;
+        spot.tab = k; store.set('spotTab', k); drawSpot(); spotBox.scrollTop = 0; rise(spotBody);
+      }}, name)));
+    const lib = spot.lib;
+    if (!lib) {
+      return [chips, el('p', {class: 'note centre' + (spot.err ? ' bad' : '')}, spot.err || 'Loading your library…'),
+        spot.err ? el('div', {class: 'chips wrap'}, el('button', {type: 'button', onclick: () => { spot.err = ''; drawSpot(); spotLoad(); }}, 'Try again')) : null];
+    }
+    if (spot.tab === 'songs') return [chips, ...spotView(spotSongs())];
+    const liked = spotRow(spotPic('', 'liked', icon('heart', 's22')), 'Liked Songs', 'Playlist · ' + many(lib.liked, 'song'),
+      () => { spot.tab = 'songs'; store.set('spotTab', 'songs'); drawSpot(); spotBox.scrollTop = 0; rise(spotBody); });
+    const rows = spot.tab === 'albums' ? lib.albums.map(albumRow)
+      : spot.tab === 'artists' ? lib.artists.map(artistRow)
+      : [liked, ...lib.playlists.map(playlistRow)];
+    return [chips, rows.length ? spotList(rows) : el('p', {class: 'note centre'}, 'Nothing saved here yet.')];
+  }
+  // His liked songs, in the order he picked.
+  function spotSongs() {
+    if (!spot.songs || spot.songs.sort !== spot.sort)
+      spot.songs = {uri: 'liked', kind: 'liked', name: 'Liked Songs', sort: spot.sort, tracks: null, next: 0};
+    return spot.songs;
+  }
+  const spotShows = v => v === spot.open || (!spot.open && !spot.q && spot.tab === 'songs' && v === spot.songs);
+  // One list opened: Back and its name, Play and Shuffle, then its songs.
+  function spotView(v) {
+    const out = [];
+    if (v.kind !== 'liked') {
+      out.push(el('div', {class: 'spot-head'},
+        el('button', {type: 'button', class: 'round', 'aria-label': 'Back', onclick: spotBack}, icon('back', 's22')),
+        spotPic(v.art, v.kind === 'artist' ? 'who' : ''),
+        el('span', {class: 'spot-text'}, el('span', {class: 'spot-name'}, v.name),
+          el('span', {class: 'spot-sub'}, [v.sub, v.total && v.kind !== 'artist' ? many(v.total, 'song') : ''].filter(Boolean).join(' · ')))));
+    } else {
+      out.push(el('div', {class: 'chips', role: 'group', 'aria-label': 'Order'},
+        ...SPOT_SORTS.map(([k, name]) => el('button', {type: 'button', 'aria-pressed': String(spot.sort === k), onclick: () => {
+          if (spot.sort === k) return;
+          spot.sort = k; store.set('spotSort', k); drawSpot(); spotBox.scrollTop = 0;
+        }}, name))));
+    }
+    const go = (cls, word, glyph, shuffle) => {
+      const b = el('button', {type: 'button', class: cls, onclick: () => spotPlay(v, null, shuffle, b)}, icon(glyph, 's20'), word);
+      return b;
+    };
+    out.push(el('div', {class: 'spot-go'}, go('go-play', 'Play', 'play', false), go('go-shuffle', 'Shuffle', 'shuffle', true)));
+    if (v.tracks === null) {
+      out.push(el('p', {class: 'note centre' + (v.err ? ' bad' : '')}, v.err || 'Loading…'));
+      if (v.err) out.push(el('div', {class: 'chips wrap'}, el('button', {type: 'button', onclick: () => { v.err = ''; drawSpot(); }}, 'Try again')));
+      else spotFetch(v);
+      return out;
+    }
+    if (v.kind === 'artist' && v.tracks.length) out.push(spotHead('Your liked songs'));
+    v.box = spotList(v.tracks.map((t, i) => songRow(t, v, i)));
+    out.push(v.box);
+    if (v.kind === 'artist') {
+      if (v.saved && v.saved.length) out.push(spotHead('Your saved albums'), spotList(v.saved.map(albumRow)));
+      if (v.albums && v.albums.length) out.push(spotHead('More by ' + v.name), spotList(v.albums.map(albumRow)));
+    } else if (!v.tracks.length) out.push(el('p', {class: 'note centre'}, 'No songs here.'));
+    return out;
+  }
+  async function spotFetch(v) {
+    if (v.loading || v.next == null) return;
+    v.loading = true;
+    try {
+      const out = await call('/spotify/tracks?uri=' + encodeURIComponent(v.uri) + '&offset=' + v.next
+        + '&sort=' + encodeURIComponent(v.sort || 'added'), undefined, {timeout: 20000});
+      const first = v.tracks === null, base = first ? 0 : v.tracks.length, more = out.tracks || [];
+      v.tracks = (v.tracks || []).concat(more);
+      v.next = out.next ?? null; v.total = out.total;
+      if (out.saved) { v.saved = out.saved; v.albums = out.albums || []; }
+      if (out.art) v.art = out.art;
+      v.loading = false;
+      if (!spotShows(v)) return;
+      if (first) drawSpot();
+      else if (v.box) { v.box.append(...more.map((t, i) => songRow(t, v, base + i))); spot.marked = null; spotMark(); }
+    } catch (e) {
+      v.loading = false;
+      if (v.tracks === null) { v.err = e.message; if (spotShows(v)) drawSpot(); }
+    }
+  }
+  // A long list loads its next songs as the thumb nears its end.
+  spotBox.addEventListener('scroll', () => {
+    const v = spot.open || (!spot.q && spot.tab === 'songs' ? spot.songs : null);
+    if (v && v.tracks && v.next != null && !v.loading && spotBox.scrollTop + spotBox.clientHeight > spotBox.scrollHeight - 700) spotFetch(v);
+  }, {passive: true});
+  function spotOpen(v) {
+    spotInput.blur();
+    spot.stack.push({view: spot.open, top: spotBox.scrollTop});
+    spot.open = Object.assign({tracks: null, next: 0, sort: 'added'}, v);
+    drawSpot(); spotBox.scrollTop = 0; rise(spotBody);
+  }
+  function spotBack() {
+    const was = spot.stack.pop() || {view: null, top: 0};
+    spot.open = was.view;
+    drawSpot(); spotBox.scrollTop = was.top; rise(spotBody);
+  }
+
+  // Search: what he has that matches at once, then Spotify's own answer.
+  function spotFound() {
+    const q = spot.q.toLowerCase(), lib = spot.lib, f = spot.found, out = [];
+    const has = r => (r.name + ' ' + (r.artist || '')).toLowerCase().includes(q);
+    const mine = lib ? [...lib.artists.filter(has).slice(0, 3).map(artistRow), ...lib.playlists.filter(has).slice(0, 3).map(playlistRow),
+      ...lib.albums.filter(has).slice(0, 3).map(albumRow)] : [];
+    if (mine.length) out.push(spotHead('In your library'), spotList(mine));
+    if (!f) out.push(el('p', {class: 'note centre'}, 'Searching…'));
+    else if (f.err) out.push(el('p', {class: 'note centre bad'}, f.err));
+    else {
+      const part = (word, rows) => { if (rows.length) out.push(spotHead(word), spotList(rows)); };
+      part('Songs', (f.tracks || []).map((t, i) => songRow(t, null, i)));
+      part('Artists', (f.artists || []).map(artistRow));
+      part('Albums', (f.albums || []).map(albumRow));
+      part('Playlists', (f.playlists || []).map(playlistRow));
+      if (!mine.length && !['tracks', 'artists', 'albums', 'playlists'].some(k => (f[k] || []).length))
+        out.push(el('p', {class: 'note centre'}, 'Nothing found.'));
+    }
+    return out;
+  }
+  let spotTimer = 0;
+  function spotTyped() {
+    const q = spotInput.value.trim();
+    $('#spot-cancel').hidden = !(q || document.activeElement === spotInput);
+    if (q === spot.q) return;
+    spot.q = q; spot.open = null; spot.stack = []; spot.found = null;
+    clearTimeout(spotTimer);
+    drawSpot(); spotBox.scrollTop = 0;
+    if (!q) return;
+    spotTimer = setTimeout(async () => {
+      const n = ++spot.asked;
+      let out;
+      try { out = await call('/spotify/search?q=' + encodeURIComponent(q), undefined, {timeout: 10000}); }
+      catch (e) { out = {err: e.message}; }
+      if (n !== spot.asked || q !== spot.q) return;
+      spot.found = out;
+      if (!spot.open) drawSpot();
+    }, 300);
+  }
+  spotInput.addEventListener('input', spotTyped);
+  spotInput.addEventListener('focus', spotTyped);
+  spotInput.addEventListener('blur', () => setTimeout(spotTyped, 200));
+  spotInput.addEventListener('keydown', e => { if (e.key === 'Escape') { spotInput.value = ''; spotInput.blur(); spotTyped(); } });
+  $('#spot-cancel').addEventListener('click', () => { spotInput.value = ''; spotInput.blur(); spotTyped(); });
+  $('#spot-form').addEventListener('submit', e => { e.preventDefault(); spotInput.blur(); });
+
+  function drawSpot() {
+    spot.drawn = true;
+    spotBody.replaceChildren(...(spot.open ? spotView(spot.open) : spot.q ? spotFound() : spotRoot()).filter(Boolean));
+    spot.marked = null;
+    spotMark();
+  }
+  // The song on the TV wears Spotify's green in any list that shows it.
+  function spotMark() {
+    const m = here().media, title = (m && m.kind === 'music' && m.title) || '';
+    if (spot.marked === title) return;
+    spot.marked = title;
+    for (const b of spotBody.querySelectorAll('.spot-row[data-song]')) b.classList.toggle('on', Boolean(title) && b.dataset.song === title);
+  }
+  const spotLink = uri => (uri === 'liked' ? 'https://open.spotify.com/collection/tracks'
+    : /^spotify:(track|album|artist|playlist):\w+$/.test(uri || '') ? 'https://open.spotify.com/' + uri.split(':').slice(1).join('/') : '');
+  // A tap plays the pick on the TV's Spotify page: a song in its list, so
+  // the list goes on after it, or a whole list from its top. The TV's page
+  // did not answer as a player (not signed in, or still loading): its page
+  // for the pick opens on the TV instead, for the pointer to press Play.
+  async function spotPlay(v, track, shuffle, btn) {
+    if (spot.busy) return;
+    const r = room, s = here();
+    haptic();
+    spot.busy = true;
+    if (btn) btn.classList.add('busy');
+    try {
+      const out = await call('/spotify/play', {room: r.key, uri: v ? v.uri : '', track: track ? track.uri : '',
+        sort: (v && v.sort) || 'added', ...(shuffle === undefined ? {} : {shuffle})}, {timeout: 25000});
+      if (out.ok === false) throw new Error(failed(out, 'Spotify did not play that.'));
+      s.lookUntil = performance.now() + 5500;
+      readMediaSoon(900);
+    } catch (e) {
+      const link = spotLink(track ? track.uri : v && v.uri);
+      if (/not ready/.test(e.message) && link && features().has('links') && send({type: 'open', url: link}))
+        say('Spotify on the TV is not signed in or still loading. Its page is open there.', true);
+      else say(e.message, true);
+    } finally {
+      spot.busy = false;
+      if (btn) btn.classList.remove('busy');
+    }
+  }
+  $('#spot-mini-open').addEventListener('click', () => { spot.song = true; paintFace(); });
+  $('#song-library').addEventListener('click', () => { spot.song = false; paintFace(); });
+  onPress($('#spot-mini-play'), () => mediaPress('toggle'));
+  onPress($('#spot-mini-next'), () => mediaPress('next'));
 
   // ---------------------------------------------------------------- comments
   // Comments open on the TV: YouTube's panel beside the video, TikTok's or

@@ -190,7 +190,7 @@ class AVideoKeepsItsFace(unittest.TestCase):
 
     def test_the_pad_opens_over_another_face_and_its_x_puts_it_away(self) -> None:
         self.assertNotIn('id="pad-key"', HTML)
-        self.assertEqual(HTML.count("data-pad-open"), 3)   # YouTube, a feed, the music
+        self.assertEqual(HTML.count("data-pad-open"), 4)   # YouTube, a feed, the music, Spotify's library
         self.assertIn("$('#pad-close').hidden = shown !== 'pad';", JS)
 
 

@@ -109,7 +109,7 @@ class ThePhoneShowsTheRowTests(unittest.TestCase):
 
     def test_only_on_a_feed_and_only_where_the_tv_can_press_them(self) -> None:
         self.assertIn("return Boolean(a && a.feed && features().has('feed_buttons'));", self.JS)
-        self.assertIn("function appFace() { return tubeApp() ? 'tube' : feedApp() ? 'feed' : 'browse'; }", self.JS)
+        self.assertIn("function appFace() { return tubeApp() ? 'tube' : spotApp() ? 'music' : feedApp() ? 'feed' : 'browse'; }", self.JS)
         self.assertIn("await tvAction({type: 'media', verb})", self.JS)
         # A swipe is the TV's own Up and Down, so with the comments open it
         # scrolls them (send).

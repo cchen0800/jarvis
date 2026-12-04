@@ -50,7 +50,7 @@ from homectl import (agenda, ambient, attention, audio, cloud, config, convo, co
                      firetv, initiative, keys, lanepick, lights, presets, scenes, settings, speech,
                      doodle as doodle_mod, shape as shape_mod, today,
                      tvlock, wallpapers, ytsearch,
-                     maps, projects, spotify, stage, standby, suggest, tvqueue,
+                     maps, projects, spotify, spotlib, stage, standby, suggest, tvqueue,
                      voice_intents, voices, weather)
 from homectl import airmusic, keysend, tvwatch
 from homectl import tvos as tvos_mod
@@ -8692,6 +8692,12 @@ ROUTES = {
         # chose (homectl/ytsearch.py). Also rides the Wi-Fi line (rtc.py).
         "/youtube/search": lambda q, b: _youtube_search(q),
         "/youtube/next": lambda q, b: _youtube_next(q),
+        # His Spotify library for the phone (homectl/spotlib.py). The
+        # owner's only: no guest list names these paths.
+        "/spotify/library": lambda q, b: spotlib.library(q.get("fresh") in ("1", "true")),
+        "/spotify/tracks": lambda q, b: spotlib.tracks(q.get("uri", ""), q.get("offset") or 0,
+                                                       q.get("sort", "added")),
+        "/spotify/search": lambda q, b: spotlib.search(q.get("q", "")),
         # A path of its own, and a GET: a room that predates the history
         # answers 404 here. Sent as a POST action it would have fed him.
         "/feeder/history": lambda q, b: feeder.history(
@@ -8806,6 +8812,11 @@ ROUTES = {
         # The power sheet's master switch: both TVs, both rooms' lights.
         "/all-off":  lambda q, b: _all_off(b),
         "/music":    lambda q, b: _music_action(b),
+        # A pick from the phone's Spotify library, played on that room's TV.
+        "/spotify/play": lambda q, b: spotlib.play(
+            str(b.get("room") or ""), str(b.get("uri") or ""), str(b.get("track") or ""),
+            b.get("shuffle") if isinstance(b.get("shuffle"), bool) else None,
+            str(b.get("sort") or "added")),
         "/watch":    lambda q, b: _watch_action(b),
         "/browse":   lambda q, b: _browse_action(b),
         "/remember": lambda q, b: journal.remember(b.get("fact", b.get("text", ""))),

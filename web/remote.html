@@ -330,21 +330,46 @@
         </div>
       </div>
 
-      <!-- Music: the song, previous, play and next, like and shuffle. -->
+      <!-- Music: the song, previous, play and next, like and shuffle.
+           Spotify also gets his library (remote.js, "Spotify on the
+           phone"): playlists, albums, artists and songs, with a small
+           player under it. A tap on the small player opens the song. -->
       <div class="face face-music" data-face="music" hidden>
-        <div class="glass media-card">
-          <div class="song"><span class="song-title" id="song-title"></span><span class="sub" id="song-artist"></span></div>
-          <div class="scrub quiet" id="song-bar" aria-hidden="true"><span class="fill" id="song-fill"></span><span class="t at" id="song-at"></span><span class="t len" id="song-len"></span></div>
-          <div class="transport">
-            <button type="button" class="round big" data-media-press="previous" aria-label="Previous song"><svg class="ic s26" aria-hidden="true"><use href="#i-prev"/></svg></button>
-            <button type="button" class="play" data-media-press="toggle" id="song-play" aria-label="Pause"><svg class="ic s30" aria-hidden="true"><use href="#i-pause"/></svg></button>
-            <button type="button" class="round big" data-media-press="next" aria-label="Next song"><svg class="ic s26" aria-hidden="true"><use href="#i-next"/></svg></button>
+        <div class="spot" id="spot" hidden>
+          <div class="tube-top">
+            <form class="search glass" id="spot-form" role="search">
+              <svg class="ic s18" aria-hidden="true"><use href="#i-search"/></svg>
+              <label class="sr-only" for="spot-search">Search Spotify</label>
+              <input id="spot-search" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search Spotify">
+              <button type="button" class="paste" id="spot-cancel" aria-label="Cancel search" hidden><svg class="ic s18" aria-hidden="true"><use href="#i-x"/></svg></button>
+            </form>
+            <button type="button" class="glass round pad-open" data-pad-open aria-label="Touchpad"><svg class="ic s20" aria-hidden="true"><use href="#i-pointer"/></svg></button>
           </div>
+          <div class="spot-body" id="spot-body"></div>
         </div>
-        <div class="acts two" role="group" aria-label="Song buttons">
-          <button type="button" class="glass act" data-media="like" id="song-like" aria-pressed="false"><svg class="ic s22" aria-hidden="true"><use href="#i-heart"/></svg>Like</button>
-          <button type="button" class="glass act" data-media="shuffle" id="song-shuffle" aria-pressed="false"><svg class="ic s22" aria-hidden="true"><use href="#i-shuffle"/></svg>Shuffle</button>
-          <button type="button" class="glass act wide-act" data-pad-open><svg class="ic s22" aria-hidden="true"><use href="#i-pointer"/></svg>Pointer</button>
+        <div class="spot-mini glass" id="spot-mini" hidden>
+          <button type="button" class="spot-mini-song" id="spot-mini-open" aria-label="Open the song">
+            <span class="spot-mini-title" id="spot-mini-title"></span><span class="sub" id="spot-mini-artist"></span>
+          </button>
+          <button type="button" class="round" id="spot-mini-play" aria-label="Pause"><svg class="ic s24" aria-hidden="true"><use href="#i-pause"/></svg></button>
+          <button type="button" class="round" id="spot-mini-next" aria-label="Next song"><svg class="ic s22" aria-hidden="true"><use href="#i-next"/></svg></button>
+        </div>
+        <div class="song-view" id="song-view">
+          <div class="glass media-card">
+            <div class="song"><span class="song-title" id="song-title"></span><span class="sub" id="song-artist"></span></div>
+            <div class="scrub quiet" id="song-bar" aria-hidden="true"><span class="fill" id="song-fill"></span><span class="t at" id="song-at"></span><span class="t len" id="song-len"></span></div>
+            <div class="transport">
+              <button type="button" class="round big" data-media-press="previous" aria-label="Previous song"><svg class="ic s26" aria-hidden="true"><use href="#i-prev"/></svg></button>
+              <button type="button" class="play" data-media-press="toggle" id="song-play" aria-label="Pause"><svg class="ic s30" aria-hidden="true"><use href="#i-pause"/></svg></button>
+              <button type="button" class="round big" data-media-press="next" aria-label="Next song"><svg class="ic s26" aria-hidden="true"><use href="#i-next"/></svg></button>
+            </div>
+          </div>
+          <div class="acts two" role="group" aria-label="Song buttons">
+            <button type="button" class="glass act" data-media="like" id="song-like" aria-pressed="false"><svg class="ic s22" aria-hidden="true"><use href="#i-heart"/></svg>Like</button>
+            <button type="button" class="glass act" data-media="shuffle" id="song-shuffle" aria-pressed="false"><svg class="ic s22" aria-hidden="true"><use href="#i-shuffle"/></svg>Shuffle</button>
+            <button type="button" class="glass act" id="song-library" hidden><svg class="ic s22" aria-hidden="true"><use href="#i-grid"/></svg>Library</button>
+            <button type="button" class="glass act wide-act" id="song-pointer" data-pad-open><svg class="ic s22" aria-hidden="true"><use href="#i-pointer"/></svg>Pointer</button>
+          </div>
         </div>
       </div>
 

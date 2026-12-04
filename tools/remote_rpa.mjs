@@ -991,6 +991,36 @@ async function phoneRoom(browser, room, path, dark = false) {
   t = await waitFace('music', 8000);
   ok(t >= 0, 'Spotify opens on its song', `${t} ms`);
   await shot('6-spotify');
+  // 14b. Spotify is his library on the phone (2026-12-03): Playlists,
+  // Albums, Artists and Songs, and a tap on a song plays it on the TV.
+  // The living room's remote here is a guest's page, which has no library.
+  if (await page.evaluate(() => !document.querySelector('#spot').hidden)) {
+    await page.waitForSelector('#spot-body .spot-row', {timeout: 8000});
+    const tabsOf = await page.evaluate(() => [...document.querySelectorAll('#spot-body .chips button')].map(b => b.textContent).join());
+    ok(tabsOf === 'Playlists,Albums,Artists,Songs', 'the library has Playlists, Albums, Artists and Songs', tabsOf);
+    await page.evaluate(() => [...document.querySelectorAll('#spot-body .chips button')].find(b => b.textContent === 'Albums').click());
+    await sleep(400);
+    await tap('#spot-body .spot-row');
+    await page.waitForSelector('#spot-body .spot-row[data-song]', {timeout: 8000});
+    await shot('6b-spotify-album');
+    const plays = [];
+    page.on('request', r => { if (r.method() === 'POST' && /\/spotify\/play$/.test(new URL(r.url()).pathname)) plays.push(r.postData() || ''); });
+    await tap('#spot-body .spot-row[data-song]');
+    await sleep(900);
+    ok(plays.length === 1 && /"uri":"spotify:album:/.test(plays[0]) && /"track":"spotify:track:/.test(plays[0]) && new RegExp('"room":"' + room + '"').test(plays[0]),
+      'a tap on a song plays it in its album, on this room\'s TV', plays.join(' ').slice(0, 160));
+    const wideSpot = await page.evaluate(() => [...document.querySelectorAll('#spot *')].filter(n => n.getBoundingClientRect().right > innerWidth + 1).length);
+    ok(wideSpot === 0, 'nothing in the library is wider than the phone', `${wideSpot} parts`);
+    await tap('.spot-head .round');
+    await sleep(300);
+    ok(await page.evaluate(() => document.querySelectorAll('#spot-body .chips button').length === 4), 'Back returns to the library');
+    await tap('#spot-mini-open');
+    await sleep(400);
+    ok(await page.evaluate(() => document.querySelector('#spot').hidden && !document.querySelector('#song-view').hidden), 'a tap on the small player opens the song');
+    await tap('#song-library');
+    await sleep(400);
+    ok(await page.evaluate(() => !document.querySelector('#spot').hidden), 'Library comes back');
+  }
   await tap('#home-key');
   await waitFace('home', 4000);
   if (await page.locator('#all-apps[aria-expanded="true"]').count()) await tap('#all-apps');

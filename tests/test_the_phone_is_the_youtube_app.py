@@ -177,7 +177,7 @@ class TheCommentsTests(unittest.TestCase):
 
 class ThePhoneIsTheYouTubeAppTests(unittest.TestCase):
     def test_youtube_has_its_own_face_and_the_video_carries_it(self) -> None:
-        self.assertIn("function appFace() { return tubeApp() ? 'tube' : feedApp() ? 'feed' : 'browse'; }", JS)
+        self.assertIn("function appFace() { return tubeApp() ? 'tube' : spotApp() ? 'music' : feedApp() ? 'feed' : 'browse'; }", JS)
         self.assertIn('data-face="tube"', HTML)
         self.assertIn('id="tube-search"', HTML)
         # Since 2026-10-26 a video that starts keeps the face, and the small

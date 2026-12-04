@@ -284,6 +284,18 @@ Since 2026-10-25 (Chris: "It should pretty much just be the YouTube app when I o
 - **Mixes and playlists** are most of Up next beside a music video (16 of 20). They are marked Mix or Playlist and play as the list.
 - **The pad** is the dock's Pointer key, as on any app.
 
+## Spotify is his library on the phone
+
+Chris, 2026-12-03: "make the spotify app on the remote actually like the mobile spotify app so i can choose songs from my phone and it is organized just like how it is on my phone by song artist album etc".
+
+- **What the phone shows:** while Spotify is the app on the TV, the Music screen is his library: Playlists, Albums, Artists and Songs (his liked songs, by recent, title, artist or album), with Spotify's search over them. The song on the TV sits in a small player under the list. A tap on it opens the big player, and Library comes back.
+- **Where the library comes from:** the Mini reads it from Spotify's Web API (`homectl/spotlib.py`, `GET /spotify/library`, `/spotify/tracks`, `/spotify/search`). It keeps the liked songs in `var/spotify_library.json` and reads them again behind an answer when the copy is older than ten minutes.
+- **How a tap plays:** `POST /spotify/play` starts the pick on the TV's own Spotify page, which Spotify lists as a player: "Web Player (Safari)" in the bedroom, "Web Player (Chrome)" in the living room (`SPOTIFY_PLAYER_BEDROOM` and `SPOTIFY_PLAYER_LIVING` in `.env` change the names). A song tapped in a playlist or album plays there and the list goes on. It never falls back to another player, so a tap cannot start music on his phone or laptop.
+- **The TV's page is not a player** (not signed in, or still loading after 12 seconds): the phone opens the pick's page on the TV and says so.
+- **Artists are worked out:** anyone with a liked song or a saved album. The artists he follows need a permission the saved sign-in does not have. `cli.py spotify-auth` on the Mini grants it (his step: it opens a browser), and the list then includes them.
+- **The owner's only:** no guest list names the `/spotify/` paths, and a guest's page keeps the song's buttons and the pad.
+- **Not checked on a real TV yet (2026-12-03):** the play call. The library, the lists and search were read from his real account.
+
 ## Comments
 
 Since 2026-10-25 (Chris: "I want to be able to scroll comments in YouTube, TikTok, whatever the heck").
