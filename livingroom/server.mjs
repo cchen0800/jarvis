@@ -142,7 +142,7 @@ export class IslandDoor {
 export const PLACE_MAX_AGE_S=12*3600;   // older than this, Continue opens the front page
 export const TILE_RESUME_S=30*60;       // an app's own tile resumes a place this fresh
 const PLACE_EDGE_S=10;                  // the first and last seconds are not worth a jump
-const PLACE_READ_MS=1500;               // the most a close waits for the video's second
+const PLACE_READ_MS=600;                // the most a close waits for the video's second (a live page answers in ~70 ms)
 const SEEK_WAIT_MS=45000;               // how long a resumed video may take to play again
 const sleep=ms=>new Promise(done=>setTimeout(done,ms));
 const RESUMES_ITSELF=new Set(['netflix','prime']);
@@ -677,6 +677,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       if(action.type==='scroll') return {message:'Control sent'};
     }
     if(action.type==='open') {
+      browser.grow?.(appFor(action.url)).catch(()=>{});
       await leaving();
       const result=await browser.navigate(action.url),id=appFor(action.url);
       if(id) recent.add(id);
@@ -692,6 +693,8 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(now?.connected && now.url && now.url!==browser.home && appFor(now.url)===service.id)
           return {message:service.name+' is on',same:true};
       }
+      // Its tile grows to fill the screen while the app loads behind Home.
+      browser.grow?.(service.id).catch(()=>{});
       await leaving('remote');
       // The app Home parked comes back as it was, at its second, with no
       // page load and no ad. A long press (fresh) or a search loads anew.

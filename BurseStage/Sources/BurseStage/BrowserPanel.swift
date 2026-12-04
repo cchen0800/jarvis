@@ -511,8 +511,16 @@ final class BrowserPanel: NSView {
         guard let r = reveal, id == nil || r.id == id else { return }
         reveal = nil
         guard isShowing else { return }
-        animate(to: r.target, alpha: 1)
+        // From a touch smaller, so the app arrives instead of flicking on
+        // (Chris, 2026-12-04). The launcher has grown the app's tile to fill
+        // the screen under it (tvos/os.js growApp), so this reads as the
+        // tile turning into the app.
+        animate(to: r.target, alpha: 1,
+                from: alphaValue < 0.01 ? r.target.insetBy(dx: r.target.width * Self.arriveInset,
+                                                           dy: r.target.height * Self.arriveInset) : nil)
     }
+    /// How much smaller an app starts when it comes in, on each side.
+    private static let arriveInset: CGFloat = 0.025
 
     /// The page has started to arrive: it comes in once it has had a moment
     /// to draw.
@@ -563,8 +571,24 @@ final class BrowserPanel: NSView {
         reveal = nil
         wanted = nil
         wheelStop(read: false)
+        // It shrinks a little toward the middle as it fades, while the
+        // launcher shrinks the app's picture back into its tile under it.
+        if let layer, bounds.width > 1 {
+            let k: CGFloat = 0.96, ap = layer.anchorPoint
+            var to = CATransform3DMakeTranslation((1 - k) * (0.5 - ap.x) * bounds.width,
+                                                  (1 - k) * (0.5 - ap.y) * bounds.height, 0)
+            to = CATransform3DScale(to, k, k, 1)
+            let leave = CABasicAnimation(keyPath: "transform")
+            leave.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
+            leave.toValue = NSValue(caTransform3D: to)
+            leave.duration = 0.24
+            leave.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
+            leave.fillMode = .forwards
+            leave.isRemovedOnCompletion = false
+            layer.add(leave, forKey: "leave")
+        }
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.28
+            ctx.duration = 0.24
             ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
             animator().alphaValue = 0
         } completionHandler: { [weak self] in
@@ -572,6 +596,7 @@ final class BrowserPanel: NSView {
             // cannot prove it, so say so rather than reaching across actors.
             MainActor.assumeIsolated {
                 guard let self, !self.isShowing else { return }
+                self.layer?.removeAnimation(forKey: "leave")
                 self.isHidden = true
                 self.publish()
                 // Stop whatever was playing: a live video behind a hidden view
@@ -1305,9 +1330,11 @@ final class BrowserPanel: NSView {
     /// animation interrupted by the next one cannot leave the panel at a size
     /// it was only passing through, and a click lands where the panel is
     /// going rather than where it currently looks.
-    private func animate(to target: NSRect, alpha: CGFloat) {
-        let from = (isShowing && frame.width > 1 && frame.height > 1)
-            ? frame : target
+    private func animate(to target: NSRect, alpha: CGFloat, from start: NSRect? = nil) {
+        // A panel called back while it was leaving starts from where it is.
+        layer?.removeAnimation(forKey: "leave")
+        let from = start ?? ((isShowing && frame.width > 1 && frame.height > 1)
+            ? frame : target)
 
         // Everything at the destination, in one go and with no animations of
         // its own. `layoutPanel` puts the clip, the glass, the bar, the page

@@ -15,7 +15,8 @@ OS_JS = (Path(__file__).resolve().parent.parent / "tvos" / "os.js").read_text()
 
 class TheIdleClockStartsAgain(unittest.TestCase):
     def test_an_app_opening_or_closing_on_the_bedroom_tv(self) -> None:
-        self.assertIn("{panelUp=s.kind==='panel';lastActive=Date.now();rest();}", OS_JS)
+        self.assertIn("panelUp=s.kind==='panel';lastActive=Date.now();", OS_JS)
+        self.assertIn("if(panelUp) growApp(s.payload?.src || ''); else dropGrown();\n          rest();", OS_JS)
 
     def test_the_living_room_already_starts_again_when_its_home_tab_is_back(self) -> None:
         app = (Path(__file__).resolve().parent.parent / "livingroom" / "public" / "app.js").read_text()

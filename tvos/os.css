@@ -244,6 +244,14 @@ body.under .mn-sky,body.under .mn-photo{display:none}
    does not rest it: standby.js moves the home screen's parts itself. */
 body[data-view=tv] .screen{transform-origin:50% 50%;transition:opacity .45s var(--ease-out),transform .5s var(--ease-out)}
 .stage.resting>.screen{opacity:.35;transform:scale(.965);transition-duration:.28s,.32s}
+/* The app's tile grown to fill the screen while the app opens (os.js
+   growApp). A copy of the tile's face at the tile's size, scaled up, so
+   its look is the tile's. No border or corner of its own: the cover's
+   clip rounds it while it is small. */
+.launch-cover{position:absolute;left:0;top:0;width:1920px;height:1080px;z-index:6;pointer-events:none;transform-origin:0 0;overflow:hidden}
+.launch-cover .launch-inner{position:absolute;left:0;top:0;transform-origin:0 0;border-radius:0}
+.launch-cover .face{border-radius:0;border:0;transform:none;transition:none}
+.launch-cover .badge{display:none}
 /* Screen to screen, where the browser has view transitions: the old screen
    falls back and fades, the new one comes forward. Going back, the reverse.
    The overlay lets clicks through, so input never waits for it. */

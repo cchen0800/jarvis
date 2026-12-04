@@ -5927,8 +5927,11 @@ def _video_now() -> dict | None:
 # open, and every press on it reads the video back. _act_result keeps it.
 _LAST_VIDEO: dict = {"t": 0.0, "row": None}
 LAST_VIDEO_FRESH_S = 10.0
-# The most a close waits for the page to say where the video is.
-PLACE_READ_S = 1.5
+# The most a close waits for the page to say where the video is. A live page
+# answers in about 70 ms. 1.5 s made 1 Home press in 10 take 1.3 to 1.8 s
+# (the record of presses, 27 Nov to 4 Dec), and a slower page falls back
+# to the last read anyway.
+PLACE_READ_S = 0.6
 # A read this new is the same page at near enough the same second, so a close
 # takes it and sends nothing. The phone reads the video every 4 s while it is
 # open, and every press reads it back, so Home almost always has one in hand.

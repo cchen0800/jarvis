@@ -308,6 +308,15 @@ export class Browser {
     }
     return false;
   }
+  // The home page grows the app's tile to fill the screen, while the app
+  // loads behind it. Only while Home is in front; never waited on.
+  async grow(id) {
+    if(!id || this.activeId!==this.homeId) return false;
+    const home=(await this.pages()).find(p=>p.id===this.homeId);
+    if(!home) return false;
+    const read=await (await this.session(home)).send('Runtime.evaluate',{expression:`Boolean(window.jarvisStage?.grow?.(${JSON.stringify(id)}))`,returnByValue:true});
+    return Boolean(read.result?.value);
+  }
   async wake() {
     const {page,session}=await this.active();
     if(page.id!==this.homeId)return false;
@@ -366,6 +375,11 @@ export class Browser {
     if (!home) throw new Error('Start the Jarvis browser first.');
     const media=park ? pages.find(p=>p.id===this.mediaId && p.id!==home.id) : null;
     this.parked=null;
+    // Home comes to the front first, so the screen changes at once. The app
+    // behind it is paused and the extra tabs close after (2026-12-04: they
+    // came first, and a slow tab held Home back).
+    const homeSession=await this.session(home);
+    await homeSession.send('Page.bringToFront');this.activeId=home.id;this.mediaId=media?.id || null;this.lastFocus=0;this.ultraFeeds=null;
     if(media) {
       // Paused first, and only a video that was playing plays again later.
       let playing=false;
@@ -382,9 +396,7 @@ export class Browser {
     // including a player opened in a new tab, while preserving login cookies.
     // A window that closed a moment ago may still be listed.
     for (const page of pages.filter(p=>p.id!==home.id && p.id!==media?.id)) await this.closePage(page.id);
-    const homeSession=await this.session(home);
     // A parked tab stays the media tab, so the next app replaces it.
-    await homeSession.send('Page.bringToFront');this.activeId=home.id;this.mediaId=media?.id || null;this.lastFocus=0;this.ultraFeeds=null;
     await this.fill(homeSession,home.id);
     return {message:'Home'};
   }

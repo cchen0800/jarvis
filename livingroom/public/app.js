@@ -417,7 +417,8 @@
       feedback("Controls are catching up. Try again in a moment.", true);
       return;
     }
-    if (!busy) setTimeout(flush, 30);
+    // Pointer moves wait 30 ms to be joined into one; anything else goes now.
+    if (!busy) setTimeout(flush, ["move", "scroll"].includes(action.type) ? 30 : 0);
   }
   async function ordered(path, body) {
     if (path === "/api/command" && !connected) return api(path, body);
@@ -2194,6 +2195,16 @@
   if (tv) {
     window.jarvisStage = {
       wake: wakeStage,
+      // An app opened from the phone grows out of its tile, the same as a
+      // press on the TV's own row (Chris, 2026-12-04: "it just kind of
+      // flicks on the screen"). False when no tile for it shows.
+      grow: (id) => {
+        if (sleeping() || document.hidden) return false;
+        const b = $$(`[data-service="${id}"]`).find((n) => n.getClientRects().length);
+        if (!b) return false;
+        launchSegue(b);
+        return true;
+      },
       // A screensaver asked for with no name is the one he picked on the
       // phone, never a default (Chris, 2026-12-02). "auto" is no one's
       // pick: an older browser.mjs sends it for a bare standby.

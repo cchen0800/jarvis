@@ -194,7 +194,8 @@
     if(['move','scroll'].includes(action.type) && last?.type===action.type && Math.abs(last.dx+action.dx)<=2000 && Math.abs(last.dy+action.dy)<=2000) {last.dx+=action.dx;last.dy+=action.dy;}
     else if(queue.length<32) queue.push(action);
     else {feedback('Catching up. Try again in a moment.',true);return;}
-    if(!busy) setTimeout(flush,30);
+    // Pointer moves wait 30 ms to be joined into one; anything else goes now.
+    if(!busy) setTimeout(flush,['move','scroll'].includes(action.type)?30:0);
   }
   async function ordered(path,payload) {
     while(busy || queue.length) {await flush();await new Promise(resolve=>setTimeout(resolve,30));}
@@ -698,6 +699,63 @@
   // covers it, and comes forward when the app is gone. The screensaver has
   // its own way in and out, and the wallpaper must not dim under it.
   const rest=()=>{stage?.classList.toggle('resting',panelUp);underRun();};
+  // An app grows out of its tile to fill the screen the moment it opens,
+  // and the TV app's own page comes in over that picture once it has drawn.
+  // Home shrinks it back into the tile. Chris, 2026-12-04: "it just kind of
+  // flicks on the screen ... a more elegant animation that signals the
+  // change". The same move as the living room's (livingroom/public/app.js
+  // launchSegue), from the phone or from this row alike. The picture is a
+  // copy of the tile's face at the tile's own size, scaled up to the
+  // screen, so the logo and the theme's look stay as they were.
+  let grown=null;
+  const GROW_EASE='cubic-bezier(.22,1,.36,1)';
+  const calmMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  const siteOf=u=>{try {return new URL(u).hostname.replace(/^www\./,'');} catch {return '';}};
+  function appAt(src) {
+    const h=siteOf(src);
+    if(!h) return null;
+    return catalog.find(a=>[siteOf(a.url),...(a.hosts || [])].some(x=>x && (h===x || h.endsWith('.'+x)))) || null;
+  }
+  const faceFor=id=>$$(`.tile[data-service="${id}"]`).find(n=>n.getClientRects().length && !n.closest('[hidden]'))?.querySelector('.face');
+  // Where a tile's face is, in the stage's own 1920 by 1080 units. `resting`
+  // gives where it will be once the launcher comes forward (scale .965
+  // about the middle, os.css).
+  function faceBox(face,resting) {
+    const st=stage.getBoundingClientRect(),r=face.getBoundingClientRect(),s=st.width/1920 || 1;
+    let x=(r.left-st.left)/s,y=(r.top-st.top)/s,w=r.width/s,h=r.height/s;
+    if(resting) {const k=1/.965;x=960+(x-960)*k;y=540+(y-540)*k;w*=k;h*=k;}
+    return {x,y,w,h};
+  }
+  const tileAt=b=>({transform:`translate(${b.x}px,${b.y}px) scale(${b.w/1920})`,clipPath:`inset(0 round ${14*1920/b.w}px)`});
+  function growApp(src) {
+    dropGrown(true);
+    const where=screenNow()?.dataset.screen;
+    if(!stage || standbyOn || morningUp || dark || document.hidden || (where!=='home' && where!=='more')) return;
+    const app=appAt(src),face=app && faceFor(app.id);
+    if(!face || !face.offsetWidth) return;
+    const box=faceBox(face,false),w=face.offsetWidth,h=face.offsetHeight;
+    const copy=face.cloneNode(true);
+    const inner=el('div',{class:'tile launch-inner '+(face.parentNode.classList.contains('small')?'small':'row')},copy);
+    inner.style.cssText=`width:${w}px;height:${h}px;transform:scale(${1920/w},${1080/h})`;
+    const cover=el('div',{class:'launch-cover','aria-hidden':'true'},inner);
+    stage.append(cover);
+    cover.animate(calmMotion.matches?[{opacity:0},{opacity:1}]:[tileAt(box),{transform:'none',clipPath:'inset(0 round 0px)'}],
+      {duration:calmMotion.matches?160:420,easing:GROW_EASE,fill:'backwards'});
+    grown={cover,id:app.id};
+  }
+  function dropGrown(instant=false) {
+    const g=grown;
+    if(!g) return;
+    grown=null;
+    g.cover.getAnimations().forEach(a=>a.cancel());
+    const face=faceFor(g.id);
+    if(instant || !face || standbyOn || document.hidden) {g.cover.remove();return;}
+    const box=faceBox(face,stage.classList.contains('resting'));
+    const a=g.cover.animate(calmMotion.matches?[{opacity:1},{opacity:0}]:
+      [{transform:'none',clipPath:'inset(0 round 0px)',opacity:1},{...tileAt(box),opacity:1,offset:.85},{...tileAt(box),opacity:0}],
+      {duration:calmMotion.matches?160:380,easing:GROW_EASE,fill:'forwards'});
+    a.finished.catch(()=>{}).finally(()=>g.cover.remove());
+  }
   // A theme runs under the home screen (standby.js, `rest`). It draws only
   // while the home screen is what shows: an app over it, the morning screen,
   // or the lights or More screen, stops it.
@@ -974,7 +1032,12 @@
         // clock starts again. Presses inside an app never reach this page:
         // 121 times the screensaver covered Home a median 56 s after an app
         // closed (audit 2026-10-25).
-        if(panelUp!==(s.kind==='panel')) {panelUp=s.kind==='panel';lastActive=Date.now();rest();}
+        if(panelUp!==(s.kind==='panel')) {
+          panelUp=s.kind==='panel';lastActive=Date.now();
+          // Before rest(), so the tile is read where it stands now.
+          if(panelUp) growApp(s.payload?.src || ''); else dropGrown();
+          rest();
+        }
         // An app opened over the screensaver ends it, so closing the app
         // lands on the apps, not on a screensaver nobody asked for.
         if(panelUp && standbyOn) activity();

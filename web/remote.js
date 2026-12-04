@@ -1032,7 +1032,7 @@
       if (on) {
         newView();
         if (swap) { n.classList.add('settling'); setTimeout(() => n.classList.remove('settling'), 350); }
-        playSplit(n, [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 220});
+        playSplit(n, [{opacity: 0, transform: 'translateY(10px) scale(.985)'}, {opacity: 1, transform: 'none'}], {duration: 260});
         if (n.dataset.face === 'browse' && pad === 'picture') takeShot();
       } else if (n.dataset.face === 'browse') endTouches();
     }
