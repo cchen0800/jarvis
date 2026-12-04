@@ -42,12 +42,12 @@ class TheOneBar(unittest.TestCase):
         self.assertIn(".foot:not(.menu-open) .bar button { pointer-events: none;", CSS)
 
     def test_a_tap_anywhere_else_or_escape_puts_them_away(self) -> None:
-        self.assertIn("if (screensOpen() && !e.target.closest('#bar, #mode-key')) setMenu(false);", JS)
+        self.assertIn("if (screensOpen() && !e.target.closest('#bar, #mode-key, #lights-key')) setMenu(false);", JS)
         self.assertIn("if (e.key === 'Escape' && screensOpen())", JS)
 
     def test_the_screen_key_wears_the_open_screen(self) -> None:
         self.assertIn("const TAB_ICONS = {tv: 'tv', lights: 'bulb', tj: 'paw', settings: 'sliders'};", JS)
-        self.assertIn("setIcon($('#mode-icon'), TAB_ICONS[on]);", JS)
+        self.assertIn("setIcon($('#mode-icon'), on === 'lights' ? 'grid' : TAB_ICONS[on]);", JS)
         # It says the open screen's name to a screen reader.
         self.assertIn("modeKey.setAttribute('aria-label', 'Screens. On ' + name);", JS)
         # A meal TJ missed shows on the key while the screens are shut.

@@ -106,5 +106,23 @@ class Phone(unittest.TestCase):
         self.assertFalse(re.search(r"\.app-grid \.app\{aspect-ratio", skins))
 
 
+class LightsKey(unittest.TestCase):
+    """Chris, 2026-12-04: "can you add the lights option to the menu bar at
+    the bottom"."""
+    html = (ROOT / "web/remote.html").read_text()
+    js = (ROOT / "web/remote.js").read_text()
+
+    def test_the_bar_has_a_lights_key_beside_the_volume(self):
+        strip = self.html[self.html.index('id="key-strip"'):self.html.index('<nav id="bar"')]
+        self.assertLess(strip.index('id="lights-key"'), strip.index('id="vol-key"'))
+        self.assertIn('#i-bulb', strip[strip.index('id="lights-key"'):][:300])
+
+    def test_a_tap_opens_lights_and_a_second_tap_goes_back(self):
+        self.assertIn("show(panel === 'lights' && !wide ? 'tv' : 'lights');", self.js)
+
+    def test_the_screens_key_wears_no_second_bulb(self):
+        self.assertIn("on === 'lights' ? 'grid' : TAB_ICONS[on]", self.js)
+
+
 if __name__ == "__main__":
     unittest.main()

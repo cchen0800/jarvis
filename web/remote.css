@@ -675,6 +675,8 @@ body:has(#foot.menu-open) .rest-note { opacity: 0; }
 /* The screen key wears the screen it is on. Open, it turns white. */
 .mode-key { position: relative; }
 .mode-key[aria-expanded="true"] { background: var(--white); color: var(--dark); }
+/* The Lights key is lit while Lights is open. */
+.lights-key[aria-pressed="true"] { color: var(--accent); }
 /* Back's tag: the place it goes, small, over the key, only when the TV
    names one. It is not glass: glass inside the strip's glass shows clear. */
 .back-key { position: relative; }

@@ -1488,14 +1488,24 @@
   }
   function paintModeKey() {
     const on = TABS.includes(panel) ? panel : 'tv', name = tabs.find(b => b.dataset.tab === on).getAttribute('aria-label');
-    setIcon($('#mode-icon'), TAB_ICONS[on]);
+    // Lights has its own key in the bar, so the screens key does not wear a
+    // second bulb beside it.
+    setIcon($('#mode-icon'), on === 'lights' ? 'grid' : TAB_ICONS[on]);
     modeKey.setAttribute('aria-label', 'Screens. On ' + name);
+    $('#lights-key').setAttribute('aria-pressed', String(panel === 'lights'));
   }
+  // The Lights key in the bar (Chris, 2026-12-04): Lights from any screen,
+  // and a second tap goes back to the TV.
+  $('#lights-key').addEventListener('click', () => {
+    haptic();
+    setMenu(false);
+    show(panel === 'lights' && !wide ? 'tv' : 'lights');
+  });
   modeKey.addEventListener('click', e => { haptic(); setMenu(!screensOpen(), e.detail === 0); });
   // A finger down anywhere but the menu and its key puts the menu away.
   // Back, Home and the volume still take that same touch.
   document.addEventListener('pointerdown', e => {
-    if (screensOpen() && !e.target.closest('#bar, #mode-key')) setMenu(false);
+    if (screensOpen() && !e.target.closest('#bar, #mode-key, #lights-key')) setMenu(false);
   }, true);
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && screensOpen()) { e.preventDefault(); e.stopImmediatePropagation(); setMenu(false); modeKey.focus(); }
