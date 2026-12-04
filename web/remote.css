@@ -374,7 +374,7 @@ body:has(.back-key.says) .spot-mini { margin-bottom: 20px; }
 /* max-width: on a phone under 379 px wide a column is under 110 px. Without
    it, the 62 px floor makes the tile 110 px wide (16:9 of 62), over the
    next tile and past the edge of Home. */
-.app-grid .app { aspect-ratio: 16 / 9; min-height: 62px; max-width: 100%; }
+.app-grid .app:not(.group-head) { aspect-ratio: 16 / 9; min-height: 62px; max-width: 100%; }
 /* 14 px fits every name on one line in a third of a phone (measured 2026-10-02). */
 .app-grid .app .name { font-size: 14px; }
 .recent-row .app { flex: none; width: 144px; height: 81px; scroll-snap-align: start; }
@@ -392,7 +392,7 @@ body:has(.back-key.says) .spot-mini { margin-bottom: 20px; }
 .fold { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin: -13px 0; padding-right: 12px; letter-spacing: inherit; font-weight: inherit; --press: .97; }
 .fold .ic { transition: transform .2s var(--ease-out); }
 .fold[aria-expanded="false"] .ic { transform: rotate(-90deg); }
-.app.group-head { grid-column: 1 / -1; height: auto; padding: 8px 2px 0; background: none; box-shadow: none; color: var(--ink-2); font-size: 13px; font-weight: 600; pointer-events: none; }
+.app.group-head { grid-column: 1 / -1; height: auto; aspect-ratio: auto; min-height: 0; padding: 8px 2px 0; background: none; box-shadow: none; color: var(--ink-2); font-size: 13px; font-weight: 600; pointer-events: none; }
 .ultra-start { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 20px; background: rgba(0, 0, 0, .22); }
 
 .power-row.waking .ic { animation: breathe 1.4s ease-in-out infinite; }
@@ -1307,3 +1307,14 @@ button:disabled > .buzz { display: none; }
    they are shut. */
 [data-tab="tj"].alert::after, .mode-key.alert::after { content: ""; position: absolute; top: 9px; left: 30px; width: 8px; height: 8px; border-radius: 50%; background: #ff5a4a; box-shadow: 0 0 0 2px rgba(0, 0, 0, .5); }
 .mode-key.alert::after { top: 8px; left: calc(50% + 7px); }
+
+/* Live news on Home (Chris, 2026-12-04). The row is the Themes row's
+   shape; a channel's picture is its live video now, with a LIVE tag. */
+#live-head { align-items: center; }
+#live-head[hidden], .live-row[hidden] { display: none; }
+.walls.wide.live-row { grid-template-rows: auto; }
+.live-tabs { display: flex; gap: 6px; }
+.live-tabs .pill[aria-selected="true"] { background: var(--white); color: var(--dark); border-color: transparent; }
+.live-pick { position: relative; }
+.live-tag { position: absolute; top: 6px; left: 6px; padding: 2px 6px; border-radius: 6px; background: #e5484d; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .06em; }
+.live-site { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; border-radius: inherit; background: rgba(255, 255, 255, .1); color: var(--ink); font-style: normal; font-size: 15px; font-weight: 700; }

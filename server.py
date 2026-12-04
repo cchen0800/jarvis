@@ -50,7 +50,7 @@ from homectl import (agenda, ambient, attention, audio, cloud, config, convo, co
                      firetv, initiative, keys, lanepick, lights, presets, scenes, settings, speech,
                      doodle as doodle_mod, shape as shape_mod, today,
                      tvlock, wallpapers, ytsearch,
-                     maps, projects, spotify, spotlib, stage, standby, suggest, tvqueue,
+                     maps, projects, spotify, spotlib, stage, livenews, standby, suggest, tvqueue,
                      voice_intents, voices, weather)
 from homectl import airmusic, keysend, tvwatch
 from homectl import tvos as tvos_mod
@@ -8650,6 +8650,8 @@ ROUTES = {
         "/tvos/api/suggestions": lambda q, b: _tvos_suggestions(
             fresh=q.get("fresh") in ("1", "true")),
         "/tvos/api/headlines": lambda q, b: _tvos_headlines(),
+        # Live news channels for the phone's Home (homectl/livenews.py).
+        "/news/live": lambda q, b: livenews.channels(),
         "/tvos/api/strip/layout": lambda q, b: strip_mod.page_layout(),
         "/tvos/api/strip/status": lambda q, b: strip_mod.SYNC.status(),
         # The TV app asks this every few seconds while an app is open: read

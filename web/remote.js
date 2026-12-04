@@ -2949,6 +2949,7 @@
     if (room.key === 'bedroom' && (faceWant !== 'home' || !wakeAsked || (wakeDue && Date.now() >= wakeDue))) readWake();
     paintHomeLooks();
     paintHomeThemes();
+    paintLive();
     if (key === homeKey) return;
     homeKey = key;
     const tile = (a, any) => appTile(a, () => openApp(a.id, {resume: any && Boolean(resume[a.id])}),
@@ -7179,6 +7180,57 @@
     if (on) box.scrollLeft += on.getBoundingClientRect().left - box.getBoundingClientRect().left - 16;
   }
   $('#home-gallery').addEventListener('click', () => { haptic(); if (LOCK) show('settings'); else openGallery(); });
+
+  // ----------------------------------------------------------- Live news
+  // Chris, 2026-12-04: "can we put news on here as well like local news as
+  // well as global", then "No, I mean live news." News channels that stream
+  // all day, Local (Los Angeles) and World. The Mini finds each channel's
+  // live video now (homectl/livenews.py); a tap plays it on the TV, like a
+  // YouTube pick. A station that is not live on YouTube opens its own live
+  // page. The owner's only, and only on a TV that opens links.
+  const liveNews = {tab: store.get('liveTab', 'local'), got: null, at: 0, busy: false, key: ''};
+  if (liveNews.tab !== 'local' && liveNews.tab !== 'world') liveNews.tab = 'local';
+  function paintLive() {
+    const on = !LOCK && features().has('links') && Boolean(liveNews.got);
+    if (!LOCK && !liveNews.busy && Date.now() - liveNews.at > 10 * 60000) liveLoad();
+    appear($('#live-head'), on);
+    $('#live').hidden = !on;
+    if (!on) return;
+    for (const b of $$('[data-live]')) b.setAttribute('aria-selected', String(b.dataset.live === liveNews.tab));
+    const rows = liveNews.got[liveNews.tab] || [];
+    const key = JSON.stringify([liveNews.tab, rows.map(c => c.id + c.url)]);
+    if (key === liveNews.key) return;
+    const fresh = !liveNews.key.startsWith(JSON.stringify([liveNews.tab]).slice(0, -1));
+    liveNews.key = key;
+    const box = $('#live');
+    refill(box, rows.map(c => {
+      const pic = c.video ? el('img', {src: 'https://i.ytimg.com/vi/' + c.video + '/mqdefault.jpg', alt: '', loading: 'lazy', decoding: 'async'})
+        : el('i', {class: 'live-site', 'aria-hidden': 'true'}, c.name);
+      return el('button', {type: 'button', class: 'wall-pick live-pick', 'aria-label': 'Watch ' + c.name + ' live on the TV',
+        onclick: () => { if (send({type: 'open', url: c.url})) haptic(); }},
+      pic, c.live ? el('b', {class: 'live-tag'}, 'LIVE') : null, el('span', {}, c.name));
+    }));
+    if (fresh) box.scrollLeft = 0;
+  }
+  async function liveLoad() {
+    liveNews.busy = true;
+    try {
+      liveNews.got = await call('/news/live', undefined, {timeout: 20000});
+      liveNews.at = Date.now();
+    } catch {
+      // Try again in a minute.
+      liveNews.at = Date.now() - 9 * 60000;
+    }
+    liveNews.busy = false;
+    paintLive();
+  }
+  for (const b of $$('[data-live]')) b.addEventListener('click', () => {
+    if (liveNews.tab === b.dataset.live) return;
+    haptic();
+    liveNews.tab = b.dataset.live;
+    store.set('liveTab', liveNews.tab);
+    paintLive();
+  });
   async function pickWall(w) {
     try {
       await saveChoice({id: w.id});

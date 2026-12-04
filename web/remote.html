@@ -172,6 +172,15 @@
           <div class="chips home-looks" id="home-looks" role="group" aria-label="Looks"></div>
           <div class="row-head" id="home-themes-head"><h3><button type="button" class="fold" id="home-gallery">Themes<svg class="ic s16 bold" aria-hidden="true"><use href="#i-right"/></svg></button></h3></div>
           <div class="walls wide home-themes" id="home-themes" role="group" aria-label="Themes"></div>
+          <!-- Live news, Los Angeles and the world (Chris, 2026-12-04: "No, I
+               mean live news"). A tap plays the channel live on the TV. -->
+          <div class="row-head" id="live-head" hidden><h3>Live news</h3>
+            <div class="live-tabs" role="tablist" aria-label="Live news">
+              <button type="button" class="pill small" role="tab" data-live="local" aria-selected="true">Local</button>
+              <button type="button" class="pill small" role="tab" data-live="world" aria-selected="false">World</button>
+            </div>
+          </div>
+          <div class="walls wide live-row" id="live" role="group" aria-label="Live news" hidden></div>
           <!-- This TV's own apps, each a tile with a drawn picture, like the
                apps over them (Chris, 2026-10-08: "their own app section with
                full icons"). Games and Ultra scroll open their picks under the

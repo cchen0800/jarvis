@@ -284,6 +284,16 @@ Since 2026-10-25 (Chris: "It should pretty much just be the YouTube app when I o
 - **Mixes and playlists** are most of Up next beside a music video (16 of 20). They are marked Mix or Playlist and play as the list.
 - **The pad** is the dock's Pointer key, as on any app.
 
+## Live news on the phone's Home
+
+Chris, 2026-12-04: "can we put news on here as well like local news as well as global", then "No, I mean live news." (A headline list was built first and thrown away: he wants channels, not stories.)
+
+- **The row:** "Live news" on Home, under Themes, with Local and World tabs. A tap plays the channel live on the room's TV.
+- **The channels:** `homectl/livenews.py`, `CHANNELS`. Local: ABC7, FOX 11, NBC4, CBS LA. World: BBC News, Al Jazeera, Sky News, DW, France 24, Euronews, ABC News Live, NBC News NOW, CBS News 24/7, LiveNOW, Bloomberg.
+- **Why the Mini asks YouTube each time:** a live stream gets a new video id each time it starts again. The Mini reads which video `/@handle/live` lands on, kept for 10 minutes (`GET /news/live`).
+- **A station not live on YouTube** opens its own live page (`site`). On 2026-12-04 NBC4 and CBS LA were such stations. KTLA has no YouTube handle that answers, and its site answered 403, so it is not on the list.
+- **The owner's only.** No guest path list names `/news/live`.
+
 ## Spotify is his library on the phone
 
 Chris, 2026-12-03: "make the spotify app on the remote actually like the mobile spotify app so i can choose songs from my phone and it is organized just like how it is on my phone by song artist album etc".
