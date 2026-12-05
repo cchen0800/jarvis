@@ -2412,8 +2412,8 @@ button,
   }
 }
 
-/* Opening an app: the tile's picture grows to fill the TV, and shrinks back
-   into the tile when Home brings this page back. */
+/* Opening an app: the TV fades to black, then the app shows. Home fades
+   the black away again. */
 .launch-cover {
   position: absolute;
   left: 0;
@@ -2422,14 +2422,7 @@ button,
   height: 1080px;
   z-index: 4;
   pointer-events: none;
-  transform-origin: 0 0;
-  background: var(--plate);
-}
-.launch-cover img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  background: #000;
 }
 
 /* After 20 quiet seconds the decorative loops stop (app.js adds .settled),

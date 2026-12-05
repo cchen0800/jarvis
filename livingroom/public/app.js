@@ -229,24 +229,11 @@
       duration,
     );
   }
-  // Opening an app on the TV. The tile's picture grows from the tile to fill
-  // the screen (tiles and the TV are both 16:9, so it only scales). The P3
-  // then puts the app's tab in front. When Home brings this page back, the
-  // picture shrinks back into its tile. If the app never takes the screen,
-  // or any key reaches this page first, it shrinks back at once.
-  const EASE = "cubic-bezier(.22,1,.36,1)";
+  // Opening an app on the TV. The screen fades to black, then the P3 puts
+  // the app's tab in front. When Home brings this page back, the black
+  // fades away. If the app never takes the screen, or any key reaches this
+  // page first, it fades away at once.
   let launch = null;
-  function tileFrame(tile) {
-    const stage = $("#tv-stage").getBoundingClientRect(),
-      r = tile.getBoundingClientRect(),
-      s = stage.width / 1920,
-      k = r.width / stage.width,
-      radius = (tile.closest(".compact,.app-row") ? 14 : 16) / k;
-    return {
-      transform: `translate(${(r.left - stage.left) / s}px, ${(r.top - stage.top) / s}px) scale(${k})`,
-      clipPath: `inset(0 round ${radius}px)`,
-    };
-  }
   const giveBack = () =>
     setTimeout(() => {
       if (!document.hidden) endLaunch();
@@ -264,15 +251,12 @@
     const cover = document.createElement("div");
     cover.className = "launch-cover";
     cover.setAttribute("aria-hidden", "true");
-    const picture = tile.querySelector("img");
-    if (picture) cover.append(picture.cloneNode());
+    // A plain fade to the dark, then the app. Chris, 2026-12-04: a zoom
+    // out of the app's tile "looks ugly ... just do a fade into the page".
     $("#tv-stage").append(cover);
-    const frames = reducedMotion.matches
-      ? [{ opacity: 0 }, { opacity: 1 }]
-      : [tileFrame(tile), { transform: "none", clipPath: "inset(0 round 0px)" }];
-    cover.animate(frames, {
-      duration: reducedMotion.matches ? 160 : 480,
-      easing: EASE,
+    cover.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: 200,
+      easing: "ease-out",
       fill: "backwards",
     });
     launch = { cover, tile, timer: giveBack() };
@@ -288,16 +272,9 @@
       cover.remove();
       return;
     }
-    const frames = reducedMotion.matches
-      ? [{ opacity: 1 }, { opacity: 0 }]
-      : [
-          { transform: "none", clipPath: "inset(0 round 0px)", opacity: 1 },
-          { ...tileFrame(tile), opacity: 1, offset: 0.85 },
-          { ...tileFrame(tile), opacity: 0 },
-        ];
-    const a = cover.animate(frames, {
-      duration: reducedMotion.matches ? 160 : 380,
-      easing: EASE,
+    const a = cover.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: 220,
+      easing: "ease-out",
       fill: "forwards",
     });
     a.finished.catch(() => {}).finally(() => cover.remove());

@@ -308,8 +308,7 @@ export class Browser {
     }
     return false;
   }
-  // The home page grows the app's tile to fill the screen, while the app
-  // loads behind it. Only while Home is in front; never waited on.
+  // The home page fades to black while the app loads behind it. Only while Home is in front; never waited on.
   async grow(id) {
     if(!id || this.activeId!==this.homeId) return false;
     const home=(await this.pages()).find(p=>p.id===this.homeId);

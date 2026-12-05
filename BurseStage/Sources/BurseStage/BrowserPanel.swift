@@ -295,6 +295,14 @@ final class BrowserPanel: NSView {
         // is going to be, before the animation starts: see `animate`.
         web.autoresizingMask = []
         page.addSubview(web)
+        // Black over the page while the next app's page loads, so the last
+        // app's picture never shows (coverPage). A sheet over the web view,
+        // not the web view made clear: WebKit then stops drawing the page.
+        veil.wantsLayer = true
+        veil.layer?.backgroundColor = NSColor.black.cgColor
+        veil.autoresizingMask = [.width, .height]
+        veil.isHidden = true
+        page.addSubview(veil)
 
         clip.addSubview(chrome)
 
@@ -446,6 +454,7 @@ final class BrowserPanel: NSView {
                     alphaValue = 0
                 }
                 isShowing = true
+                uncoverPage()
                 animate(to: target, alpha: 1)
                 return
             }
@@ -455,6 +464,10 @@ final class BrowserPanel: NSView {
         }
         var loading = false
         if let url, Self.differs(web.url, url) {
+            // The web view still draws the last app until the new page has
+            // painted. Chris, 2026-12-04: "when I close one app and open
+            // another, it shows the previous app very quickly".
+            if web.url?.host != nil { coverPage() }
             wheelStop(read: false)
             web.load(URLRequest(url: url))
             watch(url)
@@ -478,6 +491,62 @@ final class BrowserPanel: NSView {
         }
         isShowing = true
         animate(to: target, alpha: 1)
+    }
+
+    private let veil = NSView()
+    private var coveredAt = Date()
+
+    /// Counts the pages loaded over an old one, so a late answer for an
+    /// earlier page cannot show a newer one too soon.
+    private var pageCovers = 0
+
+    /// Black over the page: the last app's picture stays out of sight.
+    private func coverPage() {
+        pageCovers += 1
+        coveredAt = Date()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        veil.frame = page.bounds
+        veil.alphaValue = 1
+        veil.isHidden = false
+        CATransaction.commit()
+    }
+
+    /// The black away, faded when the panel is already up.
+    private func uncoverPage(_ cover: Int? = nil) {
+        guard !veil.isHidden, cover == nil || cover == pageCovers else { return }
+        let now = pageCovers
+        Log.say("panel black lifted after \(Int(Date().timeIntervalSince(coveredAt) * 1000)) ms")
+        guard !isHidden, alphaValue > 0.01 else {
+            veil.isHidden = true
+            return
+        }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.22
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            veil.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.pageCovers == now else { return }
+                self.veil.isHidden = true
+            }
+        }
+    }
+
+    /// Shows the new page once it has drawn one frame of its own: two
+    /// animation frames in the new document. A page that never answers is
+    /// shown after a second anyway.
+    private func uncoverWhenDrawn() {
+        guard !veil.isHidden else { return }
+        let cover = pageCovers
+        web.callAsyncJavaScript(
+            "await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return 1",
+            arguments: [:], in: nil, in: .defaultClient) { [weak self] _ in
+            MainActor.assumeIsolated { self?.uncoverPage(cover) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            MainActor.assumeIsolated { self?.uncoverPage(cover) }
+        }
     }
 
     /// Keep an opening app out of sight, at its full size so the page lays
@@ -511,16 +580,10 @@ final class BrowserPanel: NSView {
         guard let r = reveal, id == nil || r.id == id else { return }
         reveal = nil
         guard isShowing else { return }
-        // From a touch smaller, so the app arrives instead of flicking on
-        // (Chris, 2026-12-04). The launcher has grown the app's tile to fill
-        // the screen under it (tvos/os.js growApp), so this reads as the
-        // tile turning into the app.
-        animate(to: r.target, alpha: 1,
-                from: alphaValue < 0.01 ? r.target.insetBy(dx: r.target.width * Self.arriveInset,
-                                                           dy: r.target.height * Self.arriveInset) : nil)
+        // A plain fade, at its full size. Chris, 2026-12-04: a zoom out of
+        // the app's tile "looks ugly ... just do a fade into the page".
+        animate(to: r.target, alpha: 1, from: r.target)
     }
-    /// How much smaller an app starts when it comes in, on each side.
-    private static let arriveInset: CGFloat = 0.025
 
     /// The page has started to arrive: it comes in once it has had a moment
     /// to draw.
@@ -571,22 +634,6 @@ final class BrowserPanel: NSView {
         reveal = nil
         wanted = nil
         wheelStop(read: false)
-        // It shrinks a little toward the middle as it fades, while the
-        // launcher shrinks the app's picture back into its tile under it.
-        if let layer, bounds.width > 1 {
-            let k: CGFloat = 0.96, ap = layer.anchorPoint
-            var to = CATransform3DMakeTranslation((1 - k) * (0.5 - ap.x) * bounds.width,
-                                                  (1 - k) * (0.5 - ap.y) * bounds.height, 0)
-            to = CATransform3DScale(to, k, k, 1)
-            let leave = CABasicAnimation(keyPath: "transform")
-            leave.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
-            leave.toValue = NSValue(caTransform3D: to)
-            leave.duration = 0.24
-            leave.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
-            leave.fillMode = .forwards
-            leave.isRemovedOnCompletion = false
-            layer.add(leave, forKey: "leave")
-        }
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.24
             ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
@@ -596,7 +643,6 @@ final class BrowserPanel: NSView {
             // cannot prove it, so say so rather than reaching across actors.
             MainActor.assumeIsolated {
                 guard let self, !self.isShowing else { return }
-                self.layer?.removeAnimation(forKey: "leave")
                 self.isHidden = true
                 self.publish()
                 // Stop whatever was playing: a live video behind a hidden view
@@ -1331,8 +1377,6 @@ final class BrowserPanel: NSView {
     /// it was only passing through, and a click lands where the panel is
     /// going rather than where it currently looks.
     private func animate(to target: NSRect, alpha: CGFloat, from start: NSRect? = nil) {
-        // A panel called back while it was leaving starts from where it is.
-        layer?.removeAnimation(forKey: "leave")
         let from = start ?? ((isShowing && frame.width > 1 && frame.height > 1)
             ? frame : target)
 
@@ -1456,6 +1500,7 @@ extension BrowserPanel: WKNavigationDelegate {
     func webView(_ view: WKWebView, didCommit nav: WKNavigation!) {
         guard let host = view.url?.host else { return }   // the empty page on hide
         revealSoon()
+        uncoverWhenDrawn()
         if let w = wanted {
             Log.say("panel started \(host) in \(Int(Date().timeIntervalSince(w.at) * 1000)) ms"
                     + (w.again ? " (second try)" : ""))
@@ -1466,6 +1511,7 @@ extension BrowserPanel: WKNavigationDelegate {
     func webView(_ view: WKWebView, didFinish nav: WKNavigation!) {
         guard let host = view.url?.host else { return }   // the empty page on hide
         revealNow()
+        uncoverPage()
         Log.say("panel loaded \(host)")
         publish(load: "ok")
         // The bar says where he is. Written from the page's own title, which
@@ -1491,12 +1537,14 @@ extension BrowserPanel: WKNavigationDelegate {
 
     func webView(_ view: WKWebView, didFail nav: WKNavigation!, withError error: Error) {
         Log.say("panel failed: \(error.localizedDescription)")
+        uncoverPage()
         publish(load: "failed: \(error.localizedDescription)")
     }
 
     func webView(_ view: WKWebView, didFailProvisionalNavigation nav: WKNavigation!,
                  withError error: Error) {
         Log.say("panel could not start: \(error.localizedDescription)")
+        uncoverPage()
         publish(load: "refused: \(error.localizedDescription)")
     }
 
