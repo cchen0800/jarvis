@@ -1456,7 +1456,14 @@ class Remote:
             return {"ok": True}
         if kind == "click":
             h.pointer(self.x, self.y)
-            return self._said(h.click_at(self.x, self.y), "Clicked")
+            got = h.click_at(self.x, self.y) or {}
+            out = self._said(got, "Clicked")
+            # What the click landed on, for the phone's pad to show. Its own
+            # field: the record of presses keeps `message`, and a button's
+            # name does not belong in that file.
+            if out.get("ok") and isinstance(got.get("hit"), str):
+                out["hit"] = got["hit"]
+            return out
         raise ValueError("Unsupported control.")
 
     @staticmethod

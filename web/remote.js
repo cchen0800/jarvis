@@ -559,6 +559,7 @@
   // `open` only after a ping came back. A line that slept with the phone is
   // pinged again before it carries a press.
   const wifi = {pc: null, dc: null, open: false, ms: 0, tried: 0, waiting: new Map(), retries: 0, timer: 0};
+  const WIFI_SLEEP_MS = 12000;
   let pressCount = 0;
   const pressId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10) + (pressCount++).toString(36);
   const gathered = (pc, ms) => new Promise(done => {
@@ -612,7 +613,9 @@
     // Try again later, less often each time: away from home it never opens.
     clearTimeout(wifi.timer);
     if (WIFI_OK) {
-      const wait = [10, 30, 60, 300][Math.min(wifi.retries++, 3)] * 1000;
+      // The first try again comes at 2 s: one slow answer from the Mini used
+      // to put every press on the slow road for 10 s.
+      const wait = [2, 10, 30, 60, 300][Math.min(wifi.retries++, 4)] * 1000;
       wifi.timer = setTimeout(() => { if (!document.hidden) wifiOpen(); }, wait);
     }
   }
@@ -659,12 +662,15 @@
   // it carries a press. One that does not, or none at all, opens anew.
   async function wifiWake() {
     if (!WIFI_OK) return;
+    // He is back at the phone, so the slow retry clock starts over.
+    wifi.retries = 0;
     if (wifi.pc) {
       const ms = await wifiPing(600);
       if (ms != null && wifi.pc) { Object.assign(wifi, {open: true, ms}); paintWifi(); return; }
       wifiShut();
+      wifi.retries = 0;
     }
-    if (Date.now() - wifi.tried > 15000) wifiOpen();
+    if (Date.now() - wifi.tried > 3000) { clearTimeout(wifi.timer); wifiOpen(); }
   }
   function paintWifi() {
     const t = $('#wifi-line');
@@ -1255,6 +1261,10 @@
       const out = await call(r.api + '/actions', {actions}, {timeout: 30000});
       if (out.ok === false) throw new Error(failed(out, 'The TV did not take that.'));
       if (out.woke) { say('The TV woke up'); pollSoon(150); }
+      // What the click landed on (the bedroom TV names it, server.py
+      // _tvos_click_at). A click on nothing looked the same as a click on
+      // a button, so he pressed again.
+      if (typeof out.hit === 'string' && actions[actions.length - 1].type === 'click' && r === room) padSay(out.hit || 'No button there');
       // A TV that stayed on another input says so, every time.
       else if (out.tv_held || (actions.some(a => loud.has(a)) && out.message && !PLAIN.has(out.message))) say(out.message);
       // A tap, OK or Back can open another page, and Back's words belong to
@@ -2185,7 +2195,18 @@
   // tap, however much it trembled on the way: the old rule added up the
   // tremble, and a tap that trembled 10 pixels was dropped.
   const SLOP = 8;
+  // A tap may last this long. 500 until 2026-12-06, and a slow thumb's tap
+  // was dropped. Where the TV takes a right click, a hold of 550 ms is that.
+  const TAP_MS = 700;
   let landed = null, sliding = false;
+  // A few words under the pad that outlast the finger: what a click hit, or
+  // why a tap sent nothing.
+  let padSaidUntil = 0;
+  function padSay(text) {
+    word.textContent = text;
+    padSaidUntil = Date.now() + 1800;
+    setTimeout(() => { if (Date.now() >= padSaidUntil && !fingers.size) word.textContent = ''; }, 1850);
+  }
   const centre = () => {
     const p = [...fingers.values()];
     return {x: p.reduce((n, q) => n + q.x, 0) / p.length, y: p.reduce((n, q) => n + q.y, 0) / p.length};
@@ -2215,6 +2236,12 @@
       if (features().has('right_click')) holdTimer = setTimeout(() => {
         if (!early && !sliding && fingers.size === 1) { held = true; haptic('strong'); send({type: 'click', button: 'right'}); word.textContent = 'Right click'; }
       }, 550);
+      // The TV's pointer fades 2.5 s after its last move, and a tap clicked
+      // a spot he could not see: Click was pressed 3 to 15 times in a row on
+      // Netflix and Prime Video with the page the same (the record of
+      // presses, Nov to Dec 2026). A move of nothing shows the pointer where
+      // it is, as the finger lands and before the click.
+      if (here().status) send({type: 'move', dx: 0, dy: 0});
     } else { several = true; clearTimeout(holdTimer); }
     last = centre(); showMark(last);
   });
@@ -2243,9 +2270,12 @@
     fingers.delete(e.pointerId);
     if (fingers.size) { last = centre(); return; }
     clearTimeout(holdTimer);
-    if (!cancel && !several && !held && !early && !sliding && Date.now() - started < 500) { haptic(); send({type: 'click', button: 'left'}); pollSoon(600); mediaAfterPress(); }
+    const tap = !cancel && !several && !held && !sliding;
+    if (tap && !early && Date.now() - started < TAP_MS) { haptic(); send({type: 'click', button: 'left'}); pollSoon(600); mediaAfterPress(); }
+    // A tap that sent no click says so. It used to do nothing, with no sign.
+    else if (tap) padSay(early ? 'Too soon. Tap again.' : 'Held too long for a tap.');
     mark.classList.remove('on'); last = null; padBox = null;
-    setTimeout(() => { if (!fingers.size) word.textContent = ''; }, 900);
+    setTimeout(() => { if (!fingers.size && Date.now() > padSaidUntil) word.textContent = ''; }, 900);
   };
   padEl.addEventListener('pointerup', e => lift(e));
   padEl.addEventListener('pointercancel', e => lift(e, true));
@@ -4636,7 +4666,7 @@
   // The bar lies over #rest, so its keys take their own taps.
   const restBox = $('#rest');
   restBox.addEventListener('pointerdown', e => {
-    if (rest === 'awake' || e.button !== 0) return;
+    if (rest === 'awake' || e.button !== 0 || e.target.closest('button')) return;
     const at = {x: e.clientX, y: e.clientY, t: performance.now()}, prev = restTap;
     restDown = at;
     if (!prev || at.t - prev.t > 400 || Math.hypot(at.x - prev.x, at.y - prev.y) > 48) return;
@@ -6757,7 +6787,83 @@
     a.onfinish = shut;
     try { d._shade = d.animate([{opacity: 1}, {opacity: 0}], {duration: 160, fill: 'forwards', pseudoElement: '::backdrop'}); } catch { /* older Safari */ }
   }
-  for (const d of [sceneSheet, $('#tv-sheet'), $('#colour'), $('#send-sheet')].filter(Boolean)) {
+  // ---------------------------------------------------------------- camera
+  // The bedroom camera on the phone's Home (Chris, 2026-12-06). The picture
+  // is one held connection (/cam/live.mjpg) that the Mini feeds frame by
+  // frame, and it is let go the moment the sheet closes or the phone hides
+  // the page: a stream nobody watches still costs the Mini. A picture
+  // cannot send a header, so on the home network the token rides its
+  // address, the way the old panel's did.
+  const camSheet = $('#cam-sheet');
+  const camUrl = path => path + '?t=' + Date.now() + (TOKEN ? '&token=' + encodeURIComponent(TOKEN) : '');
+  let camSeen = null, camTimer = 0;
+  const camWords = c => !c ? 'No answer from the camera.'
+    : !c.guard ? 'The camera is not running.'
+    : c.off ? 'Off'
+    : c.call ? 'On a call'
+    : c.recording ? 'Recording' : 'Not recording';
+  function paintCam() {
+    const c = camSeen, line = $('#cam-line');
+    if (line) line.textContent = c ? camWords(c) : '';
+    if (!camSheet || !camSheet.open) return;
+    const bits = [camWords(c)];
+    if (c && c.guard && !c.off && c.last_motion) bits.push('last movement ' + String(c.last_motion).slice(0, 5));
+    $('#cam-status').textContent = bits.join(' · ');
+    $('#cam-rec').checked = Boolean(c && c.guard && !c.off);
+    $('#cam-armed').checked = Boolean(c && c.armed);
+    const live = $('#cam-live'), none = $('#cam-none'), can = Boolean(c && c.guard && !c.off && c.snap_at !== null);
+    if (can && live.hidden && !live.dataset.failed) { live.src = camUrl('/cam/live.mjpg'); live.hidden = false; none.hidden = true; }
+    if (!can) { camStop(); none.hidden = false; none.textContent = !c ? 'No answer from the camera.' : c.off ? 'The camera is off.' : !c.guard ? 'The camera is not running.' : 'No picture yet.'; }
+  }
+  function camStop() {
+    const live = $('#cam-live');
+    if (!live) return;
+    live.hidden = true; live.removeAttribute('src'); delete live.dataset.failed;
+  }
+  async function readCam() {
+    if (!$('#cam-head')) return;
+    try { camSeen = await call('/cam'); } catch { camSeen = null; }
+    paintCam();
+  }
+  if (camSheet) {
+    const live = $('#cam-live');
+    // A stream that will not open: one still is better than a broken picture.
+    live.addEventListener('error', () => {
+      if (live.hidden || live.dataset.failed) return;
+      live.dataset.failed = '1';
+      live.src = camUrl('/cam/snap.jpg');
+    });
+    const openCam = () => {
+      haptic(); openSheet(camSheet); $('#cam-none').hidden = false; $('#cam-none').textContent = 'Loading…';
+      readCam();
+      clearInterval(camTimer);
+      camTimer = setInterval(() => { if (camSheet.open && !document.hidden) readCam(); }, 5000);
+    };
+    // Two ways in: the Camera row on Home, and a key on the asleep page, so
+    // the room is one tap away with the TV off.
+    $('#home-cam').addEventListener('click', openCam);
+    $('#rest-cam')?.addEventListener('click', openCam);
+    camSheet.addEventListener('close', () => { clearInterval(camTimer); camStop(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) camStop(); else if (camSheet.open) readCam();
+    });
+    const flip = (box, path, good) => box.addEventListener('change', async () => {
+      const on = box.checked;
+      try {
+        const out = await call(path, {on});
+        if (out.ok === false) throw new Error(failed(out, 'The camera did not take that.'));
+        say(good(on));
+      } catch (e) { box.checked = !on; say(e.message, true); }
+      // guard.py reads its folder twice a second and writes its status every 5 s.
+      setTimeout(readCam, 1200); setTimeout(readCam, 6000);
+    });
+    flip($('#cam-rec'), '/cam/power', on => on ? 'Camera on' : 'Camera off');
+    flip($('#cam-armed'), '/cam/arm', on => on ? 'Motion alerts on' : 'Motion alerts off');
+    // The Home line, a moment after the page is up: not one more request at open.
+    setTimeout(readCam, 1500);
+  }
+
+  for (const d of [sceneSheet, $('#tv-sheet'), $('#colour'), $('#send-sheet'), camSheet].filter(Boolean)) {
     d.addEventListener('cancel', e => { e.preventDefault(); closeSheet(d); });
     // A tap on the shade around the sheet closes it.
     d.addEventListener('click', e => {
@@ -7665,7 +7771,12 @@
   setInterval(() => readMedia(), 4000);
   document.addEventListener('visibilitychange', () => {
     endTouches();
-    if (document.hidden) { forget(); wifi.open = false; micLeave(); volClose(); return; }
+    // A line hidden for a few seconds is still good (the phone's lock screen,
+    // a glance at a message), so its first press back rides it. A dead one
+    // costs that press 0.7 s and it goes through the door. After a longer
+    // sleep the line is pinged first, as before.
+    if (document.hidden) { forget(); wifi.hiddenAt = Date.now(); micLeave(); volClose(); return; }
+    if (wifi.open && Date.now() - (wifi.hiddenAt || 0) > WIFI_SLEEP_MS) wifi.open = false;
     wifiWake();
     wakeAsked = false;     // Home reads the wake up again
     if (panel === 'settings') readWake();

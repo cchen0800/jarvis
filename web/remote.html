@@ -38,6 +38,7 @@
 <script id="boot" type="application/json">__REMOTE_BOOT__</script>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
+    <symbol id="i-cam" viewBox="0 0 24 24"><rect x="3" y="7" width="12.5" height="10" rx="2.5"/><path d="M15.5 10.5L21 8v8l-5.5-2.5z"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
     <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
     <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
@@ -181,6 +182,11 @@
             </div>
           </div>
           <div class="walls wide live-row" id="live" role="group" aria-label="Live news" hidden></div>
+          <!-- The bedroom camera, live (Chris, 2026-12-06: "the ability to
+               check the camera at any time ... somewhere in the app"). The
+               owner's only: the server takes this row off a guest's page and
+               refuses /cam there. -->
+          <!--owner--><div class="row-head" id="cam-head"><h3><button type="button" class="fold" id="home-cam">Camera<svg class="ic s16 bold" aria-hidden="true"><use href="#i-right"/></svg></button></h3><span class="sub" id="cam-line"></span></div><!--/owner-->
           <!-- This TV's own apps, each a tile with a drawn picture, like the
                apps over them (Chris, 2026-10-08: "their own app section with
                full icons"). Games and Ultra scroll open their picks under the
@@ -682,6 +688,7 @@
   <p class="rest-note" id="off-note" role="status"></p>
   <button type="button" class="sr-only" id="wake" data-press>Wake the TV</button>
   <button type="button" class="sr-only" id="turn-on">Turn on</button>
+  <!--owner--><button type="button" class="glass rest-cam" id="rest-cam" aria-label="Camera"><svg class="ic s22" aria-hidden="true"><use href="#i-cam"/></svg></button><!--/owner-->
 </section>
 
 <div id="credit" class="credit" hidden><strong id="credit-title"></strong><span id="credit-line"></span><span id="credit-tv" class="tv-line"></span></div>
@@ -822,6 +829,15 @@
   <p class="send-what" id="send-what"></p>
   <button type="button" class="power-row" data-send-room="bedroom"><svg class="ic s22" aria-hidden="true"><use href="#i-bed"/></svg><span class="lines"><span>Bedroom TV</span></span></button>
   <button type="button" class="power-row send-two" data-send-room="living"><svg class="ic s22" aria-hidden="true"><use href="#i-sofa"/></svg><span class="lines"><span>Living room TV</span></span></button>
+</dialog><!--/owner-->
+
+<!-- The bedroom camera: the room now, then its two switches. -->
+<!--owner--><dialog id="cam-sheet" class="glass sheet cam" aria-labelledby="cam-title" autofocus>
+  <div class="head"><h3 id="cam-title">Camera</h3><button type="button" class="pill" data-close>Done</button></div>
+  <div class="cam-view" id="cam-view"><img id="cam-live" alt="The bedroom now" hidden><p class="cam-none" id="cam-none">Loading…</p></div>
+  <p class="sub" id="cam-status"></p>
+  <div class="row"><span>Recording</span><input type="checkbox" switch class="switch" id="cam-rec" aria-label="Recording"></div>
+  <div class="row"><span class="lines"><span>Motion alerts</span><span class="note">Telegram</span></span><input type="checkbox" switch class="switch" id="cam-armed" aria-label="Motion alerts"></div>
 </dialog><!--/owner-->
 
 <!-- A scene: a name, a look, an app and (bedroom) a sleep timer. -->

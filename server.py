@@ -681,6 +681,27 @@ def cam_arm(body: dict) -> dict:
     return {"ok": True, "armed": on}
 
 
+def cam_power(body: dict) -> dict:
+    """Switch the camera's recording on or off from the phone.
+
+    guard.py records nothing while var/cam/off exists. Until 2026-12-06 that
+    file was made by hand on the Mini, so the camera Chris chose to switch
+    off on 25 Oct was found recording again in December with no way to see
+    or change it from the phone. The owner's only, like /cam/arm.
+    """
+    on = bool((body or {}).get("on"))
+    flag = CAM_ROOT / "off"
+    try:
+        if on:
+            flag.unlink(missing_ok=True)
+        else:
+            CAM_ROOT.mkdir(parents=True, exist_ok=True)
+            flag.touch()
+    except OSError as e:
+        return {"ok": False, "error": str(e), "off": flag.exists()}
+    return {"ok": True, "off": not on}
+
+
 def cam_report() -> dict:
     """Recorder status and a report of every retained clip and observation."""
     out: dict = {"ok": True, "guard": False, "clips": [], "snap_at": None}
@@ -701,6 +722,9 @@ def cam_report() -> dict:
     # The file, not guard's copy of it: status.json is up to five seconds old,
     # and the switch on the phone has to read back what was just pressed.
     out["armed"] = (CAM_ROOT / "armed").exists()
+    out["off"] = (CAM_ROOT / "off").exists()
+    if out["off"]:
+        out["recording"] = False
     try:
         out["snap_at"] = (CAM_ROOT / "snap.jpg").stat().st_mtime
     except OSError:
@@ -5075,6 +5099,36 @@ def _step_key(key: str) -> dict:
     return now
 
 
+# A read of the video this new says what it was doing before a press.
+MEDIA_BEFORE_S = 6.0
+MEDIA_READ_S = 2.0
+MEDIA_SECOND_LOOK_S = 0.6
+
+
+def _media_missed(verb: str, before: dict | None, got: dict) -> str:
+    """Why a video press did not do its job, or "" when it did or when the
+    page cannot say. Until 2026-12-06 a press that changed nothing answered
+    "Full screen" in green, and a Play that stayed paused answered nothing:
+    the TV app looks six times in 0.4 s and then says ok whatever it saw.
+    Only the page's own words count: no `paused` or `fullscreen` in the
+    answer means no verdict."""
+    if got.get("found") is False or got.get("ad"):
+        return ""
+    if verb in ("fullscreen", "exit_fullscreen") and isinstance(got.get("fullscreen"), bool):
+        want = verb == "fullscreen"
+        if got["fullscreen"] != want:
+            return "The video did not go full screen." if want else "The video stayed full screen."
+    if verb in ("play", "pause") and isinstance(got.get("paused"), bool):
+        if got["paused"] != (verb == "pause"):
+            return "The video did not pause." if verb == "pause" else "The video did not play."
+    if (verb == "toggle" and isinstance(got.get("paused"), bool) and before
+            and before.get("found") and isinstance(before.get("paused"), bool)
+            and before.get("title") == got.get("title")
+            and before["paused"] == got["paused"]):
+        return "The video stayed paused." if got["paused"] else "The video kept playing."
+    return ""
+
+
 def _panel_media(body: dict) -> dict:
     """Play, pause or seek the video in the browser panel.
 
@@ -5102,11 +5156,30 @@ def _panel_media(body: dict) -> dict:
         except (TypeError, ValueError):
             return {"ok": False, "why": "say a time to jump to"}
 
-    got = _act(act)
+    # What the video was doing before the press, when a read of this page
+    # from a moment ago says so. A toggle is checked against it below.
+    before = (_LAST_VIDEO["row"] if time.time() - _LAST_VIDEO["t"] < MEDIA_BEFORE_S
+              and _LAST_VIDEO["t"] > _LAST_VIDEO.get("touched", 0.0) else None)
+    # A read of the video waits 2 s at most. It holds the same lock as a
+    # press, and a page that did not answer held every press behind it for
+    # 6 s (audit 2026-12-06).
+    got = _act(act, timeout=MEDIA_READ_S if verb == "status" else None)
     if got.get("retry"):
         # The player's controls were asleep and the page has just woken them.
         time.sleep(0.4)
         got = _act(dict(act, again=True))
+    if got.get("ok") and got.get("answered", True):
+        missed = _media_missed(verb, before, got)
+        if missed:
+            # The TV app looks for 0.4 s and then answers either way. One
+            # more look, later, before the phone is told the press failed.
+            time.sleep(MEDIA_SECOND_LOOK_S)
+            now = _act({"do": "media", "verb": "status", "seconds": 1.0}, timeout=MEDIA_READ_S)
+            if now.get("ok") and now.get("answered", True) and now.get("found", True):
+                got = {**got, **{k: now[k] for k in ("paused", "fullscreen", "at") if k in now}}
+                missed = _media_missed(verb, before, got)
+            if missed:
+                return {"ok": False, "verb": verb, "why": missed, "missed": True}
     # A read, and where the Skip button is: the caller wants the page's whole
     # answer (an ad, its seconds left, the spot to click).
     if verb in ("status", "list", "skip_at"):
@@ -5267,6 +5340,11 @@ def _act(payload: dict, timeout: float | None = None) -> dict:
     with _ACT_LOCK:
         with _CLICK_LOCK:
             _CLICK["result"] = None
+        # A click, a key or a video press may change what the video does, so
+        # a read from before it no longer says "before" (_media_missed).
+        if payload.get("do") != "peek" and not (
+                payload.get("do") == "media" and payload.get("verb") in ("status", "list", "skip_at")):
+            _LAST_VIDEO["touched"] = time.time()
         act_id = _act_id(stage.act(payload))
         got = (_await_act(act_id, timeout) if timeout is not None
                else _await_act(act_id))
@@ -7283,6 +7361,10 @@ def _tvos_selected() -> dict | None:
     return {"tag": str(found[0].get("tag") or ""), "text": str(found[0].get("text") or "")[:80]}
 
 
+# The most a click waits to learn what is under the pointer.
+CLICK_NAME_S = 0.4
+
+
 def _tvos_click_at(x: float, y: float) -> dict:
     """A press of the remote with an app open. The person is pointing, so
     the click goes straight in: no peek first, no quarter-second finger, and
@@ -7291,9 +7373,23 @@ def _tvos_click_at(x: float, y: float) -> dict:
     and a remote that stops to ask whether he meant it is not a remote."""
     if (stage.state() or {}).get("kind") != "panel":
         return {"ok": False, "why": "no app is open"}
+    # What is under the pointer, read just before the click, so the phone can
+    # say what was hit. In 30 days he pressed Click 220 times on Netflix,
+    # Prime and Hulu, often 3 to 15 times in a row with the page the same: a
+    # click on a button and a click on nothing looked alike on the phone
+    # (audit 2026-12-06). One short read (about 15 ms); a page too slow to
+    # say is clicked anyway. A password or card field is never named.
+    hit = None
+    seen = _act({"do": "peek", "x": x, "y": y}, timeout=CLICK_NAME_S)
+    if seen.get("ok") and seen.get("answered", True) and not seen.get("secret"):
+        hit = " ".join(str(seen.get("label") or "").split())[:60]
     got = _act({"do": "click_at", "x": x, "y": y, "direct": True}, timeout=3.0)
     if not got.get("answered", True):
-        return {"ok": False, "why": "the TV screen did not answer; is the Jarvis app running?"}
+        return {"ok": False, "why": "The TV did not answer. Try again."}
+    if got.get("ok") is False and "not over the app" in str(got.get("why") or ""):
+        return {**got, "why": "The pointer is off the app. Slide it back on."}
+    if hit is not None and got.get("ok") is not False:
+        got = {**got, "hit": hit}
     return got
 
 
@@ -8832,6 +8928,7 @@ ROUTES = {
         "/keys/press": lambda q, b: keys.press(b["key"]),
         "/cam/webrtc": lambda q, b: webrtc_offer(b),
         "/cam/arm": lambda q, b: cam_arm(b),
+        "/cam/power": lambda q, b: cam_power(b),
         "/scene":    lambda q, b: scenes.apply_scene(b["name"],
                                                      room=b.get("room")),
         "/express":  lambda q, b: (express_mod.signal(b["state"])

@@ -361,9 +361,11 @@ def main() -> int:
         tv_picture("1-menu")
 
         # --- a click starts the film
-        press({"type": "click"})
+        got = press({"type": "click"})
         row = until(video)
         ok(bool(row), "a click on the menu starts the film, and the phone hears it")
+        # The pad shows what a click landed on (server.py _tvos_click_at).
+        ok("test menu" in str(got.get("hit") or ""), "and the click says what it hit", repr(got.get("hit")))
         row = row or {}
         ok(row.get("title") == "The test film · Jarvis", "the title reaches the phone", row.get("title"))
         ok(abs((row.get("length") or 0) - 600) <= 2 and row.get("paused") is False,

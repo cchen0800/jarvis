@@ -123,7 +123,10 @@ DIRECT_READS = 24
 # On 2026-11-20 the TV moved 0.9 to 5.8 s after a request, and once it
 # ignored one outright (it was short of memory and closing its own helpers).
 # A TV that has not moved by then is asked once more, not left for the list.
-ASK_AGAIN_AFTER = 6.0
+# 6 s until 2026-12-06, when half of the input presses in the record took
+# 8.9 s: one ignored request cost the 6 s and then the TV's own 1 to 6 s.
+# Not lower than this: a TV that is moving (4 s is common) is asked once.
+ASK_AGAIN_AFTER = 4.5
 _clock = time.monotonic
 PANEL = "com.amazon.tv.quicksettings"
 # One read of the panel takes about 4 seconds on the TV.
