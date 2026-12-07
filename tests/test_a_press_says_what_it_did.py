@@ -172,6 +172,10 @@ class TheCameraOnThePhone(unittest.TestCase):
         self.assertIn('id="home-cam"', html)
         self.assertNotIn("cam-sheet", guest)
         self.assertNotIn("home-cam", guest)
+        # Settings has it too, first (Chris, 2026-12-06), and a guest's has not.
+        self.assertIn('id="settings-cam"', html)
+        self.assertNotIn("settings-cam", guest)
+        self.assertNotIn("rest-cam", guest)
 
 
 if __name__ == "__main__":

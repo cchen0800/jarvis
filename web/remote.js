@@ -6803,8 +6803,8 @@
     : c.call ? 'On a call'
     : c.recording ? 'Recording' : 'Not recording';
   function paintCam() {
-    const c = camSeen, line = $('#cam-line');
-    if (line) line.textContent = c ? camWords(c) : '';
+    const c = camSeen;
+    for (const line of [$('#cam-line'), $('#cam-line-set')]) if (line) line.textContent = c ? camWords(c) : '';
     if (!camSheet || !camSheet.open) return;
     const bits = [camWords(c)];
     if (c && c.guard && !c.off && c.last_motion) bits.push('last movement ' + String(c.last_motion).slice(0, 5));
@@ -6843,6 +6843,7 @@
     // the room is one tap away with the TV off.
     $('#home-cam').addEventListener('click', openCam);
     $('#rest-cam')?.addEventListener('click', openCam);
+    $('#settings-cam')?.addEventListener('click', openCam);
     camSheet.addEventListener('close', () => { clearInterval(camTimer); camStop(); });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) camStop(); else if (camSheet.open) readCam();
