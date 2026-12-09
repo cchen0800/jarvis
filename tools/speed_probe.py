@@ -19,6 +19,7 @@ How long the pretend TV takes, and where each number comes from:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import random
 import statistics
@@ -109,28 +110,61 @@ def _row(room: str, press: str, ms: list[float]) -> dict:
             "p90": round(ms[min(len(ms) - 1, int(len(ms) * 0.9))])}
 
 
+@contextlib.contextmanager
+def pretend_living_tv(tv: TimedTv, scale: float = 1.0):
+    """The real homectl/livingtv.py with only the TV swapped for `tv`, and
+    its clock and waits shrunk by `scale`. Nothing leaves this machine."""
+    with tempfile.TemporaryDirectory() as d, contextlib.ExitStack() as stack:
+        for name, value in (
+                ("_faked", lambda: False), ("paired", lambda: True), ("_run", tv.run),
+                ("_on_network", lambda timeout=1.0: True), ("_follow", lambda: False),
+                ("wake_packet", lambda: False), ("_learn_mac", lambda: None),
+                ("STORE", Path(d) / "firetv.json"), ("LINK_LOG", Path(d) / "tvlink.jsonl"),
+                ("_clock", lambda: time.monotonic() / scale)):
+            stack.enter_context(patch.object(livingtv, name, value))
+        stack.enter_context(patch.object(livingtv._FAST, "send", tv.key))
+        stack.enter_context(patch.object(livingtv._FAST, "warm", lambda: None))
+        stack.enter_context(patch.object(livingtv.time, "sleep", lambda s: _sleep(s * scale)))
+        yield
+
+
+@contextlib.contextmanager
+def phone_off(scale: float = 1.0):
+    """The Off the phone sends (server._living_tv_action), and a check that
+    waits for its end. The P3 pause it sends after is not sent."""
+    import server
+    watch = server.TVWATCH["living"]
+
+    def press() -> dict:
+        return server._living_tv_action({"action": "off"})
+
+    def ended(got: dict) -> bool:
+        """True when the Off ended with the TV dark, as the phone sees it."""
+        deadline = time.monotonic() + 60
+        while watch.seen().get("busy") and time.monotonic() < deadline:
+            _sleep(0.01)
+        seen = watch.seen()
+        return got.get("ok") is not False and seen.get("on") is False and seen.get("off") != "failed"
+
+    with patch.object(server, "_living_actions", lambda *a, **k: {"ok": True}), \
+            patch.object(server, "LIVING_ANSWER_WITHIN", server.LIVING_ANSWER_WITHIN * scale):
+        yield press, ended
+
+
 def probe(runs: int = 20, scale: float = 1.0, seed: int = 9) -> list[dict]:
     """Time each covered press `runs` times. Answers one row per press, and
-    each row also carries `ok`: how many runs the press said it worked."""
+    each row also carries `ok`: how many runs the press worked. `tv:off` is
+    the TV's own work; `tv:off phone` is the answer the phone gets, and its
+    `ok` counts runs that ended dark on the live picture."""
     tv = TimedTv(random.Random(seed), scale)
     rows = []
-    with tempfile.TemporaryDirectory() as d, \
-            patch.object(livingtv, "_faked", lambda: False), \
-            patch.object(livingtv, "paired", lambda: True), \
-            patch.object(livingtv, "_run", tv.run), \
-            patch.object(livingtv, "_on_network", lambda timeout=1.0: True), \
-            patch.object(livingtv, "_follow", lambda: False), \
-            patch.object(livingtv, "wake_packet", lambda: False), \
-            patch.object(livingtv, "_learn_mac", lambda: None), \
-            patch.object(livingtv, "STORE", Path(d) / "firetv.json"), \
-            patch.object(livingtv, "LINK_LOG", Path(d) / "tvlink.jsonl"), \
-            patch.object(livingtv._FAST, "send", tv.key), \
-            patch.object(livingtv._FAST, "warm", lambda: None), \
-            patch.object(livingtv, "_clock", lambda: time.monotonic() / scale), \
-            patch.object(livingtv.time, "sleep", lambda s: _sleep(s * scale)):
-        for press, act, good in (
-                ("tv:off", livingtv.off, lambda got: got.get("on") is False),
-                ("tv:input", lambda: livingtv.switch("pc"), lambda got: got.get("input") == "HDMI_2")):
+    with pretend_living_tv(tv, scale), phone_off(scale) as (press, ended):
+        for name, act, good in (
+                ("tv:off", livingtv.off,
+                 lambda got: got.get("ok") is not False and got.get("on") is False),
+                ("tv:input", lambda: livingtv.switch("pc"),
+                 lambda got: got.get("ok") is not False and got.get("input") == "HDMI_2"),
+                ("tv:off phone", press, ended)):
             ms, ok = [], 0
             for _ in range(runs):
                 tv.reset()
@@ -138,8 +172,8 @@ def probe(runs: int = 20, scale: float = 1.0, seed: int = 9) -> list[dict]:
                 t0 = time.perf_counter()
                 got = act()
                 ms.append((time.perf_counter() - t0) * 1000 / scale)
-                ok += bool(got.get("ok") is not False and good(got))
-            rows.append({**_row("living", press, ms), "ok": ok})
+                ok += bool(good(got))
+            rows.append({**_row("living", name, ms), "ok": ok})
     return rows
 
 
@@ -152,9 +186,9 @@ def main(argv=None) -> int:
     if a.json:
         print(json.dumps(rows, indent=1))
         return 0
-    print(f"{'room':8} {'press':12} {'n':>4} {'typical ms':>11} {'slowest tenth':>14} {'said ok':>8}")
+    print(f"{'room':8} {'press':14} {'n':>4} {'typical ms':>11} {'slowest tenth':>14} {'said ok':>8}")
     for r in rows:
-        print(f"{r['room']:8} {r['press']:12} {r['n']:>4} {r['median']:>11} {r['p90']:>14} {r['ok']:>8}")
+        print(f"{r['room']:8} {r['press']:14} {r['n']:>4} {r['median']:>11} {r['p90']:>14} {r['ok']:>8}")
     print("not covered yet: the video keys (PROBE-01b)")
     return 0
 

@@ -809,21 +809,26 @@
   function settleTv(r) {
     const s = st[r.key], tv = s.tv || {}, busy = Boolean(tv.busy), was = s.pending;
     if (s.pending && (Date.now() > s.pending.until || (!busy && tvIsOn(tv, r) === s.pending.on)
-      || (s.pending.on && !busy && tv.wake === 'failed'))) s.pending = null;
+      || (s.pending.on && !busy && tv.wake === 'failed')
+      || (!s.pending.on && !busy && tv.off === 'failed'))) s.pending = null;
     if (s.pendingInput && (Date.now() > s.pendingInput.until
       || (!busy && tvInput(tv, r) === s.pendingInput.to))) s.pendingInput = null;
     return Boolean(was && was.on && !s.pending && !tvIsOn(tv, r));
   }
+  // An Off answered "on its way" ends with the TV still lit.
+  const offStayed = (s, tv) => Boolean(s.pending && !s.pending.on && !tv.busy && tv.off === 'failed');
   function takeTv(r, tv) {
     if (!tv) return;
     const s = st[r.key];
     if (r.key === 'bedroom' && tv.lock) s.lock = tv.lock;
     s.tv = tv;
+    const lit = offStayed(s, tv);
     const dark = settleTv(r);
     if (room !== r) return;
     // The top row says "It did not turn on" from now on. The toast says
     // what to try, once, at the moment it failed.
     if (dark) say('The TV did not turn on. Try its own remote once.', true);
+    if (lit) say('The TV did not turn off.', true);
     paintStatus();
     if (panel === 'settings') paintSettings();
   }

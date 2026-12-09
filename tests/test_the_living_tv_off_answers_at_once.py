@@ -1,0 +1,92 @@
+"""The living room Off answers the phone at once, and the phone still hears the end.
+
+The Mini measured 4.4 s typical and 11 s in the slowest tenth for the living
+room TV's Off over 14 days to 2026-12-08: the press held the phone until the
+TV had gone dark. Turn on already answered at once and let the live picture
+(homectl/tvwatch.py) tell every phone when it landed. Off does the same now.
+
+These tests run the real homectl/livingtv.py against the speed probe's
+pretend TV, which takes as long as the real one (tools/speed_probe.py):
+
+- the phone hears back well before the TV goes dark, with the press mark on,
+  so its button says "Turning off" and not "On";
+- the live picture then says the TV is dark;
+- a TV that stays lit ends as "off": "failed", the truth the old answer gave
+  as "The TV did not turn off.", and the phone says so;
+- the faster answer sends no sleep key of its own.
+"""
+from __future__ import annotations
+
+import random
+import time
+import unittest
+from unittest.mock import patch
+
+from tests import support  # noqa: F401  dev profile before actuator imports
+import server
+from homectl import config, livingtv
+from tools import speed_probe
+
+# The pretend TV's waits shrink 10 times: dark about 0.4 s after the key.
+SCALE = 0.1
+
+
+class TheLivingRoomOff(unittest.TestCase):
+    def setUp(self):
+        self.tv = speed_probe.TimedTv(random.Random(3), SCALE)
+        self.tv.rng.random = lambda: 0.5        # never the slow tenth here
+        self.keys = []
+        self.sleep_works = True
+        real_key = self.tv.key
+        self.tv.key = lambda names: self.keys.extend(names) or (
+            real_key(names) if self.sleep_works else True)
+        self.sent = []
+        for p in (speed_probe.pretend_living_tv(self.tv, SCALE),
+                  patch.object(server, "_living_actions",
+                               lambda actions, via="": self.sent.append(actions) or {"ok": True})):
+            p.__enter__()
+            self.addCleanup(p.__exit__, None, None, None)
+        server._LIVING_OFF["ok"] = None
+        self.addCleanup(server._LIVING_OFF.update, ok=None)
+        self.watch = server.TVWATCH["living"]
+
+    def ended(self) -> dict:
+        deadline = time.monotonic() + 20
+        while self.watch.seen().get("busy") and time.monotonic() < deadline:
+            time.sleep(0.01)
+        return self.watch.seen()
+
+    def test_the_phone_hears_back_before_the_tv_goes_dark(self):
+        t0 = time.monotonic()
+        out = server._living_tv_action({"action": "off"})
+        took = time.monotonic() - t0
+        self.assertLess(took, speed_probe.DARK_AFTER_S[0] * SCALE)
+        self.assertEqual((out["ok"], out["landing"]), (True, True))
+        self.assertEqual(out["busy"]["what"], "off")
+        seen = self.ended()
+        self.assertIs(seen["on"], False)
+        self.assertEqual(seen["off"], "")
+        # One key, and the sure one again only if the TV was still lit
+        # after a second and a half (livingtv.off): never one from the phone.
+        self.assertIn(self.keys.count("KEYCODE_SLEEP"), (1, 2))
+        self.assertEqual(self.sent, [[{"type": "media", "verb": "pause"}]])
+
+    def test_a_tv_that_stays_lit_ends_as_did_not_turn_off(self):
+        self.sleep_works = False                # the sleep key goes nowhere
+        out = server._living_tv_action({"action": "off"})
+        self.assertTrue(out["landing"])
+        seen = self.ended()
+        self.assertIs(seen["on"], True)
+        self.assertEqual(seen["off"], "failed")
+        self.assertEqual(server._living_tv_state()["off"], "failed")
+        self.assertEqual(self.sent, [])         # nothing paused on a lit TV
+
+    def test_the_phone_says_the_tv_did_not_turn_off(self):
+        js = (config.APP_DIR / "web" / "remote.js").read_text()
+        self.assertIn("(!s.pending.on && !busy && tv.off === 'failed')", js)
+        self.assertIn("if (lit) say('The TV did not turn off.', true);", js)
+
+
+
+if __name__ == "__main__":
+    unittest.main()
