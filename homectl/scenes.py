@@ -187,9 +187,10 @@ def list_scenes(room: str | None = None) -> list[dict]:
 
 
 def apply_scene(name: str, chosen: bool = True,
-                room: str | None = None) -> dict:
-    """A look, in one room. Nothing said means the bedroom."""
-    return presets.apply(name, chosen=chosen, room=room)
+                room: str | None = None, tv: bool = True) -> dict:
+    """A look, in one room. Nothing said means the bedroom. `tv=False`:
+    the lights only (presets.apply)."""
+    return presets.apply(name, chosen=chosen, room=room, tv=tv)
 
 
 def current(room: str | None = None) -> str | None:

@@ -117,7 +117,7 @@ class TheLivingRoomOff(unittest.TestCase):
         self.assertEqual(seen["input"], "HDMI_3")
         self.assertEqual(seen["input_failed"], "HDMI_2")
         js = (config.APP_DIR / "web" / "remote.js").read_text()
-        self.assertIn("(!busy && tv.input_failed === s.pendingInput.to)", js)
+        self.assertIn("(s.pendingInput.heard && !busy && tv.input_failed === s.pendingInput.to)", js)
         self.assertIn("if (living && out.landing) takeTv(r, out);", js)
 
     def test_leave_home_and_all_off_hear_how_the_off_ended(self):
@@ -138,8 +138,62 @@ class TheLivingRoomOff(unittest.TestCase):
 
     def test_the_phone_says_the_tv_did_not_turn_off(self):
         js = (config.APP_DIR / "web" / "remote.js").read_text()
-        self.assertIn("(!s.pending.on && !busy && tv.off === 'failed')", js)
+        self.assertIn("(!s.pending.on && s.pending.heard && !busy && tv.off === 'failed')", js)
         self.assertIn("if (lit) say('The TV did not turn off.', true);", js)
+
+    def test_the_phone_waits_long_enough_and_ignores_the_last_failure(self):
+        # The audit of 2026-12-09: a failed Off takes about 14 s on the real
+        # TV and the phone gave up at 12 s; and a retry read the last
+        # press's "failed" as its own before the Mini had heard it.
+        js = (config.APP_DIR / "web" / "remote.js").read_text()
+        self.assertIn("s.pending = {on, until: Date.now() + (on ? 50000 : 20000)};", js)
+        self.assertIn("if (s.pending) s.pending.heard = true;", js)
+        self.assertIn("if (s.pendingInput) s.pendingInput.heard = true;", js)
+        self.assertIn("s.pendingInput.heard && !busy && tv.input_failed", js)
+
+    def presses(self):
+        rows = []
+
+        class Press:
+            def done(self, answer):
+                rows.append(answer)
+        p = patch.object(server._ACTIVITY, "press", lambda *a, **k: Press())
+        p.__enter__()
+        self.addCleanup(p.__exit__, None, None, None)
+        return rows
+
+    def test_the_record_holds_the_tvs_own_end_once(self):
+        # The audit of 2026-12-09: the row was written from the early
+        # answer, so a TV that never went dark read as a fast yes.
+        rows = self.presses()
+        self.sleep_works = False
+        out = server._living_tv_press({"action": "off"})
+        self.assertNotIn("_ends_later", out)
+        self.ended()
+        self.presses_end()
+        self.assertEqual(len(rows), 1)
+        self.assertIs(rows[0]["ok"], False)
+
+    def test_the_record_holds_a_good_off_once(self):
+        rows = self.presses()
+        server._living_tv_press({"action": "off"})
+        self.ended()
+        self.presses_end()
+        self.assertEqual(len(rows), 1)
+        self.assertIs(rows[0]["ok"], True)
+
+    def test_an_off_that_raises_ends_as_failed(self):
+        rows = self.presses()
+        with patch.object(livingtv, "off", side_effect=OSError("adb gone")):
+            out = server._living_tv_press({"action": "off"})
+            self.ended()
+            self.presses_end()
+        # The phone may have had "on its way" already; the flag and the
+        # record carry the failure.
+        self.assertNotIn("_ends_later", out)
+        self.assertEqual(server._living_tv_state()["off"], "failed")
+        self.assertEqual(len(rows), 1)
+        self.assertIs(rows[0]["ok"], False)
 
 
 

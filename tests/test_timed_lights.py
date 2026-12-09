@@ -21,7 +21,7 @@ from unittest import mock
 
 from tests import support  # noqa: F401
 import server
-from homectl import routines, settings
+from homectl import presence, presets, routines, settings
 
 
 def at(y, mo, d, h, mi, s=0) -> float:
@@ -35,6 +35,8 @@ class TimedLights(unittest.TestCase):
         patches = [
             mock.patch.object(routines, "FILE", self.tmp / "routines.json"),
             mock.patch.object(settings, "_stored", lambda: {"timed_lights": True}),
+            mock.patch.object(routines, "_was_on", None),
+            mock.patch.object(presence, "status", lambda: {"anyone_home": None}),
             mock.patch.dict(routines._doers, {
                 w: (lambda row, w=w: self.calls.append({"what": w, **row}) or {"ok": True})
                 for w in routines.WHATS}, clear=True),
@@ -141,6 +143,46 @@ class TimedLights(unittest.TestCase):
         self.assertEqual(routines.tick(at(2026, 12, 9, 18, 3, 20)), [])
         self.assertEqual(self.calls, [])
 
+    def test_a_row_that_fired_yesterday_switched_back_on_waits_too(self):
+        # The audit of 2026-12-09: setdefault kept yesterday's stamp, so a
+        # row that had ever fired fired at once when switched back on.
+        rid = self.add()
+        routines.tick(at(2026, 12, 8, 18, 0, 5))          # Tuesday: it fires
+        self.assertEqual(len(self.calls), 1)
+        routines.change({"action": "set", "id": rid, "on": False},
+                        now=at(2026, 12, 9, 17, 0))
+        routines.change({"action": "set", "id": rid, "on": True},
+                        now=at(2026, 12, 9, 18, 3))
+        self.assertEqual(routines.tick(at(2026, 12, 9, 18, 3, 20)), [])
+        self.assertEqual(len(self.calls), 1)
+        routines.tick(at(2026, 12, 10, 18, 0, 5))
+        self.assertEqual(len(self.calls), 2)
+
+    def test_the_labs_switch_turned_on_after_a_minute_waits_too(self):
+        self.add()
+        with mock.patch.object(settings, "_stored", lambda: {"timed_lights": False}):
+            routines.tick(at(2026, 12, 9, 17, 0))
+        self.assertEqual(routines.tick(at(2026, 12, 9, 18, 5)), [])
+        self.assertEqual(self.calls, [])
+        routines.tick(at(2026, 12, 10, 18, 0, 5))
+        self.assertEqual(len(self.calls), 1)
+
+    def test_a_restart_still_runs_a_row_just_due(self):
+        # A restart is not the switch going on: a row due a minute ago runs.
+        self.add()
+        did = routines.tick(at(2026, 12, 9, 18, 1))
+        self.assertEqual([d["fired"] for d in did], [True])
+
+    def test_a_bedroom_row_waits_while_nobody_is_home(self):
+        self.add()
+        self.add(what="off", at="18:00")
+        self.add(room="living", at="18:00")
+        with mock.patch.object(presence, "status", lambda: {"anyone_home": False}):
+            did = routines.tick(at(2026, 12, 9, 18, 0, 5))
+        self.assertEqual(sorted((c["what"], c["room"]) for c in self.calls),
+                         [("look", "living"), ("off", "bedroom")])
+        self.assertIn("nobody home", [d.get("why") for d in did])
+
     def test_delete(self):
         rid = self.add()
         routines.change({"action": "delete", "id": rid})
@@ -221,12 +263,34 @@ class TheServerWiring(unittest.TestCase):
             doers["lamp_theme"]({"room": "living", "name_of": "Dusk"})
             doers["show"]({"room": "living", "name_of": "aurora"})
             doers["off"]({"room": "bedroom", "name_of": ""})
-        look.assert_called_once_with("Evening", room=server.config.LIVING_ROOM)
+        look.assert_called_once_with("Evening", room=server.config.LIVING_ROOM, tv=False)
         theme.assert_called_once_with("Dusk")
         show.assert_called_once_with({"show": "aurora", "room": "living"})
         off.assert_called_once_with("bedroom")
         tv_off.assert_not_called()
         tv.assert_not_called()
+
+    def test_a_timed_look_never_reaches_the_tv(self):
+        # The audit of 2026-12-09: a bedroom Night at 23:00 went through the
+        # TV half of the look (brightness, a black stage, the input).
+        with mock.patch.object(presets, "_set", return_value=([], False)), \
+             mock.patch.object(presets, "_tv_part") as tv_part, \
+             mock.patch.object(presets.config, "update_state"):
+            server._ROUTINE_DOERS["look"]({"room": "bedroom", "name_of": "night"})
+        tv_part.assert_not_called()
+
+    def test_a_timed_show_plays_to_its_end_not_two_hours(self):
+        row = {"room": "living", "name_of": "aurora", "at": "19:00", "until": "23:00",
+               "days": [0, 1, 2, 3, 4, 5, 6], "what": "show"}
+        now = datetime(2026, 12, 9, 19, 0, 10)
+        with mock.patch.object(server, "_wallshow", return_value={"ok": True}) as show, \
+             mock.patch.object(server.time, "time", return_value=now.timestamp()), \
+             mock.patch.object(server, "datetime") as dt:
+            dt.now.return_value = now
+            server._ROUTINE_DOERS["show"](row)
+        minutes = show.call_args[0][0]["minutes"]
+        self.assertGreater(minutes, 239)
+        self.assertLessEqual(minutes, 241)
 
     def test_a_timed_stop_ends_only_its_own_show(self):
         # FT-04: the stop reads which show plays first. A show Chris picked

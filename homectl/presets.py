@@ -646,7 +646,7 @@ def _tv_part(preset: dict, chosen: bool = True) -> dict:
 
 
 def apply(name: str, chosen: bool = True, room: str | None = None,
-          fade_s: float | None = None) -> dict:
+          fade_s: float | None = None, tv: bool = True) -> dict:
     """Put on a look, in one room.
 
     Its lights glide to it (_fades). `fade_s` sets one length for every
@@ -660,6 +660,10 @@ def apply(name: str, chosen: bool = True, room: str | None = None,
     is law, so the TV glow stands down and the light behind the TV keeps what
     the look says. The clock's mood passes chosen=False, because the clock is
     not Chris and the glow goes back on top of whatever it picks.
+
+    `tv=False` puts on the lights only: no TV brightness, no stage frame, no
+    input. Timed lights (homectl/routines.py) pass it. A timed Night at
+    23:00 once would have closed his show and moved the TV to the Mini.
     """
     preset = get(name, room)
     where = config.resolve_room(room)
@@ -682,7 +686,7 @@ def apply(name: str, chosen: bool = True, room: str | None = None,
     # Read the preset we are leaving before publishing the new one. The TV
     # half is the bedroom's screen and stage, so a living room look never
     # reaches it.
-    tv = _tv_part(preset, chosen) if home(room) == config.DEFAULT_ROOM else {}
+    tv = _tv_part(preset, chosen) if tv and home(room) == config.DEFAULT_ROOM else {}
     # Which look each room is wearing. `scene` stays the bedroom's, because
     # ambient and the TV-restore below have read that one key for months and
     # the bedroom is what they mean. Other rooms go in the map beside it.

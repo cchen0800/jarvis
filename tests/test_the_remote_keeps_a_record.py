@@ -352,7 +352,7 @@ class TheLivingRoomTests(unittest.TestCase):
     def test_the_tvs_own_power_key_is_kept(self) -> None:
         answers = {"off": {"ok": True, "tv": "off"}, "status": {"ok": True, "tv": "on"},
                    "input": {"ok": False, "error": "The TV has no input called that."}}
-        with patch.object(server, "_living_tv_action", lambda b: answers[b["action"]]):
+        with patch.object(server, "_living_tv_action", lambda b, on_end=None: answers[b["action"]]):
             server._living_tv_press({"action": "off"})
             server._living_tv_press({"action": "status"})          # a look, not a press
             server._living_tv_press({"action": "input", "value": SECRET})

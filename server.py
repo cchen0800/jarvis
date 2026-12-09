@@ -1919,18 +1919,24 @@ def _living_tv_state(tv: dict | None = None) -> dict:
     return out
 
 
-def _answer_soon(work, within: float) -> dict | None:
+def _answer_soon(work, within: float, then=None) -> dict | None:
     """Run `work` in a thread and give its answer if it lands within
     `within` seconds. None when it is still running: it runs on, and says
-    how it ended through the live picture."""
+    how it ended through the live picture. `then` gets the real end, in
+    the thread, however long it took: the record of presses writes it, so
+    a TV that never went dark reads as "the TV said no", not a fast yes."""
     box: dict = {}
     done = threading.Event()
 
     def run() -> None:
         try:
             box["got"] = work()
+        except Exception as e:
+            box["got"] = {"ok": False, "error": f"{type(e).__name__}: {e}"}
         finally:
             done.set()
+        if then:
+            then(box["got"])
     threading.Thread(target=run, daemon=True, name="living-tv-press").start()
     return box.get("got") if done.wait(within) else None
 
@@ -1941,7 +1947,10 @@ def _living_tv_off_now() -> dict:
     t0 = time.time()
     with TVWATCH["living"].acting("off"):
         _LIVING_OFF["ok"] = None
-        got = livingtv.off()
+        try:
+            got = livingtv.off()
+        except Exception as e:
+            got = {"ok": False, "error": f"{type(e).__name__}: {e}"}
         _LIVING_OFF["ok"] = bool(got.get("ok"))
     _tv_note("living", "off", got, t0)
     if got.get("ok"):
@@ -1956,8 +1965,13 @@ def _living_tv_input_now(value: str) -> dict:
     """The input press itself, to its end, written like the Off's."""
     with TVWATCH["living"].acting("input", value):
         _LIVING_INPUT.update(ok=None, to=value)
-        got = livingtv.switch(value)
+        try:
+            got = livingtv.switch(value)
+        except Exception as e:
+            got = {"ok": False, "error": f"{type(e).__name__}: {e}"}
         _LIVING_INPUT["ok"] = bool(got.get("ok"))
+    if not got.get("ok"):
+        print(f"living tv: input {value} failed: {got.get('error') or got}")
     return got
 
 
@@ -2013,7 +2027,7 @@ def _living_tv_follow(actions) -> bool:
     return True
 
 
-def _living_tv_action(b: dict | None = None) -> dict:
+def _living_tv_action(b: dict | None = None, on_end=None) -> dict:
     """The living room TV itself, a Fire TV: power, the input, the sleep timer
     and the one-time pairing. The bedroom's `_tv_action`, for the other TV.
 
@@ -2053,22 +2067,25 @@ def _living_tv_action(b: dict | None = None) -> dict:
             # Leave home and All off act on the answer (the living room
             # lights go off only with its TV), so they wait for the end.
             return _living_tv_state(_living_tv_off_now())
-        got = _answer_soon(_living_tv_off_now, LIVING_ANSWER_WITHIN)
+        got = _answer_soon(_living_tv_off_now, LIVING_ANSWER_WITHIN, then=on_end)
         if got is not None:
             return _living_tv_state(got)
         # Still going: the picture with the press mark on it, so the phone
         # keeps "Turning off" until the TV says dark or "off": "failed".
-        return {**TVWATCH["living"].seen(), "ok": True, "landing": True}
+        return {**TVWATCH["living"].seen(), "ok": True, "landing": True,
+                "_ends_later": True}
     if action == "input":
         value = str(b.get("value") or "")
         if not re.fullmatch(r"[A-Za-z0-9_]{1,24}", value):
             return {"ok": False, "error": "The TV has no input called that."}
-        got = _answer_soon(lambda: _living_tv_input_now(value), LIVING_ANSWER_WITHIN)
+        got = _answer_soon(lambda: _living_tv_input_now(value), LIVING_ANSWER_WITHIN,
+                           then=on_end)
         if got is not None:
             return _living_tv_state(got)
         # Still going: the phone keeps the input lit until the TV shows it
         # or says "input_failed".
-        return {**TVWATCH["living"].seen(), "ok": True, "landing": True}
+        return {**TVWATCH["living"].seen(), "ok": True, "landing": True,
+                "_ends_later": True}
     if action == "sleep":
         try:
             minutes = int(b.get("minutes") or 0)
@@ -7942,7 +7959,7 @@ def _routine_room(row: dict) -> str:
 # What a timed light does (homectl/routines.py), each through the function
 # the phone's own press calls. Lights only: nothing here touches a TV.
 _ROUTINE_DOERS = {
-    "look": lambda row: scenes.apply_scene(row["name_of"], room=_routine_room(row)),
+    "look": lambda row: scenes.apply_scene(row["name_of"], room=_routine_room(row), tv=False),
     "lamp_theme": lambda row: lampthemes.apply(row["name_of"]),
     "show": lambda row: _routine_show(row),
     "off": lambda row: _room_lights_off(_routine_room(row)),
@@ -7954,7 +7971,15 @@ def _routine_show(row: dict) -> dict:
     phone's own POST /wallshow. The stop ends only the show this row
     started: one Chris picked himself since then plays on."""
     if not row.get("stop"):
-        return _wallshow({"show": row["name_of"], "room": row["room"]})
+        body = {"show": row["name_of"], "room": row["room"]}
+        end = routines.ends_at(row, datetime.now().astimezone().date())
+        if end is not None:
+            # Play to the row's end, a minute past it so the end above is
+            # what stops it: left alone, a show stops at its own 2 hours
+            # (wallshow.DEFAULT_MIN) and a 19:00 to 23:00 show ended at 21:00.
+            left = (end.timestamp() - time.time()) / 60 + 1
+            body["minutes"] = round(min(wallshow.MAX_MIN, max(1.0, left)), 1)
+        return _wallshow(body)
     now = _wallshow_status(row["room"])
     try:
         mine = wallshow.pick(row["name_of"])      # "Aurora" and "aurora" are one show
@@ -7986,9 +8011,16 @@ def _living_tv_press(b: dict | None) -> dict:
     if action == "sleep" and type(b.get("minutes")) is int and 0 <= b["minutes"] <= 1440:
         names = [f"sleep:{b['minutes']}"]
     press = _ACTIVITY.press("living", via="web", names=names) if names else None
-    out = _living_tv_action(b)
-    if press:
-        press.done(out)
+    # An Off or input that answers early writes its row when the TV is done,
+    # with the TV's own word and time, as it did when the press waited.
+    once = threading.Lock()
+
+    def finish(answer: dict) -> None:
+        if press and once.acquire(blocking=False):    # one row per press
+            press.done(answer)
+    out = _living_tv_action(b, on_end=finish)
+    if not out.pop("_ends_later", False):
+        finish(out)
     return out
 
 

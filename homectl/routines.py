@@ -54,6 +54,11 @@ MAX_ROWS = 40
 _lock = threading.Lock()
 _doers: dict = {}
 _started = False
+# What the Labs switch read at the last tick: None before the first. A
+# switch seen off and then on skips every row already past today, the way
+# a row switched back on does. A restart (None) still runs a row that came
+# due in the last LATE_S.
+_was_on: bool | None = None
 
 
 # ---------------------------------------------------------------- sunset
@@ -177,9 +182,27 @@ def _act(row: dict) -> dict:
     return doer(row) or {}
 
 
+def _nobody_in(row: dict) -> bool:
+    """A bedroom row that lights the room waits while Chris is away. Leave
+    home (homectl/leavehome.py) turns his room off when he goes and nothing
+    turns it back on when he comes home (Chris, 2026-12-02); a sunset row
+    would light an empty room all evening. The living room is shared, so
+    its rows run, and an "off" or a show's end always runs. No phone set up
+    yet is not the same as away."""
+    if row.get("room") == "living" or row.get("what") == "off" or row.get("stop"):
+        return False
+    try:
+        from . import presence
+        return presence.status().get("anyone_home") is False
+    except Exception:
+        return False
+
+
 def tick(now: float | None = None) -> list[dict]:
     """One look at the clock. Returns what each due row did."""
+    global _was_on
     if not _switched_on():
+        _was_on = False
         return []
     now = now or time.time()
     stamp = datetime.fromtimestamp(now).astimezone()
@@ -187,6 +210,11 @@ def tick(now: float | None = None) -> list[dict]:
     did: list[dict] = []
     with _lock:
         data = _load()
+        if _was_on is False:              # the switch just went on
+            for row in data["rows"]:
+                _skip_today_if_past(data, row, now)
+            _save(data)
+        _was_on = True
         due = []
         for row in data["rows"]:
             if not row.get("on", True) or today.weekday() not in row["days"]:
@@ -218,6 +246,9 @@ def tick(now: float | None = None) -> list[dict]:
         if did or due:
             _save(data)
     for row in due:                       # outside the lock: a light is slow
+        if _nobody_in(row):
+            did.append({"id": row["id"], "fired": False, "why": "nobody home"})
+            continue
         try:
             out = _act(row)
             did.append({"id": row["id"], "stopped" if row.get("stop") else "fired": True,
@@ -252,7 +283,9 @@ def _skip_today_if_past(data: dict, row: dict, now: float) -> None:
     next day. Without this, "18:00" added at 18:05 lit the room at once."""
     today = datetime.fromtimestamp(now).astimezone().date()
     if due_at(row, today).timestamp() <= now:
-        data["fired"].setdefault(row["id"], today.isoformat())
+        # Today's stamp, not setdefault: a row that fired yesterday kept
+        # yesterday's stamp and fired at once when switched back on.
+        data["fired"][row["id"]] = today.isoformat()
 
 
 def change(body: dict, now: float | None = None) -> dict:

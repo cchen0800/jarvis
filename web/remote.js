@@ -810,16 +810,18 @@
     const s = st[r.key], tv = s.tv || {}, busy = Boolean(tv.busy), was = s.pending;
     if (s.pending && (Date.now() > s.pending.until || (!busy && tvIsOn(tv, r) === s.pending.on)
       || (s.pending.on && !busy && tv.wake === 'failed')
-      || (!s.pending.on && !busy && tv.off === 'failed'))) s.pending = null;
+      || (!s.pending.on && s.pending.heard && !busy && tv.off === 'failed'))) s.pending = null;
     if (s.pendingInput && (Date.now() > s.pendingInput.until
       || (!busy && tvInput(tv, r) === s.pendingInput.to)
-      || (!busy && tv.input_failed === s.pendingInput.to))) s.pendingInput = null;
+      || (s.pendingInput.heard && !busy && tv.input_failed === s.pendingInput.to))) s.pendingInput = null;
     return Boolean(was && was.on && !s.pending && !tvIsOn(tv, r));
   }
-  // An Off answered "on its way" ends with the TV still lit.
-  const offStayed = (s, tv) => Boolean(s.pending && !s.pending.on && !tv.busy && tv.off === 'failed');
+  // An Off answered "on its way" ends with the TV still lit. A failure
+  // counts only once the Mini has answered this press (`heard`): until then
+  // the flag in a picture is the last press's, and a retry read it as its own.
+  const offStayed = (s, tv) => Boolean(s.pending && !s.pending.on && s.pending.heard && !tv.busy && tv.off === 'failed');
   // An input answered "on its way" ends with the TV still on another input.
-  const inputStayed = (s, tv) => Boolean(s.pendingInput && !tv.busy && tv.input_failed === s.pendingInput.to);
+  const inputStayed = (s, tv) => Boolean(s.pendingInput && s.pendingInput.heard && !tv.busy && tv.input_failed === s.pendingInput.to);
   function takeTv(r, tv) {
     if (!tv) return;
     const s = st[r.key];
@@ -7020,12 +7022,15 @@
   async function tvPower(on) {
     const r = room, s = st[r.key];
     if (s.pending?.on === on) return;
-    s.pending = {on, until: Date.now() + (on ? 50000 : 12000)};
+    // An Off that fails takes about 14 s on the real TV (24 reads, then
+    // one more), so the phone waits 20 s to hear it.
+    s.pending = {on, until: Date.now() + (on ? 50000 : 20000)};
     s.pendingInput = null;
     paintStatus();
     try {
       const out = await call(TV_PATH[r.key], {action: on ? 'on' : 'off'}, {timeout: 30000});
       if (out.ok === false) throw new Error(failed(out, 'The TV did not take that.'));
+      if (s.pending) s.pending.heard = true;
       if (r.key === 'living' && !on) takeTv(r, out);
       // In case the held request is not running: one read after it lands.
       setTimeout(() => readTv(r), on ? 5000 : 800);
@@ -7088,6 +7093,7 @@
     try {
       const out = await call(TV_PATH[r.key], {action: 'input', value: to}, {timeout: living ? 60000 : 30000});
       if (out.ok === false) throw new Error(failed(out, 'The TV did not switch.'));
+      if (s.pendingInput) s.pendingInput.heard = true;
       // The living room answers with the TV read after the change.
       // An answer still on its way keeps its press mark: the live picture ends it.
       if (living && out.landing) takeTv(r, out);
