@@ -212,9 +212,18 @@ def status(now: float | None = None) -> dict:
             "sunset": sunset(today).strftime("%H:%M")}
 
 
-def change(body: dict) -> dict:
+def _skip_today_if_past(data: dict, row: dict, now: float) -> None:
+    """A row added (or switched back on) after today's minute waits for its
+    next day. Without this, "18:00" added at 18:05 lit the room at once."""
+    today = datetime.fromtimestamp(now).astimezone().date()
+    if due_at(row, today).timestamp() <= now:
+        data["fired"].setdefault(row["id"], today.isoformat())
+
+
+def change(body: dict, now: float | None = None) -> dict:
     """POST /routines: {action: "add", row}, {action: "delete", id} or
     {action: "set", id, on}."""
+    now = now or time.time()
     body = body if isinstance(body, dict) else {}
     action = body.get("action")
     with _lock:
@@ -225,6 +234,7 @@ def change(body: dict) -> dict:
                 raise ValueError("That is the most timed lights there can be.")
             row = clean({k: v for k, v in (body.get("row") or {}).items() if k != "id"})
             rows.append(row)
+            _skip_today_if_past(data, row, now)
         elif action == "delete":
             data["rows"] = [r for r in rows if r["id"] != body.get("id")]
             data["fired"].pop(str(body.get("id")), None)
@@ -233,10 +243,12 @@ def change(body: dict) -> dict:
             if row is None:
                 raise ValueError("No such timed light.")
             row["on"] = bool(body.get("on"))
+            if row["on"]:
+                _skip_today_if_past(data, row, now)
         else:
             raise ValueError("Send add, delete or set.")
         _save(data)
-    return status()
+    return status(now)
 
 
 def start(doers: dict) -> threading.Thread | None:

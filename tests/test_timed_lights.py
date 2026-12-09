@@ -43,11 +43,13 @@ class TimedLights(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def add(self, **row) -> str:
+    def add(self, now=None, **row) -> str:
+        # Added at 09:00 on the test day, so a row's own minute is ahead.
         base = {"at": "18:00", "days": [0, 1, 2, 3, 4], "room": "bedroom",
                 "what": "look", "name_of": "Evening"}
         base.update(row)
-        out = routines.change({"action": "add", "row": base})
+        out = routines.change({"action": "add", "row": base},
+                              now=now or at(2026, 12, 9, 9, 0))
         return out["rows"][-1]["id"]
 
     # 2026-12-09 is a Wednesday (2), 2026-12-12 a Saturday (5).
@@ -121,6 +123,23 @@ class TimedLights(unittest.TestCase):
             with self.subTest(row=row), self.assertRaises(ValueError):
                 self.add(**row)
         self.assertEqual(routines._load()["rows"], [])
+
+    def test_a_row_added_after_its_minute_waits_for_tomorrow(self):
+        # Chris adds "18:00" at 18:05: the room must not change at once.
+        self.add(now=at(2026, 12, 9, 18, 5))
+        self.assertEqual(routines.tick(at(2026, 12, 9, 18, 5, 20)), [])
+        self.assertEqual(self.calls, [])
+        routines.tick(at(2026, 12, 10, 18, 0, 5))
+        self.assertEqual(len(self.calls), 1)
+
+    def test_a_row_switched_back_on_after_its_minute_waits_too(self):
+        rid = self.add()
+        routines.change({"action": "set", "id": rid, "on": False},
+                        now=at(2026, 12, 9, 17, 0))
+        routines.change({"action": "set", "id": rid, "on": True},
+                        now=at(2026, 12, 9, 18, 3))
+        self.assertEqual(routines.tick(at(2026, 12, 9, 18, 3, 20)), [])
+        self.assertEqual(self.calls, [])
 
     def test_delete(self):
         rid = self.add()
