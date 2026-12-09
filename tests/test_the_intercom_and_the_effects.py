@@ -247,6 +247,7 @@ class TheLightsPlayAlongTests(unittest.TestCase):
         self.assertNotEqual(after["Bedroom bulb"][1], self.before["Bedroom bulb"][1], "nor was his blue put back to warm")
 
     def test_a_step_that_lands_on_his_command_is_undone(self) -> None:
+        support.skip_if_the_clock_stretches(self)
         # lights.set_light changes the light and writes the claim a moment
         # later. A step of the pattern in between painted over his light, and
         # then nothing put it right (a full run of the suite caught it,

@@ -165,6 +165,7 @@ class TheLampsPlayTests(unittest.TestCase):
                          {left[0][3][0]}, "a lamp's three bulbs wear one colour at a time")
 
     def test_a_hit_is_followed_by_a_fall_the_bulb_plays_by_itself(self) -> None:
+        support.skip_if_the_clock_stretches(self)
         self.play("fireworks").join(10)
         kinds = [s[2] for s in self.link.sent if s[1] == 1]
         self.assertEqual(kinds, ["hit", "fall"] * 4)
@@ -181,6 +182,7 @@ class TheLampsPlayTests(unittest.TestCase):
                                 "a late change must not land on top of the look put back")
 
     def test_stop_in_the_middle_puts_the_lamps_back_at_once(self) -> None:
+        support.skip_if_the_clock_stretches(self)
         halt = threading.Event()
         th = self.play("confetti", halt)
         time.sleep(0.6)

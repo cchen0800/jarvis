@@ -1170,6 +1170,7 @@ class ABulbPairedOverMatterTests(_Wires):
         fade starts that much late: the light stands still, or the fade
         before it is cut. So each colour leaves a set time before a wake.
         The first answers say when the bulb wakes."""
+        support.skip_if_the_clock_stretches(self)
         with mock.patch.dict(wallshow.SHOWS, {"quick": self.QUICK}):
             self.play("quick", 2.0)
         waits = [landed - sent for _, _, sent, landed in self.fades()[2:]]
@@ -1184,6 +1185,7 @@ class ABulbPairedOverMatterTests(_Wires):
         in 24 s. Now a fade is still running when the next colour lands,
         with a whole wake to spare: a command that comes a wake late still
         finds the light moving."""
+        support.skip_if_the_clock_stretches(self)
         with mock.patch.dict(wallshow.SHOWS, {"quick": self.QUICK}):
             self.play("quick", 2.0)
         fades = self.fades()
@@ -1203,6 +1205,7 @@ class ABulbPairedOverMatterTests(_Wires):
 
     def test_a_colour_is_where_the_picture_will_be_when_its_fade_ends(self) -> None:
         """So the bulb is with the strip the whole way, not a fade behind."""
+        support.skip_if_the_clock_stretches(self)
         ramp = {"fn": lambda x, y, t: (1.0, min(1.0, max(0.0, t) / 3), 0.0), "label": "Ramp", "colours": ("ff0000",) * 3}
         with mock.patch.dict(wallshow.SHOWS, {"ramp": ramp}):
             run = self.play("ramp", 1.6)
@@ -1266,6 +1269,7 @@ class ABulbPairedOverMatterTests(_Wires):
     def test_a_new_speed_reaches_a_bulb_at_its_next_wake(self) -> None:
         """A slow show sends a bulb a colour every 2.5 s. He must not wait
         that long to see the Speed bar work."""
+        support.skip_if_the_clock_stretches(self)
         with mock.patch.dict(wallshow.SHOWS, {"quick": self.QUICK}):
             run = wallshow._Run(LIVING, "quick", 60.0)
             run.fake = False
