@@ -25,6 +25,9 @@ LOGDIR="$MAIN/night/logs/$DATE"
 # Its own name, so it never overwrites the Mini runner's report of the same date.
 REPORT_OUT="${NIGHT_REPORT_OUT:-$HOME/context/overnight/reports/$DATE.md}"
 MODEL="${NIGHT_MODEL:-}"
+# An array, because zsh never splits a parameter: the old form reached
+# claude as the one word "--model opus" (2026-12-08).
+MODEL_ARGS=(); [[ -n "$MODEL" ]] && MODEL_ARGS=(--model "$MODEL")
 MAX_TURNS="${NIGHT_MAX_TURNS:-400}"
 MAX_SESSIONS="${NIGHT_MAX_SESSIONS:-14}"
 typeset -A CAP; CAP=(SCOUT 1500 BUILD 2700 CRITIC 1800 WRAP 900 SMOKE 480)
@@ -210,7 +213,7 @@ session() {
       --permission-mode acceptEdits \
       --strict-mcp-config --mcp-config "$MAIN/night/mcp-none.json" \
       --max-turns "$MAX_TURNS" \
-      ${MODEL:+--model "$MODEL"} \
+      "${MODEL_ARGS[@]}" \
       > "$out" 2>&1
   ) &
   local pid=$!; CHILD_PGID=$pid
@@ -290,7 +293,7 @@ fi
 rm -f "$MAIN/night/STOP"
 
 log "login check"
-if ! with_timeout 120 "$CLAUDE" -p "Reply with exactly: ok" --strict-mcp-config --mcp-config "$MAIN/night/mcp-none.json" --settings "$MAIN/night/settings.json" ${MODEL:+--model "$MODEL"} > "$LOGDIR/login.txt" 2>&1 || ! grep -qi ok "$LOGDIR/login.txt"; then
+if ! with_timeout 120 "$CLAUDE" -p "Reply with exactly: ok" --strict-mcp-config --mcp-config "$MAIN/night/mcp-none.json" --settings "$MAIN/night/settings.json" "${MODEL_ARGS[@]}" > "$LOGDIR/login.txt" 2>&1 || ! grep -qi ok "$LOGDIR/login.txt"; then
   if [[ ! -s "$REPORT_OUT" ]]; then
     { print "# Night report $DATE"; print ""; print "The night could not start: headless Claude did not answer the login check. Nothing ran."; print ""; cat "$LOGDIR/login.txt"; } > "$REPORT_OUT"
   fi
