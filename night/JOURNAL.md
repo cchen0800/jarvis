@@ -232,3 +232,12 @@ Files: tests/support.py, tests/test_a_stretched_clock_steps_aside.py, the three 
 Commit: a2fd3bef (CLOCK-01), d57203e3 (PROBE-01a), and this block
 Deferred: the sub-case name bug in night/gate.sh (Chris's file, see "For Chris"); whether to keep the clock guard
 Next: SP-01 (living room TV off answers at once). Session 7's patches 0002 and 0004 in night/logs/s7-patches/ are a finished start: apply them, rerun their tests, and commit with the Speed: line, from tools/speed_probe.py.
+
+## BUILD 19, 04:36
+Story: SP-01a (the living room TV off answers the phone at once)
+Outcome: Pressing Off for the living room TV now answers the phone in about 0.3 s instead of 5 s. The button says "Turning off" until the TV goes dark. If the TV stays lit, the phone says "The TV did not turn off." The input press is still slow (SP-01b, open).
+Proof: session 7's patches 0002 and 0004 applied clean. tests.test_the_living_tv_off_answers_at_once: 3 tests, all error without the server.py change, all pass with it. The four test files from the patch README: 98 tests, OK. Every test file that reads remote.js, _living_tv_action or TVWATCH: 1131 tests, the same 2 failures BUILD 18 logged (the lamp flake, and the font file that is red at the base commit). tools/speed_probe.py --runs 20: tv:off 4974 ms typical (11021 ms slowest tenth), tv:off phone 295 ms (300 ms), 20 of 20 ended dark. node --check web/remote.js: ok. No screenshot: the phone change is one toast line.
+Files: server.py, web/remote.js, tools/speed_probe.py, tests/test_the_living_tv_off_answers_at_once.py
+Commit: 4c47181b, and this block
+Deferred: none
+Next: SP-01b (the input answers at once, same shape as the Off; session 7's unfinished try is night/logs/s7_sp01b_unfinished.patch).

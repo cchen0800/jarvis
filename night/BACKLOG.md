@@ -100,6 +100,14 @@ tonight's work.
   Do not change the waits themselves. Done when: the probe shows tv:off and
   input under 300 ms with a fake TV that takes 4 s, and a test proves the
   TV that never moves ends in the "did not" status.
+  - [x] 4c47181b **SP-01a The Off** (BUILD 19, from session 7's patches 0002
+    and 0004). The phone hears back at once with the press mark on, the live
+    picture says when the TV went dark, and a TV that stays lit ends as
+    `"off": "failed"` ("The TV did not turn off."). Server and phone only.
+  - [ ] **SP-01b The input** (M). Not started. Session 7's unfinished try
+    is `night/logs/s7_sp01b_unfinished.patch` (ignored by git). Same shape
+    as the Off: `_answer_soon` in `server.py` around the `input` branch of
+    `_living_tv_action`, plus a failed mark the phone reads.
 - [ ] **SP-02 Video keys answer when the page shows it** (M). Comments, back,
   forward and save take about 400 ms: only full screen (`tvos/media.js`
   near line 932) and play/pause return a `want`, and a press with no `want`
