@@ -294,3 +294,12 @@ Files: server.py, homectl/routines.py, tests/test_the_living_tv_off_answers_at_o
 Commit: 36810cee, ab27e0d0, and this block
 Deferred: none
 Next: FT-01b (the phone's Labs section and the Timed lights sheet).
+
+## BUILD 25, 06:45
+Story: PROBE-01 (the speed probe times the video keys), FT-04 (a show on a timer), SP-02d (a jump in Spotify answers at once)
+Outcome: The speed probe now times the video keys with the real media.js and the living room's own loop. A timed light show can carry an end time and stops then, but only if it is still the show the row started. A back or forward in Spotify or Apple Music answers the phone in about 0.1 s instead of 0.35 s.
+Proof: tests.test_the_speed_probe, new test_the_video_keys_show_the_shape_of_the_minis_table: errors without probe_media, and fails on "media:forward music" with the old media.js. tools/speed_probe.py, 20 runs: comments, save, back, forward, play or pause on a film 114 ms each; Spotify forward 352 ms before SP-02d, 114 ms after; a Play on a song already playing still 352 ms (no want, the old beat). tests.test_timed_lights, 6 new tests (5 for the clock, 1 for the server's stop): 5 failures and 1 error with the old routines.py and server.py, 21 OK with them. Neighbours: test_the_living_room_wall_puts_on_a_show has one failure, test_a_lamp_he_took_back_joins_the_next_show, which fails the same with the old code (a timing test). livingroom media, resume and faces tests: 39 pass. test_an_app_comes_back_where_it_was OK. Full suite (started before SP-02d landed): 4895 tests, 4 failures. Rerun alone: the speed probe test passes (it ran while the old media.js was swapped in for the fail check), the effect lamp test passes, the font file test is the known one red at the base, and the lamp show test fails the same on the old code (a timing test). No screenshot: no screen changed.
+Files: tools/speed_probe_media.mjs, tools/speed_probe.py, homectl/routines.py, server.py, tvos/media.js, tests/test_the_speed_probe.py, tests/test_timed_lights.py
+Commit: 69062a23 (PROBE-01), 40aae735 (FT-04), 920e284a (SP-02d)
+Deferred: the P3 needs tvos/media.js by hand for SP-02d; the bedroom side not run on a WKWebView tonight. FT-01b's sheet needs an end field for a timed show.
+Next: FT-01b (the phone's Labs section and the Timed lights sheet), or FT-03 (weekend morning).
