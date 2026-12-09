@@ -76,7 +76,7 @@ tonight's work.
   TV off typical 5043 ms, slowest tenth 10805 ms; input typical 4886 ms,
   slowest tenth 11585 ms (the Mini: 4387 and 11226 for TV off). Still
   open as PROBE-01b: the video keys and the bedroom.
-- [ ] **PROBE-01 A speed probe** (M). `tools/speed_probe.py`, run in the dev
+- [x] (BUILD 25, video keys) **PROBE-01 A speed probe** (M). `tools/speed_probe.py`, run in the dev
   profile against the fakes the tests already use. It times the server's
   answer for each press in the table above (both rooms), 20 runs each, and
   prints count, typical and slowest tenth in ms, plus `--json`. The fakes
@@ -88,6 +88,12 @@ tonight's work.
   `tvos/media.js` (the `want` reads). No switch, no `Speed:` line (it is a
   tool). Done when: the probe prints a row per press, and its shape matches
   the table (TV off in seconds, video keys near 400 ms, clicks near 10 ms).
+  Landed (BUILD 25): `tools/speed_probe_media.mjs` runs the real
+  `tvos/media.js` on a pretend page through the living room's own loop, and
+  `speed_probe.py` adds its rows. Comments, save, back, forward and play or
+  pause on a film: about 114 ms each (they all name a `want`). A forward in
+  Spotify: 352 ms (no `want`, the old beat). The bedroom's Home and launch
+  are not in it: they belong to SP-03.
 
 ## Speed
 
@@ -134,6 +140,11 @@ tonight's work.
     since 2026-11-19, yet the Mini still saw 384 and 396 ms there. Check
     whether the P3 runs that copy before changing code (needs the P3, so
     likely Chris's morning).
+    BUILD 25 lead: the probe shows back and forward on a film at 114 ms
+    with today's media.js, but a jump in Spotify or Apple Music
+    (`tvos/media.js`, the music branch near line 308) names no `want`, so
+    it waits the flat 350 ms. If the slow ones in the living room were
+    music, give that branch `{at: ...}`.
 - [ ] **SP-03 Bedroom Home and YouTube: the slow tenth** (M). Typical 6 to
   8 ms, but 1 in 10 takes 1.6 to 1.8 s. Find what makes it slow: the 300 ms
   double-press wait (his own ask of 12-04: keep it), a stale place read

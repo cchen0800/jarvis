@@ -40,6 +40,26 @@ class TheSpeedProbe(unittest.TestCase):
             rows = {r["press"]: r for r in speed_probe.probe(runs=1, scale=SCALE)}
         self.assertEqual(rows["tv:off"]["ok"], 0)
 
+    def test_the_video_keys_show_the_shape_of_the_minis_table(self):
+        # Night 2026-12-09, PROBE-01: the video keys run the real
+        # tvos/media.js and the living room's own loop. A key that names what
+        # the page will show answers soon after a page that lands in 50 ms; a
+        # key that names nothing waits the flat 0.35 s beat, as every video
+        # key did on the Mini (near 400 ms) before SP-02.
+        import shutil
+        if not shutil.which("node"):
+            self.skipTest("no node on this machine")
+        rows = {r["press"]: r for r in speed_probe.probe_media(runs=3)}
+        for key in ("media:comments", "media:save", "media:back", "media:forward", "media:toggle"):
+            row = rows[key]
+            self.assertEqual((row["room"], row["n"], row["ok"]), ("living", 3, 3), key)
+            self.assertTrue(row["want"], f"{key}: the real press names what to wait for")
+            self.assertGreaterEqual(row["median"], 50, f"{key}: not before the page lands")
+            self.assertLess(row["median"], 200, f"{key}: answered when the page shows it")
+        beat = rows["media:forward music"]
+        self.assertIsNone(beat["want"])
+        self.assertGreaterEqual(beat["median"], 350, "no want keeps the old beat")
+
 
 if __name__ == "__main__":
     unittest.main()

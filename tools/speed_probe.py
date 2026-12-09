@@ -9,10 +9,12 @@ wake packet, no network. It prints count, typical (the median) and slowest
 tenth in ms, the same columns as tools/press_times.py, so a number here can
 sit beside the Mini's.
 
-Covered so far: living room TV off, and the living room input (to Jarvis).
-Not yet: the video keys (comments, back, forward, save, full screen). Their
-wait lives in tvos/media.js on the TV page, and needs a page fixture
-(night/BACKLOG.md, PROBE-01b).
+Covered: living room TV off, the living room input (to Jarvis), and the
+video keys (comments, save, back, forward, play and pause, and a forward in
+Spotify). The video keys run in tools/speed_probe_media.mjs: the real
+tvos/media.js on a pretend page that lands 50 ms after the press, through
+the living room's own loop (livingroom/browser.mjs). They need node; without
+it their rows are left out. Not yet: the bedroom's Home and launch.
 
 How long the pretend TV takes, and where each number comes from:
 """
@@ -22,7 +24,9 @@ import argparse
 import contextlib
 import json
 import random
+import shutil
 import statistics
+import subprocess
 import sys
 import tempfile
 import threading
@@ -190,19 +194,34 @@ def probe(runs: int = 20, scale: float = 1.0, seed: int = 9) -> list[dict]:
     return rows
 
 
+MEDIA = Path(__file__).resolve().parent / "speed_probe_media.mjs"
+
+
+def probe_media(runs: int = 20) -> list[dict]:
+    """The video keys, one row each, from tools/speed_probe_media.mjs.
+    Each row also names the `want` the press waited for (None: the flat
+    0.35 s beat). No node, no rows."""
+    node = shutil.which("node")
+    if not node:
+        return []
+    out = subprocess.run([node, str(MEDIA), str(runs)], capture_output=True, text=True,
+                         timeout=60 + runs * 10, check=True)
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--runs", type=int, default=20)
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
-    rows = probe(a.runs)
+    rows = probe(a.runs) + probe_media(a.runs)
     if a.json:
         print(json.dumps(rows, indent=1))
         return 0
-    print(f"{'room':8} {'press':14} {'n':>4} {'typical ms':>11} {'slowest tenth':>14} {'said ok':>8}")
+    print(f"{'room':8} {'press':20} {'n':>4} {'typical ms':>11} {'slowest tenth':>14} {'said ok':>8}")
     for r in rows:
-        print(f"{r['room']:8} {r['press']:14} {r['n']:>4} {r['median']:>11} {r['p90']:>14} {r['ok']:>8}")
-    print("not covered yet: the video keys (PROBE-01b)")
+        print(f"{r['room']:8} {r['press']:20} {r['n']:>4} {r['median']:>11} {r['p90']:>14} {r['ok']:>8}")
+    print("not covered yet: the bedroom's Home and launch (SP-03)")
     return 0
 
 
