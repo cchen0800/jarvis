@@ -303,3 +303,12 @@ Files: tools/speed_probe_media.mjs, tools/speed_probe.py, homectl/routines.py, s
 Commit: 69062a23 (PROBE-01), 40aae735 (FT-04), 920e284a (SP-02d)
 Deferred: the P3 needs tvos/media.js by hand for SP-02d; the bedroom side not run on a WKWebView tonight. FT-01b's sheet needs an end field for a timed show.
 Next: FT-01b (the phone's Labs section and the Timed lights sheet), or FT-03 (weekend morning).
+
+## WRAP 27, 07:30
+Story: none (the morning report)
+Outcome: The morning report is at night/reports/2026-12-09.md: living room TV Off and input in 0.3 s, three video keys in 0.1 s, timed lights and timed shows behind Labs, the merge commands with the real base sha.
+Proof: every number in the report comes from a Speed: line or a journal block; commits listed from git log 0db34797..HEAD.
+Files: night/reports/2026-12-09.md, night/JOURNAL.md
+Commit: this block with the report
+Deferred: the For Chris lines in the report
+Next: none, the night is over.
