@@ -49,8 +49,9 @@ const tiktok = () => site({host: 'www.tiktok.com', path: '/foryou', videos: [{at
 const reels = () => site({host: 'www.instagram.com', path: '/reels/abc/', videos: [{at: [552, 73, 432, 768]}], nodes: {
   'svg[aria-label="Save"]': {at: [1015, 736, 24, 24], attrs: {'aria-label': 'Save'}}}});
 const film = () => site({host: 'www.netflix.com', path: '/watch/1', videos: [{currentTime: 300, duration: 3600}]});
-// Spotify's web player: a jump there names nothing to wait for (media.js, the
-// music branch), so it keeps the flat beat. A lead for SP-02c.
+// Spotify's web player. A jump there named nothing to wait for until night
+// 2026-12-09 (SP-02d). A Play on a song that already plays still names
+// nothing, so its row shows the loop's flat beat.
 const spotify = () => site({host: 'open.spotify.com', path: '/', videos: [{currentTime: 60, duration: 240}]});
 
 // The keys of the Mini's table (tools/press_times.py), each on the page it
@@ -62,6 +63,7 @@ const KEYS = [
   ['media:forward', film, 'forward', {seconds: 10}],
   ['media:toggle', film, 'toggle', {}],
   ['media:forward music', spotify, 'forward', {seconds: 10}],
+  ['media:play music', spotify, 'play', {}],
 ];
 
 // The living room loop, fed the press the real media.js gave. Its page reads

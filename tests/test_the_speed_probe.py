@@ -50,13 +50,15 @@ class TheSpeedProbe(unittest.TestCase):
         if not shutil.which("node"):
             self.skipTest("no node on this machine")
         rows = {r["press"]: r for r in speed_probe.probe_media(runs=3)}
-        for key in ("media:comments", "media:save", "media:back", "media:forward", "media:toggle"):
+        for key in ("media:comments", "media:save", "media:back", "media:forward", "media:toggle",
+                    "media:forward music"):
             row = rows[key]
             self.assertEqual((row["room"], row["n"], row["ok"]), ("living", 3, 3), key)
             self.assertTrue(row["want"], f"{key}: the real press names what to wait for")
             self.assertGreaterEqual(row["median"], 50, f"{key}: not before the page lands")
             self.assertLess(row["median"], 200, f"{key}: answered when the page shows it")
-        beat = rows["media:forward music"]
+        # A Play on a song that already plays names nothing to wait for.
+        beat = rows["media:play music"]
         self.assertIsNone(beat["want"])
         self.assertGreaterEqual(beat["median"], 350, "no want keeps the old beat")
 

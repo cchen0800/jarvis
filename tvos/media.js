@@ -311,7 +311,9 @@
       var now = m.currentTime;
       m.currentTime = verb === 'seek' ? Math.max(0, Number(arg.to) || 0)
         : Math.max(0, now + (verb === 'back' ? -1 : 1) * Math.max(1, Math.min(600, Number(arg.seconds) || 10)));
-      return {ok: true, verb: verb, say: ''};
+      // Night 2026-12-09: a jump named nothing to wait for, so the room
+      // waited its flat 0.35 s beat. The read says the place once it lands.
+      return {ok: true, verb: verb, say: '', want: {at: Math.round(m.currentTime)}};
     }
     if (!/^(toggle|next|previous|like|shuffle)$/.test(want)) return {ok: false, why: 'The music player has no ' + verb.replace('_', ' ') + ' button'};
     var before = musicRead();

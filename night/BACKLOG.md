@@ -145,6 +145,11 @@ tonight's work.
     (`tvos/media.js`, the music branch near line 308) names no `want`, so
     it waits the flat 350 ms. If the slow ones in the living room were
     music, give that branch `{at: ...}`.
+  - [x] (BUILD 25) **SP-02d A jump in Spotify or Apple Music** (S). The
+    music branch of `tvos/media.js` now names `{at: ...}` for back, forward
+    and a seek. 352 ms to 114 ms on `tools/speed_probe.py`. The P3 needs
+    `tvos/media.js` by hand; the bedroom's `readSettled` reads any `want`,
+    not run on a WKWebView tonight.
 - [ ] **SP-03 Bedroom Home and YouTube: the slow tenth** (M). Typical 6 to
   8 ms, but 1 in 10 takes 1.6 to 1.8 s. Find what makes it slow: the 300 ms
   double-press wait (his own ask of 12-04: keep it), a stale place read
