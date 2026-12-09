@@ -7944,9 +7944,25 @@ def _routine_room(row: dict) -> str:
 _ROUTINE_DOERS = {
     "look": lambda row: scenes.apply_scene(row["name_of"], room=_routine_room(row)),
     "lamp_theme": lambda row: lampthemes.apply(row["name_of"]),
-    "show": lambda row: _wallshow({"show": row["name_of"], "room": row["room"]}),
+    "show": lambda row: _routine_show(row),
     "off": lambda row: _room_lights_off(_routine_room(row)),
 }
+
+
+def _routine_show(row: dict) -> dict:
+    """A timed show starts, or at its end (FT-04, `stop`) stops, through the
+    phone's own POST /wallshow. The stop ends only the show this row
+    started: one Chris picked himself since then plays on."""
+    if not row.get("stop"):
+        return _wallshow({"show": row["name_of"], "room": row["room"]})
+    now = _wallshow_status(row["room"])
+    try:
+        mine = wallshow.pick(row["name_of"])      # "Aurora" and "aurora" are one show
+    except ValueError:
+        mine = row["name_of"]
+    if not now.get("running") or now.get("show") != mine:
+        return {"ok": True, "stopped": False, "why": "another show, or none"}
+    return _wallshow({"action": "stop", "room": row["room"]})
 
 
 def _all_off(b: dict | None = None) -> dict:

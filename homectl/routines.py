@@ -4,13 +4,17 @@ Chris, 2026-12-08: "nice custom features such as lights on at a certain
 time". It sits behind the Labs switch `timed_lights`, off by default, so no
 room changes until he turns it on.
 
-A row is {id, name, at, offset, days, room, what, name_of, on}:
+A row is {id, name, at, offset, days, room, what, name_of, until, on}:
 - `at` is "HH:MM" or "sunset", and `offset` moves a sunset row by minutes
   (-30 is half an hour before).
 - `days` are weekday numbers, Monday 0 to Sunday 6.
 - `room` is "bedroom" or "living".
 - `what` is "look", "lamp_theme", "show" or "off", and `name_of` names the
   look, the theme or the show.
+- `until` is "HH:MM" or "", for a show only (FT-04): the show stops then.
+  An end at or before the start is the next morning. The stop happens only
+  if the start really ran that day, and server.py stops only the show the
+  row started, so a show Chris picked himself plays on.
 
 How it runs, like homectl/wake.py:
 - One thread looks every TICK_S. A row fires once at its minute. Its day is
@@ -125,11 +129,16 @@ def clean(body: dict) -> dict:
         raise ValueError("Name the look, the theme or the show.")
     if what == "lamp_theme" and room != "living":
         raise ValueError("The lamps are in the living room.")
+    until = str(body.get("until") or "").strip() if what == "show" else ""
+    if until and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", until):
+        raise ValueError("The end is HH:MM.")
+    if until and until == at:
+        raise ValueError("The end is the start.")
     return {"id": str(body.get("id") or uuid.uuid4().hex[:8]),
             "name": str(body.get("name") or "").strip()[:40],
             "at": at, "offset": offset if at == "sunset" else 0,
             "days": sorted(set(days)), "room": room, "what": what,
-            "name_of": name_of if what != "off" else "",
+            "name_of": name_of if what != "off" else "", "until": until,
             "on": body.get("on", True) is not False}
 
 
@@ -140,6 +149,18 @@ def due_at(row: dict, day: date) -> datetime:
         return at.replace(second=0, microsecond=0)
     hour, minute = (int(x) for x in row["at"].split(":"))
     return datetime(day.year, day.month, day.day, hour, minute).astimezone()
+
+
+def ends_at(row: dict, day: date) -> datetime | None:
+    """The minute a show started on `day` stops, or None with no end."""
+    if not row.get("until"):
+        return None
+    hour, minute = (int(x) for x in row["until"].split(":"))
+    end = datetime(day.year, day.month, day.day, hour, minute).astimezone()
+    if end <= due_at(row, day):
+        end = (datetime(day.year, day.month, day.day, hour, minute)
+               + timedelta(days=1)).astimezone()
+    return end
 
 
 # ---------------------------------------------------------------- the clock
@@ -179,16 +200,30 @@ def tick(now: float | None = None) -> list[dict]:
             if now - at > LATE_S:
                 did.append({"id": row["id"], "fired": False, "why": "too late"})
                 continue
+            if row.get("until"):
+                data["fired"][row["id"] + ":ran"] = today.isoformat()
             due.append(row)
+        for row in data["rows"]:          # the ends of timed shows (FT-04)
+            for day in (today, today - timedelta(days=1)):
+                end = ends_at(row, day)
+                if (end is None or now < end.timestamp()
+                        or data["fired"].get(row["id"] + ":ran") != day.isoformat()
+                        or data["fired"].get(row["id"] + ":end") == day.isoformat()):
+                    continue
+                data["fired"][row["id"] + ":end"] = day.isoformat()
+                if now - end.timestamp() > LATE_S:
+                    did.append({"id": row["id"], "stopped": False, "why": "too late"})
+                    continue
+                due.append({**row, "stop": True})
         if did or due:
             _save(data)
     for row in due:                       # outside the lock: a light is slow
         try:
             out = _act(row)
-            did.append({"id": row["id"], "fired": True,
+            did.append({"id": row["id"], "stopped" if row.get("stop") else "fired": True,
                         "ok": out.get("ok", True) is not False})
         except Exception as e:
-            did.append({"id": row["id"], "fired": True, "ok": False,
+            did.append({"id": row["id"], "stopped" if row.get("stop") else "fired": True, "ok": False,
                         "error": f"{type(e).__name__}: {e}"[:120]})
     return did
 
@@ -237,7 +272,8 @@ def change(body: dict, now: float | None = None) -> dict:
             _skip_today_if_past(data, row, now)
         elif action == "delete":
             data["rows"] = [r for r in rows if r["id"] != body.get("id")]
-            data["fired"].pop(str(body.get("id")), None)
+            for end in ("", ":ran", ":end"):
+                data["fired"].pop(str(body.get("id")) + end, None)
         elif action == "set":
             row = next((r for r in rows if r["id"] == body.get("id")), None)
             if row is None:

@@ -201,10 +201,15 @@ tonight's work.
   only. Labs switch "Weekend morning", off, and no time set until he sets
   one. Done when: tests show a Saturday rings at the weekend time, and
   weekdays are unchanged.
-- [ ] **FT-04 Show on a timer** (S), needs FT-01a. A timed row's "what" can
+- [x] (BUILD 25) **FT-04 Show on a timer** (S), needs FT-01a. A timed row's "what" can
   be a light show with an end time: start it, stop it at the end. A show
   moves lights only, never the TV. Done when: tests show it starts and stops
   at the right minutes.
+  Landed: a show row takes `until` "HH:MM" (an end at or before the start
+  is the next morning). The stop happens only if that day's start really
+  ran, and `server._routine_show` stops only the show the row started, so
+  a show Chris picked since plays on. Same Labs switch, "Timed lights".
+  FT-01b's sheet needs an end field for a show.
 - [ ] **FT-05 Scrub bar for YouTube on the phone** (M). The record shows
   runs of 10 to 37 Forward taps. A bar under the video keys jumps to a place
   in one move (the `{at: 92}` want already exists). Labs switch "Scrub bar",

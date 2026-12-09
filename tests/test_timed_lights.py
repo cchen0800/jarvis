@@ -147,6 +147,61 @@ class TimedLights(unittest.TestCase):
         self.assertEqual(routines.status()["rows"], [])
 
 
+class AShowOnATimer(unittest.TestCase):
+    """FT-04: a timed show can carry an end time. It starts at its minute
+    and stops at the end. A show moves lights only, never the TV, and the
+    stop never ends a show Chris picked himself."""
+    setUp = TimedLights.setUp      # the same fake clock and presses, not the same tests
+    add = TimedLights.add
+
+    def show(self, **row):
+        return self.add(what="show", name_of="aurora", room="living", **row)
+
+    def kinds(self):
+        return [("stop" if c.get("stop") else "start") for c in self.calls]
+
+    def test_starts_at_its_minute_and_stops_at_its_end(self):
+        self.show(at="20:00", until="21:30")
+        routines.tick(at(2026, 12, 9, 20, 0, 5))
+        self.assertEqual(self.kinds(), ["start"])
+        routines.tick(at(2026, 12, 9, 21, 29, 40))
+        self.assertEqual(self.kinds(), ["start"], "not a minute before its end")
+        routines.tick(at(2026, 12, 9, 21, 30, 5))
+        routines.tick(at(2026, 12, 9, 21, 31))          # a restart: no second stop
+        self.assertEqual(self.kinds(), ["start", "stop"])
+        self.assertEqual(self.calls[1]["name_of"], "aurora")
+
+    def test_an_end_after_midnight_stops_the_next_morning(self):
+        self.show(at="23:00", until="01:00")
+        routines.tick(at(2026, 12, 9, 23, 0, 5))
+        routines.tick(at(2026, 12, 10, 0, 59))
+        self.assertEqual(self.kinds(), ["start"])
+        routines.tick(at(2026, 12, 10, 1, 0, 5))
+        self.assertEqual(self.kinds(), ["start", "stop"])
+
+    def test_no_stop_when_the_start_never_ran(self):
+        # Added after its minute: today's start is skipped, so is its stop,
+        # and a show he put on himself plays on.
+        self.show(at="08:00", until="10:00")
+        routines.tick(at(2026, 12, 9, 10, 0, 5))
+        self.assertEqual(self.calls, [])
+
+    def test_a_show_with_no_end_plays_on(self):
+        self.show(at="20:00")
+        routines.tick(at(2026, 12, 9, 20, 0, 5))
+        routines.tick(at(2026, 12, 9, 23, 59))
+        self.assertEqual(self.kinds(), ["start"])
+
+    def test_only_a_show_has_an_end(self):
+        rid = self.add(until="21:00")             # a look
+        row = next(r for r in routines.status()["rows"] if r["id"] == rid)
+        self.assertEqual(row["until"], "")
+        with self.assertRaises(ValueError):
+            self.show(at="20:00", until="25:00")
+        with self.assertRaises(ValueError):
+            self.show(at="20:00", until="20:00")
+
+
 class TheServerWiring(unittest.TestCase):
     def test_labs_switch_starts_off(self):
         row = settings.BY_NAME["timed_lights"]
@@ -172,6 +227,23 @@ class TheServerWiring(unittest.TestCase):
         off.assert_called_once_with("bedroom")
         tv_off.assert_not_called()
         tv.assert_not_called()
+
+    def test_a_timed_stop_ends_only_its_own_show(self):
+        # FT-04: the stop reads which show plays first. A show Chris picked
+        # after the timed one started is his, and plays on.
+        stop = {"room": "living", "name_of": "aurora", "stop": True}
+        for playing, stops in (("aurora", True), ("lava", False), (None, False)):
+            with self.subTest(playing=playing), \
+                 mock.patch.object(server, "_wallshow_status",
+                                   return_value={"running": playing is not None, "show": playing}), \
+                 mock.patch.object(server, "_wallshow", return_value={"ok": True}) as show, \
+                 mock.patch.object(server, "_living_tv_action") as tv:
+                server._ROUTINE_DOERS["show"](stop)
+                if stops:
+                    show.assert_called_once_with({"action": "stop", "room": "living"})
+                else:
+                    show.assert_not_called()
+                tv.assert_not_called()
 
     def test_routes_are_the_owners_only(self):
         self.assertIn("/routines", server.ROUTES["GET"])
