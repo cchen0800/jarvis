@@ -104,6 +104,9 @@ tonight's work.
     and 0004). The phone hears back at once with the press mark on, the live
     picture says when the TV went dark, and a TV that stays lit ends as
     `"off": "failed"` ("The TV did not turn off."). Server and phone only.
+    CRITIC 24 (ab27e0d0): leave home and All off read that early "ok" as
+    done, so they now pass `wait` and hear how the Off ended. Any new caller
+    that acts on the answer must pass `wait` too.
   - [x] f6349ebb **SP-01b The input** (BUILD 19, finishing session 7's
     unfinished try). 5358 ms to 295 ms on the probe. A TV that never shows
     the input ends as `"input_failed"` ("The TV did not switch.").
@@ -153,7 +156,8 @@ tonight's work.
 
 ## Features (behind Labs, off by default)
 
-- [x] (BUILD 22) **FT-01a Timed lights: the clock** (M). He named this one. Labs switch
+- [x] (BUILD 22; CRITIC 24 fix 36810cee: a row added or switched on after
+  its minute waits for its next day) **FT-01a Timed lights: the clock** (M). He named this one. Labs switch
   "Timed lights", off. `homectl/routines.py`: rows of {name, time "HH:MM" or
   "sunset" with minutes before or after, days, room bedroom or living, what:
   a look, a lamp theme, a light show, or off}, kept in `var/routines.json`.

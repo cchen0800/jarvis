@@ -277,3 +277,20 @@ Files: homectl/routines.py, homectl/settings.py, server.py, tests/test_timed_lig
 Commit: the FT-01a commit right after 22725391
 Deferred: none. The thread never starts on a dev run, so it has never ticked against a real light.
 Next: FT-01b (the phone: Labs section in Settings, and the Timed lights sheet; the switch row carries "group": "labs").
+
+## CRITIC 24, 06:06
+Story: review of the 10 kept commits since the base, two fixes
+Outcome: Two faults fixed. Leave home and All off had started to read the fast living room Off's "on its way" as done, so a TV that stayed lit would have had its lights put out and been called off; they now wait for how the Off ended, and the phone's Off still answers at once. A timed light added (or switched back on) a few minutes after its time no longer fires at once; it waits for its next day.
+Proof: tests.test_the_living_tv_off_answers_at_once, new test_leave_home_and_all_off_hear_how_the_off_ended: 3 failures without the server.py change, passes with it. tests.test_timed_lights, two new tests: both fail with the skip lines blanked, 15 tests OK with them. Neighbours (12 files that call the TV off, leave home, All off or timed lights): 430 tests, 1 failure, the known lamp flake that passes alone.
+Verdicts:
+- a2fd3bef keep. The clock guard skips only when a 10 ms sleep wakes more than 6 ms late; no assertion got weaker on a healthy machine.
+- d57203e3 keep. The probe runs the real press code with only adb swapped.
+- 8e658ea7, a92e616c, c6e42fd4 keep (journal and backlog only).
+- 4c47181b keep, with ab27e0d0. The Off moved to a thread and still tells the phone the end; but every caller got the early answer, not only the phone.
+- f6349ebb keep. The input has no caller but the phone press.
+- eeee67d1, 22725391 keep. Each press names the `want` the room waits for; the old 0.35 s stays the cap. Speed lines come from a night script under night/logs, not tools/speed_probe.py (PROBE-01 is still open), so those two numbers are the living room loop's, not the probe's. The P3 needs tvos/media.js by hand.
+- 55acbb3c keep, with 36810cee. Off by default, owner's only, never a TV, no thread on a dev run. Each kind of row calls the phone's own function.
+Files: server.py, homectl/routines.py, tests/test_the_living_tv_off_answers_at_once.py, tests/test_timed_lights.py, night/BACKLOG.md
+Commit: 36810cee, ab27e0d0, and this block
+Deferred: none
+Next: FT-01b (the phone's Labs section and the Timed lights sheet).
