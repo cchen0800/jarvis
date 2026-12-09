@@ -1,0 +1,261 @@
+"""Timed lights: a look, a lamp theme, a light show or lights off, at a time.
+
+Chris, 2026-12-08: "nice custom features such as lights on at a certain
+time". It sits behind the Labs switch `timed_lights`, off by default, so no
+room changes until he turns it on.
+
+A row is {id, name, at, offset, days, room, what, name_of, on}:
+- `at` is "HH:MM" or "sunset", and `offset` moves a sunset row by minutes
+  (-30 is half an hour before).
+- `days` are weekday numbers, Monday 0 to Sunday 6.
+- `room` is "bedroom" or "living".
+- `what` is "look", "lamp_theme", "show" or "off", and `name_of` names the
+  look, the theme or the show.
+
+How it runs, like homectl/wake.py:
+- One thread looks every TICK_S. A row fires once at its minute. Its day is
+  stamped in the same file, so a restart never fires it twice.
+- A row more than LATE_S past its minute is stamped and skipped, never
+  fired late (a server that was down at 18:00 does not light the room at
+  21:00).
+- It acts through the same functions the phone's presses call. server.py
+  hands them in (start(doers=...)), so there is no second path to a light.
+- It never touches a TV. A show moves lights only.
+
+Sunset is computed here with the NOAA formula for West LA, with no network.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import tempfile
+import threading
+import time
+import uuid
+from datetime import date, datetime, timedelta
+
+from . import config, devmode
+
+FILE = config.APP_DIR / "var" / "routines.json"
+SWITCH = "timed_lights"              # the Labs switch in homectl/settings.py
+TICK_S = 20.0
+LATE_S = 10 * 60.0                   # later than this, the day is skipped
+LAT, LON = 34.05, -118.44            # West LA, 90025
+ROOMS = ("bedroom", "living")
+WHATS = ("look", "lamp_theme", "show", "off")
+MAX_ROWS = 40
+
+_lock = threading.Lock()
+_doers: dict = {}
+_started = False
+
+
+# ---------------------------------------------------------------- sunset
+
+def sunset(day: date) -> datetime:
+    """Local sunset in West LA on `day`, as an aware datetime (NOAA's
+    general solar position formula, good to a minute or two)."""
+    n = day.timetuple().tm_yday
+    g = 2 * math.pi / 365 * (n - 1 + 0.5)       # the year as an angle, at noon
+    eq = 229.18 * (0.000075 + 0.001868 * math.cos(g) - 0.032077 * math.sin(g)
+                   - 0.014615 * math.cos(2 * g) - 0.040849 * math.sin(2 * g))
+    decl = (0.006918 - 0.399912 * math.cos(g) + 0.070257 * math.sin(g)
+            - 0.006758 * math.cos(2 * g) + 0.000907 * math.sin(2 * g)
+            - 0.002697 * math.cos(3 * g) + 0.00148 * math.sin(3 * g))
+    lat = math.radians(LAT)
+    cos_h = (math.cos(math.radians(90.833)) / (math.cos(lat) * math.cos(decl))
+             - math.tan(lat) * math.tan(decl))
+    hour_angle = math.degrees(math.acos(max(-1.0, min(1.0, cos_h))))
+    utc_min = 720 - 4 * (LON - hour_angle) - eq
+    midnight = datetime(day.year, day.month, day.day, tzinfo=_utc())
+    return (midnight + timedelta(minutes=utc_min)).astimezone()
+
+
+def _utc():
+    from datetime import timezone
+    return timezone.utc
+
+
+# ---------------------------------------------------------------- the rows
+
+def _load() -> dict:
+    try:
+        data = json.loads(FILE.read_text())
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    data.setdefault("rows", [])
+    data.setdefault("fired", {})
+    return data
+
+
+def _save(data: dict) -> None:
+    FILE.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=FILE.parent, prefix=".routines.")
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, FILE)
+
+
+def clean(body: dict) -> dict:
+    """A row from the phone, checked. Raises ValueError with a plain reason."""
+    if not isinstance(body, dict):
+        raise ValueError("Send a row.")
+    at = str(body.get("at") or "").strip().lower()
+    if at != "sunset" and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at):
+        raise ValueError("The time is HH:MM or sunset.")
+    offset = body.get("offset", 0)
+    if type(offset) is not int or not -180 <= offset <= 180:
+        raise ValueError("Sunset can move up to 180 minutes either way.")
+    days = body.get("days", list(range(7)))
+    if (not isinstance(days, list) or not days
+            or any(type(d) is not int or not 0 <= d <= 6 for d in days)):
+        raise ValueError("Pick at least one day.")
+    room = body.get("room")
+    if room not in ROOMS:
+        raise ValueError("The room is bedroom or living.")
+    what = body.get("what")
+    if what not in WHATS:
+        raise ValueError("Pick a look, a lamp theme, a show or off.")
+    name_of = str(body.get("name_of") or "").strip()[:60]
+    if what != "off" and not name_of:
+        raise ValueError("Name the look, the theme or the show.")
+    if what == "lamp_theme" and room != "living":
+        raise ValueError("The lamps are in the living room.")
+    return {"id": str(body.get("id") or uuid.uuid4().hex[:8]),
+            "name": str(body.get("name") or "").strip()[:40],
+            "at": at, "offset": offset if at == "sunset" else 0,
+            "days": sorted(set(days)), "room": room, "what": what,
+            "name_of": name_of if what != "off" else "",
+            "on": body.get("on", True) is not False}
+
+
+def due_at(row: dict, day: date) -> datetime:
+    """The minute a row fires on `day`, local time."""
+    if row["at"] == "sunset":
+        at = sunset(day) + timedelta(minutes=row.get("offset", 0))
+        return at.replace(second=0, microsecond=0)
+    hour, minute = (int(x) for x in row["at"].split(":"))
+    return datetime(day.year, day.month, day.day, hour, minute).astimezone()
+
+
+# ---------------------------------------------------------------- the clock
+
+def _switched_on() -> bool:
+    from . import settings
+    return bool(settings.get(SWITCH))
+
+
+def _act(row: dict) -> dict:
+    doer = _doers.get(row["what"])
+    if doer is None:
+        return {"ok": False, "error": "nothing can do that here"}
+    return doer(row) or {}
+
+
+def tick(now: float | None = None) -> list[dict]:
+    """One look at the clock. Returns what each due row did."""
+    if not _switched_on():
+        return []
+    now = now or time.time()
+    stamp = datetime.fromtimestamp(now).astimezone()
+    today = stamp.date()
+    did: list[dict] = []
+    with _lock:
+        data = _load()
+        due = []
+        for row in data["rows"]:
+            if not row.get("on", True) or today.weekday() not in row["days"]:
+                continue
+            if data["fired"].get(row["id"]) == today.isoformat():
+                continue
+            at = due_at(row, today).timestamp()
+            if now < at:
+                continue
+            data["fired"][row["id"]] = today.isoformat()
+            if now - at > LATE_S:
+                did.append({"id": row["id"], "fired": False, "why": "too late"})
+                continue
+            due.append(row)
+        if did or due:
+            _save(data)
+    for row in due:                       # outside the lock: a light is slow
+        try:
+            out = _act(row)
+            did.append({"id": row["id"], "fired": True,
+                        "ok": out.get("ok", True) is not False})
+        except Exception as e:
+            did.append({"id": row["id"], "fired": True, "ok": False,
+                        "error": f"{type(e).__name__}: {e}"[:120]})
+    return did
+
+
+# ---------------------------------------------------------------- the routes
+
+def status(now: float | None = None) -> dict:
+    now = now or time.time()
+    today = datetime.fromtimestamp(now).astimezone().date()
+    rows = _load()["rows"]
+    out = []
+    for row in rows:
+        nxt = None
+        for ahead in range(8):
+            day = today + timedelta(days=ahead)
+            if day.weekday() in row["days"] and due_at(row, day).timestamp() > now:
+                nxt = due_at(row, day).isoformat()
+                break
+        out.append({**row, "next": nxt})
+    return {"ok": True, "on": _switched_on(), "rows": out,
+            "sunset": sunset(today).strftime("%H:%M")}
+
+
+def change(body: dict) -> dict:
+    """POST /routines: {action: "add", row}, {action: "delete", id} or
+    {action: "set", id, on}."""
+    body = body if isinstance(body, dict) else {}
+    action = body.get("action")
+    with _lock:
+        data = _load()
+        rows = data["rows"]
+        if action == "add":
+            if len(rows) >= MAX_ROWS:
+                raise ValueError("That is the most timed lights there can be.")
+            row = clean({k: v for k, v in (body.get("row") or {}).items() if k != "id"})
+            rows.append(row)
+        elif action == "delete":
+            data["rows"] = [r for r in rows if r["id"] != body.get("id")]
+            data["fired"].pop(str(body.get("id")), None)
+        elif action == "set":
+            row = next((r for r in rows if r["id"] == body.get("id")), None)
+            if row is None:
+                raise ValueError("No such timed light.")
+            row["on"] = bool(body.get("on"))
+        else:
+            raise ValueError("Send add, delete or set.")
+        _save(data)
+    return status()
+
+
+def start(doers: dict) -> threading.Thread | None:
+    """Look every TICK_S on its own thread. A dev run never does."""
+    global _started
+    _doers.clear()
+    _doers.update(doers)
+    if devmode.ACTIVE or _started:
+        return None
+    _started = True
+
+    def loop() -> None:
+        while True:
+            try:
+                for did in tick():
+                    print(f"routines: {did}")
+            except Exception as e:
+                print(f"routines: the tick failed: {type(e).__name__}: {e}")
+            time.sleep(TICK_S)
+    t = threading.Thread(target=loop, daemon=True, name="routines")
+    t.start()
+    return t

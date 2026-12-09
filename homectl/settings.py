@@ -31,6 +31,11 @@ SCHEMA = [
     {"name": "clock_looks", "label": "Clock looks", "kind": "toggle",
      "default": True,
      "hint": "Deep Work at 8:00, Evening at 18:00, Wind Down at 22:00, in the bedroom. Only when a light is already on, and never for 2 hours after you change one."},
+    # Labs (Chris, 2026-12-08): new features sit behind their own switch,
+    # off, so nothing changes in a room until he turns one on.
+    {"name": "timed_lights", "label": "Timed lights", "kind": "toggle",
+     "default": False, "group": "labs",
+     "hint": "Labs. A look, a lamp theme, a show or lights off at a time you set, or at sunset. Never the TV."},
     {"name": "speech_speed", "label": "Speaking speed", "kind": "range",
      "min": 0.7, "max": 1.2, "step": 0.01, "default": 1.12,
      "env": "ELEVEN_SPEED", "format": "x",

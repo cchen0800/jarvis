@@ -268,3 +268,12 @@ Files: tvos/media.js, livingroom/test/media.test.mjs
 Commit: the SP-02b commit right after the SP-02a one
 Deferred: the P3 needs tvos/media.js by hand; not run on a WKWebView tonight. SP-02c (back and forward in the living room) needs a look at which browser.mjs the P3 runs.
 Next: PROBE-01, or FT-01a (timed lights, the clock).
+
+## BUILD 22, 05:58
+Story: FT-01a (timed lights: the clock)
+Outcome: Jarvis can now put on a look, a lamp theme, a light show or lights off at a set time or at sunset (with minutes before or after), on chosen days, in either room. It sits behind a new Labs switch, "Timed lights", which starts off, so nothing changes in a room until Chris turns it on. There is no phone sheet yet (FT-01b); rows go in through POST /routines.
+Proof: tests.test_timed_lights, 13 tests, OK; all error without the change (homectl/routines.py does not exist). They prove, with a fake clock: a row fires once at its minute and not 30 s before, skips its days off, never fires twice after a restart (the day is stamped in the file), skips a row 11 minutes late instead of firing it late, does nothing while the switch is off, and sunset on 2026-12-09 in West LA lands within 3 minutes of 16:45. Each kind of row calls the phone's own function (scenes.apply_scene, lampthemes.apply, _wallshow, _room_lights_off) and no TV function. /routines is shut to every guest role. Full suite: 4885 tests, 1 failure, the font file test that is red at the base commit. No screenshot: nothing on a screen changed.
+Files: homectl/routines.py, homectl/settings.py, server.py, tests/test_timed_lights.py
+Commit: the FT-01a commit right after 22725391
+Deferred: none. The thread never starts on a dev run, so it has never ticked against a real light.
+Next: FT-01b (the phone: Labs section in Settings, and the Timed lights sheet; the switch row carries "group": "labs").

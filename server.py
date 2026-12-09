@@ -62,6 +62,7 @@ from homectl import livingtv
 from homectl import livingidle
 from homectl import presence
 from homectl import savings
+from homectl import routines
 from homectl import leavehome
 from homectl import bedroomhold
 from homectl import devices
@@ -7929,6 +7930,20 @@ def _room_lights_off(where: str) -> dict:
     return lights.set_light("all", on=False, room=where, strict=True, fade_s=fade.OFF_S)
 
 
+def _routine_room(row: dict) -> str:
+    return config.LIVING_ROOM if row["room"] == "living" else "bedroom"
+
+
+# What a timed light does (homectl/routines.py), each through the function
+# the phone's own press calls. Lights only: nothing here touches a TV.
+_ROUTINE_DOERS = {
+    "look": lambda row: scenes.apply_scene(row["name_of"], room=_routine_room(row)),
+    "lamp_theme": lambda row: lampthemes.apply(row["name_of"]),
+    "show": lambda row: _wallshow({"show": row["name_of"], "room": row["room"]}),
+    "off": lambda row: _room_lights_off(_routine_room(row)),
+}
+
+
 def _all_off(b: dict | None = None) -> dict:
     """The master switch on the phone's power sheet (Chris, 2026-12-02):
     `room` "bedroom" or "living" for that room's TV and lights, or none for
@@ -8874,6 +8889,7 @@ ROUTES = {
         "/reactive": lambda q, b: audio.status(),
         "/lightshow": lambda q, b: lightshow.status(),
         "/wallshow": lambda q, b: _wallshow_status(q.get("room")),
+        "/routines": lambda q, b: routines.status(),   # timed lights, the owner's only
         # Video sync: the strip behind the TV copies the video (homectl/videosync.py).
         "/videosync": lambda q, b: videosync.status(q.get("room")),
         "/echo":     lambda q, b: echo_mod.status(),
@@ -8998,6 +9014,7 @@ ROUTES = {
         "/lightshow/stop": lambda q, b: lightshow.stop(),
         "/wallshow": lambda q, b: _wallshow(b),
         "/wallshow/stop": lambda q, b: wallshow.stop(b.get("room")),
+        "/routines": lambda q, b: routines.change(b),   # timed lights, the owner's only
         "/wallshow/speed": lambda q, b: _wallshow_speed(b),
         "/videosync": lambda q, b: videosync.set_on(b.get("room"), bool(b.get("on"))),
         "/lamps/themes/save": lambda q, b: lampthemes.save(b.get("label") or b.get("name") or ""),
@@ -10623,6 +10640,9 @@ def main() -> int:
     leavehome.start(home=lambda: presence.status().get("anyone_home"),
                     judged=lambda: savings.state().get("last"),
                     tv_off=_room_tv_off, lights_off=_room_lights_off)
+    # Timed lights (Labs, off by default; Chris, 2026-12-08). Each row acts
+    # through the phone's own presses. None of them reaches a TV.
+    routines.start(_ROUTINE_DOERS)
     # The record of presses: a line for this start, then a look at the
     # bedroom's own stage state every few seconds. No TV is asked anything.
     _ACTIVITY.note("start")

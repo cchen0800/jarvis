@@ -153,7 +153,7 @@ tonight's work.
 
 ## Features (behind Labs, off by default)
 
-- [ ] **FT-01a Timed lights: the clock** (M). He named this one. Labs switch
+- [x] (BUILD 22) **FT-01a Timed lights: the clock** (M). He named this one. Labs switch
   "Timed lights", off. `homectl/routines.py`: rows of {name, time "HH:MM" or
   "sunset" with minutes before or after, days, room bedroom or living, what:
   a look, a lamp theme, a light show, or off}, kept in `var/routines.json`.
@@ -168,6 +168,9 @@ tonight's work.
   fake clock, skips its days off, does not fire twice after a restart, does
   nothing while the Labs switch is off, and sunset on 2026-12-09 in West LA
   is 16:45, give or take 3 minutes.
+  Landed: `homectl/routines.py`, switch `timed_lights` (its row carries
+  `"group": "labs"` for FT-01b's Labs section), `server._ROUTINE_DOERS`,
+  `tests/test_timed_lights.py`. A row's thing is `what` plus `name_of`.
 - [ ] **FT-01b Timed lights: the phone** (M), needs FT-01a. The Labs section
   in Settings, and a "Timed lights" sheet from the Lights row: the list, add
   (a time or sunset, day chips, room, what), delete, and an on/off for each
