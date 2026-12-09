@@ -12,23 +12,41 @@ touch. Read the header before anything else.
 
 ## What Chris asked for
 
-2026-10-14: "Do a code review and then design an overnight loop where you
-adjust and fix any bugs you can find in the system and optimize for
-performance in UX all around. Figure out how to increase speed safely across
-the entire experience too."
+2026-12-08, 23:00: "design an overnight loop aimed to significantly improve
+the performance of all the applications. i want apps and webpages to load
+with almost no time needed, i also want nice custom features such as lights
+on at a certain time and what not." Then: "goal is to run it tonight, so
+start it right now".
+
+So tonight has two lanes, in the order `night/BACKLOG.md` gives:
+- **Speed.** Make the slow presses fast, one at a time, each with its
+  numbers before and after. The table at the top of the backlog is what the
+  Mini measured over 14 days of his real presses.
+- **Features he can switch on.** Timed lights first (he named it), then the
+  others on the list. Each sits behind its own switch in a Settings section
+  called Labs, off by default, so nothing changes in a room until he turns
+  it on.
+
+Every item lands on its own, revertable on its own, with the trailer line
+`Night-Item: <ID>` in each commit message. Finish an item fully (tested,
+looked at) before you start the next; a half item is worth nothing to him.
 
 Jarvis is a TV OS now: two rooms, two TVs, a phone remote, lamps and light
 shows. The voice assistant was dropped. The bar is still "very helpful": a
 press does what it says, fast, and the phone tells the truth about the TV.
-`night/BACKLOG.md` is the ranked list from the 2026-10-14 review. The header
-below carries this week's press times from the Mini and the faults the
-record of presses found. Those numbers are what "faster" is measured against.
+The header below carries this week's press times from the Mini and the
+faults the record of presses found.
 
 ## Speed, safely
 
 - **Measure before and after.** A speed commit names the press, the number
   before and the number after, from a test or a timing run. "Should be
-  faster" is not proof.
+  faster" is not proof. Every commit of an `SP-` item that changes code
+  carries a line above its trailer, for example
+  `Speed: living tv:off 4387 ms -> 180 ms (tools/speed_probe.py, 20 runs)`.
+  The gate rejects an `SP-` commit without one. Once PROBE-01 lands, take
+  both numbers from `tools/speed_probe.py`, so every item is measured the
+  same way.
 - **A fixed wait becomes "as soon as it happened, never later than the old
   wait".** Keep the old number as the cap. Never just shorten a sleep.
 - **Never move a device's own limit.** Matter's `GAP_S`, Govee's ten calls a
@@ -43,14 +61,15 @@ record of presses found. Those numbers are what "faster" is measured against.
 - You work in the worktree named in the header, on the night branch. The main
   checkout at `~/dev/by-domain/personal/jarvis` belongs to other sessions and
   to Chris. Never edit it, never `cd` into it.
-- The first commit on the night branch is a snapshot of main's uncommitted
-  browser work, taken at 01:28. You may edit those files here; the morning
-  rebase replays the night's commits onto main. `web/os.html` is generated:
+- The night branch starts from origin/main plus tonight's plan. There is no
+  snapshot commit tonight. `web/os.html` is generated:
   rebuild it with `cd ui && npm run build` and commit it with your `ui/`
   change, never edit it by hand.
 - `.venv` and `ui/node_modules` are symlinks into the main checkout. Do not
   install packages. The suite is `.venv/bin/python -m unittest discover -s
-  tests -t .` (about 2 minutes, about 1500 tests). `unittest`, never pytest.
+  tests -t .` (about 10 minutes, about 4800 tests). `unittest`, never pytest.
+  The gate runs the whole suite after you. You run the tests you touched and
+  their neighbours; run the whole suite only when your change is wide.
 - There is no `.env`, no token, no `home` MCP, no ssh. `JARVIS_PROFILE=dev` is
   forced by `tests/support.py`. You cannot reach the bedroom. Do not try.
 - Your tools for the TV OS, all on this laptop, none of them real:
@@ -101,7 +120,7 @@ record of presses found. Those numbers are what "faster" is measured against.
 2. **One commit per story, with its test.** `git add` explicit paths only.
    Commit messages follow the repo's style: a plain sentence about what Chris
    can now notice, like "The orb breathes slower when the room is quiet". End
-   the message with `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`.
+   the message with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 3. **Prove it, do not claim it.** A story lands when its test fails without
    the change and passes with it, and the full suite is green. For anything
    visual, also take a screenshot and look at it. A request echo is not proof.
@@ -177,26 +196,23 @@ patches). A small finished thing beats a large unfinished one.
 
 ## Role: SCOUT
 
-You write the plan the night follows. No product code changes in this role.
+You check the plan the night follows. No product code changes in this role.
 
-1. Read `README.md` (the nine rules and the component list), `spec.md`,
-   `NEXT_SHAPE_HARNESS.md`, `HANDOFF.md`, `design/VISUALS.md`,
-   `design/PRESENCE.md`, `design/BANTER.md`, `design/BROWSER.md`, and the
-   existing `night/BACKLOG.md`.
-2. Walk the code that is not read-only tonight: `ui/src/` (except the
-   read-only files), `homectl/` modules not in the read-only list, `tests/`.
-   Look for: the biggest gap between the nine rules and the code; the biggest
-   visible upgrade to the stage (motion, type, layout at TV distance, the
-   drawings, the orb); approved `spec.md` stories whose seam is open tonight;
-   silent-failure paths.
-3. Rewrite `night/BACKLOG.md`: 8 to 15 items, ranked, best first. Each item
-   has an id, a title in Chris's words, the observable promise, the seam
-   (existing files), the expected files, the proof, and a size (S under 30
-   minutes, M under 60, L is too big for one session and must be split).
-   Items that need a read-only file are marked `[!] waiting on browser
-   merge` and ranked last. Items that need Chris's decision are marked `[?]`
-   with the question.
-4. Commit `night/BACKLOG.md` and your journal block. Nothing else.
+1. Read `night/BACKLOG.md`, `README.md` (the nine rules) and the header's
+   press times and faults.
+2. For each speed item, open its seam and confirm where the time really
+   goes: the wait, the read, the sleep, the inline call. Write what you
+   found into the item (file and line, the wait in ms). If an item's seam
+   is wrong, fix the entry. If a press in the header is slow and has no
+   item, add one as `SP-1n`, ranked by how often he presses it times how
+   long it takes.
+3. Audit the press path for silent failures (a press that answers "ok" and
+   did nothing) and add what you find as `BUG-1n` items under the speed
+   items, each with the promise, the seam, the proof (a failing test) and a
+   size (S under 30 minutes, M under 60, L must be split).
+4. Do not rewrite or reorder Chris's feature items. You may split an L item
+   into parts.
+5. Commit `night/BACKLOG.md` and your journal block. Nothing else.
 
 ## Role: BUILD
 
@@ -240,15 +256,23 @@ The report has, in this order:
 
 1. One paragraph: what Jarvis can do this morning that he could not last
    night. The single best thing first.
-2. **Landed**: one bullet per commit, in Chris's words, with the hash.
-3. **Rejected or unfinished**: what the gate threw away and why, what was
+2. **Faster**: one row per speed item that landed: the press in his words
+   ("living room TV off"), the time before and after (from the `Speed:`
+   lines), and its commits. Say which room it reaches, and mark any that
+   need the living room PC's files copied by hand.
+3. **To switch on**: one row per feature that landed: the item in his
+   words, its Labs switch (all off by default), its commits, and the one
+   command that takes it alone (`git cherry-pick <sha> <sha>`). Mark items
+   that need another.
+   Nothing went live tonight: the night never pushes. Say so in one line.
+4. **Rejected or unfinished**: what the gate threw away and why, what was
    blocked and why, one line each.
-4. **For Chris**: the questions and decisions from the journal, one line
+5. **For Chris**: the questions and decisions from the journal, one line
    each. Include "commit the browser work in main, then the next night can
    touch the stage, the server and the pilot" if any item waited on it.
-5. **To merge**: the exact commands from `night/README.md` with the real
+6. **To merge**: the exact commands from `night/README.md` with the real
    shas filled in, and the reminder that a push is a deploy.
-6. **Numbers**: sessions run, commits kept, commits rejected, tests at start
+7. **Numbers**: sessions run, commits kept, commits rejected, tests at start
    and at end, in a small table.
 
 Then append a final journal block. Commit the report and the journal.

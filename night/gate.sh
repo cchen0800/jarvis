@@ -77,6 +77,17 @@ if git diff --name-only "$GOOD" HEAD | grep -E '^(var/|\.env|.*\.log$)' >/dev/nu
   reject "diff carries runtime state (var/, .env or a log)"
 fi
 
+# 4b. a speed item carries its proof: every commit with a "Night-Item: SP-"
+# trailer that changes anything outside night/ has a "Speed:" line naming the
+# press, the time before and the time after (night/PROMPT.md, "Speed, safely").
+while IFS= read -r c; do
+  [[ -z "$c" ]] && continue
+  msg=$(git log -1 --format=%B "$c")
+  print -r -- "$msg" | grep -q -E '^Night-Item: SP-' || continue
+  git diff-tree --no-commit-id --name-only -r "$c" | grep -q -v -E '^night/' || continue
+  print -r -- "$msg" | grep -q -E '^Speed: ' || reject "speed commit $(git log -1 --format=%h "$c") has no 'Speed:' line with the times before and after"
+done < <(git rev-list "$GOOD..HEAD")
+
 # 5. a fresh interpreter must import the server (untracked helpers are the classic miss)
 if ! .venv/bin/python -c "import tests.support, server" >/dev/null 2>"$LOGDIR/$N-import.err"; then
   reject "server does not import in a clean interpreter: $(tail -1 "$LOGDIR/$N-import.err")"

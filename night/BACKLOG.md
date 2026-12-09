@@ -1,170 +1,168 @@
-# Night backlog
+# Night backlog, 2026-12-09
 
 Ranked, best first. A BUILD session takes the first `[ ]`. Marks: `[ ]` open,
 `[~] n` in progress by session n, `[x] <sha>` done, `[!] reason` blocked,
 `[?] question` needs Chris.
 
-Chris's ask, 2026-10-14: "Do a code review and then design an overnight loop
-where you adjust and fix any bugs you can find in the system and optimize for
-performance in UX all around. Figure out how to increase speed safely across
-the entire experience too."
+Chris's ask (2026-12-08, 23:00): "design an overnight loop aimed to
+significantly improve the performance of all the applications. i want apps
+and webpages to load with almost no time needed, i also want nice custom
+features such as lights on at a certain time and what not." Then, 23:03:
+"goal is to run it tonight, so start it right now".
 
-This list came from a four-part code review on 2026-10-14 (the phone remote,
-the server's press path, the TV pages and the living room PC, the lights) and
-from seven days of the Mini's record of presses (`tools/press_times.py`). The
-reviewers read code only. **Prove each bug with a failing test before you fix
-it.** A bug you cannot make fail is not a bug tonight: mark it `[!] could not
-reproduce` and move on.
+## Rules for tonight
 
-## How fast presses are today (the Mini, 2026-10-07 to 10-14)
+- **One item, its own commits.** Never mix two items in one commit. Every
+  commit message ends with `Night-Item: <ID>` (above the Co-Authored-By
+  line). If item B needs item A, say so in B's entry and its commits.
+- **Speed items (`SP-`) need no switch,** because faster is what he asked
+  for. They must keep the truth: a press that answers sooner still says no
+  when the TV says no (12-06: a failed video key answered "ok", and that
+  cost a whole fix pass).
+- **Every `SP-` commit that changes code has a `Speed:` line**, for example
+  `Speed: living tv:off 4387 ms -> 180 ms (tools/speed_probe.py, 20 runs)`.
+  The gate rejects one without it.
+- **Features (`FT-`) sit behind a switch** in a new Settings section called
+  **Labs**, off by default. The first feature builds Labs: find how
+  Settings stores a value with `grep` first (one store, no second one).
+  Labels are one or two words, like a real app ("Timed lights").
+- **The living room PC's files do not deploy with a push.** An item that
+  changes `livingroom/` says so in its commit and the report marks it
+  "needs the P3 copy".
+- **Never a device's own limit.** No change to adb waits,
+  `livingtv.ASK_AGAIN_AFTER`, Matter's `GAP_S`, Govee's rate, the bulb's
+  wake. A test holds "a TV moving for 4 s is asked once".
 
-Median and the slowest tenth, in milliseconds, time spent on the Mini:
+## What the Mini measured (14 days to 2026-12-08, 560 presses)
 
-| Press | Median | Slowest tenth | Why (from the review) |
-|---|---|---|---|
-| Bedroom Back | 1280 | 1294 | The TV app waits a fixed 1.2 s before it answers |
-| Bedroom Home | 1040 | 1500 to 2400 (once 17 s) | Home holds the press lock while it reads Spotify and adb |
-| Bedroom video keys | 390 | 400 | The TV app waits a fixed 0.35 s before it reads the video |
-| Bedroom Screensaver | 420 | 1100 to 2000 | Same path as Home |
-| Living room input | 2600 | 18500 | Reads the whole TV state up to 24 times |
-| Living room off | 3700 | | Waits up to 5 s for the panel to go dark |
-| Arrows, OK, typing | 80 | 100 | Fine |
+The time the Mini took over each press, in ms. "Slowest tenth" means 1
+press in 10 took this long or longer. "wifi" is the phone's home Wi-Fi line,
+"web" is the public door (each press there costs another 100 to 260 ms in
+Cloudflare, not counted here).
 
-"Speed" in this list means one of these numbers goes down, measured, and
-nothing else gets worse.
+| Room | Door | Press | Count | Typical | Slowest tenth |
+|---|---|---|---|---|---|
+| living | web | tv:off | 4 | 4387 | 11226 |
+| living | web | media:fullscreen | 5 | 1318 | 1424 |
+| living | wifi | launch:youtube | 4 | 1133 | 2027 |
+| living | wifi | media:fullscreen | 5 | 662 | 1202 |
+| living | wifi | media:save | 4 | 479 | 511 |
+| living | web | media:back | 6 | 478 | 933 |
+| living | wifi | media:forward | 12 | 396 | 769 |
+| living | wifi | media:comments | 20 | 396 | 618 |
+| bedroom | wifi | media:comments | 22 | 393 | 400 |
+| living | wifi | media:back | 9 | 387 | 654 |
+| living | wifi | open: | 18 | 198 | 834 |
+| bedroom | wifi | home: | 19 | 8 | 1787 |
+| bedroom | wifi | launch:youtube | 7 | 6 | 1641 |
+| bedroom | web | home: | 8 | 17 | 1195 |
 
-## Speed, safely: the three tiers
+Also: living room TV input took 7.4 s (12-01) and 11.9 s (12-02); bedroom
+TV off took 8.1 s on 12-08 08:35. Half of all presses finish under 64 ms.
+112 of 560 presses (1 in 5) went through the public door. The Mini is short
+of memory (3.7 of 5 GB swap, load 13); that is Chris's decision, not
+tonight's work.
 
-- **Tier A, a wait that guards nothing.** A fixed sleep before an answer
-  (`asyncAfter(1.2)`). Replace it with "answer as soon as the thing happened,
-  and never later than the old wait". The old number stays as the cap.
-- **Tier B, work moved off the press.** A read, a log or a refresh that the
-  press does not need to answer. Move it to a thread or after the answer.
-  The test proves the press still reports what really happened.
-- **Tier C, a device's own limit. Not tonight.** Matter's `GAP_S`, Govee's ten
-  calls a minute, one command at a time per bulb, adb's repair wait, the
-  bulb's 0.41 s wake. These were measured on real devices. A night with no
-  devices cannot move them. Write the idea in the journal for Chris.
+## The probe (first, so every item is measured the same way)
+
+- [ ] **PROBE-01 A speed probe** (M). `tools/speed_probe.py`, run in the dev
+  profile against the fakes the tests already use. It times the server's
+  answer for each press in the table above (both rooms), 20 runs each, and
+  prints count, typical and slowest tenth in ms, plus `--json`. The fakes
+  must wait the way the real device waits (a napping living room TV takes
+  about 4 s to answer adb; a video page lands in about 50 ms), or every
+  number reads 0. Take the delays from the code's comments and the tests,
+  and write each one at the top of the probe with where it came from.
+  Seam: `tests/support.py`, `homectl/livingtv.py`, `homectl/tvos.py`,
+  `tvos/media.js` (the `want` reads). No switch, no `Speed:` line (it is a
+  tool). Done when: the probe prints a row per press, and its shape matches
+  the table (TV off in seconds, video keys near 400 ms, clicks near 10 ms).
 
 ## Speed
 
-1. [ ] **Back answers in under 300 ms, not 1.3 s.** Tier A.
-   `BurseStage/Sources/BurseStage/BrowserPanel.swift:666` waits a fixed 1.2 s.
-   Answer when the page's address changes (poll every 50 ms), cap 1.2 s.
-   Proof: `swift build` passes; a Python test on `homectl/tvos.py` that the
-   reply still carries the new page. Mark "not run on a WKWebView tonight":
-   Chris runs `tools/remote_real.py` in the morning. Size S.
-2. [ ] **Video keys answer in under 100 ms, not 390.** Tier A.
-   `BrowserPanel.swift:567` and `:609` wait 0.35 s before reading the video.
-   Play and pause change `paused` at once; a seek can wait for `seeked`,
-   capped at 0.35 s. Same proof and morning note as item 1. Size S.
-3. [ ] **Home and Screensaver stop holding every other press.** Tier B.
-   `homectl/tvos.py:991` holds `Remote.lock` while `_stage_home`
-   (`server.py:5310`) reads `_screen_data()` (Spotify, 15 s timeout) and
-   switches the input over adb (20 s timeout). Copy `_go_home_action`: put
-   the stage up now, run `_ensure_stage` on its own thread, answer from the
-   cached screen data and refresh it on a thread. Proof: a test where the
-   pretend Spotify takes 5 s and an arrow sent during Home answers in under
-   200 ms. Size M.
-4. [ ] **Living room input stops reading the whole TV 24 times.** Tier B.
-   `homectl/livingtv.py` `_direct` repeats a three-command read. While
-   waiting, read only the `tv_input` line, and lower the cap. Proof: a test
-   with a pretend adb that counts commands and times them. Size M.
-5. [ ] **Living room off answers when the key is sent.** Tier B. Answer with
-   `landing: true`, as `on` does, and check the panel in the background. The
-   phone already reads again (`web/remote.js:4810`). Size S.
-6. [ ] **The phone reads the TV once at start, not twice.** `setRoom` polls,
-   then `show('tv')` polls again (`web/remote.js:1163`). The bedroom page
-   already arrives with a status inside it. Proof: `node tools/remote_rpa.mjs
-   --live` with a request count. Size S.
-7. [ ] **The Lights tab draws at once.** Run `/room` and `loadShows` together
-   (`web/remote.js:3098`), and read the lights quietly after start so the
-   first tap on Lights paints from memory. Size S.
-8. [ ] **Fewer video reads.** On the Browse face a 3 s poll and a 4 s timer
-   both read the video (`web/remote.js:676`, `:5338`), and the poll keeps
-   going on Lights and TJ. One timer with an in-flight guard. Size S.
-9. [ ] **The screensaver stops drawing scenes nobody sees.** A hidden scene
-   is only `opacity: 0` (`tvos/standby.css:37`): Aurora and Sky keep animating
-   under Smiski. Set `visibility: hidden` and pause the animations after the
-   fade. Proof: `node tools/theme_audit.mjs` pictures before and after look
-   the same; frame time from `node tools/games_audit.mjs`-style timing.
-   Size S.
-10. [ ] **The living room light sync reads its layout once.**
-    `livingroom/lightsync.mjs:168` parses `data/strips.json` 30 times a
-    second. Read it at start. Proof: `cd livingroom && node --test`. P3 copy
-    is Chris's step. Size S.
-11. [ ] **A light tap skips the plug check on the hot path.**
-    `homectl/lights.py:799` waits up to 0.7 s for the plug every 30 s, and an
-    unreachable plug costs it every time. Run it alongside, remember
-    "unreachable" too. Tier B. Size S.
-12. [ ] **The light list is built once per tap.** `lights.inventory()` runs 3
-    to 5 times a tap and parses the cache files each time
-    (`homectl/lights.py:322`). Keep it for about 1 s, refresh the Govee and
-    Matter caches on a thread. Tier B. Size M.
-13. [ ] **The test suite takes 1 minute, not 6.** It spent 353 s on the clock
-    and 56 s of work on 2026-10-14: the rest is waiting. Find the ten slowest
-    tests (`-v` with times) and remove real sleeps and real network waits
-    (the `instant_latency_budget` test waits on a news fetch). Never delete a
-    test or an assertion. Every night gets faster after this one. Size M.
+- [ ] **SP-01 Living room TV off and input answer at once** (M). 4.4 s
+  typical, 11.2 s slowest tenth; input 7 to 12 s. The press waits inline
+  for the TV (`homectl/livingtv.py`, `ASK_AGAIN_AFTER` near line 129, the
+  loop near line 629). Promise: the phone hears "on its way" within 300 ms,
+  then the truth once the TV confirms, through the status the phone already
+  reads. A TV that never confirms ends as "did not turn off" on the phone.
+  Do not change the waits themselves. Done when: the probe shows tv:off and
+  input under 300 ms with a fake TV that takes 4 s, and a test proves the
+  TV that never moves ends in the "did not" status.
+- [ ] **SP-02 Video keys answer when the page shows it** (M). Comments, back,
+  forward and save take about 400 ms: only full screen (`tvos/media.js`
+  near line 932) and play/pause return a `want`, and a press with no `want`
+  keeps a single read at the 0.35 s cap. Give each of these keys a `want`
+  that names what the page looks like afterwards (the 11-13 fix, see
+  `three waits` in git log `266fbef1`). Keep 0.39 s as the cap. Say in the
+  commit whether the living room path runs this file on the P3. Done when:
+  the probe shows media:comments under 120 ms with a page that lands in
+  50 ms, and a key whose page never changes still answers no.
+- [ ] **SP-03 Bedroom Home and YouTube: the slow tenth** (M). Typical 6 to
+  8 ms, but 1 in 10 takes 1.6 to 1.8 s. Find what makes it slow: the 300 ms
+  double-press wait (his own ask of 12-04: keep it), a stale place read
+  (`PLACE_FRESH_S`), a stage move. Fix only a wait that is pure delay.
+  Done when: the probe reproduces a slow case and shows it gone.
+- [ ] **SP-04 First press after the phone wakes takes the Wi-Fi line** (M).
+  1 press in 5 goes the public way. Hiding the page closes the line
+  (`web/remote.js`, the visibility handler near line 6848); 12-06 kept it
+  over a lock under 12 s and retries at 2 s. Start the line on
+  `pageshow`/`visibilitychange` before the first tap, and send the status
+  reads over it too. Proof in `tests/test_the_wifi_line.py` and the preview
+  (`tools/remote_preview.py`; a hidden pane needs `document.hidden`
+  overridden). Done when: a press 1 s after the page shows again goes over
+  the line in the preview.
+- [ ] **SP-05 The phone remote draws sooner** (M). The service worker
+  (`web/remote-sw.js`) keeps a copy of the page. Time the first draw from
+  that copy in headless Chrome, then move startup work in `web/remote.js`
+  that the first screen does not need to after the first draw. Done when:
+  a headless timing shows first draw before and after.
 
-## Bugs
+## Features (behind Labs, off by default)
 
-14. [ ] **Two quick taps on a show tile start two shows.**
-    `homectl/wallshow.py:1471-1484` checks for a running show, lets go of the
-    lock, then builds a new one without checking again. The first show feeds
-    the bulbs for up to 2 hours and nothing can stop it. Proof: a test that
-    starts the same show from two threads and counts live runs. Size S.
-15. [ ] **A show started while the last one is ending loses its lamp
-    bulbs.** `wallshow.py:1473` with `:1454`. Join the ending run first.
-    Size S.
-16. [ ] **The bedroom light show floods Govee.** `homectl/lightshow.py:212`
-    sends a cloud light a state read and three commands every 6 s: 40 calls
-    a minute against Govee's 10. Send one colour call, as `wallshow._cloud`
-    does. Size S.
-17. [ ] **One failed status read turns the phone's remote off.**
-    `web/remote.js:662` and `:1058` set the status to nothing on one failure,
-    so the face shows Off and refuses taps. Keep the last status, mark it
-    stale, show Off only after three failures in a row. Proof: remote_rpa with
-    a pretend tunnel that drops one read. Size M.
-18. [ ] **Typing drifts from the box after one failed press.**
-    `web/remote.js:2963-2974` moves `typed` on even when the send was refused.
-    Size S.
-19. [ ] **A slow lights read undoes a fresh tap.** `web/remote.js:3088`,
-    `:3109`. Drop a read that started before the last change. Size S.
-20. [ ] **A late TV read shows On after Off.** `web/remote.js:728`. Number
-    each read, drop an older answer. Size S.
-21. [ ] **The microphone can stay open.** `web/remote.js:4229-4265`: a second
-    tap while it opens starts a second stream. Size S.
-22. [ ] **Living room volume: logged as instant, and the phone gives up
-    first.** `homectl/livingroom_gateway.py:206` runs the volume before the
-    record of presses starts its clock, so a slow press reads 0 ms. The volume
-    can retry for 21 s while the phone stops at 8 s. Start the clock first; a
-    2 s timeout with no retry, or the newest level wins
-    (`firetv.volume_set_soon`). An error must answer 503, never forward the
-    volume to the P3 (its Windows volume is pinned at 100). Size M.
-23. [ ] **14 of the 19 living room stories never get a picture.**
-    `livingroom/ambient.mjs:34` refuses an index above 4; the bridge sends
-    19. P3 copy is Chris's step. Size S.
-24. [ ] **Each reload of the TV page adds one more state loop.**
-    `BurseStage/.../StateFeed.swift:43` starts a new loop on every "hello".
-    Keep a running flag, reset `since` to 0. Compile only, morning note.
-    Size S.
-25. [ ] **Late volume answers on the P3 land on the next ask.**
-    `livingroom/browser.mjs:436-452`. Number each ask. Size S.
-26. [ ] **Small writes that can tear.** `homectl/cloud.py:138` (the Govee
-    list, which can drop the six lamp bulbs for an hour), `livingtv._write`,
-    `wallshow.set_speed`, `lightshow.py:192`. Temp file per writer, then
-    rename. Size S.
-27. [ ] **The home screen's parts jump on the bedroom TV.** `tvos/os.js:115`
-    staggers with a WAAPI `delay`, the WebKit trap `tvos/README.md` names.
-    Put the wait inside the keyframes. Size S.
+- [ ] **FT-01a Timed lights: the clock** (M). He named this one. Labs switch
+  "Timed lights", off. `homectl/routines.py`: rows of {name, time "HH:MM" or
+  "sunset" with minutes before or after, days, room bedroom or living, what:
+  a look, a lamp theme, a light show, or off}, kept in `var/routines.json`.
+  One thread ticks like `homectl/wake.py` does: each row's day is stamped so
+  a restart never fires it twice, and a row more than 10 minutes late is
+  skipped, never fired late. It calls the same functions the phone's
+  presses call (find them with `grep`: looks, `lampthemes`, `wallshow`, all
+  off), never a second path. Sunset comes from a standard-library formula
+  for West LA (34.05, -118.44), with no network. Routes `GET/POST
+  /routines`, the owner's only (the same check as `POST /cam/arm`). It never
+  touches a TV. Done when: tests prove a row fires once at its minute with a
+  fake clock, skips its days off, does not fire twice after a restart, does
+  nothing while the Labs switch is off, and sunset on 2026-12-09 in West LA
+  is 16:45, give or take 3 minutes.
+- [ ] **FT-01b Timed lights: the phone** (M), needs FT-01a. The Labs section
+  in Settings, and a "Timed lights" sheet from the Lights row: the list, add
+  (a time or sunset, day chips, room, what), delete, and an on/off for each
+  row. Done when: headless shots in light and dark show the sheet, and a tap
+  in the preview adds a row the server stores.
+- [ ] **FT-02 Wind-down** (M), needs FT-01a. A new "what" for a timed row:
+  the bedroom lights fade to warm over 30 minutes, using the fade the lights
+  already have. Night, or any light press, ends it. Done when: tests show
+  the steps and the stop on a press.
+- [ ] **FT-03 Weekend morning** (M). The 8:35 wake rings on weekdays only
+  (`homectl/wake.py`, `next_alarm`, `_today_alarm`, `change`). Add a
+  weekend time of its own, with the same sunrise; balances stay weekday
+  only. Labs switch "Weekend morning", off, and no time set until he sets
+  one. Done when: tests show a Saturday rings at the weekend time, and
+  weekdays are unchanged.
+- [ ] **FT-04 Show on a timer** (S), needs FT-01a. A timed row's "what" can
+  be a light show with an end time: start it, stop it at the end. A show
+  moves lights only, never the TV. Done when: tests show it starts and stops
+  at the right minutes.
+- [ ] **FT-05 Scrub bar for YouTube on the phone** (M). The record shows
+  runs of 10 to 37 Forward taps. A bar under the video keys jumps to a place
+  in one move (the `{at: 92}` want already exists). Labs switch "Scrub bar",
+  off. Bedroom first; say if the living room needs the P3 copy. Done when:
+  the preview shows a drag landing at the right second.
 
-## Not tonight (needs Chris, a device or his eyes)
+## Not tonight
 
-- [?] **Card blur over moving scenes** (`tvos/standby.css:101`). The biggest
-  frame-time win on the bedroom TV, but it changes the look. Show him a
-  picture first.
-- [?] **A shorter Matter gap, skipping "On" before a colour.** Tier C. Real
-  lamps and a camera only.
-- [?] **Status reads over the Wi-Fi line, not the tunnel** (saves 80 to 240 ms
-  at home). Needs a new message in `homectl/rtc.py` and a real iPhone.
+- **Keep the last apps alive behind Home.** Needs the Mini's memory freed
+  first (Chris's decision on Docker's cap).
+- **Come-home lights.** Reverses his 12-02 rule that nothing turns back on
+  when he comes home. Only if he asks.

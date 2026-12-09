@@ -22,7 +22,8 @@ FROM="${NIGHT_FROM:-main}"
 DATE="${NIGHT_DATE:-$(date +%F)}"
 BRANCH="night/$DATE"
 LOGDIR="$MAIN/night/logs/$DATE"
-REPORT_OUT="$HOME/context/overnight/reports/$DATE.md"
+# Its own name, so it never overwrites the Mini runner's report of the same date.
+REPORT_OUT="${NIGHT_REPORT_OUT:-$HOME/context/overnight/reports/$DATE.md}"
 MODEL="${NIGHT_MODEL:-}"
 MAX_TURNS="${NIGHT_MAX_TURNS:-400}"
 MAX_SESSIONS="${NIGHT_MAX_SESSIONS:-14}"
@@ -44,9 +45,14 @@ with_timeout() {
   ' "$@"
 }
 
+# The end is fixed once, at start. A night started before midnight ends
+# tomorrow morning: read alone, "0730" at 23:00 is this morning, which made
+# every session a WRAP (found 2026-12-08).
+END_EPOCH=$(date -j -f %H%M "$END" +%s 2>/dev/null) || END_EPOCH=0
+(( END_EPOCH > 0 && END_EPOCH <= $(date +%s) )) && END_EPOCH=$(( END_EPOCH + 86400 ))
 minutes_left() {
-  local end_epoch; end_epoch=$(date -j -f %H%M "$END" +%s 2>/dev/null) || { echo 0; return; }
-  echo $(( (end_epoch - $(date +%s)) / 60 ))
+  (( END_EPOCH > 0 )) || { echo 0; return; }
+  echo $(( (END_EPOCH - $(date +%s)) / 60 ))
 }
 
 CHILD_PGID=""
