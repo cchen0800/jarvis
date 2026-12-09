@@ -1,0 +1,163 @@
+"""Time the slow presses against a pretend TV that waits like the real one.
+
+    .venv/bin/python tools/speed_probe.py            # 20 runs of each press
+    .venv/bin/python tools/speed_probe.py --runs 5 --json
+
+It runs the real code of a press (homectl/livingtv.py today) with only the
+adb line swapped for a pretend TV. Nothing leaves this machine: no adb, no
+wake packet, no network. It prints count, typical (the median) and slowest
+tenth in ms, the same columns as tools/press_times.py, so a number here can
+sit beside the Mini's.
+
+Covered so far: living room TV off, and the living room input (to Jarvis).
+Not yet: the video keys (comments, back, forward, save, full screen). Their
+wait lives in tvos/media.js on the TV page, and needs a page fixture
+(night/BACKLOG.md, PROBE-01b).
+
+How long the pretend TV takes, and where each number comes from:
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import statistics
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from tests import support  # noqa: E402,F401  dev profile before any device import
+from homectl import livingtv  # noqa: E402
+
+# One adb read of the TV. livingtv.on(): "Read often meanwhile: a read costs 0.3 s."
+READ_S = 0.3
+# The sleep key to a dark panel. No comment in the code gives it, so it is set
+# so the typical TV off here lands near the Mini's: 4387 ms typical over 14
+# days (night/BACKLOG.md, "What the Mini measured"). 1 run in 10 takes 10 s,
+# for the slowest tenth there (11226 ms).
+DARK_AFTER_S = (3.6, 4.2)
+DARK_SLOW_S = 10.0
+# A request to the switch service to the input on screen. livingtv.py, above
+# ASK_AGAIN_AFTER: "the TV moved 0.9 to 5.8 s after a request, and once it
+# ignored one outright" (2026-11-20). 1 request in 10 is ignored here.
+MOVE_S = (0.9, 5.8)
+IGNORE_ONE_IN = 10
+# A key through the program kept on the TV: "in milliseconds" (livingtv._keys).
+KEY_S = 0.005
+
+# livingtv.time is this same module, so the patch below would catch our own waits.
+_sleep = time.sleep
+
+
+class TimedTv:
+    """A living room Fire TV that is lit on the PS5 and moves on a clock."""
+
+    def __init__(self, rng: random.Random, scale: float = 1.0):
+        self.rng, self.scale = rng, scale
+        self.lock = threading.Lock()
+        self.reset()
+
+    def wait(self, s: float) -> None:
+        _sleep(s * self.scale)
+
+    def reset(self) -> None:
+        self.lit, self.hw = True, "HW4"
+        self.dark_at = None
+        self.move = None  # (when, hw)
+        self.asks = 0
+
+    def key(self, names) -> bool:
+        self.wait(KEY_S)
+        if "KEYCODE_SLEEP" in names and self.dark_at is None:
+            slow = self.rng.random() < 0.1
+            after = DARK_SLOW_S if slow else self.rng.uniform(*DARK_AFTER_S)
+            self.dark_at = time.monotonic() + after * self.scale
+        return True
+
+    def run(self, *args, timeout=8):
+        if args[0] == "devices":
+            return 0, f"{livingtv.ADDR}\tdevice\n"
+        cmd = " ".join(args[2:])
+        if "start-foreground-service" in cmd:
+            self.wait(READ_S)
+            self.asks += 1
+            want = {2: "HW2", 3: "HW3", 4: "HW4"}[int(args[args.index("inputType") + 1])]
+            if self.rng.randrange(IGNORE_ONE_IN) != 0:
+                self.move = (time.monotonic() + self.rng.uniform(*MOVE_S) * self.scale, want)
+            return 0, f"Starting service: Intent {{ cmp={livingtv.SWITCHER} (has extras) }}"
+        if "keyevent" in cmd:
+            self.key(args[args.index("keyevent") + 1:])
+            return 0, ""
+        self.wait(READ_S)
+        now = time.monotonic()
+        if self.dark_at is not None and now >= self.dark_at:
+            self.lit = False
+        if self.move and now >= self.move[0]:
+            self.hw, self.move = self.move[1], None
+        return 0, (f"  mScreenState={'ON' if self.lit else 'OFF'}\n"
+                   f"    mResumedActivity: ActivityRecord{{1 u0 {livingtv.PLAYER} t1}}\n"
+                   f"      inputId: {livingtv.SERVICE}{self.hw}\n")
+
+
+def _row(room: str, press: str, ms: list[float]) -> dict:
+    ms = sorted(ms)
+    return {"room": room, "press": press, "n": len(ms), "median": round(statistics.median(ms)),
+            "p90": round(ms[min(len(ms) - 1, int(len(ms) * 0.9))])}
+
+
+def probe(runs: int = 20, scale: float = 1.0, seed: int = 9) -> list[dict]:
+    """Time each covered press `runs` times. Answers one row per press, and
+    each row also carries `ok`: how many runs the press said it worked."""
+    tv = TimedTv(random.Random(seed), scale)
+    rows = []
+    with tempfile.TemporaryDirectory() as d, \
+            patch.object(livingtv, "_faked", lambda: False), \
+            patch.object(livingtv, "paired", lambda: True), \
+            patch.object(livingtv, "_run", tv.run), \
+            patch.object(livingtv, "_on_network", lambda timeout=1.0: True), \
+            patch.object(livingtv, "_follow", lambda: False), \
+            patch.object(livingtv, "wake_packet", lambda: False), \
+            patch.object(livingtv, "_learn_mac", lambda: None), \
+            patch.object(livingtv, "STORE", Path(d) / "firetv.json"), \
+            patch.object(livingtv, "LINK_LOG", Path(d) / "tvlink.jsonl"), \
+            patch.object(livingtv._FAST, "send", tv.key), \
+            patch.object(livingtv._FAST, "warm", lambda: None), \
+            patch.object(livingtv, "_clock", lambda: time.monotonic() / scale), \
+            patch.object(livingtv.time, "sleep", lambda s: _sleep(s * scale)):
+        for press, act, good in (
+                ("tv:off", livingtv.off, lambda got: got.get("on") is False),
+                ("tv:input", lambda: livingtv.switch("pc"), lambda got: got.get("input") == "HDMI_2")):
+            ms, ok = [], 0
+            for _ in range(runs):
+                tv.reset()
+                livingtv._write({"off_at": None, "dark": False})
+                t0 = time.perf_counter()
+                got = act()
+                ms.append((time.perf_counter() - t0) * 1000 / scale)
+                ok += bool(got.get("ok") is not False and good(got))
+            rows.append({**_row("living", press, ms), "ok": ok})
+    return rows
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--runs", type=int, default=20)
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    rows = probe(a.runs)
+    if a.json:
+        print(json.dumps(rows, indent=1))
+        return 0
+    print(f"{'room':8} {'press':12} {'n':>4} {'typical ms':>11} {'slowest tenth':>14} {'said ok':>8}")
+    for r in rows:
+        print(f"{r['room']:8} {r['press']:12} {r['n']:>4} {r['median']:>11} {r['p90']:>14} {r['ok']:>8}")
+    print("not covered yet: the video keys (PROBE-01b)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
