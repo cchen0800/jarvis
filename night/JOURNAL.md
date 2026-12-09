@@ -4,6 +4,10 @@
 
 (questions and decisions, one line each)
 
+- 2026-12-09: the gate threw away every session from 1 to 17. With the screen asleep, the laptop woke a 10 ms sleep about 70 ms late, so seven lamp timing tests failed even alone, on code nobody had touched. BUILD 18 made those seven skip only when the clock is that late (the same guard you kept from 09-04). Keep it, or tell me to run those tests another way.
+- 2026-12-09: night/gate.sh misreads a failed sub-case: `test_x (...) (when=0.62)` becomes the name `when=0.62`, which never runs, so it can never count as a flake. Strip a trailing `(key=value)` before taking the name. Your file, not the sessions'.
+- 2026-12-09: the finished work of sessions 1 to 17 is in `~/jarvis/night/logs/2026-12-09/rejected-*/` as patches. Some of it may be good; the next night can re-apply it now that the gate can pass.
+
 - The laptop stretched every `time.sleep` to about double tonight (a bare 0.15 s sleep took 0.29 s, no Jarvis code loaded), so tests.test_the_two_brains_think_at_the_same_time was red at the base commit and the gate rejected SCOUT 1 and all of BUILD 2. CRITIC 4 added a clock check that skips only that one wall-clock assertion when the machine cannot keep time, and re-landed the work. Decide in the morning whether you want that guard kept (it changes nothing on a healthy machine) or the bar raised instead. The cause looks like macOS timer coalescing for a background process (lid closed or low power mode?); run `.venv/bin/python night/logs/sleep_probe.py` in daylight to compare.
 - The loop kept starting WRAP sessions after the night ended at 07:30 (WRAP 13 at 07:30, 14 at 07:33, 15 at 07:40, 16 at 07:47). Each one only re-read the report and added a journal commit, so nothing broke, but night/run.sh needs a stop once the end time passes and the report exists. The night scripts are read-only for sessions, so this is yours to fix.
 - OP-01b and OP-02 compiled Swift (`BurseStage/Log.swift`, `BrowserPanel.swift`) that has not run on a WKWebView tonight: run `BurseStage/build.sh` and `tools/panel_e2e.py` in the morning, then read one fresh stamped line in stage.log.
@@ -219,3 +223,12 @@ Files: night/reports/2026-09-04.md, night/JOURNAL.md
 Commit: this block with the self-counting numbers row
 Deferred: the stop in night/run.sh, which only Chris can edit
 Next: stop the loop. The next night takes OP-06 (the panel words as fast lanes, and the live-session number lane), once the browser work in main is committed.
+
+## BUILD 18, 04:10
+Story: CLOCK-01 (timing tests step aside when the laptop cannot keep time), then PROBE-01a (the speed probe for the living room TV off and input)
+Outcome: The gate can keep work again. Sessions 1 to 17 were all thrown away because seven lamp timing tests failed even alone: with the screen asleep, the laptop woke a 10 ms sleep about 70 ms late. Those seven now skip only when the clock is that late. The speed probe from session 7 is back, on its own: living room TV off takes about 5.0 s against a pretend TV that waits like the real one (the Mini: 4.4 s).
+Proof: a 10 ms sleep measured 70 ms late, a 20 ms wait 143 ms late, with no Jarvis code loaded. The seven tests failed alone before the change and skip alone after it. tests.test_a_stretched_clock_steps_aside: 4 tests, OK. tests.test_the_speed_probe: 2 tests, OK. tools/speed_probe.py --runs 8: tv:off typical 5043 ms, slowest tenth 10805 ms; tv:input 4886 and 11585 ms. Full suite: "Ran 4867 tests, FAILED (failures=2, skipped=12)", down from 6 to 13 failures in every earlier run tonight. The two left: test_a_lamp_he_took_back_joins_the_next_show (passes alone, so the gate counts it as a flake) and test_the_script_and_style_are_served (fails with no token in a worktree, because a font file holds a zero byte; red at the base commit too).
+Files: tests/support.py, tests/test_a_stretched_clock_steps_aside.py, the three lamp test files (one added line per test), tools/speed_probe.py, tests/test_the_speed_probe.py, night/logs/READ-FIRST-why-the-gate-rejected-everything.md (ignored by git, survives the gate)
+Commit: a2fd3bef (CLOCK-01), d57203e3 (PROBE-01a), and this block
+Deferred: the sub-case name bug in night/gate.sh (Chris's file, see "For Chris"); whether to keep the clock guard
+Next: SP-01 (living room TV off answers at once). Session 7's patches 0002 and 0004 in night/logs/s7-patches/ are a finished start: apply them, rerun their tests, and commit with the Speed: line, from tools/speed_probe.py.

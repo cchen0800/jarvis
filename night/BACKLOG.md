@@ -65,6 +65,17 @@ tonight's work.
 
 ## The probe (first, so every item is measured the same way)
 
+- [x] a2fd3bef **CLOCK-01 Timing tests step aside when the laptop cannot keep time**
+  (S), added by BUILD 18. With the screen asleep this laptop wakes a 10 ms
+  sleep about 70 ms late, so seven lamp tests failed even when run alone,
+  and the gate threw away the work of sessions 1 to 17. `tests/support.py`
+  now measures the clock, and those seven tests skip only when it is late.
+- [x] d57203e3 **PROBE-01a A speed probe for the living room TV off and input**
+  (M). Session 7's probe, which the gate rejected only for a different
+  commit in its batch, landed again by BUILD 18. Measured tonight, 8 runs:
+  TV off typical 5043 ms, slowest tenth 10805 ms; input typical 4886 ms,
+  slowest tenth 11585 ms (the Mini: 4387 and 11226 for TV off). Still
+  open as PROBE-01b: the video keys and the bedroom.
 - [ ] **PROBE-01 A speed probe** (M). `tools/speed_probe.py`, run in the dev
   profile against the fakes the tests already use. It times the server's
   answer for each press in the table above (both rooms), 20 runs each, and
