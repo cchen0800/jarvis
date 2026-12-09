@@ -91,7 +91,7 @@ tonight's work.
 
 ## Speed
 
-- [ ] **SP-01 Living room TV off and input answer at once** (M). 4.4 s
+- [x] **SP-01 Living room TV off and input answer at once** (M). 4.4 s
   typical, 11.2 s slowest tenth; input 7 to 12 s. The press waits inline
   for the TV (`homectl/livingtv.py`, `ASK_AGAIN_AFTER` near line 129, the
   loop near line 629). Promise: the phone hears "on its way" within 300 ms,
@@ -104,10 +104,9 @@ tonight's work.
     and 0004). The phone hears back at once with the press mark on, the live
     picture says when the TV went dark, and a TV that stays lit ends as
     `"off": "failed"` ("The TV did not turn off."). Server and phone only.
-  - [ ] **SP-01b The input** (M). Not started. Session 7's unfinished try
-    is `night/logs/s7_sp01b_unfinished.patch` (ignored by git). Same shape
-    as the Off: `_answer_soon` in `server.py` around the `input` branch of
-    `_living_tv_action`, plus a failed mark the phone reads.
+  - [x] f6349ebb **SP-01b The input** (BUILD 19, finishing session 7's
+    unfinished try). 5358 ms to 295 ms on the probe. A TV that never shows
+    the input ends as `"input_failed"` ("The TV did not switch.").
 - [ ] **SP-02 Video keys answer when the page shows it** (M). Comments, back,
   forward and save take about 400 ms: only full screen (`tvos/media.js`
   near line 932) and play/pause return a `want`, and a press with no `want`

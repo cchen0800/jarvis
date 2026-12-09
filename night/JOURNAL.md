@@ -241,3 +241,12 @@ Files: server.py, web/remote.js, tools/speed_probe.py, tests/test_the_living_tv_
 Commit: 4c47181b, and this block
 Deferred: none
 Next: SP-01b (the input answers at once, same shape as the Off; session 7's unfinished try is night/logs/s7_sp01b_unfinished.patch).
+
+## BUILD 19 (second item), 04:48
+Story: SP-01b (the living room TV input answers the phone at once)
+Outcome: Picking an input for the living room TV now answers the phone in about 0.3 s instead of 5 s. The button pulses until the TV shows the input. If it never does, the phone says "The TV did not switch." SP-01 is done.
+Proof: session 7's unfinished patch applied to server.py, the probe and the test; its two phone hunks went in by hand. Three faults fixed: each test now waits for its press thread to end (one input press ran on into the Off test), the answer wait shrinks with the pretend TV, and the phone's check moved into a helper because tests.test_the_remote_stays_awake reads only the first 600 characters of takeTv. The input timing check holds the real promise, 300 ms, not a scaled 90 ms: alone it passed, after the other tests a leftover thread cost about 120 ms, and "landing" already proves the answer came before the TV moved. Without the server.py change both input tests fail. tests.test_the_living_tv_off_answers_at_once: 5 tests, OK. Every test file that reads remote.js, _living_tv_action or TVWATCH: 1133 tests, only the 2 known failures after the fix. tools/speed_probe.py --runs 20: tv:input 5358 ms typical (11667 ms slowest tenth), tv:input phone 295 ms (300 ms), 19 of 20 landed (the TV's own row also lands 19 of 20).
+Files: server.py, web/remote.js, tools/speed_probe.py, tests/test_the_living_tv_off_answers_at_once.py
+Commit: f6349ebb, and this block
+Deferred: Chris presses Off and an input for the living room TV on the real phone after the merge; the night never touched a real TV.
+Next: SP-02 (video keys answer when the page shows it).
