@@ -46,9 +46,10 @@
 // Apple Music keep their audio out of the page. `kind` says which it is.
 //
 // A press answers with `want` when it knows what the page will say once it
-// has landed ({paused: true}, {fullscreen: true}, {at: 92}). The room reads
-// the page until it says that, and answers the phone then, instead of
-// waiting a flat beat for one read.
+// has landed ({paused: true}, {fullscreen: true}, {at: 92}, {comments: true}).
+// The room reads the page until it says that, and answers the phone then,
+// instead of waiting a flat beat for one read. Save has none yet: a read of
+// the page does not say whether a clip is saved.
 //
 // It runs synchronously and never waits: WebKit's evaluateJavaScript does not
 // wait for a promise. A button that only exists while the player's controls
@@ -375,11 +376,11 @@
     // Comments: the way out first, so a second press closes them.
     b = app === 'tiktok' ? all('aside button[aria-label="exit"]').filter(shown)[0]
       : nearest('[role="dialog"] svg[aria-label="Close"], svg[aria-label="Close"]');
-    if (b) { pressOwn(b); return {ok: true, verb: what, say: 'Comments closed', comments: false}; }
+    if (b) { pressOwn(b); return {ok: true, verb: what, say: 'Comments closed', comments: false, want: {comments: false}}; }
     b = app === 'tiktok' ? tiktokButton('comment-icon') : igIcon('Comment');
     if (!b) return {ok: false, why: 'No comments button on screen'};
     pressOwn(b);
-    return {ok: true, verb: what, say: 'Comments open', comments: true};
+    return {ok: true, verb: what, say: 'Comments open', comments: true, want: {comments: true}};
   }
   // Reels starts every clip with its sound off, and keeps it off until its
   // own speaker button is pressed (Chris, 2026-10-11: "the audio being muted
@@ -607,7 +608,7 @@
       if (!own) return {ok: false, why: 'No comments button on this Short'};
       var was = commentsOpen();
       pressOwn(own);
-      return {ok: true, verb: 'comments', say: was ? 'Comments closed' : 'Comments open', comments: !was};
+      return {ok: true, verb: 'comments', say: was ? 'Comments closed' : 'Comments open', comments: !was, want: {comments: !was}};
     }
     var panel = ytCommentsPanel();
     if (panel) {
@@ -618,7 +619,7 @@
         var fb = ytFullButton();
         if (fb && !fullscreenNow()) press(fb);
       }
-      return {ok: true, verb: 'comments', say: 'Comments closed', comments: false};
+      return {ok: true, verb: 'comments', say: 'Comments closed', comments: false, want: {comments: false}};
     }
     if (!/^\/watch/.test(place())) return {ok: false, why: 'Open a video first'};
     if (!$(YT_COMMENTS)) return {ok: false, why: 'This video has no comments'};
@@ -632,7 +633,7 @@
     // panel asked for in the same moment (WebKit, 2026-10-25): asked again.
     setTimeout(function () { if (!ytCommentsPanel()) ytPanel(true); }, 500);
     setTimeout(function () { if (!ytCommentsPanel()) ytPanel(true); }, 1200);
-    return {ok: true, verb: 'comments', say: 'Comments open', comments: true};
+    return {ok: true, verb: 'comments', say: 'Comments open', comments: true, want: {comments: true}};
   }
   if (verb === 'comments_up' || verb === 'comments_down') return commentsScroll(verb === 'comments_up' ? 'up' : 'down');
   if (verb === 'comments' && app === 'youtube') return ytComments();

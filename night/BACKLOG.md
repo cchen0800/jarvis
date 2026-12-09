@@ -116,6 +116,19 @@ tonight's work.
   commit whether the living room path runs this file on the P3. Done when:
   the probe shows media:comments under 120 ms with a page that lands in
   50 ms, and a key whose page never changes still answers no.
+  - [x] **SP-02a Comments** (BUILD 21). Every comments press (TikTok, Reels,
+    a YouTube Short, the YouTube panel) now says what the page will show,
+    `{comments: true}` or false. 352 ms to 114 ms on the living room loop
+    with a page that lands in 50 ms. 114, not 120: the loop's first look is
+    at 40 ms and the next at 110 ms, which is the floor. One file,
+    `tvos/media.js`, read by both rooms (the bedroom's `readSettled` and
+    the P3's `browser.mjs`); the P3 needs its copy by hand.
+  - [ ] **SP-02b Save, and why back and forward stay slow in the living
+    room** (S). Save has no `want`, because a read of the page does not say
+    whether a clip is saved: add `saved` to the feed read first. Back and
+    forward already carry `{at: ...}`, and the P3's `browser.mjs` reads it
+    since 2026-11-19, yet the Mini still saw 384 and 396 ms there. Check
+    whether the P3 runs that copy before changing code.
 - [ ] **SP-03 Bedroom Home and YouTube: the slow tenth** (M). Typical 6 to
   8 ms, but 1 in 10 takes 1.6 to 1.8 s. Find what makes it slow: the 300 ms
   double-press wait (his own ask of 12-04: keep it), a stale place read

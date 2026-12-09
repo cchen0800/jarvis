@@ -224,7 +224,7 @@ test('A feed has its own Like, Comments and Save, pressed on the clip on screen'
       '[data-e2e="like-icon"]': {at: [1020, 560, 48, 48]},
       '[data-e2e="comment-icon"]': {at: [1020, 630, 48, 48], onClick: st => { st.comments = true; }},
       '[data-e2e="favorite-icon"]': {at: [1020, 700, 48, 48]}}}}});
-  assert.deepEqual(tiktok.call('comments'), {ok: true, verb: 'comments', say: 'Comments open', comments: true});
+  assert.deepEqual(tiktok.call('comments'), {ok: true, verb: 'comments', say: 'Comments open', comments: true, want: {comments: true}});
   assert.deepEqual(tiktok.call('like'), {ok: true, verb: 'like', say: 'Liked'});
   assert.deepEqual(tiktok.call('save'), {ok: true, verb: 'save', say: 'Saved'});
   assert.deepEqual(tiktok.clicked, ['[data-e2e="comment-icon"]', '[data-e2e="like-icon"]', '[data-e2e="favorite-icon"]']);
@@ -508,4 +508,50 @@ test('The P3 answers a video press as soon as the page says it landed', async ()
   got = await fake(99).media('pause');
   assert.equal(reads.length, 6, 'six looks at most');
   assert.ok(Date.now() - t < 700, 'and then it answers with what the page says');
+});
+
+test('Comments answer the phone as soon as the page shows them', async () => {
+  // Night 2026-12-09, SP-02: comments took 396 ms a press in both rooms
+  // (the Mini, 7 days), because the press named nothing to wait for and the
+  // room waited its flat 0.35 s beat. Each comments press now says what the
+  // page will show ({comments: true} or false), as play and full screen do.
+  const opened = site({host: 'www.tiktok.com', path: '/foryou', videos: [{at: [534, 16, 468, 832]}], nodes: {
+    '[data-e2e="recommend-list-item-container"]': {at: [0, 0, 1536, 864], inside: {
+      '[data-e2e="comment-icon"]': {at: [1020, 630, 48, 48]}}}}}).call('comments');
+  assert.deepEqual(opened.want, {comments: true});
+  const closer = site({host: 'www.tiktok.com', path: '/@a/video/1', videos: [{at: [200, 16, 468, 832]}], nodes: {
+    'aside button[aria-label="exit"]': {at: [1480, 20, 28, 28]}}}).call('comments');
+  assert.deepEqual(closer.want, {comments: false});
+  const reels = site({host: 'www.instagram.com', path: '/reels/abc/', videos: [{at: [552, 73, 432, 768]}], nodes: {
+    'svg[aria-label="Comment"]': {at: [1015, 672, 24, 24], attrs: {'aria-label': 'Comment'}}}}).call('comments');
+  assert.deepEqual(reels.want, {comments: true});
+
+  // The living room's own loop (browser.mjs), fed the press media.js really
+  // gave, against a page whose comments show 50 ms after the press.
+  const {Browser} = await import('../browser.mjs');
+  const room = (press, landMs) => {
+    const b = Object.create(Browser.prototype);
+    b.homeId = 'home';
+    let pressedAt = 0, reads = 0;
+    b.active = async () => ({page: {id: 'tab'}, session: {send: async (_m, {expression}) => {
+      if (!expression.includes('"status"')) { pressedAt = Date.now(); return {result: {value: press}}; }
+      reads++;
+      return {result: {value: {ok: true, found: false, comments: Date.now() - pressedAt >= landMs}}};
+    }}});
+    return {b, reads: () => reads};
+  };
+  let r = room(opened, 50), t = Date.now();
+  let got = await r.b.media('comments');
+  const quick = Date.now() - t;
+  assert.equal(got.comments, true, 'the answer is the page read back');
+  assert.equal('want' in got, false);
+  console.log(`comments answered in ${quick} ms`);
+  assert.ok(quick < 200, `comments answered in ${quick} ms, not after the old 350 ms beat`);
+  // A press whose page never shows the comments still answers, with the
+  // page's own word that they are shut, within the old cap.
+  r = room(opened, 1e9); t = Date.now();
+  got = await r.b.media('comments');
+  assert.equal(got.comments, false, 'it never claims comments the page does not show');
+  assert.equal(r.reads(), 6, 'six looks at most');
+  assert.ok(Date.now() - t < 700);
 });

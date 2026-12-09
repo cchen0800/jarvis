@@ -250,3 +250,12 @@ Files: server.py, web/remote.js, tools/speed_probe.py, tests/test_the_living_tv_
 Commit: f6349ebb, and this block
 Deferred: Chris presses Off and an input for the living room TV on the real phone after the merge; the night never touched a real TV.
 Next: SP-02 (video keys answer when the page shows it).
+
+## BUILD 21, 05:10
+Story: SP-02a (comments answer the phone as soon as the page shows them). PROBE-01 stays open: the full probe for both rooms did not fit one session, so the part SP-02 needed was timed with the living room's own loop instead.
+Outcome: Pressing Comments on TikTok, Reels or YouTube answers the phone in about 0.1 s instead of 0.35 s. If the comments never show, the phone still hears that they are shut.
+Proof: livingroom/test/media.test.mjs, new test "Comments answer the phone as soon as the page shows them": fails without the tvos/media.js change, passes with it, 114 ms. The file: 20 tests, OK. night/logs/sp02_time.mjs (20 runs, page lands in 50 ms): before typical 352 ms, slowest tenth 353; after 114 and 115. Python tests that read media.js: 204, only the known font-file failure. All living room node tests: 282, 1 failure ("real browser ... the video's own box"), which fails the same with the old media.js. No screenshot: no screen changed, only how long the answer waits.
+Files: tvos/media.js, livingroom/test/media.test.mjs
+Commit: the SP-02a commit right after c6e42fd4
+Deferred: the P3 needs tvos/media.js copied by hand. The bedroom picks it up with a push (its readSettled already reads any `want`); not run on a WKWebView tonight.
+Next: SP-02b (save, and why back and forward stay slow in the living room), or PROBE-01.
