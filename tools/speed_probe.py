@@ -138,17 +138,29 @@ def phone_off(scale: float = 1.0):
     def press() -> dict:
         return server._living_tv_action({"action": "off"})
 
-    def ended(got: dict) -> bool:
-        """True when the Off ended with the TV dark, as the phone sees it."""
+    def settled() -> dict:
         deadline = time.monotonic() + 60
         while watch.seen().get("busy") and time.monotonic() < deadline:
             _sleep(0.01)
-        seen = watch.seen()
+        return watch.seen()
+
+    def ended(got: dict) -> bool:
+        """True when the Off ended with the TV dark, as the phone sees it."""
+        seen = settled()
         return got.get("ok") is not False and seen.get("on") is False and seen.get("off") != "failed"
+
+    def press_input() -> dict:
+        return server._living_tv_action({"action": "input", "value": "HDMI_2"})
+
+    def landed(got: dict) -> bool:
+        """True when the input press ended on HDMI 2, as the phone sees it."""
+        seen = settled()
+        return (got.get("ok") is not False and seen.get("input") == "HDMI_2"
+                and not seen.get("input_failed"))
 
     with patch.object(server, "_living_actions", lambda *a, **k: {"ok": True}), \
             patch.object(server, "LIVING_ANSWER_WITHIN", server.LIVING_ANSWER_WITHIN * scale):
-        yield press, ended
+        yield press, ended, press_input, landed
 
 
 def probe(runs: int = 20, scale: float = 1.0, seed: int = 9) -> list[dict]:
@@ -158,13 +170,14 @@ def probe(runs: int = 20, scale: float = 1.0, seed: int = 9) -> list[dict]:
     `ok` counts runs that ended dark on the live picture."""
     tv = TimedTv(random.Random(seed), scale)
     rows = []
-    with pretend_living_tv(tv, scale), phone_off(scale) as (press, ended):
+    with pretend_living_tv(tv, scale), phone_off(scale) as (press, ended, press_input, landed):
         for name, act, good in (
                 ("tv:off", livingtv.off,
                  lambda got: got.get("ok") is not False and got.get("on") is False),
                 ("tv:input", lambda: livingtv.switch("pc"),
                  lambda got: got.get("ok") is not False and got.get("input") == "HDMI_2"),
-                ("tv:off phone", press, ended)):
+                ("tv:off phone", press, ended),
+                ("tv:input phone", press_input, landed)):
             ms, ok = [], 0
             for _ in range(runs):
                 tv.reset()

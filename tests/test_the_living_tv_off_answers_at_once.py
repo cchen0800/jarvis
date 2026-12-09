@@ -18,6 +18,7 @@ pretend TV, which takes as long as the real one (tools/speed_probe.py):
 from __future__ import annotations
 
 import random
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -49,6 +50,17 @@ class TheLivingRoomOff(unittest.TestCase):
         server._LIVING_OFF["ok"] = None
         self.addCleanup(server._LIVING_OFF.update, ok=None)
         self.watch = server.TVWATCH["living"]
+        # The answer waits shrink with the TV, and no press runs on into
+        # the next test.
+        p = patch.object(server, "LIVING_ANSWER_WITHIN", server.LIVING_ANSWER_WITHIN * SCALE)
+        p.__enter__()
+        self.addCleanup(p.__exit__, None, None, None)
+        self.addCleanup(self.presses_end)
+
+    def presses_end(self):
+        for t in threading.enumerate():
+            if t.name == "living-tv-press":
+                t.join(20)
 
     def ended(self) -> dict:
         deadline = time.monotonic() + 20
@@ -80,6 +92,33 @@ class TheLivingRoomOff(unittest.TestCase):
         self.assertEqual(seen["off"], "failed")
         self.assertEqual(server._living_tv_state()["off"], "failed")
         self.assertEqual(self.sent, [])         # nothing paused on a lit TV
+
+    def test_an_input_press_answers_before_the_tv_moves_and_lands(self):
+        self.tv.rng.randrange = lambda n: 1     # the TV takes every request
+        server._LIVING_INPUT.update(ok=None, to=None)
+        self.addCleanup(server._LIVING_INPUT.update, ok=None, to=None)
+        t0 = time.monotonic()
+        out = server._living_tv_action({"action": "input", "value": "HDMI_2"})
+        # The promise is 300 ms of real time. "landing" below says the
+        # answer came while the TV was still moving.
+        self.assertLess(time.monotonic() - t0, 0.3)
+        self.assertEqual((out["ok"], out["landing"], out["busy"]["what"]), (True, True, "input"))
+        seen = self.ended()
+        self.assertEqual((seen["input"], seen["input_failed"]), ("HDMI_2", ""))
+
+    def test_an_input_the_tv_never_shows_ends_as_input_failed(self):
+        server._LIVING_INPUT.update(ok=None, to=None)
+        self.addCleanup(server._LIVING_INPUT.update, ok=None, to=None)
+        with patch.object(livingtv, "_direct", lambda want: None), \
+                patch.object(livingtv, "_walk", lambda want: livingtv.NOT_LISTED):
+            out = server._living_tv_action({"action": "input", "value": "HDMI_2"})
+            self.assertTrue(out["landing"])
+            seen = self.ended()
+        self.assertEqual(seen["input"], "HDMI_3")
+        self.assertEqual(seen["input_failed"], "HDMI_2")
+        js = (config.APP_DIR / "web" / "remote.js").read_text()
+        self.assertIn("(!busy && tv.input_failed === s.pendingInput.to)", js)
+        self.assertIn("if (living && out.landing) takeTv(r, out);", js)
 
     def test_the_phone_says_the_tv_did_not_turn_off(self):
         js = (config.APP_DIR / "web" / "remote.js").read_text()

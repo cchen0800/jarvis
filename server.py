@@ -1896,7 +1896,9 @@ _LIVING_SLEEP: dict = {"at": None, "timer": None}
 LIVING_SLEEP_MAX = 240
 # How the last Off ended: True, False (the TV stayed lit), None (none yet).
 _LIVING_OFF: dict = {"ok": None}
-# An Off that the TV confirms within this answers with the TV's own word.
+# How the last input press ended, and the input it asked for.
+_LIVING_INPUT: dict = {"ok": None, "to": None}
+# An Off or an input that the TV confirms within this answers with the TV's own word.
 # A slower one answers "on its way" now and the phone hears the end from the
 # live picture (TVWATCH). The TV took 4.4 s typical, 11 s in the slowest
 # tenth, over 14 days to 2026-12-08 (night/BACKLOG.md, SP-01). One read of
@@ -1912,6 +1914,7 @@ def _living_tv_state(tv: dict | None = None) -> dict:
     out["sleep_at"] = _LIVING_SLEEP["at"]
     out["wake"] = livingtv.wake_state()
     out["off"] = "failed" if _LIVING_OFF["ok"] is False else ""
+    out["input_failed"] = _LIVING_INPUT["to"] if _LIVING_INPUT["ok"] is False else ""
     return out
 
 
@@ -1945,6 +1948,15 @@ def _living_tv_off_now() -> dict:
         # waited for: a P3 that is off takes ten seconds to say so.
         threading.Thread(target=_living_actions, daemon=True, kwargs={"via": "tv_off"},
                          args=([{"type": "media", "verb": "pause"}],)).start()
+    return got
+
+
+def _living_tv_input_now(value: str) -> dict:
+    """The input press itself, to its end, written like the Off's."""
+    with TVWATCH["living"].acting("input", value):
+        _LIVING_INPUT.update(ok=None, to=value)
+        got = livingtv.switch(value)
+        _LIVING_INPUT["ok"] = bool(got.get("ok"))
     return got
 
 
@@ -2046,8 +2058,12 @@ def _living_tv_action(b: dict | None = None) -> dict:
         value = str(b.get("value") or "")
         if not re.fullmatch(r"[A-Za-z0-9_]{1,24}", value):
             return {"ok": False, "error": "The TV has no input called that."}
-        with TVWATCH["living"].acting("input", value):
-            return _living_tv_state(livingtv.switch(value))
+        got = _answer_soon(lambda: _living_tv_input_now(value), LIVING_ANSWER_WITHIN)
+        if got is not None:
+            return _living_tv_state(got)
+        # Still going: the phone keeps the input lit until the TV shows it
+        # or says "input_failed".
+        return {**TVWATCH["living"].seen(), "ok": True, "landing": True}
     if action == "sleep":
         try:
             minutes = int(b.get("minutes") or 0)

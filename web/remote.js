@@ -812,23 +812,27 @@
       || (s.pending.on && !busy && tv.wake === 'failed')
       || (!s.pending.on && !busy && tv.off === 'failed'))) s.pending = null;
     if (s.pendingInput && (Date.now() > s.pendingInput.until
-      || (!busy && tvInput(tv, r) === s.pendingInput.to))) s.pendingInput = null;
+      || (!busy && tvInput(tv, r) === s.pendingInput.to)
+      || (!busy && tv.input_failed === s.pendingInput.to))) s.pendingInput = null;
     return Boolean(was && was.on && !s.pending && !tvIsOn(tv, r));
   }
   // An Off answered "on its way" ends with the TV still lit.
   const offStayed = (s, tv) => Boolean(s.pending && !s.pending.on && !tv.busy && tv.off === 'failed');
+  // An input answered "on its way" ends with the TV still on another input.
+  const inputStayed = (s, tv) => Boolean(s.pendingInput && !tv.busy && tv.input_failed === s.pendingInput.to);
   function takeTv(r, tv) {
     if (!tv) return;
     const s = st[r.key];
     if (r.key === 'bedroom' && tv.lock) s.lock = tv.lock;
     s.tv = tv;
-    const lit = offStayed(s, tv);
+    const lit = offStayed(s, tv), stayed = inputStayed(s, tv);
     const dark = settleTv(r);
     if (room !== r) return;
     // The top row says "It did not turn on" from now on. The toast says
     // what to try, once, at the moment it failed.
     if (dark) say('The TV did not turn on. Try its own remote once.', true);
     if (lit) say('The TV did not turn off.', true);
+    if (stayed) say('The TV did not switch.', true);
     paintStatus();
     if (panel === 'settings') paintSettings();
   }
@@ -7085,7 +7089,9 @@
       const out = await call(TV_PATH[r.key], {action: 'input', value: to}, {timeout: living ? 60000 : 30000});
       if (out.ok === false) throw new Error(failed(out, 'The TV did not switch.'));
       // The living room answers with the TV read after the change.
-      if (living && 'on' in out) takeTv(r, {...(s.tv || {}), ...out, busy: null});
+      // An answer still on its way keeps its press mark: the live picture ends it.
+      if (living && out.landing) takeTv(r, out);
+      else if (living && 'on' in out) takeTv(r, {...(s.tv || {}), ...out, busy: null});
       else await readTv(r);
     } catch (e) { s.pendingInput = null; say(e.message, true); readTv(r); }
     if (room === r) paintStatus();
