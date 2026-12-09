@@ -120,6 +120,22 @@ class TheLivingRoomOff(unittest.TestCase):
         self.assertIn("(!busy && tv.input_failed === s.pendingInput.to)", js)
         self.assertIn("if (living && out.landing) takeTv(r, out);", js)
 
+    def test_leave_home_and_all_off_hear_how_the_off_ended(self):
+        # Leave home turns the living room lights off only with its TV
+        # (homectl/leavehome.py), and All off names what missed. Both act
+        # on this answer, so "on its way" must not read as done.
+        self.sleep_works = False                # the TV stays lit
+        for press in (False, True):
+            with self.subTest(press=press):
+                out = server._room_tv_off("living", press=press)
+                self.assertFalse(out.get("landing"))
+                self.assertIs(out["ok"], False)
+                self.assertEqual(out["off"], "failed")
+        self.sleep_works = True
+        out = server._room_tv_off("living")
+        self.assertIs(out["ok"], True)
+        self.assertEqual(self.sent, [[{"type": "media", "verb": "pause"}]])
+
     def test_the_phone_says_the_tv_did_not_turn_off(self):
         js = (config.APP_DIR / "web" / "remote.js").read_text()
         self.assertIn("(!s.pending.on && !busy && tv.off === 'failed')", js)

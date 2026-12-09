@@ -2049,6 +2049,10 @@ def _living_tv_action(b: dict | None = None) -> dict:
         return {"ok": True, "tv": "on", "landing": True}
     if action == "off":
         _living_sleep(0)
+        if b.get("wait"):
+            # Leave home and All off act on the answer (the living room
+            # lights go off only with its TV), so they wait for the end.
+            return _living_tv_state(_living_tv_off_now())
         got = _answer_soon(_living_tv_off_now, LIVING_ANSWER_WITHIN)
         if got is not None:
             return _living_tv_state(got)
@@ -7910,7 +7914,8 @@ def _room_tv_off(room: str, press: bool = False) -> dict:
     """One room's TV off: "bedroom" or "living". `press` when a person's tap
     asked for it, so the record of presses has it."""
     if room == "living":
-        return (_living_tv_press if press else _living_tv_action)({"action": "off"})
+        # wait: the caller acts on how it ended, so "on its way" is no answer.
+        return (_living_tv_press if press else _living_tv_action)({"action": "off", "wait": True})
     if press:
         p = _ACTIVITY.press("bedroom", via="web", names=["tv:off"])
         got = _tv_action({"action": "off"})
