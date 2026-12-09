@@ -226,7 +226,7 @@ test('A feed has its own Like, Comments and Save, pressed on the clip on screen'
       '[data-e2e="favorite-icon"]': {at: [1020, 700, 48, 48]}}}}});
   assert.deepEqual(tiktok.call('comments'), {ok: true, verb: 'comments', say: 'Comments open', comments: true, want: {comments: true}});
   assert.deepEqual(tiktok.call('like'), {ok: true, verb: 'like', say: 'Liked'});
-  assert.deepEqual(tiktok.call('save'), {ok: true, verb: 'save', say: 'Saved'});
+  assert.deepEqual(tiktok.call('save'), {ok: true, verb: 'save', say: 'Saved', want: {saved: true}});
   assert.deepEqual(tiktok.clicked, ['[data-e2e="comment-icon"]', '[data-e2e="like-icon"]', '[data-e2e="favorite-icon"]']);
   // With the comments open, the same press closes them (TikTok's "exit").
   const open = site({host: 'www.tiktok.com', path: '/@a/video/1', videos: [{at: [200, 16, 468, 832]}], nodes: {
@@ -554,4 +554,49 @@ test('Comments answer the phone as soon as the page shows them', async () => {
   assert.equal(got.comments, false, 'it never claims comments the page does not show');
   assert.equal(r.reads(), 6, 'six looks at most');
   assert.ok(Date.now() - t < 700);
+});
+
+test('Save answers the phone as soon as the page shows the clip saved', async () => {
+  // Night 2026-12-09, SP-02b: save took 479 ms a press in the living room
+  // (the Mini, 7 days). The feed's read now says whether the clip on screen
+  // is saved, off the site's own button, and the press says what to wait for.
+  const reels = (icon) => site({host: 'www.instagram.com', path: '/reels/abc/', videos: [{at: [552, 73, 432, 768]}], nodes: {
+    [`svg[aria-label="${icon}"]`]: {at: [1015, 736, 24, 24], attrs: {'aria-label': icon}}}});
+  assert.equal(reels('Save').call('status', {}).saved, false);
+  assert.deepEqual(reels('Save').call('save').want, {saved: true});
+  assert.equal(reels('Remove').call('status', {}).saved, true);
+  assert.deepEqual(reels('Remove').call('save').want, {saved: false});
+  const tiktok = (attrs) => site({host: 'www.tiktok.com', path: '/foryou', videos: [{at: [534, 16, 468, 832]}], nodes: {
+    '[data-e2e="recommend-list-item-container"]': {at: [0, 0, 1536, 864], inside: {
+      '[data-e2e="favorite-icon"]': {at: [1020, 700, 48, 48], attrs}}}}});
+  assert.equal(tiktok({}).call('status', {}).saved, false);
+  assert.equal(tiktok({'aria-pressed': 'true'}).call('status', {}).saved, true);
+  assert.equal(site({host: 'www.tiktok.com', path: '/foryou', videos: [{at: [534, 16, 468, 832]}]}).call('status', {}).saved, null,
+    'no button, no word on it');
+  // A film is not a feed, and its read says nothing of saves.
+  assert.equal('saved' in site({host: 'www.youtube.com', path: '/watch', videos: [{}]}).call('status', {}), false);
+
+  const press = reels('Save').call('save');
+  const {Browser} = await import('../browser.mjs');
+  const room = (landMs) => {
+    const b = Object.create(Browser.prototype);
+    b.homeId = 'home';
+    let pressedAt = 0, reads = 0;
+    b.active = async () => ({page: {id: 'tab'}, session: {send: async (_m, {expression}) => {
+      if (!expression.includes('"status"')) { pressedAt = Date.now(); return {result: {value: press}}; }
+      reads++;
+      return {result: {value: {ok: true, found: false, saved: Date.now() - pressedAt >= landMs}}};
+    }}});
+    return {b, reads: () => reads};
+  };
+  let r = room(50), t = Date.now();
+  let got = await r.b.media('save');
+  const quick = Date.now() - t;
+  assert.equal(got.saved, true); assert.equal(got.say, 'Saved');
+  console.log(`save answered in ${quick} ms`);
+  assert.ok(quick < 200, `save answered in ${quick} ms, not after the old 350 ms beat`);
+  r = room(1e9);
+  got = await r.b.media('save');
+  assert.equal(got.saved, false, 'the page still says not saved, and the answer carries that');
+  assert.equal(r.reads(), 6);
 });

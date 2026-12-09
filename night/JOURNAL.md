@@ -259,3 +259,12 @@ Files: tvos/media.js, livingroom/test/media.test.mjs
 Commit: the SP-02a commit right after c6e42fd4
 Deferred: the P3 needs tvos/media.js copied by hand. The bedroom picks it up with a push (its readSettled already reads any `want`); not run on a WKWebView tonight.
 Next: SP-02b (save, and why back and forward stay slow in the living room), or PROBE-01.
+
+## BUILD 21 (second item), 05:20
+Story: SP-02b (Save answers the phone as soon as the page shows the clip saved)
+Outcome: Pressing Save on TikTok or Reels answers the phone in about 0.1 s instead of 0.35 s. If the save does not take, the answer carries the page's own word that the clip is not saved.
+Proof: livingroom/test/media.test.mjs, new test "Save answers the phone as soon as the page shows the clip saved": fails without the change (the press names no want, the read has no `saved`), passes with it, 115 ms. The file: 21 tests, OK. night/logs/sp02b_time.mjs (20 runs, page lands in 50 ms): before 353 ms typical and slowest tenth; after 114 and 115. Python tests that read media.js: 204, only the known font-file failure. All living room node tests: 283, only the "real browser" failure that also fails on the old media.js.
+Files: tvos/media.js, livingroom/test/media.test.mjs
+Commit: the SP-02b commit right after the SP-02a one
+Deferred: the P3 needs tvos/media.js by hand; not run on a WKWebView tonight. SP-02c (back and forward in the living room) needs a look at which browser.mjs the P3 runs.
+Next: PROBE-01, or FT-01a (timed lights, the clock).

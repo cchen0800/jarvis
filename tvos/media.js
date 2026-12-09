@@ -48,8 +48,8 @@
 // A press answers with `want` when it knows what the page will say once it
 // has landed ({paused: true}, {fullscreen: true}, {at: 92}, {comments: true}).
 // The room reads the page until it says that, and answers the phone then,
-// instead of waiting a flat beat for one read. Save has none yet: a read of
-// the page does not say whether a clip is saved.
+// instead of waiting a flat beat for one read. On a feed the read also says
+// whether the clip is saved (`saved`), for the Save press.
 //
 // It runs synchronously and never waits: WebKit's evaluateJavaScript does not
 // wait for a promise. A button that only exists while the player's controls
@@ -357,6 +357,17 @@
   function igIcon() {
     return nearest([].slice.call(arguments).map(function (l) { return 'svg[aria-label="' + l + '"]'; }).join(', '));
   }
+  // The site's own Save button on the clip on screen, and whether that clip
+  // is in his saves (null with no button). The feed's read carries it, so a
+  // save press is answered once the page says it, not after a flat beat.
+  function saveButton() {
+    return app === 'tiktok' ? tiktokButton('favorite-icon') : igIcon('Save', 'Remove');
+  }
+  function savedNow() {
+    var b = saveButton();
+    if (!b) return null;
+    return app === 'tiktok' ? /^remove/i.test(label(b)) || b.getAttribute('aria-pressed') === 'true' : label(b) === 'Remove';
+  }
   function feedPress(what) {
     var b, was;
     if (what === 'like') {
@@ -367,11 +378,11 @@
       return {ok: true, verb: what, say: was ? 'Like taken back' : 'Liked'};
     }
     if (what === 'save') {
-      b = app === 'tiktok' ? tiktokButton('favorite-icon') : igIcon('Save', 'Remove');
+      b = saveButton();
       if (!b) return {ok: false, why: 'No save button on screen'};
-      was = app === 'tiktok' ? /^remove/i.test(label(b)) || b.getAttribute('aria-pressed') === 'true' : label(b) === 'Remove';
+      was = savedNow();
       pressOwn(b);
-      return {ok: true, verb: what, say: was ? 'Taken out of your saves' : 'Saved'};
+      return {ok: true, verb: what, say: was ? 'Taken out of your saves' : 'Saved', want: {saved: !was}};
     }
     // Comments: the way out first, so a second press closes them.
     b = app === 'tiktok' ? all('aside button[aria-label="exit"]').filter(shown)[0]
@@ -810,6 +821,7 @@
     // what it did, but it is never a film to the phone.
     var row = read(film());
     row.found = false;
+    row.saved = savedNow();
     return row;
   }
   var v = watched() || film();
