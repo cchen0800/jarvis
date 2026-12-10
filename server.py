@@ -8740,6 +8740,27 @@ def _intercom_send(pcm: bytes, to, voice) -> dict:
     return _fx_send(spec, to, fx_mod.wav(pcm))
 
 
+def _intercom_say(b: dict | None = None) -> dict:
+    """POST /fx/say {to, text, voice}: a typed line spoken in Jarvis's voice on
+    one TV or both, after the intercom's chime. For the agents behind the door
+    (Chris, 2026-12-09: "can it speak for me, can we give it a voice?"). The
+    room renders the speech (homectl/speech.py: ElevenLabs, then Kokoro, then
+    the Mac's voice) and it then goes out exactly as a phone clip does."""
+    b = b or {}
+    to = b.get("to")
+    fx_mod.targets(to)                  # a bad room fails before any work
+    text = fx_mod.spoken(b.get("text"))
+    voice = b.get("voice") or "normal"
+    if voice not in fx_mod.VOICES:
+        raise ValueError("Pick a voice: " + ", ".join(fx_mod.VOICES) + ".")
+    audio = speech.synthesize(text)
+    try:
+        pcm = fx_mod.pcm_from(audio)
+    finally:
+        audio.unlink(missing_ok=True)
+    return _intercom_send(pcm, to, voice)
+
+
 # ------------------------------------------------------------ Smiski Island
 # The door only. Every rule is in homectl/island.py, and the saved island is
 # homectl/island_store.py's (var/island.dev.json in the dev profile).
@@ -9179,6 +9200,7 @@ ROUTES = {
         "/living-tv": lambda q, b: _living_tv_press(b),
         "/fx":        lambda q, b: _fx_action(b),
         "/fx/stop":   lambda q, b: _fx_stop(b),
+        "/fx/say":    lambda q, b: _intercom_say(b),
         "/weather":   lambda q, b: _weather_action(b),
         "/queue":     lambda q, b: _queue_action(b),
         "/project":   lambda q, b: _project_action(b),
@@ -10279,7 +10301,7 @@ class Handler(BaseHTTPRequestHandler):
         # while the button was down, the same raw 16 kHz PCM hold-to-talk
         # sends, with the room and the voice in the address. The bedroom's TV
         # page fetches its clip back by id; nothing is written to disk.
-        if method == "POST" and path in ("/intercom", "/fx", "/fx/stop", "/island-friends", "/house-guests", "/house-guests/invite", "/welcome/done") and self._proxied() \
+        if method == "POST" and path in ("/intercom", "/fx", "/fx/stop", "/fx/say", "/island-friends", "/house-guests", "/house-guests/invite", "/welcome/done") and self._proxied() \
                 and self.headers.get("X-Jarvis-Remote") != "1":
             # Through the public door the Google cookie signs the request, so
             # only the remote page may ask: another site cannot add this header.

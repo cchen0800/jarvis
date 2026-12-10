@@ -127,6 +127,17 @@ for the last physical inch.
   only adds a house guest. Three days, six people, one link at a time.
   Jarvis's own `public_url` permission stays `deny`, which is a different
   question and did not change.
+  Since 2026-12-09 another way in: Muse (and any agent Chris approves) reaches
+  the room through the agent door (`~/agent-door`, `door.leveragedxlabs.com`),
+  by Chris's choice ("give muse control of homectl and be able to access the
+  remote for me"). Lights, looks, music, both TV remotes, light shows, TJ's
+  feeder, the HomePod and the intercom's typed lines and effects; never the
+  camera. `POST /fx/say` exists for the door alone: it speaks an agent's
+  typed line in Jarvis's voice on a TV after the chime (Chris: "can it speak
+  for me, can we give it a voice?"). The door calls this server on
+  loopback with `HOMECTL_TOKEN`, only on the routes in `ROUTES` in
+  `~/agent-door/app/home.py`. A route renamed here breaks a door tool: check
+  that list when you rename one.
 
 ## Verify with these, in this order
 

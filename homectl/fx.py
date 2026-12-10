@@ -55,6 +55,7 @@ MAX_BYTES = int(MAX_S * RATE) * 2
 QUIET_PEAK = 300       # out of 32767
 BARS = 48              # the picture of the voice the TV draws
 MAX_TEXT = 120
+SAY_TEXT = 300         # a spoken line (POST /fx/say); about 20 seconds of speech
 KEEP_CLIPS = 6
 KEEP_S = 300.0
 
@@ -98,6 +99,35 @@ def wav(pcm: bytes) -> bytes:
     return (b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt "
             + struct.pack("<IHHIIHH", 16, 1, 1, RATE, RATE * 2, 2, 16)
             + b"data" + struct.pack("<I", len(pcm)) + pcm)
+
+
+def spoken(text) -> str:
+    """The words for a spoken intercom line, checked. ValueError says why not."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Type what to say.")
+    text = " ".join(text.split())
+    if len(text) > SAY_TEXT:
+        raise ValueError(f"Keep it under {SAY_TEXT} letters.")
+    return text
+
+
+def pcm_from(path) -> bytes:
+    """A rendered speech file (any rate, mono or stereo) as the raw 16 kHz mono
+    samples a phone clip is, so a spoken line goes the same way as a voice.
+    afconvert ships with macOS, the same tool homectl/speech.py uses."""
+    import os
+    import subprocess
+    import tempfile
+    import wave
+    fd, out = tempfile.mkstemp(suffix=".wav", prefix="homectl-fx-")
+    os.close(fd)
+    try:
+        subprocess.run(["afconvert", "-f", "WAVE", "-d", f"LEI16@{RATE}", "-c", "1",
+                        str(path), out], check=True, capture_output=True, timeout=30)
+        with wave.open(out, "rb") as w:
+            return w.readframes(w.getnframes())
+    finally:
+        os.unlink(out)
 
 
 class Clips:
