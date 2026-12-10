@@ -94,7 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             reason: "the stage holds a long poll for the room")
 
         NSApp.activate(ignoringOtherApps: true)
-        if Config.hideCursor { NSCursor.hide() }
+        CursorHider.start()
 
         // Where the window was last seated, so a notification that changes
         // nothing costs nothing. Boxed because the observer closure outlives
