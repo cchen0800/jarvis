@@ -7740,7 +7740,9 @@ def _tvos_standby_state(body: dict) -> dict:
         under = None
     _TVOS_STANDBY.update(on=bool(body.get("on")), view=view, under=under, at=time.time())
     if "fault" in body:
-        _theme_fault(config.DEFAULT_ROOM, body.get("fault"))
+        row = _theme_fault(config.DEFAULT_ROOM, body.get("fault"))
+        if row and not devmode.ACTIVE:
+            _stage_restart_for(row)
     # The bedroom's lights wear the theme on the screen (homectl/themelights.py).
     # Off the request's thread: a show takes a moment to start.
     threading.Thread(target=_theme_lights, args=(bool(body.get("on")), view), daemon=True,
@@ -7792,6 +7794,58 @@ def _theme_fault(room: str, fault) -> dict | None:
     except OSError as e:
         print(f"theme fault: {e}", file=sys.stderr)
     return row
+
+
+# The bedroom TV app's graphics can go bad for good: on 2026-12-10 a theme
+# lost its WebGL picture, and every WebGL picture made after that was lost
+# from the start, for 21 hours, until the TV app was restarted. The page
+# cannot mend that. So when a theme whose picture is lost has been reloaded
+# and is lost again (the watchdog's "fallback") with the screensaver showing,
+# the Mini restarts the TV app. Only then: nobody is watching an app, and
+# the screensaver comes back by itself. At most once in six hours, so a
+# theme that is itself broken cannot restart the TV again and again.
+STAGE_AGENT = "com.chris.burse-stage"
+STAGE_RESTART_GAP_S = 6 * 3600
+STAGE_RESTART_FILE = config.APP_DIR / "var" / "stage_restart.json"
+
+
+def _stage_restart_for(row: dict, run=subprocess.run, now=time.time) -> bool:
+    """Restart the bedroom TV app for a lost picture that a reload did not
+    bring back. True when the restart was asked for."""
+    if (row.get("room") != config.DEFAULT_ROOM or row.get("why") != "lost"
+            or row.get("did") != "fallback" or row.get("under")):
+        return False
+    try:
+        last = float(json.loads(STAGE_RESTART_FILE.read_text()).get("at", 0))
+    except (OSError, ValueError, TypeError, AttributeError):
+        last = 0.0
+    if now() - last < STAGE_RESTART_GAP_S:
+        return False
+    try:
+        STAGE_RESTART_FILE.parent.mkdir(parents=True, exist_ok=True)
+        STAGE_RESTART_FILE.write_text(json.dumps({"at": now(), "theme": row.get("theme")}))
+    except OSError as e:
+        # No record means no limit, so no restart.
+        print(f"stage restart: {e}", file=sys.stderr)
+        return False
+    print(f"stage restart: {row.get('theme')} lost its picture twice; restarting the TV app", file=sys.stderr)
+    try:
+        out = run(["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{STAGE_AGENT}"],
+                  capture_output=True, text=True, timeout=20)
+        ok = out.returncode == 0
+        if not ok:
+            print(f"stage restart: launchctl said {out.returncode}: {(out.stderr or '').strip()[:200]}", file=sys.stderr)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"stage restart: {e}", file=sys.stderr)
+        ok = False
+    try:
+        with THEME_FAULTS_FILE.open("a") as f:
+            f.write(json.dumps({"at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                                "room": row.get("room"), "theme": row.get("theme"), "why": "lost",
+                                "did": "restart" if ok else "restart-failed"}) + "\n")
+    except OSError:
+        pass
+    return ok
 
 
 def _tvos_standby_strip(body: dict) -> dict:

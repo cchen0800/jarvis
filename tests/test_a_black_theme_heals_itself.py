@@ -286,6 +286,43 @@ class TheFaultIsRecordedTests(unittest.TestCase):
             server._tvos_standby_state({"on": True, "view": "flow"})
         self.assertEqual(len(self.rows()), 1, "no fault, no row")
 
+    # 2026-12-10: every new WebGL picture on the bedroom TV was lost from
+    # the start until the TV app was restarted. The Mini restarts it.
+    def restart(self, row: dict, at: float = 1e9):
+        run = mock.Mock(return_value=mock.Mock(returncode=0, stderr=""))
+        with mock.patch.object(server, "STAGE_RESTART_FILE", Path(self.tmp.name) / "stage_restart.json"):
+            return server._stage_restart_for(row, run=run, now=lambda: at), run
+
+    def test_a_picture_lost_twice_on_the_screensaver_restarts_the_tv_app(self) -> None:
+        row = server._theme_fault("bedroom", {**self.FAULT, "did": "fallback"})
+        did, run = self.restart(row)
+        self.assertTrue(did)
+        self.assertEqual(run.call_args.args[0][:3], ["launchctl", "kickstart", "-k"])
+        self.assertTrue(run.call_args.args[0][3].endswith("/com.chris.burse-stage"))
+        self.assertEqual(self.rows()[-1]["did"], "restart")
+        # Not again inside six hours, and again after.
+        self.assertEqual(self.restart(row, at=1e9 + 3600)[0], False)
+        self.assertEqual(self.restart(row, at=1e9 + server.STAGE_RESTART_GAP_S + 1)[0], True)
+
+    def test_nothing_else_restarts_it(self) -> None:
+        for change in ({"did": "reload"}, {"why": "blank", "did": "fallback"}, {"did": "fallback", "under": True}):
+            with self.subTest(change=change):
+                did, run = self.restart(server._theme_fault("bedroom", {**self.FAULT, **change}))
+                self.assertFalse(did)
+                run.assert_not_called()
+        did, run = self.restart(server._theme_fault("living", {**self.FAULT, "did": "fallback"}))
+        self.assertFalse(did, "the living room is Chrome on another machine")
+
+    def test_a_test_run_never_restarts_the_real_tv_app(self) -> None:
+        with mock.patch.object(server, "_theme_lights"), mock.patch.object(server, "_stage_restart_for") as restart:
+            server._tvos_standby_state({"on": True, "view": "flow", "fault": {**self.FAULT, "did": "fallback"}})
+        restart.assert_not_called()
+
+    def test_the_red_box_stays_away_while_the_picture_is_lost(self) -> None:
+        frame = (ROOT / "design" / "screensavers" / "frame.js").read_text()
+        self.assertIn("if (pictureLost()) { quietError = quietError || String(text); console.error(text); return; }", frame)
+        self.assertIn("error: (box ? box.textContent.trim() : quietError)", frame)
+
     def test_both_tv_pages_hand_the_fault_on(self) -> None:
         os_js = (ROOT / "tvos" / "os.js").read_text()
         self.assertIn("onThemeFault(info) {", os_js)

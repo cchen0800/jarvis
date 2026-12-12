@@ -146,6 +146,7 @@
   // because a frame it skipped reads as cleared, not as what the TV shows.
   const contexts = new WeakMap();
   const GL_KINDS = ['webgl', 'webgl2', 'experimental-webgl'];
+  const glMade = [];
   let frameNo = 0, inFrame = false, losses = 0;
   // For the heartbeat: frames drawn since the last beat, whether a frame
   // should read its pixels, when one last did, and each Frame.gl picture's
@@ -159,6 +160,7 @@
       const gl = GL_KINDS.includes(kind), m = {ctx, gl, drewAt: -1};
       contexts.set(this, m);
       if (gl) {
+        glMade.push(m);
         for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements']) {
           const fn = ctx[name];
           if (typeof fn === 'function') ctx[name] = function () { if (inFrame) m.drewAt = frameNo; return fn.apply(this, arguments); };
@@ -171,7 +173,14 @@
 
   window.addEventListener('error', e => showError(e.message + (e.lineno ? ' (line ' + e.lineno + ')' : '')));
   window.addEventListener('unhandledrejection', e => showError(String(e.reason)));
+  // A theme whose WebGL picture is lost fails in its own code (a shader that
+  // cannot be made, say). That is the TV's graphics, not the theme: the red
+  // box stays away, the heartbeat still says "lost" and carries the words,
+  // and the screensaver puts the theme right (Chris's bedroom TV, 2026-12-11).
+  let quietError = '';
+  const pictureLost = () => glMade.some(m => m.ctx.isContextLost());
   function showError(text) {
+    if (pictureLost()) { quietError = quietError || String(text); console.error(text); return; }
     let box = document.getElementById('fr-error');
     if (!box) {
       box = document.createElement('pre');
@@ -1017,7 +1026,7 @@
     }
     const box = document.getElementById('fr-error');
     const out = {v: 1, frames: drawn, loops: loops.length, lost, losses, blank: lastLook, pic: pics,
-      error: box ? box.textContent.trim().split('\n')[0].slice(0, 200) : '', run: !paused && !document.hidden, still: still !== null};
+      error: (box ? box.textContent.trim() : quietError).split('\n')[0].slice(0, 200), run: !paused && !document.hidden, still: still !== null};
     drawn = 0; losses = 0; lastLook = null; lookTries = 0;
     // The next frame reads its pixels; the beat after says what it saw.
     lookDue = true;
