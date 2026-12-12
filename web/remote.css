@@ -643,7 +643,7 @@ body:has(.back-key.says:not([hidden])) .spot-mini { margin-bottom: 20px; }
 }
 
 /* The TV asleep (#rest): its screensaver, or the TV off. The theme's
-   picture and one line of words. The top row and Home's page step away,
+   picture and one line of words. The room's name and Home's page step away,
    and the bar stays: it comes after #rest in the page, so it lies on top
    and takes its own taps (Chris, 2026-11-06). remote.js (paintRest) wakes
    the TV on a double tap anywhere else. */
@@ -651,7 +651,10 @@ body:has(.back-key.says:not([hidden])) .spot-mini { margin-bottom: 20px; }
 body[data-rest="off"] .rest-shade { opacity: .56; }
 .rest { position: fixed; inset: 0; visibility: hidden; pointer-events: none; touch-action: none; }
 .resting .rest { visibility: visible; pointer-events: auto; }
-.resting :is(.top > *, .panel.tv) { visibility: hidden; }
+.resting :is(.top > :not(#power), .panel.tv) { visibility: hidden; }
+/* The power key stays on the wake page (Chris, 2026-12-11): #rest covers
+   the page and takes its taps, so the top row is lifted over it. */
+.resting .top { z-index: 1; }
 /* The one line sits just above the bar, in small spaced capitals, the way
    a TV says "press any button". */
 .rest-note { position: absolute; left: 24px; right: 24px; bottom: calc(var(--bottom) + 92px); margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; color: rgba(255, 255, 255, .86); text-align: center; text-shadow: 0 1px 14px rgba(0, 0, 0, .55); pointer-events: none; }
@@ -1327,4 +1330,5 @@ button:disabled > .buzz { display: none; }
 .cam-none { font-size: 14px; color: var(--ink-2); padding: 0 16px; text-align: center; }
 #cam-line { font-size: 13px; color: var(--ink-2); }
 /* The camera's key on the asleep page, so the room is one tap away with the TV off. */
-.rest-cam { position: absolute; right: 16px; top: calc(var(--top) + 12px); width: 48px; height: 48px; border-radius: 24px; display: grid; place-items: center; color: var(--ink); --press: .92; }
+/* Beside the power key, which keeps its place in the top row (2026-12-11). */
+.rest-cam { position: absolute; right: 70px; top: calc(var(--top) + 2px); width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; color: var(--ink); --press: .92; }

@@ -51,7 +51,7 @@ class TheWakePage(unittest.TestCase):
         self.assertIn('<script src="/motion.js?v=__REMOTE_VERSION__" defer></script>', HTML)
 
     def test_the_bar_stays_and_the_rest_steps_away(self) -> None:
-        self.assertIn(".resting :is(.top > *, .panel.tv) { visibility: hidden; }", CSS)
+        self.assertIn(".resting :is(.top > :not(#power), .panel.tv) { visibility: hidden; }", CSS)
         self.assertNotIn(".resting .foot", CSS)
         self.assertNotIn(":not(.bar)", CSS)
         # Nothing on the wake page closes the screens menu or the volume.

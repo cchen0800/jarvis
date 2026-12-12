@@ -4556,7 +4556,8 @@
   const Fm = window.Motion;
   let rest = 'awake', restRoom = '', restOpen = false;
   let restTap = null, restDown = null, restGen = 0;
-  const topParts = () => [...$('.top').children];
+  // The power key stays on the wake page, so it does not move with the row.
+  const topParts = () => [...$('.top').children].filter(n => n.id !== 'power');
   function paintRest() {
     const open = tvOpen(), sleeping = face === 'off' || face === 'screensaver';
     const next = !open || !sleeping || shown ? 'awake' : face === 'off' ? 'off' : 'saver';

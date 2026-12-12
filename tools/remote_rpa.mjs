@@ -1815,14 +1815,22 @@ async function saverFaces(browser, room, url) {
     const shows = q => { const n = document.querySelector(q); return Boolean(n && n.getClientRects().length && getComputedStyle(n).visibility === 'visible'); };
     return {resting: document.body.classList.contains('resting'),
       bar: ['#mode-key', '#lights-key', '#home-key', '#vol-key', '#room-button'].filter(shows).length,
-      top: ['#now', '#power'].filter(shows).length,
+      top: ['#now', '.room-title'].filter(shows).length, power: shows('#power'),
       apps: [...document.querySelectorAll('#apps .app')].filter(b => shows('#apps') && b.getClientRects().length).length,
       words: document.querySelector('#off-note').textContent.trim()};
   });
   const page1 = await looks();
-  ok(page1.resting && page1.bar === 5 && !page1.top && !page1.apps && /^double tap to wake$/i.test(page1.words),
-    'on the screensaver the phone shows the picture, "Double tap to wake" and the bar', JSON.stringify(page1));
+  ok(page1.resting && page1.bar === 5 && !page1.top && page1.power && !page1.apps && /^double tap to wake$/i.test(page1.words),
+    'on the screensaver the phone shows the picture, "Double tap to wake", the power key and the bar', JSON.stringify(page1));
   if (SHOTS) await page.screenshot({path: join(SHOTS, `saver-${room.split(',')[0]}-asleep.png`)});
+  // The power key works on the wake page (Chris, 2026-12-11): a tap opens
+  // the TV's sheet, and the wake page is still there after Done.
+  await page.tap('#power');
+  await sleep(500);
+  const sheetUp = await page.evaluate(() => document.querySelector('#tv-sheet').open);
+  if (sheetUp) await page.tap('#tv-sheet [data-close]');
+  await sleep(400);
+  ok(sheetUp && (await looks()).resting, 'a tap on the power key opens the TV sheet on the wake page', `sheet ${sheetUp}`);
   const sent = [];
   page.on('request', r => { if (r.method() === 'POST' && /\/(actions|tv|wake)$/.test(new URL(r.url()).pathname)) sent.push(r.postData() || ''); });
   // Lights, with the TV asleep: the screens key opens them, and the TV

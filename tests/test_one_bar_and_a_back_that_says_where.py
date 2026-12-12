@@ -137,7 +137,7 @@ class TheStrip(unittest.TestCase):
         # Since 2026-11-06 the wake page is back, and the strip stays on it
         # (tests/test_the_remote_stays_awake.py).
         self.assertNotIn("keyStrip", JS)
-        self.assertIn(".resting :is(.top > *, .panel.tv) { visibility: hidden; }", CSS)
+        self.assertIn(".resting :is(.top > :not(#power), .panel.tv) { visibility: hidden; }", CSS)
 
     def test_the_two_groups_take_half_the_strip_each(self) -> None:
         # So Home stays in the middle whatever Back's name is, and Back is
