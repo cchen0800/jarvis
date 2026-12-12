@@ -22,6 +22,7 @@
     {"id": "peacock", "name": "Peacock", "url": "https://www.peacocktv.com/", "group": "main", "color": "#000000", "ink": "#ffffff"},
     {"id": "tiktok", "name": "TikTok", "url": "https://www.tiktok.com/foryou", "group": "social", "color": "#000000", "ink": "#ffffff", "search": "https://www.tiktok.com/search?q={q}", "feed": true},
     {"id": "instagram", "name": "Instagram", "url": "https://www.instagram.com/reels/", "group": "social", "color": "#d62976", "ink": "#ffffff", "aliases": ["reels", "insta"], "feed": true},
+    {"id": "x", "name": "X", "url": "https://x.com/home", "group": "social", "color": "#000000", "ink": "#ffffff", "aliases": ["twitter", "twitter videos", "x videos"], "search": "https://x.com/search?q={q}%20filter%3Avideos&f=live"},
     {"id": "crunchyroll", "name": "Crunchyroll", "url": "https://www.crunchyroll.com/", "group": "more", "color": "#f47521", "ink": "#ffffff", "search": "https://www.crunchyroll.com/search?q={q}"},
     {"id": "starz", "name": "STARZ", "url": "https://www.starz.com/", "group": "more", "color": "#0d0d0d", "ink": "#ffffff"},
     {"id": "amc", "name": "AMC+", "url": "https://www.amcplus.com/", "group": "more", "color": "#1a1a1a", "ink": "#ffd500", "aliases": ["amc", "amc plus"]},

@@ -310,5 +310,13 @@
   "artwork": "the game's own gold 2048 tile, drawn here; no artwork copied",
   "retrieved": "2026-11-20",
   "tile": "2048.svg"
+ },
+ {
+  "id": "x",
+  "source": "drawn here",
+  "page": "",
+  "artwork": "wordmark in brand colours, no artwork; replace with the official tile when one is sourced",
+  "retrieved": "2026-12-12",
+  "tile": "x.svg"
  }
 ]

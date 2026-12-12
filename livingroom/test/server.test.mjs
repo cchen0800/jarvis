@@ -10,7 +10,8 @@ import { Browser } from '../browser.mjs';
 import { catalog, command, groups } from '../catalog.mjs';
 
 test('service launches and YouTube searches resolve without guessing URLs',()=> {
-  assert.equal(catalog.length,34);assert.equal(new Set(catalog.map(s=>s.id)).size,34);
+  assert.equal(catalog.length,35);assert.equal(new Set(catalog.map(s=>s.id)).size,35);
+  assert.deepEqual(command('Open Twitter'),{type:'launch',service:'x'});
   // Teams is the bedroom's only (`rooms` in apps.json): this room is shared.
   assert.ok(!catalog.some(s=>s.id==='teams'));assert.ok(!groups.some(g=>g.id==='calls'));
   assert.throws(()=>command('Open Teams'));
