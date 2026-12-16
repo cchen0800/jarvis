@@ -261,6 +261,7 @@ REMOTE_PATHS = frozenset({
     "/rtc/offer", "/rtc/status",      # the Wi-Fi line, living room presses only
     "/youtube/search",        # YouTube's results, read only; nothing in either room
     "/youtube/next",          # what YouTube plays after a video, read only too
+    "/youtube/picks",         # and after the living room's last videos (_youtube_picks)
     "/welcome/done",          # a house guest has seen the welcome tour
 })
 
@@ -4910,7 +4911,7 @@ def _act_result(body: dict) -> dict:
            "why": str(body.get("why") or "")[:120],
            "now": str(body.get("now") or "")[:70]}
     for key in ("paused", "muted", "moved", "running", "stopped", "secret",
-                "silent", "next", "previous", "fullscreen", "retry", "comments", "signed",
+                "silent", "next", "previous", "fullscreen", "retry", "comments", "signed", "home_wait",
                 "ad", "skippable"):
         if key in body:
             got[key] = bool(body.get(key))
@@ -4969,8 +4970,10 @@ def _act_result(body: dict) -> dict:
         got["options"] = [str(o)[:60] for o in body["options"][:20]]
     # The videos a YouTube page shows (tvos/media.js, list): the phone draws
     # them as its own list. Each one checked, since a page wrote them.
-    if isinstance(body.get("videos"), list):
-        got["videos"] = [row for row in (_video_row(v) for v in body["videos"][:40]) if row]
+    # `home` is the TV's own picks while a video is on.
+    for key in ("videos", "home"):
+        if isinstance(body.get(key), list):
+            got[key] = [row for row in (_video_row(v) for v in body[key][:40]) if row]
     for key, pattern in (("page", r"[a-z]{1,12}"), ("playing", r"[\w-]{11}")):
         if re.fullmatch(pattern, str(body.get(key) or "")):
             got[key] = str(body[key])
@@ -8926,6 +8929,15 @@ def _youtube_next(q: dict) -> dict:
     return ytsearch.related(q["v"])
 
 
+def _youtube_picks(q: dict) -> dict:
+    """GET /youtube/picks?room=bedroom|living: what YouTube plays after the
+    videos watched last in that room, for the phone's YouTube Home. A guest
+    gets the living room's, whatever he asks for."""
+    room = "bedroom" if q.get("room") == "bedroom" and q.get("role") not in GUEST_ROLES else "living"
+    watched = activity_mod.videos_watched(room)
+    return ytsearch.picks(watched)
+
+
 def _spotify_play(b: dict) -> dict:
     """POST /spotify/play {room, uri, track, shuffle, sort}: a pick from the
     phone's Spotify library, played on that room's TV (homectl/spotlib.py).
@@ -9037,6 +9049,7 @@ ROUTES = {
         # chose (homectl/ytsearch.py). Also rides the Wi-Fi line (rtc.py).
         "/youtube/search": lambda q, b: _youtube_search(q),
         "/youtube/next": lambda q, b: _youtube_next(q),
+        "/youtube/picks": lambda q, b: _youtube_picks(q),
         # His Spotify library for the phone (homectl/spotlib.py). The
         # owner's only: no guest list names these paths.
         "/spotify/library": lambda q, b: spotlib.library(q.get("fresh") in ("1", "true")),

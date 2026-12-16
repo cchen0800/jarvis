@@ -824,6 +824,14 @@ async function phoneRoom(browser, room, path, dark = false) {
   ok(t >= 0, 'a tap on a video plays it: the small player comes up', `${t} ms`);
   ok((await state()).faces === 'tube', 'YouTube stays, with Up next over the small player');
   ok(await listUp(8000), 'with videos in it', `${await tubeRows()} videos`);
+  // Home stays one tap away under a video (Chris, 2026-12-16).
+  const tubeHead = () => page.evaluate(() => document.querySelector('#tube-head').textContent);
+  ok(await tubeHead() === 'Recommended', 'with a video on, the list opens on Home', await tubeHead());
+  await shot('7c2-youtube-home-under-a-video');
+  await tap('#tube-tabs [data-tube="next"]');
+  ok(await tubeHead() === 'Up next' && await tubeRows() > 0, 'Up next is the other tab', `${await tubeHead()}, ${await tubeRows()} videos`);
+  await tap('#tube-tabs [data-tube="home"]');
+  ok(await tubeHead() === 'Recommended' && await tubeRows() > 0, 'and Home comes back', `${await tubeHead()}, ${await tubeRows()} videos`);
   await look();
   await tap('#player-open');
   await tap('#np-comments');

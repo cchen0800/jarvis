@@ -3504,11 +3504,47 @@
     const r = room, s = here(), key = tubeKey(s.status?.url || '');
     const t = s.tube || (s.tube = {key: null, list: null, videos: [], head: '', note: '', tries: 0, timer: 0, n: 0});
     if (t.key !== key) {
-      Object.assign(t, {key, list: null, videos: [], head: '', note: '', tries: 0});
+      Object.assign(t, {key, list: null, videos: [], head: '', note: '', tries: 0, waits: 0});
       tubeAsk(r, 250);
     }
     rememberTube(r, key);
+    tubeMore(r);
     drawTube();
+  }
+  // Home is always one tap away (Chris, 2026-12-16: "make it so I can always
+  // go back home on YouTube in the app and see recommended videos. It's too
+  // hard to find videos"). With a video on, the list has two tabs: Home (the
+  // TV's own picks, which the TV's page reads behind the video) and Up next.
+  // Home is the one it opens on, and the tab he picks stays. The last picks
+  // are kept for each room, so Home is never an empty page while new ones
+  // load. Under them: videos based on what that room watched last, from the
+  // Mini, which also fill Home on a TV with nobody signed in.
+  const TUBE_PICKS_S = 86400, TUBE_MORE_S = 600;
+  function tubePicks(r) {
+    const s = st[r.key];
+    if (!s.tubePicks) {
+      const kept = (store.get('ytPicks', {}) || {})[r.key];
+      s.tubePicks = kept && Array.isArray(kept.videos) && Date.now() - kept.at < TUBE_PICKS_S * 1000 ? kept : {at: 0, videos: []};
+    }
+    return s.tubePicks.videos;
+  }
+  function keepTubePicks(r, videos) {
+    if (!Array.isArray(videos) || !videos.length) return;
+    st[r.key].tubePicks = {at: Date.now(), videos};
+    const all = store.get('ytPicks', {}) || {};
+    all[r.key] = st[r.key].tubePicks;
+    store.set('ytPicks', all);
+  }
+  async function tubeMore(r) {
+    const s = st[r.key], more = s.tubeMore || (s.tubeMore = {at: 0, videos: [], busy: false});
+    if (more.busy || Date.now() - more.at < TUBE_MORE_S * 1000) return;
+    more.busy = true;
+    try {
+      const out = await call('/youtube/picks?room=' + r.key, undefined, {timeout: 12000});
+      if (out.results && out.results.length) more.videos = out.results;
+    } catch { /* the TV's own picks stand alone */ }
+    more.at = Date.now(); more.busy = false;
+    if (r === room && face === 'tube') drawTube();
   }
   // The video watched last in each room, so an empty Home can offer more
   // like it.
@@ -3523,6 +3559,7 @@
   function tubeAsk(r, ms) {
     const t = st[r.key].tube;
     clearTimeout(t.timer);
+    if (!t.waits) t.waits = 0;
     t.timer = setTimeout(async () => {
       if (r !== room || !tubeApp() || document.hidden) return;
       const key = t.key, n = ++t.n;
@@ -3533,14 +3570,20 @@
       } catch { /* the Mini's own list, below */ }
       if (n !== t.n || key !== t.key) return;
       const videos = Array.isArray(list?.videos) ? list.videos : [];
+      keepTubePicks(r, list?.page === 'home' ? videos : list?.home);
+      // The TV is reading newer picks behind the video: look again soon.
+      const again = Boolean(list?.home_wait) && t.waits < 4;
+      if (again) t.waits++;
       // A page still loading has no list yet: two more looks. YouTube's
       // Home with nobody signed in stays empty, so it gets none.
       if (!videos.length && t.tries < 2 && key && !(list && list.page === 'home' && !list.signed)) {
-        t.tries++; tubeAsk(r, 1000 * t.tries); return;
+        t.tries++; drawTube(); tubeAsk(r, 1000 * t.tries); return;
       }
       t.list = list || {}; t.videos = videos;
       if (!videos.length) await tubeElse(r, t, key, list);
-      if (r === room && key === t.key) drawTube();
+      if (key !== t.key) return;
+      if (r === room) drawTube();
+      if (again) tubeAsk(r, 1300);
     }, ms);
   }
   // Nothing to read on the TV's page: a Short, a TV with an older page, or
@@ -3572,21 +3615,54 @@
     const t = here().tube;
     if (!t) return;
     const page = t.list?.page || (t.key === 'home' ? 'home' : tubePlaying(t.key) ? 'watch' : '');
-    setText($('#tube-head'), t.head || (page === 'watch' || page === 'shorts' ? 'Up next'
-      : page === 'home' ? 'Recommended' : page === 'results' ? 'On the TV' : 'YouTube'));
-    const box = $('#tube-list'), vids = t.videos || [], big = page === 'home';
-    const key = t.key + '|' + vids.map(v => v.id + (v.list || '')).join(',');
+    // Two tabs while the TV is on any page but YouTube's home.
+    const two = page !== 'home' && Boolean(t.key), home = !two || here().tubeTab !== 'next', picks = tubePicks(room);
+    const other = page === 'watch' || page === 'shorts' ? 'Up next' : page === 'results' ? 'On the TV' : 'This page';
+    const tabs = $('#tube-tabs');
+    tabs.hidden = !two;
+    for (const b of tabs.querySelectorAll('button')) {
+      if (b.dataset.tube === 'next') setText(b, other);
+      const on = String((b.dataset.tube === 'home') === home);
+      if (b.getAttribute('aria-pressed') !== on) b.setAttribute('aria-pressed', on);
+    }
+    const own = home && picks.length > 0;
+    const vids = home && (two || own) ? picks : t.videos || [], big = home;
+    const more = home ? (here().tubeMore?.videos || []).filter(v => !vids.some(p => p.id === v.id)) : [];
+    setText($('#tube-head'), home ? (own || two || !t.head ? 'Recommended' : t.head) : t.head || other);
+    $('#tube-tv').hidden = !(home && two);
+    const box = $('#tube-list');
+    const key = (home ? 'home' : t.key) + '|' + vids.map(v => v.id + (v.list || '')).join(',');
     if (box.dataset.key !== key) {
       box.dataset.key = key;
       box.classList.toggle('big', big);
       refill(box, vids.slice(0, 40).map((v, i) => ytRow(v, '', i, {list: true, big})));
     }
-    const note = $('#tube-note'), word = vids.length ? '' : t.note || (t.list === null ? 'Loading…' : '');
+    const moreBox = $('#tube-more'), moreKey = more.map(v => v.id).join(',');
+    if (moreBox.dataset.key !== moreKey) {
+      moreBox.dataset.key = moreKey;
+      refill(moreBox, more.map((v, i) => ytRow(v, '', i + 6, {list: true, big: true})));
+    }
+    $('#tube-more-head').hidden = !more.length;
+    const busy = t.list === null || (home && Boolean(here().tubeMore?.busy));
+    const note = $('#tube-note'), word = vids.length || more.length ? '' : busy ? 'Loading…' : t.note || (home ? 'Search for something to watch.' : '');
     if (note.textContent !== word) note.textContent = word;
     note.hidden = !word;
     // No heading over an empty list.
     $('#tube-head').parentElement.hidden = !vids.length;
   }
+  $('#tube-tabs').addEventListener('click', e => {
+    const b = e.target.closest('[data-tube]');
+    if (!b || b.getAttribute('aria-pressed') === 'true') return;
+    here().tubeTab = b.dataset.tube;
+    haptic();
+    drawTube();
+    rise($('#tube-list'));
+  });
+  // YouTube's home on the TV itself, to pick there with the pointer. It
+  // ends the video that is on.
+  $('#tube-tv').addEventListener('click', () => {
+    if (send({type: 'open', url: 'https://www.youtube.com/'})) { haptic(); pollSoon(350, 1000, 2000, 3500); }
+  });
 
   // Search on the YouTube face: the same list as Home's search, in place of
   // the TV's list while there are words in the box.

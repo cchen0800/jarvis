@@ -696,6 +696,74 @@
       length: /^\d+(:\d\d){1,2}$/.test(badge) ? badge : '', live: live, short: /^\/shorts\//.test(href),
       list: list, mix: /^RD/.test(list)};
   }
+  // The TV's own picks while something else is on (Chris, 2026-12-16: "make
+  // it so I can always go back home on YouTube in the app and see
+  // recommended videos"). The page reads YouTube's home behind the video, as
+  // the person signed in on this TV, so the video plays on. Measured on the
+  // living room TV that day: 22 picks in 1.3 s. A pick opens as a new page,
+  // so the picks are kept in the tab (sessionStorage) and not on window.
+  // `list` answers at once with what is kept, and `home_wait` says a newer
+  // list is on its way.
+  var PICKS_KEY = 'jarvis-yt-picks', PICKS_S = 600;
+  function picksKept() {
+    try {
+      var p = JSON.parse(sessionStorage.getItem(PICKS_KEY) || 'null');
+      return p && Array.isArray(p.videos) ? p : null;
+    } catch (e) { return null; }
+  }
+  function picksKeep(videos) {
+    try { if (videos.length) sessionStorage.setItem(PICKS_KEY, JSON.stringify({at: Date.now(), videos: videos})); } catch (e) { /* full, or off */ }
+  }
+  // One card in the home page's own data. YouTube calls it a lockup. Mixes
+  // and playlists are lockups of another type and are left out, and so are
+  // Shorts, which have a type of their own.
+  function ytLockup(r) {
+    if (!r || r.contentType !== 'LOCKUP_CONTENT_TYPE_VIDEO' || !/^[\w-]{11}$/.test(r.contentId || '')) return null;
+    var md = (r.metadata || {}).lockupMetadataViewModel || {};
+    var rows = (((md.metadata || {}).contentMetadataViewModel || {}).metadataRows || []).map(function (row) {
+      return (row.metadataParts || []).map(function (p) { return (p.text && p.text.content) || ''; }).filter(Boolean);
+    }).filter(function (bits) { return bits.length; });
+    var badge = '';
+    (((r.contentImage || {}).thumbnailViewModel || {}).overlays || []).forEach(function (o) {
+      ((o.thumbnailBottomOverlayViewModel || {}).badges || []).forEach(function (b) {
+        badge = badge || (b.thumbnailBadgeViewModel || {}).text || '';
+      });
+    });
+    var title = (md.title || {}).content || '';
+    if (!title) return null;
+    var views = (rows[1] || [])[0] || '';
+    if (/^[\d.,]+[KMB]?$/.test(views)) views += ' views';
+    return {id: r.contentId, title: title.slice(0, 200), channel: ((rows[0] || [])[0] || '').slice(0, 80),
+      views: views.slice(0, 40), age: ((rows[1] || [])[1] || '').slice(0, 40),
+      length: /^\d+(:\d\d){1,2}$/.test(badge) ? badge : '', live: /^live$/i.test(badge), short: false, list: '', mix: false};
+  }
+  function picksRead(html) {
+    var m = /var ytInitialData = (\{[\s\S]*?\});<\/script>/.exec(html || ''), out = [], seen = {};
+    if (!m) return out;
+    (function walk(o, depth) {
+      if (!o || typeof o !== 'object' || depth > 40 || out.length >= 40) return;
+      for (var k in o) {
+        if (!Object.prototype.hasOwnProperty.call(o, k) || k === 'adSlotRenderer') continue;
+        if (k === 'lockupViewModel') {
+          var v = ytLockup(o[k]);
+          if (v && !seen[v.id]) { seen[v.id] = 1; out.push(v); }
+        } else walk(o[k], depth + 1);
+      }
+    })(JSON.parse(m[1]), 0);
+    return out;
+  }
+  function picksAsk() {
+    var w = window.__jarvisPicks || (window.__jarvisPicks = {flying: false, tried: 0});
+    if (w.flying) return true;
+    // A read that found nothing is not repeated on every ask.
+    if (Date.now() - w.tried < 60000 || typeof window.fetch !== 'function') return false;
+    w.flying = true; w.tried = Date.now();
+    window.fetch('/', {credentials: 'include'})
+      .then(function (r) { return r.ok ? r.text() : ''; })
+      .then(function (html) { picksKeep(picksRead(html)); })
+      .then(function () { w.flying = false; }, function () { w.flying = false; });
+    return true;
+  }
   function ytList() {
     var where = place();
     var page = /^\/watch/.test(where) ? 'watch' : /^\/shorts/.test(where) ? 'shorts'
@@ -712,7 +780,12 @@
     // The account button is there only when someone is signed in.
     var signed = !!$('#avatar-btn, ytd-topbar-menu-button-renderer img#img');
     var playing = /[?&]v=([\w-]{11})/.exec(location.search) || /^\/shorts\/([\w-]{11})/.exec(where);
-    return {ok: true, verb: 'list', page: page, signed: signed, playing: playing ? playing[1] : '', videos: out};
+    var answer = {ok: true, verb: 'list', page: page, signed: signed, playing: playing ? playing[1] : '', videos: out};
+    if (page === 'home') { picksKeep(out); return answer; }
+    var kept = picksKept();
+    answer.home = kept ? kept.videos : [];
+    answer.home_wait = (!kept || Date.now() - kept.at > PICKS_S * 1000) && picksAsk();
+    return answer;
   }
   if (verb === 'list') return app === 'youtube' ? ytList() : {ok: false, why: 'Only YouTube has a list of videos here'};
 

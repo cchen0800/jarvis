@@ -36,6 +36,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import re
 import threading
 import time
 import urllib.parse
@@ -478,6 +479,28 @@ def read(path: Path | None = None, since: float = 0.0) -> list[dict]:
         if isinstance(row, dict) and isinstance(row.get("t"), (int, float)) and row["t"] >= since:
             out.append(row)
     return sorted(out, key=lambda r: r["t"])
+
+
+WATCHED_DAYS = 21         # how far back "the videos watched last" looks
+WATCHED_LEAST_S = 30      # a video left sooner was not what he wanted
+
+
+def videos_watched(room: str, path: Path | None = None, now: float | None = None) -> list[str]:
+    """The YouTube videos that room watched, newest first, by their ids."""
+    since = (time.time() if now is None else now) - WATCHED_DAYS * 86400
+    last: dict[str, float] = {}
+    for row in read(path, since):
+        screen = row.get("screen")
+        if row.get("room") != room or not isinstance(screen, dict) or screen.get("app") != "youtube":
+            continue
+        url = urllib.parse.urlsplit(str(screen.get("url") or ""))
+        vid = dict(urllib.parse.parse_qsl(url.query)).get("v", "")
+        video = screen.get("video")
+        at = video.get("at") if isinstance(video, dict) else None
+        if url.path == "/watch" and re.fullmatch(r"[\w-]{11}", vid) \
+                and isinstance(at, (int, float)) and at >= WATCHED_LEAST_S:
+            last[vid] = row["t"]
+    return sorted(last, key=lambda v: -last[v])
 
 
 # What a press is called in a sentence.

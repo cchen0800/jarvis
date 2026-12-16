@@ -267,14 +267,16 @@ body[data-open="none"] .haze, .resting .haze { opacity: 0; }
 .tube-top { display: flex; align-items: center; gap: 8px; }
 .tube-top .search { flex: 1 1 auto; min-width: 0; }
 .round.pad-open { flex: none; width: 48px; height: 48px; border-radius: 24px; color: var(--ink); }
-/* The TV's picks on Home: the picture across the whole width, as YouTube's
-   own Home shows them. Up next and search keep the small rows. */
-.yt-list.big { gap: 8px; padding: 8px; }
-.yt-list.big .yt-row { flex-direction: column; gap: 8px; padding: 4px 4px 8px; }
+/* The picks on Home: two across, so six show at once and not two (Chris,
+   2026-12-16: "too hard to find videos"). Up next and search keep the
+   small rows. */
+.tube-feed .row-head { align-items: center; }
+#tube-more-head { margin-top: 10px; }
+.yt-list.big:not(:empty) { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); align-items: start; gap: 8px; padding: 8px; }
+.yt-list.big .yt-row { flex-direction: column; gap: 8px; padding: 4px 4px 8px; min-width: 0; }
 .yt-list.big .yt-thumb { width: 100%; border-radius: 14px; }
-.yt-list.big .yt-tag { right: 8px; bottom: 8px; font-size: 12px; }
 .yt-list.big .yt-text { padding: 0 4px; }
-.yt-list.big .yt-title { font-size: 15px; -webkit-line-clamp: 2; }
+.yt-list.big .yt-title { -webkit-line-clamp: 2; }
 
 /* Spotify on the phone: his library over a small player (remote.js,
    "Spotify on the phone"). The library scrolls; the small player stays. */

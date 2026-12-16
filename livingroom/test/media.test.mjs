@@ -600,3 +600,49 @@ test('Save answers the phone as soon as the page shows the clip saved', async ()
   assert.equal(got.saved, false, 'the page still says not saved, and the answer carries that');
   assert.equal(r.reads(), 6);
 });
+
+// YouTube's home read behind a video (Chris, 2026-12-16: "always go back home
+// on YouTube in the app and see recommended videos").
+const lockup = (id, title, rows, badge, type = 'VIDEO') => ({lockupViewModel: {contentId: id, contentType: 'LOCKUP_CONTENT_TYPE_' + type,
+  contentImage: {thumbnailViewModel: {overlays: [{thumbnailBottomOverlayViewModel: {badges: [{thumbnailBadgeViewModel: {text: badge}}]}}]}},
+  metadata: {lockupMetadataViewModel: {title: {content: title},
+    metadata: {contentMetadataViewModel: {metadataRows: rows.map(r => ({metadataParts: r.map(content => ({text: {content}}))}))}}}}}});
+function tube({path, html = '', kept = {}}) {
+  const asked = [];
+  const window = {fetch: async url => { asked.push(url); return {ok: true, text: async () => html}; }};
+  const sessionStorage = {getItem: k => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; }};
+  const document = {title: 'A - YouTube', querySelector: () => null, querySelectorAll: () => [], body: null};
+  const fn = new Function('location', 'document', 'navigator', 'window', 'MouseEvent', 'sessionStorage', 'return (' + mediaScript() + ')')(
+    {hostname: 'www.youtube.com', pathname: path, search: '?v=aaaaaaaaaaa', hash: ''}, document, {}, window, class {}, sessionStorage);
+  return {list: () => fn('list', {}), asked, kept};
+}
+
+test('A video page also hands over the picks on YouTube\'s home', async () => {
+  const data = {contents: [lockup('bbbbbbbbbbb', 'Baker part', [['Baker'], ['1.1M', '2 days ago']], '4:45'),
+    {adSlotRenderer: lockup('ccccccccccc', 'An advert', [['Shop']], '0:30')},
+    lockup('RDbbbbbbbbbbb', 'A mix', [['Mix']], 'Mix', 'PLAYLIST'),
+    lockup('bbbbbbbbbbb', 'Baker part', [['Baker']], '4:45'), lockup('ddddddddddd', 'News', [['NBC'], ['3K watching']], 'LIVE')]};
+  const html = `<script>var ytInitialData = ${JSON.stringify(data)};</script><script>1</script>`;
+  const p = tube({path: '/watch', html});
+  let got = p.list();
+  assert.deepEqual([got.page, got.home, got.home_wait], ['watch', [], true], 'it answers at once, and says more is coming');
+  p.list();
+  assert.deepEqual(p.asked, ['/'], 'one read at a time');
+  await new Promise(r => setTimeout(r, 10));
+  got = p.list();
+  assert.deepEqual(got.home.map(v => v.id), ['bbbbbbbbbbb', 'ddddddddddd'], 'no advert, no mix, nothing twice');
+  assert.deepEqual([got.home[0].channel, got.home[0].views, got.home[0].age, got.home[0].length], ['Baker', '1.1M views', '2 days ago', '4:45']);
+  assert.equal(got.home[1].live, true);
+  assert.equal(got.home_wait, false);
+  // A pick opens a new page in the same tab: the picks are still there.
+  const next = tube({path: '/watch', kept: p.kept});
+  assert.equal(next.list().home.length, 2);
+  assert.deepEqual(next.asked, [], 'fresh picks are not read again');
+});
+
+test('A home page that cannot be read leaves the list as it was', async () => {
+  const p = tube({path: '/watch', html: '<html>Before you continue</html>'});
+  p.list(); await new Promise(r => setTimeout(r, 10));
+  const got = p.list();
+  assert.deepEqual([got.ok, got.home, got.home_wait], [true, [], false], 'and it is not asked for again and again');
+});

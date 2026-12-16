@@ -162,8 +162,13 @@ def pretend_list(playing: bool) -> dict:
         vids = []
     vids = vids or [{"id": BUNNY, "title": "Big Buck Bunny 60fps 4K", "channel": "Blender",
                      "views": "15M views", "age": "11 years ago", "length": "10:35", "live": False, "short": False}]
-    return {"ok": True, "verb": "list", "page": "watch" if playing else "home", "signed": True,
-            "playing": BUNNY if playing else "", "videos": [dict(v, list="", mix=False) for v in vids[:20]]}
+    out = {"ok": True, "verb": "list", "page": "watch" if playing else "home", "signed": True,
+           "playing": BUNNY if playing else "", "videos": [dict(v, list="", mix=False) for v in vids[:20]],
+           "home": [], "home_wait": False}
+    if playing and not SIGNED_OUT:
+        # The TV's own picks, read behind the video.
+        out["home"] = pretend_list(False)["videos"]
+    return out
 
 
 def pretend_comments(room, verb: str) -> dict:

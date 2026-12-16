@@ -30,11 +30,13 @@ from __future__ import annotations
 
 import gzip
 import http.client
+import itertools
 import json
 import re
 import threading
 import time
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 
 HOST = "www.youtube.com"
 PATH = "/youtubei/v1/search?prettyPrint=false"
@@ -45,6 +47,8 @@ CLIENT = {"clientName": "WEB", "clientVersion": "2.20251015.01.00", "hl": "en", 
 TIMEOUT_S = 6.0
 KEEP_S = 20 * 60.0         # how long an answer is kept
 KEEP_MAX = 300             # answers kept at once
+PICKS_FROM = 6             # the videos watched last that `picks` starts from
+PICKS_MAX = 40
 WARM_MAX = 3               # suggestions fetched ahead at once
 FRESH_S = 50.0             # a connection idle longer than this may be closed by YouTube
 MAX_WORDS = 200
@@ -108,6 +112,27 @@ def related(video) -> dict:
         return out
     out["results"] = [v for v in items if not v["short"]]
     return out
+
+
+def picks(watched: list) -> dict:
+    """Videos to pick from, by what was watched last: what YouTube plays
+    after each of the newest PICKS_FROM, one from each in turn, so one video
+    does not fill the list. Nothing already watched, and no Shorts."""
+    from_ = list(watched)[:PICKS_FROM]
+    if not from_:
+        return {"ok": True, "results": []}
+    with ThreadPoolExecutor(max_workers=len(from_)) as pool:
+        answers = list(pool.map(related, from_))
+    rows = [a["results"] for a in answers if a.get("ok")]
+    if not rows:
+        return {"ok": False, "error": answers[0].get("error") or "YouTube did not answer.", "results": []}
+    seen, out = set(watched), []
+    for turn in itertools.zip_longest(*rows):
+        for v in turn:
+            if v and v["id"] not in seen:
+                seen.add(v["id"])
+                out.append(v)
+    return {"ok": True, "results": out[:PICKS_MAX]}
 
 
 def warm(queries) -> int:

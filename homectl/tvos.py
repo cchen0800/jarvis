@@ -364,7 +364,10 @@ def _list_row(got: dict) -> dict:
     """The videos a YouTube page shows (tvos/media.js, list), the way the
     phone reads them in both rooms (livingroom/server.mjs listRow)."""
     return {"page": got.get("page") or "", "signed": bool(got.get("signed")),
-            "playing": got.get("playing") or "", "videos": list(got.get("videos") or [])}
+            "playing": got.get("playing") or "", "videos": list(got.get("videos") or []),
+            # The TV's own picks while a video is on, and whether a newer
+            # list of them is on its way.
+            "home": list(got.get("home") or []), "home_wait": bool(got.get("home_wait"))}
 
 
 def _journal(actions: list) -> None:

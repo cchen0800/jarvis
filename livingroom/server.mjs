@@ -290,9 +290,12 @@ const videoRow=v=>{
     length:/^\d{1,3}(:\d\d){1,2}$/.test(length)?length:'',live:Boolean(v.live),short:Boolean(v.short),
     list:/^[\w-]{2,64}$/.test(list)?list:'',mix:Boolean(v.mix)};
 };
+const videoRows=list=>(Array.isArray(list)?list.slice(0,40):[]).map(videoRow).filter(Boolean);
 const listRow=got=>got && got.ok!==false ? {page:/^[a-z]{1,12}$/.test(got.page || '')?got.page:'',signed:Boolean(got.signed),
   playing:/^[\w-]{11}$/.test(got.playing || '')?got.playing:'',
-  videos:(Array.isArray(got.videos)?got.videos.slice(0,40):[]).map(videoRow).filter(Boolean)} : null;
+  videos:videoRows(got.videos),
+  // The TV's own picks while a video is on, and whether newer ones are coming.
+  home:videoRows(got.home),home_wait:Boolean(got.home_wait)} : null;
 const loopback = address => ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(address);
 export function addresses() {
   return Object.values(networkInterfaces()).flat().filter(item=>item.family==='IPv4' && !item.internal).map(item=>item.address);

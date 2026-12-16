@@ -338,9 +338,12 @@
           </div>
           <div class="tube-found" id="tube-found" hidden></div>
           <div class="tube-feed" id="tube-feed">
-            <div class="row-head"><h3 id="tube-head">YouTube</h3></div>
+            <div class="seg" id="tube-tabs" role="group" aria-label="YouTube list" hidden><button type="button" data-tube="home" aria-pressed="true">Home</button><button type="button" data-tube="next" aria-pressed="false">Up next</button></div>
+            <div class="row-head"><h3 id="tube-head">YouTube</h3><button type="button" class="pill" id="tube-tv" hidden>Show on TV</button></div>
             <div class="yt-list glass" id="tube-list" role="list" aria-labelledby="tube-head"></div>
             <p class="note" id="tube-note" hidden></p>
+            <div class="row-head" id="tube-more-head" hidden><h3 id="tube-more-name">Based on what you watched</h3></div>
+            <div class="yt-list big glass" id="tube-more" role="list" aria-labelledby="tube-more-name"></div>
           </div>
         </div>
       </div>

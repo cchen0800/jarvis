@@ -283,6 +283,9 @@ Since 2026-10-25 (Chris: "It should pretty much just be the YouTube app when I o
 - **A TV signed out of YouTube has an empty Home** ("Try searching to get started", seen 2026-10-25). Then the phone asks the Mini what plays after the last video watched in that room (`GET /youtube/next`, `ytsearch.related`) and titles it "More like …". The same Mini list stands in for a page with nothing to read, such as a Short.
 - **Mixes and playlists** are most of Up next beside a music video (16 of 20). They are marked Mix or Playlist and play as the list.
 - **The pad** is the dock's Pointer key, as on any app.
+- **Home is always there (since 2026-12-16).** Chris: "make it so I can always go back home on YouTube in the app and see recommended videos. It's too hard to find videos." With a video on, the list has two tabs, Home and Up next. It opens on Home and keeps the tab he picks. The TV's page fetches YouTube's home behind the video, as the person signed in on that TV (`picksAsk` in `tvos/media.js`), so the video plays on: 22 picks in 1.3 s on the living room TV. The picks are kept in the tab for 10 minutes and on the phone for a day, so Home is never blank while new ones load.
+- **"Based on what you watched"** sits under the picks: what YouTube plays after the last six videos that room watched for 30 seconds or more, from the record of presses (`GET /youtube/picks`). It needs no sign-in. A guest gets the living room's only.
+- **Show on TV** opens YouTube's home on the TV itself. It ends the video that is on.
 
 ## Live news on the phone's Home
 
