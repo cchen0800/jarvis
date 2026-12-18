@@ -124,6 +124,16 @@ const live = muted => testPage({more: `<canvas width="64" height="36" style="dis
   lv.addEventListener('loadedmetadata', () => { window.ready = true; }, {once: true});
   </script>`});
 
+// One screen, the way a thumb gets there (2026-12-18): Lights has its own
+// key, and the screen key steps through TV, TJ and Settings one tap at a
+// time. A laptop shows the screens as a row instead.
+async function goScreen(page, tab) {
+  const at = () => page.evaluate(() => document.body.dataset.open);
+  if (tab === 'lights') { if (await at() !== 'lights') await page.tap('#lights-key'); return; }
+  if (!(await page.locator('#mode-key').isVisible())) { await page.tap(`[data-tab="${tab}"]`); return; }
+  for (let i = 0; i < 4 && await at() !== tab; i++) { await page.tap('#mode-key'); await new Promise(r => setTimeout(r, 120)); }
+}
+
 async function tvPart() {
   console.log('\n== the TV: is a video on, or is the app on its menus? (tvos/media.js)');
   need('ffmpeg', '-version');
@@ -490,8 +500,7 @@ async function phoneRoom(browser, room, path, dark = false) {
   // A screen from the one bar: the screen key opens the screens, a pick
   // opens one and puts them away. A laptop shows them open.
   const openTab = async tab => {
-    if (await page.locator('#mode-key').isVisible()) await tap('#mode-key');
-    await tap(`[data-tab="${tab}"]`);
+    await goScreen(page, tab);
     await sleep(250);
   };
   // A finger held on a button for 0.7 s, then lifted (an app tile's long
@@ -1567,7 +1576,7 @@ async function handsOffRow(browser, url) {
     ok(!/Hands off/.test(await sub()), 'with Hands off off, the top row says nothing of it', await sub());
     await lock(true);
     // Settings reads the TV again, the lock with it.
-    await page.tap('#mode-key'); await page.tap('[data-tab="settings"]');
+    await goScreen(page, 'settings');
     ok(await until(async () => /Hands off/.test(await sub())), 'with Hands off on, the top row says "Hands off"', await sub());
     ok(await page.locator('#hands-off').isChecked(), 'and the switch in Settings is on');
     // A tap on the row's words does nothing.
@@ -1695,8 +1704,7 @@ async function wakeChips(browser, dark = false) {
     await page.tap('#home-key');
     await until(async () => (await chip(page))?.mode === 'night');
     // Wake up in Settings: the switch and the time each write /wake.
-    if (await page.locator('#mode-key').isVisible()) await page.tap('#mode-key');
-    await page.tap('[data-tab="settings"]');
+    await goScreen(page, 'settings');
     ok(await until(async () => await page.locator('#wake-row').isVisible() && await page.locator('#wake-on').isChecked()),
       'Settings has Wake up, switched on, with "Weekdays"', await page.locator('#wake-row').textContent());
     ok(await page.inputValue('#wake-time') === '08:35', 'and the time reads 08:35', await page.inputValue('#wake-time'));
@@ -1715,8 +1723,7 @@ async function wakeChips(browser, dark = false) {
     const saved = await pretend();
     ok(saved.some(a => a.route === '/wake' && a.time === '07:45'), 'the room got the new time', JSON.stringify(saved));
     // Home shows the new time.
-    if (await page.locator('#mode-key').isVisible()) await page.tap('#mode-key');
-    await page.tap('[data-tab="tv"]');
+    await goScreen(page, 'tv');
     ok(await until(async () => /^Night 7:45$/.test((await chip(page))?.text || ''), 6000), 'Home\'s Night chip shows the new time', JSON.stringify(await chip(page)));
     await page.close();
     // A page that opens while the room sleeps learns it from the bedroom's
@@ -1747,14 +1754,12 @@ async function wakeChips(browser, dark = false) {
     await sleep(1200);
     c = await chip(page);
     ok(!c || !c.mode, 'the living room has no Night chip', JSON.stringify(c));
-    if (await page.locator('#mode-key').isVisible()) await page.tap('#mode-key');
-    await page.tap('[data-tab="settings"]');
+    await goScreen(page, 'settings');
     await sleep(600);
     ok(!await page.locator('#wake-row').isVisible(), 'its Settings have no Wake up');
     // Back to the TV screen, where the room key's hold is checked and Home
     // wakes the TV below.
-    if (await page.locator('#mode-key').isVisible()) await page.tap('#mode-key');
-    await page.tap('[data-tab="tv"]');
+    await goScreen(page, 'tv');
     await sleep(400);
     asked.length = 0;
     const lkey = await page.locator('#room-button').boundingBox();
@@ -1841,20 +1846,16 @@ async function saverFaces(browser, room, url) {
   ok(sheetUp && (await looks()).resting, 'a tap on the power key opens the TV sheet on the wake page', `sheet ${sheetUp}`);
   const sent = [];
   page.on('request', r => { if (r.method() === 'POST' && /\/(actions|tv|wake)$/.test(new URL(r.url()).pathname)) sent.push(r.postData() || ''); });
-  // Lights, with the TV asleep: the screens key opens them, and the TV
+  // Lights, with the TV asleep: the Lights key opens them, and the TV
   // stays asleep.
   sent.length = 0;
-  await page.tap('#mode-key');
-  await sleep(300);
-  await page.tap('[data-tab="lights"]');
+  await page.tap('#lights-key');
   await sleep(900);
   const lit = await page.evaluate(() => !document.querySelector('[data-panel="lights"]').hidden && document.body.dataset.open === 'lights');
   got = await seen();
-  ok(lit && !got.length && !sent.length, 'the screens key opens Lights while the TV sleeps, and the TV stays asleep',
+  ok(lit && !got.length && !sent.length, 'the Lights key opens Lights while the TV sleeps, and the TV stays asleep',
     `lights ${lit}, ${got.join(' > ') || 'no change'}, ${sent.length} sent`);
   await page.tap('#mode-key');
-  await sleep(300);
-  await page.tap('[data-tab="tv"]');
   await sleep(600);
   // Back on the TV screen it is the wake page again. A double tap wakes
   // the TV: Home comes once, and the click of the second tap opens no app.
@@ -2312,9 +2313,9 @@ async function phoneSlips(browser) {
   // The lift makes a click on whatever is under the finger by then, here
   // and on an iPhone: the sheet's shade.
   // The scenes come with the page, and Settings reads them again.
-  await page.tap('#mode-key'); await page.tap('[data-tab="settings"]');
+  await goScreen(page, 'settings');
   await sleep(800);
-  await page.tap('#mode-key'); await page.tap('[data-tab="tv"]');
+  await goScreen(page, 'tv');
   await sleep(600);
   const touch = await ctx.newCDPSession(page);
   const chip = await page.locator('#scene-chips button', {hasText: 'Movie night'}).boundingBox({timeout: 5000});
@@ -2374,7 +2375,7 @@ async function phoneSlips(browser) {
 
   // 6. A show speed set in one room while the other room's is on its way
   // goes to the room it was set in.
-  await page.tap('#mode-key'); await page.tap('[data-tab="lights"]');
+  await goScreen(page, 'lights');
   await page.waitForSelector('#show-speed', {state: 'visible', timeout: 5000}).catch(() => {});
   const bar = async () => page.locator('#show-speed').boundingBox();
   let b = await bar();

@@ -34,8 +34,19 @@ CSS = (WEB / "remote.css").read_text()
 
 
 class TheOneBar(unittest.TestCase):
-    def test_the_screen_key_opens_the_screens_and_a_pick_puts_them_away(self) -> None:
-        self.assertIn("modeKey.addEventListener('click', e => { haptic(); setMenu(!screensOpen(), e.detail === 0); });", JS)
+    def test_the_screen_key_steps_through_tv_tj_and_settings(self) -> None:
+        # Chris, 2026-12-18: "that left button needs to cycle between TV, TJ
+        # and settings". Lights has its own key, so it is not a step, and it
+        # is gone from the screens.
+        self.assertIn("const CYCLE = ['tv', 'tj', 'settings'];", JS)
+        self.assertIn("CYCLE[(CYCLE.indexOf(panel) + 1) % CYCLE.length]", JS)
+        self.assertIn("modeKey.addEventListener('click', () => { haptic(); setMenu(false); show(nextScreen()); });", JS)
+        bar = HTML[HTML.index('<nav id="bar"'):HTML.index("</nav>", HTML.index('<nav id="bar"'))]
+        self.assertNotIn('data-tab="lights"', bar)
+        for tab in ("tv", "tj", "settings"):
+            self.assertIn(f'data-tab="{tab}"', bar)
+
+    def test_a_laptop_picks_from_the_row(self) -> None:
         self.assertIn("if (panel !== tab) show(tab);", JS)
         self.assertIn("menuTimer = setTimeout(() => setMenu(false), calm.matches ? 0 : 160);", JS)
         self.assertIn(".foot:not(.menu-open) .bar { visibility: hidden;", CSS)
@@ -48,8 +59,8 @@ class TheOneBar(unittest.TestCase):
     def test_the_screen_key_wears_the_open_screen(self) -> None:
         self.assertIn("const TAB_ICONS = {tv: 'tv', lights: 'bulb', tj: 'paw', settings: 'sliders'};", JS)
         self.assertIn("setIcon($('#mode-icon'), on === 'lights' ? 'grid' : TAB_ICONS[on]);", JS)
-        # It says the open screen's name to a screen reader.
-        self.assertIn("modeKey.setAttribute('aria-label', 'Screens. On ' + name);", JS)
+        # It says the open screen and the next one to a screen reader.
+        self.assertIn("modeKey.setAttribute('aria-label', 'On ' + TAB_NAMES[on] + '. Go to ' + TAB_NAMES[nextScreen()]);", JS)
         # A meal TJ missed shows on the key while the screens are shut.
         self.assertIn("$('#mode-key').classList.toggle('alert', on);", JS)
 

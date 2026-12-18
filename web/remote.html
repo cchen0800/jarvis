@@ -483,9 +483,11 @@
       </div>
     </div>
 
-    <!-- Offers over the player: Skip when the site shows one (an intro, an
-         ad), and the Movie look once a film plays after dark (bedroom). -->
+    <!-- Offers over the player: the room's lights whenever something plays
+         (both rooms), Skip when the site shows one (an intro, an ad), and
+         the Movie look once a video plays after dark (bedroom). -->
     <div class="offers" id="offers" hidden>
+      <div class="chips play-lights" id="play-lights" role="group" aria-label="Lights" hidden></div>
       <div class="chips wrap" id="movie-offer" role="group" aria-label="Movie look" hidden>
         <button type="button" data-movie="yes"><svg class="ic s18" aria-hidden="true"><use href="#i-bulb"/></svg>Movie look</button>
         <button type="button" data-movie="no">Not now</button>
@@ -716,8 +718,9 @@
 
 <!-- The foot of the screen: one strip of glass, icons only (Chris,
      2026-10-27: "more slim option", then "a little too slim make it normal
-     menu bar size"). At the left the screen key, which opens the screens (TV,
-     Lights, TJ, Settings) and wears the open one's icon, and Back, with a
+     menu bar size"). At the left the screen key, which wears the open
+     screen's icon and steps to the next one on each tap (TV, TJ, Settings;
+     Chris, 2026-12-18), then Lights, with a
      small tag over it when it goes to a place it can name. Home in the
      middle, in the room's colour: set apart, not bigger ("it should be
      prominent like separated out"). At the right the volume and the room
@@ -727,7 +730,7 @@
 <div class="foot" id="foot">
 <div class="glass strip" id="key-strip">
 <div class="keys keys-left">
-  <button type="button" class="dk mode-key" id="mode-key" aria-expanded="false" aria-controls="bar" aria-label="Screens. On TV"><svg class="ic s22" aria-hidden="true"><use id="mode-icon" href="#i-tv"/></svg></button>
+  <button type="button" class="dk mode-key" id="mode-key" aria-label="On TV. Go to TJ"><svg class="ic s22" aria-hidden="true"><use id="mode-icon" href="#i-tv"/></svg></button>
   <!-- Lights where Back was (Chris, 2026-12-04: "replace the back button
        with lights"). A second tap goes back to the TV. Back is two quick
        presses on Home; its key stays here, hidden, as the one Back. -->
@@ -745,7 +748,6 @@
      the right-hand column as a row. -->
 <nav id="bar" class="bar glass" aria-label="Screens">
   <button type="button" data-tab="tv" aria-label="TV" aria-expanded="true"><span class="tab-disc"><svg class="ic s20" aria-hidden="true"><use href="#i-tv"/></svg></span><span class="tab-name">TV</span></button>
-  <button type="button" data-tab="lights" aria-label="Lights" aria-expanded="false"><span class="tab-disc"><svg class="ic s20" aria-hidden="true"><use href="#i-bulb"/></svg></span><span class="tab-name">Lights</span></button>
   <button type="button" data-tab="tj" aria-label="TJ" aria-expanded="false"><span class="tab-disc"><svg class="ic s20" aria-hidden="true"><use href="#i-paw"/></svg></span><span class="tab-name">TJ</span></button>
   <button type="button" data-tab="settings" aria-label="Settings" aria-expanded="false"><span class="tab-disc"><svg class="ic s20" aria-hidden="true"><use href="#i-sliders"/></svg></span><span class="tab-name">Settings</span></button>
 </nav>

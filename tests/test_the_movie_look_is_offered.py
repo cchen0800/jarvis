@@ -13,7 +13,8 @@ from unittest.mock import patch
 from tests import support  # noqa: F401  dev profile before actuator imports
 from homectl import config, movielook
 
-WEB = (Path(__file__).resolve().parent.parent / "web" / "remote.js").read_text()
+ROOT = Path(__file__).resolve().parent.parent
+WEB = (ROOT / "web" / "remote.js").read_text()
 
 
 class FakePresets:
@@ -150,12 +151,35 @@ class TheFilmEnding(unittest.TestCase):
 
 
 class ThePhoneOffersIt(unittest.TestCase):
-    def test_the_offer_is_bedroom_only_and_waits_for_a_real_film(self) -> None:
+    def test_the_offer_is_bedroom_only_and_comes_for_any_video(self) -> None:
+        # 2026-12-18: any video but a feed of clips, 30 s in, after dark
+        # ("offering to change the lights more often than not").
         self.assertIn("function movieOffer(", WEB)
-        self.assertIn("MOVIE_LONG_S = 20 * 60", WEB)
-        self.assertIn("MOVIE_AFTER_S = 90", WEB)
+        self.assertIn("MOVIE_AFTER_S = 30", WEB)
+        self.assertIn("m.kind !== 'music' && !BY_ID[x?.app]?.feed", WEB)
+        self.assertNotIn("MOVIE_LONG_S", WEB)
         self.assertIn("'/movie-look'", WEB)
         self.assertIn("function afterDark(", WEB)
+
+
+
+class LightsWhileSomethingPlays(unittest.TestCase):
+    """Chris, 2026-12-18: "anytime there's media playing you should allow me
+    to adjust the lights", in both rooms."""
+
+    def test_the_row_shows_whenever_media_is_up_in_either_room(self) -> None:
+        body = WEB[WEB.index("function paintPlayLights()"):]
+        body = body[:body.index("\n  }\n")]
+        self.assertIn("Boolean(here().media)", body)
+        self.assertNotIn("bedroom", body)
+        self.assertIn("show('lights')", body)
+        self.assertIn("applyLook(p, b)", body)
+        self.assertIn("paintPlayLights();", WEB[WEB.index("function paintOffers()"):][:400])
+
+    def test_the_row_sits_with_the_offers(self) -> None:
+        page = (ROOT / "web" / "remote.html").read_text()
+        offers = page[page.index('id="offers"'):]
+        self.assertLess(offers.index('id="play-lights"'), offers.index('id="movie-offer"'))
 
 
 if __name__ == "__main__":

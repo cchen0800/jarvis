@@ -39,14 +39,14 @@ class TheRoomKey(unittest.TestCase):
         for gone in ("toggleMenu", "paintMenu", "menuOpen", "roomPick"):
             self.assertNotIn(gone, self.js)
         self.assertNotIn(".menu ", self.css)
-        # One list that opens on the page, and it is the screens: the screen
-        # key shows and hides it (aria-expanded). The room key opens nothing.
+        # No key opens a list on a phone now: the screen key steps to the
+        # next screen (2026-12-18), and the room key to the next room.
         self.assertNotIn('aria-haspopup="menu"', self.page)
         key = re.search(r'<button[^>]*id="room-button"[^>]*>', self.page).group(0)
         self.assertNotIn("aria-haspopup", key)
         self.assertNotIn("aria-expanded", key)
         mode = re.search(r'<button[^>]*id="mode-key"[^>]*>', self.page).group(0)
-        self.assertIn('aria-expanded="false" aria-controls="bar"', mode)
+        self.assertNotIn("aria-expanded", mode)
 
     def test_one_tap_goes_to_the_next_room(self) -> None:
         self.assertIn("changeRoom(nextRoom().key);", self.js)

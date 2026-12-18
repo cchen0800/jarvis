@@ -1083,7 +1083,8 @@
   // the video.
   function paintOffers() {
     if (!videoOn() || face === 'off') { appear($('#np-skip'), false); appear($('#movie-offer'), false); }
-    appear($('#offers'), Boolean($('#np-skip')._shown) || Boolean($('#movie-offer')._shown));
+    paintPlayLights();
+    appear($('#offers'), Boolean($('#np-skip')._shown) || Boolean($('#movie-offer')._shown) || Boolean($('#play-lights')._shown));
   }
 
   // ------------------------------------------------------------- Now
@@ -1507,12 +1508,19 @@
       if (byKeys) (tabs.find(b => b.dataset.tab === panel) || tabs[0]).focus();
     } else if (bar.contains(document.activeElement)) modeKey.focus({preventScroll: true});
   }
+  // The screen key steps through TV, TJ and Settings, one tap each (Chris,
+  // 2026-12-18: "that left button needs to cycle between TV, TJ and
+  // settings"). Lights has its own key beside it, so it is not a step. From
+  // Lights the next tap goes to the TV.
+  const CYCLE = ['tv', 'tj', 'settings'];
+  const TAB_NAMES = {tv: 'TV', lights: 'Lights', tj: 'TJ', settings: 'Settings'};
+  const nextScreen = () => CYCLE[(CYCLE.indexOf(panel) + 1) % CYCLE.length];
   function paintModeKey() {
-    const on = TABS.includes(panel) ? panel : 'tv', name = tabs.find(b => b.dataset.tab === on).getAttribute('aria-label');
+    const on = TABS.includes(panel) ? panel : 'tv';
     // Lights has its own key in the bar, so the screens key does not wear a
     // second bulb beside it.
     setIcon($('#mode-icon'), on === 'lights' ? 'grid' : TAB_ICONS[on]);
-    modeKey.setAttribute('aria-label', 'Screens. On ' + name);
+    modeKey.setAttribute('aria-label', 'On ' + TAB_NAMES[on] + '. Go to ' + TAB_NAMES[nextScreen()]);
     $('#lights-key').setAttribute('aria-pressed', String(panel === 'lights'));
   }
   // The Lights key in the bar (Chris, 2026-12-04): Lights from any screen,
@@ -1522,7 +1530,7 @@
     setMenu(false);
     show(panel === 'lights' && !wide ? 'tv' : 'lights');
   });
-  modeKey.addEventListener('click', e => { haptic(); setMenu(!screensOpen(), e.detail === 0); });
+  modeKey.addEventListener('click', () => { haptic(); setMenu(false); show(nextScreen()); });
   // A finger down anywhere but the menu and its key puts the menu away.
   // Back, Home and the volume still take that same touch.
   document.addEventListener('pointerdown', e => {
@@ -2628,17 +2636,18 @@
     const use = b.querySelector('use');
     setIcon(use, paused ? 'play' : 'pause');
   };
-  // The Movie look (homectl/movielook.py), bedroom only: offered once a film
-  // app, or a video of 20 minutes or more, has played 90 s after dark. An
-  // offer, never by itself (Chris, 2026-10-25). Not now holds for that video.
+  // The Movie look (homectl/movielook.py), bedroom only: offered once any
+  // video (not a feed of clips) has played 30 s after dark. It was films
+  // only, 90 s in, and Chris wants the lights offered "more often than not
+  // when it's needed" (2026-12-18). An offer, never by itself (2026-10-25).
+  // Not now holds for that video.
   // Function declarations, so their state is there before this line runs.
   function movieOffer(m) {
-    const MOVIE_LONG_S = 20 * 60, MOVIE_AFTER_S = 90;
-    const FILM_APPS = ['netflix', 'prime', 'hbomax', 'disney', 'hulu', 'appletv', 'peacock', 'paramount'];
+    const MOVIE_AFTER_S = 30;
     const x = st.bedroom.status, s = movieOffer;
     const key = (x?.app || '') + '|' + (m.title || x?.title || '');
     if (key !== s.key) { s.key = key; s.since = 0; }
-    const film = m.kind !== 'music' && (FILM_APPS.includes(x?.app) || m.length >= MOVIE_LONG_S);
+    const film = m.kind !== 'music' && !BY_ID[x?.app]?.feed;
     const playing = film && !m.paused && !m.ad;
     if (playing && !s.since) s.since = Date.now();
     const show = room.key === 'bedroom' && playing && s.since && Date.now() - s.since >= MOVIE_AFTER_S * 1000
@@ -2714,6 +2723,7 @@
       $('#np-scrub').style.cursor = m.length ? '' : 'default';
     }
     if (!scrubbing) drawBar(mediaNow());
+    paintOffers();
   }
   // A press on the video: drawn at once, then corrected by the TV's answer,
   // which always carries the newest read.
@@ -5830,7 +5840,40 @@
     if (!s.lightsRead && !loading[room.key]) loadLights();
   }
   let homeLooksKey = '';
+  // The lights while something plays (Chris, 2026-12-18: "anytime there's
+  // media playing you should allow me to adjust the lights", both rooms):
+  // Lights for every light, the room's looks as chips, then All off. It sits
+  // with the offers, under whatever face is up: the video, YouTube, a song.
+  // Function declarations and a key kept on the function, so the offers
+  // can paint it before these lines have run.
+  function paintPlayLights() {
+    const box = $('#play-lights'), on = Boolean(here().media) && !['', 'off', 'home', 'screensaver'].includes(face);
+    if (on) homeLightsRead();
+    appear(box, on, 'rise');
+    if (!on) return;
+    const s = here(), lit = showOn(s) ? null : s.scene, any = s.lights.some(l => l.on);
+    const key = JSON.stringify([room.key, s.looks.map(p => [p.name, p.label, stripe(p)]), lit, any, s.lightsRead, s.lights.length]);
+    if (key === paintPlayLights.key && box.childElementCount) return;
+    paintPlayLights.key = key;
+    // A look made for watching (Movie) comes first. The row keeps its
+    // scroll place when it is drawn again after a tap.
+    const watch = p => /movie|film|cinema|theat/i.test(p.name + ' ' + (p.label || '')) ? 0 : 1;
+    const at = box.scrollLeft;
+    refill(box, [
+      el('button', {type: 'button', class: 'pl-open', onclick: () => { haptic(); show('lights'); }}, icon('bulb', 's18'), 'Lights'),
+      ...[...s.looks].sort((x, y) => watch(x) - watch(y)).map(p => {
+        const b = el('button', {type: 'button', class: 'home-look', 'aria-pressed': String(lit === p.name), data: {look: p.name},
+          onclick: () => applyLook(p, b)},
+        el('span', {class: 'stripe', 'aria-hidden': 'true'}, ...stripe(p).map(c => el('i', {style: {background: c}}))),
+        p.label || p.name.replace(/_/g, ' '));
+        return b;
+      }),
+      s.lights.length ? el('button', {type: 'button', onclick: () => $('#home-all-lights').click()}, !s.lightsRead || any ? 'All off' : 'All on') : null,
+    ].filter(Boolean));
+    box.scrollLeft = at;
+  }
   function paintHomeLooks() {
+    paintOffers();
     const s = here(), lit = showOn(s) ? null : s.scene;
     const all = $('#home-all-lights');
     all.textContent = !s.lightsRead || s.lights.some(l => l.on) ? 'All off' : 'All on';
