@@ -1,4 +1,4 @@
-"""The Movie look, offered on the phone when a film plays in the bedroom.
+"""The Movie look, offered on the phone when a video plays, in either room.
 
 On 25 Oct Chris started an HBO film and set the lights by hand 2 minutes
 in. He asked for the room to help, and decided it starts as an offer, not
@@ -12,6 +12,11 @@ the app closes, after 2 minutes paused, or when the TV goes off. Any light
 he set since wins: then nothing is put back. Every answer, Yes or Not now,
 is a row in the record of presses, so after two weeks the count says
 whether an "Always" button is worth it.
+
+Since 2026-12-18 the living room has one too (Chris: "add the movie look
+offer to the living room too"). Each room is its own MovieLook, with its own
+look (the living room's is living_room_movie) and its own way to read its TV:
+the living room's is read through the P3 (server.py _MOVIE_LIVING).
 """
 from __future__ import annotations
 
@@ -33,12 +38,14 @@ class MovieLook:
     def __init__(self, presets, lights, read_media: Callable[[], dict | None],
                  tv_awake: Callable[[], bool | None], app_open: Callable[[], bool],
                  note: Callable[..., None] | None = None, showing: Callable[[], bool] | None = None,
-                 clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep):
+                 clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep,
+                 room: str = ROOM, look: str = LOOK, tv_name: str = "bedroom TV"):
         self.presets, self.lights = presets, lights
         self.read_media, self.tv_awake, self.app_open = read_media, tv_awake, app_open
         self.note = note or (lambda *a, **k: None)
         self.showing = showing or (lambda: False)
         self.clock, self.sleep = clock, sleep
+        self.room, self.look, self.tv_name = room, look, tv_name
         self.lock = threading.Lock()
         self.on = False
         self.saved: dict = {}
@@ -61,13 +68,13 @@ class MovieLook:
             if self.on:
                 return {"ok": True, "message": "Movie look"}
             if not self.app_open():
-                return {"ok": False, "error": "Nothing is playing on the bedroom TV."}
+                return {"ok": False, "error": f"Nothing is playing on the {self.tv_name}."}
             try:
-                saved = self.presets.snapshot(ROOM)
+                saved = self.presets.snapshot(self.room)
             except ValueError as e:
                 return {"ok": False, "error": str(e)}
-            scene = (config.read_state().get("room_scenes") or {}).get(ROOM)
-            got = self.presets.apply(LOOK, chosen=True, room=ROOM)
+            scene = (config.read_state().get("room_scenes") or {}).get(self.room)
+            got = self.presets.apply(self.look, chosen=True, room=self.room)
             self.on, self.saved, self.scene = True, saved, scene
             self.set_at, self.paused_since = self.clock(), None
         threading.Thread(target=self._watch, daemon=True, name="movie-look").start()
@@ -87,13 +94,13 @@ class MovieLook:
         if changed:
             self.note("movie_look", ended=why, put_back=False)
             return {"ok": True, "put_back": False, "why": changed}
-        got = self.presets.put_back(saved, ROOM, scene=scene)
+        got = self.presets.put_back(saved, self.room, scene=scene)
         self.note("movie_look", ended=why, put_back=True)
         return {"ok": bool(got.get("ok")), "put_back": True}
 
     def _changed(self, saved: dict, set_at: float) -> str:
         """Why the room is not Movie any more, or "" when it still is."""
-        if (config.read_state().get("room_scenes") or {}).get(ROOM) != LOOK:
+        if (config.read_state().get("room_scenes") or {}).get(self.room) != self.look:
             return "another look was put on"
         if self.showing():
             return "a light show is playing"

@@ -246,6 +246,7 @@ REMOTE_PATHS = frozenset({
     "/living-room/api/looks/apply",
     "/living-tv",             # the living room TV: power, input, sleep
     "/living-tv/watch",       # and its power and input as they change
+    "/living-movie-look",     # the living room's Movie look: its lights only
     "/presets",               # the living room's looks, in full
     "/presets/capture", "/presets/save", "/presets/delete",
     "/remote/scenes", "/remote/scenes/save",
@@ -7276,7 +7277,7 @@ def _living_status_volume(tail: str, data: bytes) -> bytes:
     """The P3's status as the phone gets it: the TV's volume in place of
     Windows', and a slider with a number. Asks the TV nothing: the level
     is the last one read or set, with its age."""
-    if tail != "/api/status" or not livingtv.has_volume():
+    if tail != "/api/status":
         return data
     try:
         out = json.loads(data)
@@ -7284,6 +7285,11 @@ def _living_status_volume(tail: str, data: bytes) -> bytes:
         return data
     if not isinstance(out, dict):
         return data
+    # Whether the living room's Movie look is on, so the phone does not
+    # offer it again (it is the Mini's, not the P3's).
+    out["movie_look"] = _MOVIE_LIVING.status()
+    if not livingtv.has_volume():
+        return json.dumps(out).encode()
     out.pop("volume", None)
     known = livingtv.volume_known()
     if known:
@@ -7926,12 +7932,63 @@ _MOVIE = movielook.MovieLook(
     showing=lambda: wallshow.showing(config.DEFAULT_ROOM))
 
 
-def _movie_look(b: dict) -> dict:
+def _movie_look(b: dict, movie=None) -> dict:
     """POST /tvos/api/movie-look {answer: "yes" | "no"}: the phone's answer
-    to "Movie look?". {action: "off"} puts the room back now."""
+    to "Movie look?". {action: "off"} puts the room back now. The living
+    room's comes to /living-movie-look."""
+    movie = movie or _MOVIE
     if (b or {}).get("action") == "off":
-        return _MOVIE.end("he asked")
-    return _MOVIE.answer((b or {}).get("answer") == "yes")
+        return movie.end("he asked")
+    return movie.answer((b or {}).get("answer") == "yes")
+
+
+# The living room's Movie look (Chris, 2026-12-18). Its TV is read through the
+# P3, the same two reads the phone makes. Only while the look is on, every 20
+# seconds, to know when the video is over.
+def _living_read(path: str, body: dict | None = None) -> dict | None:
+    from homectl import livingroom_gateway as gw
+    gate = gw.Gateway.from_file()
+    if gate is None:
+        return None
+    raw = json.dumps(body).encode() if body is not None else None
+    code, data, _mime, _csp = gate.request(gw.PREFIX + path, "POST" if raw else "GET", raw)
+    if code != 200:
+        return None
+    try:
+        out = json.loads(data)
+    except ValueError:
+        return None
+    return out if isinstance(out, dict) else None
+
+
+def _living_app_open() -> bool:
+    """An app is open on the living room TV, as the phone decides it
+    (web/remote.js appOpen). A P3 that does not answer is not a closed app:
+    the look stays until the TV goes off."""
+    x = _living_read("/api/status")
+    if x is None:
+        return True
+    if not x.get("connected") or x.get("ultra") or x.get("game") or (x.get("ambient") or {}).get("sleeping"):
+        return False
+    return bool(x.get("app")) or (x.get("title") or "Home") != "Home"
+
+
+def _living_media_now() -> dict | None:
+    out = _living_read("/api/actions", {"actions": [{"type": "media", "verb": "status"}]})
+    return (out or {}).get("media")
+
+
+def _living_tv_awake() -> bool | None:
+    seen = TVWATCH["living"].seen()
+    return seen.get("awake") if seen.get("reachable") else None
+
+
+_MOVIE_LIVING = movielook.MovieLook(
+    presets, lights, read_media=_living_media_now, tv_awake=_living_tv_awake,
+    app_open=_living_app_open, room=config.LIVING_ROOM, look="living_room_movie",
+    tv_name="living room TV",
+    note=lambda kind, **more: _ACTIVITY.note(kind, room="living", **more),
+    showing=lambda: wallshow.showing(config.LIVING_ROOM))
 
 
 # When a person last pressed anything for the living room, for its idle rule
@@ -9205,6 +9262,7 @@ ROUTES = {
         "/stage/click-at": lambda q, b: _panel_click_at(b),
         "/tvos/api/actions": lambda q, b: _tvos().run_all(b.get("actions"), via="web"),
         "/tvos/api/movie-look": lambda q, b: _movie_look(b),
+        "/living-movie-look": lambda q, b: _movie_look(b, _MOVIE_LIVING),
         "/tvos/api/command": lambda q, b: _tvos_command(b.get("text")),
         "/tvos/api/standby/state": lambda q, b: _tvos_standby_state(b),
         "/tvos/api/standby/strip": lambda q, b: _tvos_standby_strip(b),

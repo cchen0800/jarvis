@@ -2636,22 +2636,23 @@
     const use = b.querySelector('use');
     setIcon(use, paused ? 'play' : 'pause');
   };
-  // The Movie look (homectl/movielook.py), bedroom only: offered once any
-  // video (not a feed of clips) has played 30 s after dark. It was films
-  // only, 90 s in, and Chris wants the lights offered "more often than not
-  // when it's needed" (2026-12-18). An offer, never by itself (2026-10-25).
-  // Not now holds for that video.
+  // The Movie look (homectl/movielook.py), in both rooms (the living room
+  // since 2026-12-18): offered once any video (not a feed of clips) has
+  // played 30 s after dark. It was films only, 90 s in, and Chris wants the
+  // lights offered "more often than not when it's needed" (2026-12-18). An
+  // offer, never by itself (2026-10-25). Not now holds for that video.
   // Function declarations, so their state is there before this line runs.
+  const MOVIE_PATH = {bedroom: '/tvos/api/movie-look', living: '/living-movie-look'};
   function movieOffer(m) {
     const MOVIE_AFTER_S = 30;
-    const x = st.bedroom.status, s = movieOffer;
-    const key = (x?.app || '') + '|' + (m.title || x?.title || '');
+    const r = room, x = st[r.key].status, s = movieOffer;
+    const key = r.key + '|' + (x?.app || '') + '|' + (m.title || x?.title || '');
     if (key !== s.key) { s.key = key; s.since = 0; }
     const film = m.kind !== 'music' && !BY_ID[x?.app]?.feed;
     const playing = film && !m.paused && !m.ad;
     if (playing && !s.since) s.since = Date.now();
-    const show = room.key === 'bedroom' && playing && s.since && Date.now() - s.since >= MOVIE_AFTER_S * 1000
-      && s.answered !== key && !x?.movie_look?.on && st.bedroom.scene !== 'movie' && afterDark();
+    const show = Boolean(MOVIE_PATH[r.key]) && playing && s.since && Date.now() - s.since >= MOVIE_AFTER_S * 1000
+      && s.answered !== key && !x?.movie_look?.on && !/movie/.test(st[r.key].scene || '') && afterDark();
     appear($('#movie-offer'), show, 'rise');
   }
   // Sunrise and sunset in West LA today (the sunrise equation, to a minute
@@ -2672,14 +2673,14 @@
   $('#movie-offer').addEventListener('click', async event => {
     const b = event.target.closest('[data-movie]');
     if (!b) return;
-    const yes = b.dataset.movie === 'yes';
+    const yes = b.dataset.movie === 'yes', r = room;
     movieOffer.answered = movieOffer.key;
     appear($('#movie-offer'), false);
     paintOffers();
     try {
-      const out = await call(ROOMS.bedroom.api + '/movie-look', {answer: yes ? 'yes' : 'no'}, {timeout: 20000});
+      const out = await call(MOVIE_PATH[r.key], {answer: yes ? 'yes' : 'no'}, {timeout: 20000});
       if (out.ok === false) throw new Error(failed(out, 'The lights did not change.'));
-      if (yes) { say('Movie look'); st.bedroom.scene = 'movie'; }
+      if (yes) { say('Movie look'); st[r.key].scene = r.key === 'living' ? 'living_room_movie' : 'movie'; }
     } catch (e) { say(e.message, true); }
   });
   function paintMedia() {

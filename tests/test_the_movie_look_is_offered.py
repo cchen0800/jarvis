@@ -6,6 +6,7 @@ saves the lights; the film ending puts them back, unless he set a light.
 """
 from __future__ import annotations
 
+import json
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -158,9 +159,86 @@ class ThePhoneOffersIt(unittest.TestCase):
         self.assertIn("MOVIE_AFTER_S = 30", WEB)
         self.assertIn("m.kind !== 'music' && !BY_ID[x?.app]?.feed", WEB)
         self.assertNotIn("MOVIE_LONG_S", WEB)
-        self.assertIn("'/movie-look'", WEB)
+        self.assertIn("'/tvos/api/movie-look'", WEB)
         self.assertIn("function afterDark(", WEB)
 
+
+
+class TheLivingRoomHasOneToo(unittest.TestCase):
+    """Chris, 2026-12-18: "add the movie look offer to the living room too"."""
+
+    def living(self) -> Room:
+        r = Room(self)
+        r.scenes[config.LIVING_ROOM] = "living_room_hangout"
+        r.look = movielook.MovieLook(
+            r.presets, r.lights, read_media=lambda: r.media, tv_awake=lambda: r.awake,
+            app_open=lambda: r.open, room=config.LIVING_ROOM, look="living_room_movie",
+            tv_name="living room TV", clock=lambda: r.now, sleep=r.pass_time)
+        return r
+
+    def test_yes_puts_on_the_living_rooms_movie_and_nothing_of_the_bedroom(self) -> None:
+        r = self.living()
+        self.assertTrue(r.look.answer(True)["ok"])
+        self.assertEqual(r.presets.calls[0], ("snapshot", config.LIVING_ROOM))
+        self.assertEqual(r.presets.calls[1], ("apply", "living_room_movie", True, config.LIVING_ROOM))
+        self.assertEqual(r.scenes[config.DEFAULT_ROOM], "evening")
+
+    def test_the_lights_come_back_when_the_living_room_app_closes(self) -> None:
+        r = self.living()
+        r.look.answer(True)
+        r.open = False
+        self.assertEqual(r.look.tick(), "the app closed")
+        out = r.look.end("the app closed")
+        self.assertTrue(out["put_back"])
+        self.assertEqual(r.presets.calls[-1][0], "put_back")
+        self.assertEqual(r.presets.calls[-1][2], config.LIVING_ROOM)
+
+    def test_nothing_playing_names_the_living_room_tv(self) -> None:
+        r = self.living()
+        r.open = False
+        self.assertIn("living room TV", r.look.answer(True)["error"])
+
+    def test_the_server_has_a_route_a_living_room_guest_may_use(self) -> None:
+        import server
+        self.assertEqual(server._MOVIE_LIVING.room, config.LIVING_ROOM)
+        self.assertEqual(server._MOVIE_LIVING.look, "living_room_movie")
+        self.assertIn("/living-movie-look", server.REMOTE_PATHS)
+        self.assertNotIn("/tvos/api/movie-look", server.REMOTE_PATHS)
+
+    def test_the_server_reads_the_living_room_tv_through_the_p3(self) -> None:
+        import server
+        from homectl import livingroom_gateway as gateway
+
+        class Gate:
+            def __init__(self, answers):
+                self.answers, self.asked = answers, []
+
+            def request(self, path, method, body=None):
+                self.asked.append((path, method))
+                return 200, json.dumps(self.answers[path]).encode(), "application/json", None
+
+        gate = Gate({"/living-room/api/status": {"connected": True, "app": "youtube"},
+                     "/living-room/api/actions": {"media": {"paused": True}}})
+        with patch.object(gateway.Gateway, "from_file", lambda: gate):
+            self.assertTrue(server._living_app_open())
+            self.assertEqual(server._living_media_now(), {"paused": True})
+        self.assertEqual(gate.asked, [("/living-room/api/status", "GET"), ("/living-room/api/actions", "POST")])
+        gate.answers["/living-room/api/status"] = {"connected": True, "app": "", "title": "Home"}
+        with patch.object(gateway.Gateway, "from_file", lambda: gate):
+            self.assertFalse(server._living_app_open())
+
+    def test_the_living_status_says_whether_it_is_on(self) -> None:
+        import server
+        with patch.object(server.livingtv, "has_volume", lambda: False):
+            out = json.loads(server._living_status_volume("/api/status", b'{"app": "youtube"}'))
+        self.assertEqual(out["movie_look"], {"on": False, "since": None})
+
+    def test_the_phone_offers_it_in_either_room(self) -> None:
+        self.assertIn("const MOVIE_PATH = {bedroom: '/tvos/api/movie-look', living: '/living-movie-look'};", WEB)
+        body = WEB[WEB.index("function movieOffer("):]
+        body = body[:body.index("\n  }\n")]
+        self.assertNotIn("room.key === 'bedroom'", body)
+        self.assertIn("st[r.key].status", body)
 
 
 class LightsWhileSomethingPlays(unittest.TestCase):
