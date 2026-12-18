@@ -1333,8 +1333,19 @@
     try { return await call(path, payload, {timeout: 30000}); }
     finally { busy = false; if (queue.length) queueMicrotask(flush); }
   }
+  // A video press leaves after every press before it, but the presses after
+  // it do not wait for its answer. The TV answers a video press only once
+  // the page shows it landed, up to 0.4 s later (comments always take that
+  // long: YouTube's panel slides), and the D-pad queued behind that wait
+  // (Chris, 2026-12-18: "Make the TV presses faster"). The phone has drawn
+  // the press already (mediaPress), so nothing waits on the answer.
+  async function unheld(path, payload) {
+    queue.push(...takeMotion());
+    while (busy || queue.length || flying) { await flush(); await new Promise(res => setTimeout(res, 30)); }
+    return call(path, payload, {timeout: 30000});
+  }
   async function tvAction(action) {
-    const out = await ordered(room.api + '/actions', {actions: [action]});
+    const out = await (action.type === 'media' ? unheld : ordered)(room.api + '/actions', {actions: [action]});
     if (out.ok === false) throw new Error(failed(out, 'The TV did not take that.'));
     return out;
   }
@@ -4052,6 +4063,9 @@
   }
   async function commentsToggle() {
     const r = room;
+    // Drawn at once; the press's own words correct it.
+    const was = commentsOn();
+    setComments(!was, r, 3000);
     try {
       const out = await tvAction({type: 'media', verb: 'comments'});
       const msg = out.message || '';
@@ -4060,7 +4074,7 @@
       const open = /\bopen\b/i.test(msg) ? true : /\bclosed\b/i.test(msg) ? false : Boolean(out.comments);
       setComments(open, r, 3000);
       if (msg && !PLAIN.has(msg)) say(msg);
-    } catch (e) { say(e.message, true); }
+    } catch (e) { setComments(was, r); say(e.message, true); }
   }
   for (const b of $$('[data-comments]')) b.addEventListener('click', commentsToggle);
   // One step is most of the comments box. Steps go one at a time, and the

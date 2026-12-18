@@ -34,9 +34,13 @@ from . import config, lan
 # Chris, 2026-12-02: "make the light transition faster". Halved or more
 # from 1.0 / 2.5 / 2.0, near Hue's own 0.4 s. Again on 2026-12-18 ("I want
 # no latency between a button press and the lights", then "Try a shorter
-# fade"): 0.4 / 1.0 / 0.5 to 0.25 / 0.5 / 0.3. Still a glide, not a cut.
-LOOK_S = 0.25            # a look he picks
-OFF_S = 0.5              # a look that turns a light off: off goes slower than on
+# fade"): 0.4 / 1.0 / 0.5 to 0.25 / 0.5 / 0.3. The same day, "lights
+# instant": a look he picks, and All on or off, is a cut now. 0 means no
+# glide everywhere (lights.apply, presets._glide). A lamp bulb still takes
+# its level, then its colour after matter.GAP_S, because sent together it
+# draws only one of them.
+LOOK_S = 0.0             # a look he picks: no glide
+OFF_S = 0.0              # a look that turns a light off: no glide
 HANDBACK_S = 1.0         # a show, an effect or the video sync gives a light back
 CLOCK_S = 60.0           # a look the clock picks: slow enough to go unseen
 GOODNIGHT_S = 15 * 60.0  # good night: the room dims while he falls asleep

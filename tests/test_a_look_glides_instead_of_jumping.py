@@ -216,9 +216,12 @@ class ALampBulbFadesByItselfTests(unittest.TestCase):
 
 class EachKindOfChangeHasItsLengthTests(unittest.TestCase):
 
-    def test_a_look_he_picks_lands_in_a_second_and_goes_dark_slower(self) -> None:
+    def test_a_look_he_picks_is_a_cut(self) -> None:
+        # Chris, 2026-12-18: "lights instant".
         self.assertEqual(presets._fades(), (fade.LOOK_S, fade.OFF_S))
-        self.assertLess(fade.LOOK_S, fade.OFF_S)
+        self.assertEqual((fade.LOOK_S, fade.OFF_S), (0.0, 0.0))
+        self.assertEqual(presets._glide({"on": True, "brightness": 40}, presets._fades()), {})
+        self.assertEqual(presets._glide({"on": False}, presets._fades()), {})
 
     def test_the_clocks_looks_glide_for_a_minute(self) -> None:
         self.assertEqual(presets._fades(chosen=False), (fade.CLOCK_S, fade.CLOCK_S))
@@ -228,9 +231,9 @@ class EachKindOfChangeHasItsLengthTests(unittest.TestCase):
                 ({"name": "TV strip"}, {"on": False})]
         with mock.patch.object(lights, "apply", return_value={"ok": True}) as apply, \
                 mock.patch.object(lights, "claim"), mock.patch.object(lights, "power_lamps", return_value=False):
-            presets._set("bedroom", plan, presets._fades())
+            presets._set("bedroom", plan, (0.4, 1.0))
         got = {c.args[0]["name"]: c.kwargs.get("fade_s") for c in apply.call_args_list}
-        self.assertEqual(got, {"Bedroom bulb": fade.LOOK_S, "TV strip": fade.OFF_S})
+        self.assertEqual(got, {"Bedroom bulb": 0.4, "TV strip": 1.0})
 
     def test_good_night_dims_for_fifteen_minutes_and_the_night_tile_does_not(self) -> None:
         looks = [{"name": "night", "label": "Night", "desc": ""}]
