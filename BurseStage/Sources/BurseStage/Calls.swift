@@ -37,7 +37,7 @@ final class Calls {
     static let waitAtMost: TimeInterval = 9
     static let writeEvery: TimeInterval = 15
 
-    private unowned let web: WKWebView
+    private unowned var web: WKWebView
     private var watches: [NSKeyValueObservation] = []
     /// The call file is ours and kept fresh: the recorder is off.
     private var pausing = false
@@ -49,6 +49,17 @@ final class Calls {
 
     init(web: WKWebView) {
         self.web = web
+        watch()
+    }
+
+    /// The panel's page view changed (BrowserPanel.shelve): watch the new one.
+    func bind(_ web: WKWebView) {
+        guard web !== self.web else { return }
+        self.web = web
+        watch()
+    }
+
+    private func watch() {
         watches = [
             web.observe(\.cameraCaptureState) { [weak self] _, _ in
                 MainActor.assumeIsolated { self?.changed() }

@@ -18,6 +18,12 @@ export const says=(row,want)=>Object.entries(want).every(([key,asked])=>{
 });
 // The longest a new app loads behind Home before it comes to the front.
 export const LOAD_BEHIND_MS=1800;
+// Apps kept paused behind Home, so the last few come back with no load
+// (Chris, 2026-12-18: "keep your last three apps"). One tab each, most
+// recent first; an app left longer than PARK_MAX_MS is let go.
+export const PARK_MAX=3;
+export const PARK_MAX_MS=60*60*1000;
+const hostOf=url=> {try {return new URL(url).hostname.replace(/^www\./,'');} catch {return '';}};
 export const keys = {
   up:['ArrowUp','ArrowUp',38], down:['ArrowDown','ArrowDown',40],
   left:['ArrowLeft','ArrowLeft',37], right:['ArrowRight','ArrowRight',39],
@@ -258,19 +264,34 @@ export class Browser {
     }
     return {page,session:await this.session(page)};
   }
-  async navigate(url) {
+  // `park`: an app of another site on screen is paused and kept behind,
+  // the way Home keeps it, and the new one loads in a tab of its own.
+  async navigate(url,{park=false}={}) {
     if (this.ultraFeeds) await this.ultraClose();
-    const pages = await this.pages();
-    if (!pages.some(p=>p.id===this.homeId)) throw new Error('Start the Jarvis browser first.');
-    let page = pages.find(p=>p.id===this.mediaId), fresh=false;
-    if (!page) {page=await this.http('/json/new?'+encodeURIComponent(url),'PUT');this.mediaId=page.id;fresh=true;}
-    // Another app goes into the parked tab's place, so the parked app is gone.
-    this.parked=null;
+    let pages = await this.pages();
+    const home=pages.find(p=>p.id===this.homeId);
+    if (!home) throw new Error('Start the Jarvis browser first.');
+    this.parkedTabs=this.liveParked(pages);
+    let page = pages.find(p=>p.id===this.mediaId && !this.isParked(p.id)), fresh=false;
+    if (page && park && page.id===this.activeId && hostOf(page.url) && hostOf(page.url)!==hostOf(url)) {
+      await this.parkTab(page);page=null;
+    }
+    // A new tab is made behind the one in front, so neither Home nor the
+    // last app's picture gives way to a white page while it loads.
+    if (!page) {
+      try {
+        const id=(await (await this.session(home)).send('Target.createTarget',{url:'about:blank',background:true})).targetId;
+        page=(await this.pages()).find(p=>p.id===id) || this.feedPage(id);
+      } catch {
+        page=await this.http('/json/new?'+encodeURIComponent(url),'PUT');fresh=true;
+      }
+      this.mediaId=page.id;
+    }
     const session = await this.session(page);
-    // The tab behind Home still holds the last app. Brought to the front at
-    // once, it showed that app for a second before the new one came
-    // (Chris, 2026-10-27). So it loads behind Home and comes to the front
-    // once its page is in, or after LOAD_BEHIND_MS at most.
+    // A tab that is not in front (behind Home, or behind the app it
+    // replaces) loads there and comes to the front once its page is in, or
+    // after LOAD_BEHIND_MS at most. Brought to the front at once, the tab
+    // behind Home showed the last app for a second (Chris, 2026-10-27).
     const behind=!fresh && page.id!==this.activeId;
     if (behind) await this.mark(session);
     const result = await session.send('Page.navigate',{url});
@@ -372,41 +393,69 @@ export class Browser {
     const pages = await this.pages();
     const home=pages.find(p=>p.id===this.homeId);
     if (!home) throw new Error('Start the Jarvis browser first.');
-    const media=park ? pages.find(p=>p.id===this.mediaId && p.id!==home.id) : null;
-    this.parked=null;
+    const media=park ? pages.find(p=>p.id===this.mediaId && p.id!==home.id && !this.isParked(p.id)) : null;
+    this.parkedTabs=park ? this.liveParked(pages) : [];
     // Home comes to the front first, so the screen changes at once. The app
     // behind it is paused and the extra tabs close after (2026-12-04: they
     // came first, and a slow tab held Home back).
     const homeSession=await this.session(home);
-    await homeSession.send('Page.bringToFront');this.activeId=home.id;this.mediaId=media?.id || null;this.lastFocus=0;this.ultraFeeds=null;
-    if(media) {
-      // Paused first, and only a video that was playing plays again later.
-      let playing=false;
-      try {
-        const session=await this.session(media),script=mediaScript();
-        const read=await session.send('Runtime.evaluate',{expression:mediaCall(script,'status',{}),returnByValue:true});
-        const now=read.result?.value;
-        playing=Boolean(now?.ok && now.found && !now.paused);
-        if(playing) await session.send('Runtime.evaluate',{expression:mediaCall(script,'pause',{}),returnByValue:true,userGesture:true});
-      } catch {}
-      this.parked={id:media.id,url:media.url,playing,at:Date.now()};
-    }
+    await homeSession.send('Page.bringToFront');this.activeId=home.id;this.mediaId=null;this.lastFocus=0;this.ultraFeeds=null;
+    if(media) await this.parkTab(media,{close:false});
     // This profile belongs to the living-room screen. Home stops its media,
     // including a player opened in a new tab, while preserving login cookies.
     // A window that closed a moment ago may still be listed.
-    for (const page of pages.filter(p=>p.id!==home.id && p.id!==media?.id)) await this.closePage(page.id);
-    // A parked tab stays the media tab, so the next app replaces it.
+    for (const page of pages.filter(p=>p.id!==home.id && !this.isParked(p.id))) await this.closePage(page.id);
     await this.fill(homeSession,home.id);
     return {message:'Home'};
   }
-  // The address of the app parked behind Home, or null.
-  parkedUrl() {return this.parked?.url || null;}
-  // The parked app back in front, as it was. Null when its tab is gone.
-  async unpark() {
-    const parked=this.parked;this.parked=null;
+  isParked(id) {return (this.parkedTabs || []).some(t=>t.id===id);}
+  // The parked tabs still open and not too old; the old ones close.
+  liveParked(pages) {
+    const alive=new Set(pages.map(p=>p.id)),now=Date.now(),keep=[];
+    for(const t of this.parkedTabs || []) {
+      if(!alive.has(t.id)) continue;
+      if(now-t.at>PARK_MAX_MS) {this.closePage(t.id);continue;}
+      keep.push(t);
+    }
+    return keep;
+  }
+  // Pause an app and keep its tab behind, first in line. The same site
+  // parked before is let go, and so is the oldest past PARK_MAX.
+  async parkTab(page,{close=true}={}) {
+    // Paused first, and only a video that was playing plays again later.
+    let playing=false;
+    try {
+      const session=await this.session(page),script=mediaScript();
+      const read=await session.send('Runtime.evaluate',{expression:mediaCall(script,'status',{}),returnByValue:true});
+      const now=read.result?.value;
+      playing=Boolean(now?.ok && now.found && !now.paused);
+      if(playing) await session.send('Runtime.evaluate',{expression:mediaCall(script,'pause',{}),returnByValue:true,userGesture:true});
+    } catch {}
+    const host=hostOf(page.url),gone=[];
+    const rest=(this.parkedTabs || []).filter(t=>t.id!==page.id && !(host && hostOf(t.url)===host && gone.push(t)));
+    this.parkedTabs=[{id:page.id,url:page.url,playing,at:Date.now()},...rest];
+    while(this.parkedTabs.length>PARK_MAX) gone.push(this.parkedTabs.pop());
+    if(this.mediaId===page.id) this.mediaId=null;
+    for(const t of gone) close ? await this.closePage(t.id) : this.closePage(t.id);
+  }
+  // The address of the app parked last, or of the newest one `match`
+  // accepts; null when there is none.
+  parkedUrl(match) {
+    const t=(this.parkedTabs || []).find(t=>!match || match(t.url));
+    return t?.url || null;
+  }
+  // A parked app back in front, as it was: the newest one `match` accepts,
+  // or the last one parked. An app on screen goes behind in its place.
+  // Null when its tab is gone.
+  async unpark(match) {
+    const parked=(this.parkedTabs || []).find(t=>!match || match(t.url));
     if(!parked) return null;
-    const page=(await this.pages()).find(p=>p.id===parked.id);
+    this.parkedTabs=this.parkedTabs.filter(t=>t!==parked);
+    const pages=await this.pages();
+    const page=pages.find(p=>p.id===parked.id);
     if(!page) return null;
+    const front=pages.find(p=>p.id===this.activeId && p.id!==this.homeId && p.id!==page.id && !this.isParked(p.id));
+    if(front) await this.parkTab(front);
     const session=await this.session(page);
     await session.send('Page.bringToFront');this.activeId=page.id;this.mediaId=page.id;this.lastFocus=0;
     await this.fill(session,page.id);
@@ -787,7 +836,7 @@ export class Browser {
     if(!this.ultraFeeds) {
       // The app that was open goes, the way opening another app replaces it.
       for(const page of pages.filter(p=>p.id!==home.id)) await this.closePage(page.id);
-      this.mediaId=null;fresh=true;
+      this.mediaId=null;this.parkedTabs=[];fresh=true;
       this.ultraFeeds={service,url,ids:[],spares:[],feed:new Map(),owner:new Map(),placed:new Map()};
       this.taskbar(false);
     }

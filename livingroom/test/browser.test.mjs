@@ -40,12 +40,12 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   const base='http://127.0.0.1:'+app.server.address().port;browser.home=base+'/tv';
   t.after(async()=> {await browser.close();app.server.closeAllConnections();app.server.close();fixture.closeAllConnections();fixture.close();await sleep(400);rmSync(profile,{recursive:true,force:true});});
   await browser.start();
-  await until(()=>evalPage(browser,'document.querySelectorAll("[data-service]").length'),n=>n===32);
+  await until(()=>evalPage(browser,'document.querySelectorAll("[data-service]").length'),n=>n===33);
   assert.equal(await evalPage(browser,'document.querySelector("#tv-code").textContent'),app.pairing.pin);
   const homePages=await browser.pages();const home=homePages.find(p=>p.id===browser.homeId);const homeSession=await browser.session(home);
   await fixtureImages(homeSession);
   await homeSession.send('Page.reload');
-  await until(()=>evalPage(browser,'document.querySelectorAll("[data-service]").length'),n=>n===32);
+  await until(()=>evalPage(browser,'document.querySelectorAll("[data-service]").length'),n=>n===33);
   await homeSession.send('Emulation.setDeviceMetricsOverride',{width:1280,height:720,deviceScaleFactor:1,mobile:false});
   assert.equal(await evalPage(browser,'document.documentElement.scrollWidth<=innerWidth'),true);
   await until(()=>evalPage(browser,'document.querySelector(".home-date").textContent'),s=>s.includes('· 61° Clear'));
@@ -282,6 +282,20 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   const back=await browser.unpark();
   assert.ok(back,'the parked app comes back');
   assert.equal(browser.activeId,parkedTab);
+  // Since 2026-12-18 the last three apps wait behind Home. Another site
+  // from inside this app: this one waits, paused, and the new one opens in
+  // a tab of its own. Home keeps both, and either comes back with no load.
+  const other='http://localhost:'+fixture.address().port+'/';
+  await browser.navigate(other,{park:true});
+  assert.notEqual(browser.activeId,parkedTab,'the new site is in front');
+  assert.ok(browser.isParked(parkedTab),'the first app waits behind');
+  const otherTab=browser.activeId;
+  await browser.homePage({park:true});
+  assert.deepEqual(browser.parkedTabs.map(t=>t.id),[otherTab,parkedTab]);
+  await until(()=>browser.pages(),pages=>pages.length===3);
+  assert.ok(await browser.unpark(url=>url.includes('127.0.0.1')),'the older app comes back');
+  assert.equal(browser.activeId,parkedTab);
+  assert.deepEqual(browser.parkedTabs.map(t=>t.id),[otherTab],'the other one still waits');
   await browser.homePage();
   await until(()=>browser.pages(),pages=>pages.length===1 && pages[0].id===browser.homeId);
   assert.ok(homeSession);

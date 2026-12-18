@@ -701,14 +701,16 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       await leaving('remote');
       // The app Home parked comes back as it was, at its second, with no
       // page load and no ad. A long press (fresh) or a search loads anew.
-      if(plain && browser.unpark && appFor(browser.parkedUrl?.() || '')===service.id) {
-        const back=await browser.unpark().catch(()=>null);
+      // Since 2026-12-18 the last three apps wait there, so any of them.
+      const mine=url=>appFor(url || '')===service.id;
+      if(plain && browser.unpark && mine(browser.parkedUrl?.(mine))) {
+        const back=await browser.unpark(mine).catch(()=>null);
         if(back) {recent.add(service.id);return {...back,message:'Back to '+service.name};}
       }
       // A tile resumes a place under 30 minutes old; Continue, one under 12 hours.
       const place=plain ? recent.urlFor(service.id,action.resume ? PLACE_MAX_AGE_S : TILE_RESUME_S) : null;
       const url=action.query ? searchUrl(service,action.query) : place || service.url;
-      const result=await browser.navigate(url);recent.add(service.id);
+      const result=await browser.navigate(url,{park:true});recent.add(service.id);
       const seek=place && recent.seekFor(service.id);
       if(seek) seekWhenBack(...seek);
       return {...result,message:'Opened '+service.name+' website'};

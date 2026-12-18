@@ -108,7 +108,7 @@ struct PanelPlace {
 /// it navigates at top level *and* its frame can be animated like any other.
 final class BrowserPanel: NSView {
     /// Internal, not private: the acts in BrowserPanel+Acts.swift drive it.
-    let web: WKWebView
+    private(set) var web: WKWebView
     private let clip = NSView()
     private let glass = NSVisualEffectView()
     private let page = NSView()
@@ -123,6 +123,13 @@ final class BrowserPanel: NSView {
     private var parkedAt: Date?
     /// How long a closed app's page is kept before it is blanked.
     private static let parkFor: TimeInterval = 15 * 60
+    /// The apps kept behind Home besides the one `web` holds, newest first,
+    /// each paused and out of the window, with the history before its first
+    /// page. Chris, 2026-12-18: keep the last three apps, so going back to
+    /// any of them has no page load.
+    private var shelf: [(web: WKWebView, at: Date, before: [WKBackForwardListItem])] = []
+    private static let shelfMax = 2
+    private static let shelfFor: TimeInterval = 30 * 60
     /// An app that is opening, held out of sight until its own page has
     /// drawn. Before (to 2026-10-27), the panel came up at once and showed
     /// the page it still held, the app parked behind Home, for a second
@@ -164,6 +171,8 @@ final class BrowserPanel: NSView {
     /// Back never goes to one of them: they belong to whatever was open
     /// before, which may be another app.
     private var before: [WKBackForwardListItem] = []
+    /// `before` as it was when `show` began, for the app that goes on the shelf.
+    private var parkedBefore: [WKBackForwardListItem] = []
 
     /// The DOM walker, fetched from homectl rather than written here.
     ///
@@ -313,7 +322,13 @@ final class BrowserPanel: NSView {
         let memory = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
         memory.setEventHandler { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.parkedAt != nil, !self.isShowing else { return }
+                guard let self else { return }
+                if !self.shelf.isEmpty {
+                    Log.say("panel: memory is short; \(self.shelf.count) waiting app(s) let go")
+                    self.shelf.forEach { self.drop($0.web) }
+                    self.shelf.removeAll()
+                }
+                guard self.parkedAt != nil, !self.isShowing else { return }
                 Log.say("panel: memory is short; the parked app is let go")
                 self.unpark(blank: true)
             }
@@ -349,6 +364,96 @@ final class BrowserPanel: NSView {
                 self.unpark(blank: true)
             }
         }
+    }
+
+    /// The app in `web` goes on the shelf, paused, and `web` becomes the
+    /// shelved page at `url` (true) or a new empty view (false). Nil, with
+    /// nothing changed, when `web` should load the page itself: the same
+    /// site, a Teams call (its camera follows one view), or no site.
+    private func shelve(for url: URL) -> Bool? {
+        guard !Calls.isCallSite(web.url), !Calls.isCallSite(url), !calls.live else { return nil }
+        let found = shelf.firstIndex { Self.samePlace($0.web.url, url) }
+        let old = web
+        guard let host = web.url?.host else {
+            // `web` holds no site (its park ran out): only a waiting page of
+            // this address is worth a swap, and the empty view goes.
+            guard let i = found else { return nil }
+            let e = shelf.remove(at: i)
+            drop(old)
+            before = e.before
+            put(e.web)
+            Log.say("panel: \(url.host ?? "?") is back from waiting; \(shelf.count) waiting")
+            return true
+        }
+        guard host != url.host else { return nil }
+        old.setAllMediaPlaybackSuspended(true) {}
+        old.navigationDelegate = nil
+        old.uiDelegate = nil
+        old.removeFromSuperview()
+        let next: WKWebView
+        if let i = found {
+            let e = shelf.remove(at: i)
+            next = e.web
+            before = e.before
+        } else {
+            next = WKWebView(frame: page.bounds, configuration: old.configuration)
+            next.pageZoom = old.pageZoom
+            before = []
+        }
+        // One page a site: the old app's site, and a site loading anew.
+        var keep: [(web: WKWebView, at: Date, before: [WKBackForwardListItem])] = []
+        for e in shelf {
+            let h = e.web.url?.host
+            if h == host || (found == nil && h == url.host) { drop(e.web) } else { keep.append(e) }
+        }
+        let at = Date()
+        shelf = [(old, at, before: parkedBefore)] + keep
+        while shelf.count > Self.shelfMax { drop(shelf.removeLast().web) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.shelfFor) { [weak self, weak old] in
+            MainActor.assumeIsolated {
+                guard let self, let old, let i = self.shelf.firstIndex(where: { $0.web === old && $0.at == at }) else { return }
+                self.drop(self.shelf.remove(at: i).web)
+            }
+        }
+        put(next)
+        Log.say("panel: \(host) waits behind; \(found != nil ? "\(url.host ?? "?") is back" : "a new page for \(url.host ?? "?")"); \(shelf.count) waiting")
+        return found != nil
+    }
+
+    /// A view becomes the panel's page.
+    private func put(_ next: WKWebView) {
+        next.navigationDelegate = self
+        next.uiDelegate = self
+        next.autoresizingMask = []
+        next.frame = page.bounds
+        page.addSubview(next, positioned: .below, relativeTo: veil)
+        web = next
+        calls.bind(next)
+    }
+
+    /// No load ends for a page that waited, so what a load tells the room
+    /// is told now: the page is in, its title, and its words (didFinish).
+    private func backFromWaiting() {
+        publish(load: "ok")
+        let host = web.url?.host ?? ""
+        let shown = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        web.evaluateJavaScript("document.title") { [weak self] value, _ in
+            MainActor.assumeIsolated {
+                self?.chrome.show(title: String(((value as? String) ?? "").prefix(90)), host: shown)
+                self?.publish()
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            self?.report(by: "load")
+        }
+    }
+
+    /// A waiting app let go: silent, and gone once nothing holds it.
+    private func drop(_ view: WKWebView) {
+        view.navigationDelegate = nil
+        view.uiDelegate = nil
+        view.stopLoading()
+        view.removeFromSuperview()
     }
 
     /// End the park. `blank` empties the page first, so nothing it held
@@ -431,9 +536,34 @@ final class BrowserPanel: NSView {
         // (nytimes.com -> nytimes.com/) makes a naive string compare true every
         // time, so every move reloaded the page, threw away the scroll position
         // and left nothing for `locate` to find.
+        // The app in `web` keeps its own "before" if it goes on the shelf.
+        parkedBefore = before
         if firstTime {
             let list = web.backForwardList
             before = list.backList + (list.currentItem.map { [$0] } ?? [])
+        }
+        let target0 = want.rect(in: container)
+        let comeBack = { [self] in
+            web.setAllMediaPlaybackSuspended(false) {}
+            calls.back()
+            if firstTime {
+                frame = target0.insetBy(dx: target0.width * 0.06, dy: target0.height * 0.06)
+                isHidden = false
+                alphaValue = 0
+            }
+            isShowing = true
+            uncoverPage()
+            animate(to: target0, alpha: 1)
+        }
+        if parkedAt == nil, let url, Self.differs(web.url, url), let back = shelve(for: url) {
+            // Another app from inside one: the one on screen waits behind.
+            // Or a waiting app asked for after the parked one was let go.
+            if back {
+                Log.say("panel: a waiting app is back")
+                comeBack()
+                backFromWaiting()
+                return
+            }
         }
         if parkedAt != nil {
             // The parked app asked for again: it comes back as it was, at its
@@ -444,30 +574,32 @@ final class BrowserPanel: NSView {
             // is its front door, and the call is on another page.
             if let url, Self.samePlace(web.url, url)
                 || calls.live && Calls.isCallSite(web.url) && Calls.isCallSite(url) {
-                web.setAllMediaPlaybackSuspended(false) {}
-                calls.back()
                 Log.say("panel: the parked app is back")
-                let target = want.rect(in: container)
-                if firstTime {
-                    frame = target.insetBy(dx: target.width * 0.06, dy: target.height * 0.06)
-                    isHidden = false
-                    alphaValue = 0
-                }
-                isShowing = true
-                uncoverPage()
-                animate(to: target, alpha: 1)
+                comeBack()
                 return
             }
+            // Another site: the parked app waits on the shelf, and a page
+            // waiting there comes back as it was.
+            if let url, let back = shelve(for: url) {
+                if back {
+                    Log.say("panel: a waiting app is back")
+                    comeBack()
+                    backFromWaiting()
+                    return
+                }
+            } else {
             web.evaluateJavaScript("document.querySelectorAll('video,audio').forEach(function(m){m.pause()})") { [weak self] _, _ in
                 MainActor.assumeIsolated { self?.web.setAllMediaPlaybackSuspended(false) {} }
+            }
             }
         }
         var loading = false
         if let url, Self.differs(web.url, url) {
             // The web view still draws the last app until the new page has
             // painted. Chris, 2026-12-04: "when I close one app and open
-            // another, it shows the previous app very quickly".
-            if web.url?.host != nil { coverPage() }
+            // another, it shows the previous app very quickly". A new view
+            // is white until its page paints, so it is covered too.
+            if web.url?.host != nil || web.url == nil { coverPage() }
             wheelStop(read: false)
             web.load(URLRequest(url: url))
             watch(url)

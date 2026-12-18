@@ -550,6 +550,26 @@ def main() -> int:
            "a press after Night brings the film back where it was", f"{got.get('message')}, at {row.get('at')} s")
         press({"type": "home"})
 
+        # --- The last three apps wait behind Home (Chris, 2026-12-18). The
+        # film waits while another app opens, and comes back at its second
+        # from the page that waited, with no new load.
+        until(lambda: call("/tvos/api/status").get("app") is None, 6)
+        time.sleep(1.0)
+        press({"type": "launch", "service": "hbo"})
+        ok(until(lambda: (call("/tvos/api/status").get("title") or "") == "Test tiles") is not None,
+           "another app opens while the film waits", call("/tvos/api/status").get("title"))
+        press({"type": "home"})
+        until(lambda: call("/tvos/api/status").get("app") is None, 6)
+        time.sleep(1.0)
+        t0 = time.time()
+        got = press({"type": "launch", "service": "youtube"})
+        row = until(lambda: ((video() or {}).get("at") or 0) >= 200 and video(), 10) or (video() or {})
+        waited = [ln for ln in open(tmp / "stage.log", errors="replace") if "waiting app is back" in ln or "is back from waiting" in ln]
+        ok(got.get("ok") is not False and (row.get("at") or 0) >= 200 and bool(waited),
+           "the film comes back from waiting, at its second, with no load",
+           f"at {row.get('at')} s, {time.time() - t0:.1f} s after the tap, {len(waited)} log line(s)")
+        press({"type": "home"})
+
         # --- Skip is a real click (2026-10-25). The test ad's button takes
         # only a trusted click, as YouTube's does.
         until(lambda: call("/tvos/api/status").get("app") is None, 6)
