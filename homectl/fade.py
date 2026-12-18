@@ -32,9 +32,11 @@ import time
 from . import config, lan
 
 # Chris, 2026-12-02: "make the light transition faster". Halved or more
-# from 1.0 / 2.5 / 2.0, near Hue's own 0.4 s.
-LOOK_S = 0.4             # a look he picks
-OFF_S = 1.0              # a look that turns a light off: off goes slower than on
+# from 1.0 / 2.5 / 2.0, near Hue's own 0.4 s. Again on 2026-12-18 ("I want
+# no latency between a button press and the lights", then "Try a shorter
+# fade"): 0.4 / 1.0 / 0.5 to 0.25 / 0.5 / 0.3. Still a glide, not a cut.
+LOOK_S = 0.25            # a look he picks
+OFF_S = 0.5              # a look that turns a light off: off goes slower than on
 HANDBACK_S = 1.0         # a show, an effect or the video sync gives a light back
 CLOCK_S = 60.0           # a look the clock picks: slow enough to go unseen
 GOODNIGHT_S = 15 * 60.0  # good night: the room dims while he falls asleep
@@ -44,7 +46,7 @@ STEP_S = 0.1             # the shortest gap between two steps of a glide
 MAX_STEPS = 240          # a long glide takes fewer, wider steps
 TRUST_S = 30 * 60.0      # what a light was sent this recently is where it is
 LONG_S = 10.0            # a glide this long is a mood, and keeps its length on a lamp bulb
-MATTER_MAX_S = 0.5       # a lamp bulb's short fade, so the level and the colour both land quickly
+MATTER_MAX_S = 0.3       # a lamp bulb's short fade, so the level and the colour both land quickly
 
 RESUME_FILE = config.APP_DIR / "var" / "fade_resume.json"
 _resume_lock = threading.Lock()
