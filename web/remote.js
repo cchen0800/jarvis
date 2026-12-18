@@ -173,7 +173,7 @@
     // not take comes back here and goes through the door with its id, and
     // the Mini runs it once whichever way it arrived first.
     let press = '';
-    if (payload !== undefined && wifi.open && WIFI_ROOM[path]) {
+    if (payload !== undefined && wifi.open && (WIFI_ROOM[path] || WIFI_LIGHT.has(path))) {
       try { return await wifiSend(path, payload, timeout); }
       catch (e) { if (!e.door) throw e; press = e.press; }
     }
@@ -553,6 +553,10 @@
   // door carries everything as before. The iPhone app at home already talks
   // to the Mini's Wi-Fi address, so it needs no line.
   const WIFI_ROOM = {'/tvos/api/actions': 'bedroom', '/living-room/api/actions': 'living'};
+  // One light and one look ride the line too (Chris, 2026-12-18: "no
+  // latency between a button press and the lights"): the door costs 100 to
+  // 860 ms, the line about 20 (homectl/rtc.py LIGHT_PATHS).
+  const WIFI_LIGHT = new Set(['/set', '/presets/apply']);
   const WIFI_OK = typeof RTCPeerConnection === 'function' && !APP
     && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname));
   const ON_WIFI_PAGE = /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(location.hostname);
@@ -654,7 +658,8 @@
         },
         lost() { end(); reject(Object.assign(new Error('The Wi-Fi line dropped.'), {door: true, press: id})); },
       });
-      try { wifi.dc.send(JSON.stringify({id, room: WIFI_ROOM[path], actions: payload.actions})); }
+      const msg = WIFI_LIGHT.has(path) ? {id, light: {path, body: payload}} : {id, room: WIFI_ROOM[path], actions: payload.actions};
+      try { wifi.dc.send(JSON.stringify(msg)); }
       catch { wifiShut(); }
     });
   }
@@ -5038,7 +5043,7 @@
     st[r.key].scene = null;
     if (r === room) { paintLights(); paintLooks(); }
     try {
-      const out = await call('/set', {name: l.name, room: r.lights, strict: true, ...patch}, {timeout: 30000});
+      const out = await call('/set', {name: l.name, room: r.lights, strict: true, quick: true, ...patch}, {timeout: 30000});
       if (out.ok === false) say(failed(out, shortName(l.name) + ' did not answer.'), true);
     } catch (e) { say(e.message, true); }
     rereadSoon();
@@ -5061,7 +5066,7 @@
     (async () => {
       while (live.next) {
         const n = live.next; live.next = null;
-        try { await call('/set', {name: n.name, room: n.lights, strict: true, ...n.patch}, {timeout: 15000}); } catch { /* the lift sends it again */ }
+        try { await call('/set', {name: n.name, room: n.lights, strict: true, quick: true, ...n.patch}, {timeout: 15000}); } catch { /* the lift sends it again */ }
       }
       live.busy = false;
     })();
@@ -5901,6 +5906,11 @@
   async function applyLook(p, tile) {
     haptic();
     const r = room, label = p.label || p.name;
+    // Drawn as on at once, on every row that shows the looks; the room's
+    // answer has the last word (rereadSoon).
+    st[r.key].scene = p.name;
+    for (const t of document.querySelectorAll('#looks [data-look], #home-looks [data-look], #play-lights [data-look]'))
+      t.setAttribute('aria-pressed', String(t.dataset.look === p.name));
     tile.classList.add('busy');
     try {
       const out = await call('/presets/apply', {name: p.name, room: r.lights}, {timeout: 30000});

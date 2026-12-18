@@ -60,6 +60,7 @@ from homectl import feeder
 from homectl import movielook
 from homectl import livingtv
 from homectl import livingidle
+from homectl import ps5look
 from homectl import presence
 from homectl import savings
 from homectl import routines
@@ -7973,21 +7974,35 @@ def _living_app_open() -> bool:
     return bool(x.get("app")) or (x.get("title") or "Home") != "Home"
 
 
-def _living_media_now() -> dict | None:
-    out = _living_read("/api/actions", {"actions": [{"type": "media", "verb": "status"}]})
-    return (out or {}).get("media")
-
-
 def _living_tv_awake() -> bool | None:
     seen = TVWATCH["living"].seen()
     return seen.get("awake") if seen.get("reachable") else None
 
 
 _MOVIE_LIVING = movielook.MovieLook(
-    presets, lights, read_media=_living_media_now, tv_awake=_living_tv_awake,
+    presets, lights, read_media=lambda: _living_media(), tv_awake=_living_tv_awake,
     app_open=_living_app_open, room=config.LIVING_ROOM, look="living_room_movie",
     tv_name="living room TV",
     note=lambda kind, **more: _ACTIVITY.note(kind, room="living", **more),
+    showing=lambda: wallshow.showing(config.LIVING_ROOM))
+
+
+def _ps5_on() -> bool:
+    """The PS5 is on. A second ask when the first finds no PS5, so one lost
+    packet does not end its Game look."""
+    got = livingidle.ps5_state()
+    if got is None:
+        got = livingidle.ps5_state()
+    return got == "on"
+
+
+# The living room's Game look while the PS5 is on (homectl/ps5look.py,
+# Chris 2026-12-18). Put on by itself when the PS5 wakes; the lights from
+# before come back when it rests.
+_PS5_LOOK = movielook.MovieLook(
+    presets, lights, read_media=lambda: None, tv_awake=_living_tv_awake,
+    app_open=_ps5_on, room=config.LIVING_ROOM, look=ps5look.LOOK, tv_name="PS5",
+    note=lambda kind, **more: _ACTIVITY.note(kind, room="living", via="ps5", **more),
     showing=lambda: wallshow.showing(config.LIVING_ROOM))
 
 
@@ -8266,6 +8281,9 @@ def _living_idle_start() -> None:
         standby=lambda: _living_actions([_living_kept_standby()], via="idle"),
         to_pc=lambda: _living_tv_switch_watched("pc"),
         phone_press=lambda: _LIVING_PRESS["at"])
+    ps5look.start(look=_PS5_LOOK, ps5=livingidle.ps5_state,
+                  showing=lambda: wallshow.showing(config.LIVING_ROOM),
+                  note=lambda kind, **more: _ACTIVITY.note(kind, room="living", **more))
 
 
 def _bedroom_hold_start() -> None:
@@ -8379,6 +8397,29 @@ def _rtc_run_living(room: str, actions: list) -> tuple[int, dict]:
     if why:
         return 403, {"ok": False, "error": why}
     return _rtc_run(room, actions)
+
+
+def _line_lights(path: str, body: dict, confined: str | None = None) -> tuple[int, dict]:
+    """One light call from the Wi-Fi line (homectl/rtc.py LIGHT_PATHS), run
+    the way the door runs it: a confined guest's room and `strict` forced in,
+    then _living_only and _guest_view, and the door's error codes."""
+    from homectl import rtc
+    handler = ROUTES.get("POST", {}).get(path)
+    if path not in rtc.LIGHT_PATHS or handler is None or not isinstance(body, dict):
+        return 400, {"ok": False, "error": "That is not a light press."}
+    query: dict = {"door": "wifi"}
+    try:
+        if confined:
+            body = {**body, "room": confined, "strict": True}
+            _living_only(path, query, body)
+            return 200, _guest_view(path, handler(query, body))
+        return 200, handler(query, body)
+    except KeyError as e:
+        return 400, {"ok": False, "error": f"missing field {e}"}
+    except ValueError as e:
+        return 400, {"ok": False, "error": str(e)}
+    except Exception as e:
+        return 500, {"ok": False, "error": str(e)}
 
 
 def _rtc_run(room: str, actions: list) -> tuple[int, dict]:
@@ -9097,7 +9138,7 @@ ROUTES = {
         "/bedroom-hold": lambda q, b: bedroomhold.state(),
         "/savings": lambda q, b: savings.state(),
         "/leave-home": lambda q, b: leavehome.state(),
-        "/living-idle": lambda q, b: {**livingidle.state(), "link": livingtv.link_state()},
+        "/living-idle": lambda q, b: {**livingidle.state(), "link": livingtv.link_state(), "ps5_look": ps5look.state()},
         # The TV's power and input the moment they change: the phone holds
         # one of these open (homectl/tvwatch.py).
         "/living-tv/watch": lambda q, b: _tv_watch("living", q),
@@ -9192,7 +9233,8 @@ ROUTES = {
                         brightness=b.get("brightness"), color=b.get("color"),
                         color_temp=b.get("color_temp"),
                         keep=b.get("keep"), room=b.get("room"),
-                        strict=bool(b.get("strict")), fade_s=_all_fade(b)),
+                        strict=bool(b.get("strict")), fade_s=_all_fade(b),
+                        verify=not b.get("quick")),
         # ctrl+option+<key> on the laptop: the look in that place on the phone.
         "/keys/press": lambda q, b: keys.press(b["key"]),
         "/cam/webrtc": lambda q, b: webrtc_offer(b),
@@ -10722,7 +10764,8 @@ class Handler(BaseHTTPRequestHandler):
             # A confined guest's line carries his own room's presses only.
             confined = guest_room(sso_role(self._sso()) if self._proxied() else None)
             run = _rtc_run_living if confined else _rtc_run
-            return self._reply(200, {"ok": True, "type": "answer", "sdp": rtc.answer(sdp, run)})
+            return self._reply(200, {"ok": True, "type": "answer", "sdp": rtc.answer(
+                sdp, run, lights=lambda path, body: _line_lights(path, body, confined))})
         except rtc.Unavailable as e:
             return self._reply(503, {"ok": False, "error": str(e)})
         except Exception as e:

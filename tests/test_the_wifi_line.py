@@ -194,6 +194,29 @@ class TheLine(Served):
         self.assertEqual(replies["press-0003"][-1]["status"], 400)
         self.assertEqual(replies["press-0004"][-1]["status"], 400)
 
+    def test_a_line_carries_one_light_and_one_look_and_no_other_path(self):
+        # Chris, 2026-12-18: "I want no latency between a button press and
+        # the lights". Two light calls ride the line, run as the door runs them.
+        seen = []
+        routes = dict(server.ROUTES["POST"])
+        routes["/set"] = lambda q, b: seen.append(("/set", dict(b))) or {"ok": True}
+        routes["/presets/apply"] = lambda q, b: seen.append(("/presets/apply", dict(b))) or {"ok": True, "scene": b["name"]}
+        with patch.dict(server.ROUTES, {"POST": routes}):
+            replies = asyncio.run(self.talk([
+                {"id": "light-0001", "light": {"path": "/set", "body": {"name": "Bedroom lamp", "brightness": 40, "quick": True}}},
+                {"id": "light-0002", "light": {"path": "/presets/apply", "body": {"name": "movie", "room": "bedroom"}}},
+                {"id": "light-0001", "light": {"path": "/set", "body": {"name": "Bedroom lamp", "brightness": 40}}},
+                {"id": "light-0003", "light": {"path": "/finances", "body": {}}},
+                {"id": "light-0004", "light": {"path": "/set", "body": "all"}},
+            ]))
+        self.assertEqual(replies["light-0001"][0], {"id": "light-0001", "got": True})
+        self.assertEqual(replies["light-0001"][1]["status"], 200)
+        self.assertTrue(replies["light-0001"][-1]["out"].get("again"))
+        self.assertEqual(replies["light-0002"][-1]["out"]["scene"], "movie")
+        self.assertEqual([path for path, _ in seen], ["/set", "/presets/apply"])
+        self.assertEqual(replies["light-0003"][-1]["status"], 400)
+        self.assertEqual(replies["light-0004"][-1]["status"], 400)
+
     async def talk(self, messages):
         from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
         pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
@@ -229,6 +252,12 @@ class ThePage(unittest.TestCase):
         self.assertEqual(set(re.findall(r"'([^']+)':", table)), set(rtc.PRESS_PATHS))
         self.assertIn("headers['X-Jarvis-Press'] = press", js)
         self.assertIn("iceServers: []", js)
+
+    def test_the_page_sends_the_light_calls_the_mini_takes(self):
+        js = (ROOT / "web" / "remote.js").read_text()
+        table = re.search(r"const WIFI_LIGHT = new Set\(\[([^\]]*)\]\)", js).group(1)
+        self.assertEqual(set(re.findall(r"'([^']+)'", table)), set(rtc.LIGHT_PATHS))
+        self.assertIn("{id, light: {path, body: payload}}", js)
 
     def test_settings_says_which_way_presses_go(self):
         html = (ROOT / "web" / "remote.html").read_text()

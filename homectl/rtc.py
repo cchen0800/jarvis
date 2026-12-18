@@ -22,8 +22,15 @@ What travels on a line, one JSON message each:
   Mini {"id", "got": true} at once, then {"id", "status", "out"}
 - page {"id", "yt": {"q", "shorts", "warm"}}       a YouTube search, read only
   Mini {"id", "got": true} at once, then {"id", "status", "out"}
+- page {"id", "light": {"path", "body"}}           one light or one look
+  Mini {"id", "got": true} at once, then {"id", "status", "out"}
 
-Only the two rooms' presses and a YouTube search ride a line, never a path.
+Only the two rooms' presses, a YouTube search and the two light calls in
+LIGHT_PATHS ride a line, never any other path. The lights came on
+2026-12-18 (Chris: "I want no latency between a button press and the
+lights"): through the door a light waited 100 to 860 ms for Cloudflare. A
+light call runs through the server's own checks for the door, a confined
+guest's room included (server.py _line_lights).
 A line runs with the owner's rights, so it must not become a way into the
 rest of the server. A search reads YouTube and touches neither room, so a
 guest's line may carry one too (homectl/ytsearch.py).
@@ -50,6 +57,8 @@ from typing import Callable
 ROOMS = ("bedroom", "living")
 # The door's calls that a press from a line may also arrive on, with its id.
 PRESS_PATHS = frozenset({"/tvos/api/actions", "/living-room/api/actions"})
+# The light calls a line carries: one light, and one look. Closed on purpose.
+LIGHT_PATHS = frozenset({"/set", "/presets/apply"})
 PRESS_HEADER = "X-Jarvis-Press"
 PRESS_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 MAX_OFFER = 16384      # an offer from Safari is about 1 KB
@@ -66,6 +75,8 @@ HOME_NETS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12
 
 # Runs one press for a room: (room, actions) -> (HTTP status, the answer).
 Run = Callable[[str, list], "tuple[int, dict]"]
+# Runs one light call: (path, body) -> (HTTP status, the answer).
+LightRun = Callable[[str, dict], "tuple[int, dict]"]
 
 
 class Unavailable(RuntimeError):
@@ -122,14 +133,14 @@ def available() -> bool:
     return True
 
 
-def answer(offer_sdp: str, run: Run, timeout: float = 8.0) -> str:
+def answer(offer_sdp: str, run: Run, timeout: float = 8.0, lights: LightRun | None = None) -> str:
     """The Mini's answer to a page's offer, with home addresses only.
 
     Blocks the calling thread (a request's own), never the line's loop.
     Raises Unavailable when aiortc is not installed."""
     if not available():
         raise Unavailable("This Mini has no WebRTC library (aiortc), so presses use the door.")
-    return asyncio.run_coroutine_threadsafe(_open(offer_sdp, run), _start()).result(timeout)
+    return asyncio.run_coroutine_threadsafe(_open(offer_sdp, run, lights), _start()).result(timeout)
 
 
 def status() -> dict:
@@ -167,7 +178,7 @@ def _start() -> asyncio.AbstractEventLoop:
         return _loop
 
 
-async def _open(offer_sdp: str, run: Run) -> str:
+async def _open(offer_sdp: str, run: Run, lights: LightRun | None = None) -> str:
     from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 
     while len(_lines) >= MAX_LINES:
@@ -190,7 +201,7 @@ async def _open(offer_sdp: str, run: Run) -> str:
         @channel.on("message")
         def _message(message):
             line.used = time.monotonic()
-            asyncio.ensure_future(_hear(line, channel, message, run))
+            asyncio.ensure_future(_hear(line, channel, message, run, lights))
 
     try:
         await pc.setRemoteDescription(RTCSessionDescription(sdp=offer_sdp, type="offer"))
@@ -213,7 +224,7 @@ def _say(channel, message: dict) -> None:
     channel.send(text)
 
 
-async def _hear(line: _Line, channel, message, run: Run) -> None:
+async def _hear(line: _Line, channel, message, run: Run, lights: LightRun | None = None) -> None:
     if not isinstance(message, str) or len(message) > MAX_MESSAGE:
         return
     try:
@@ -242,6 +253,8 @@ async def _hear(line: _Line, channel, message, run: Run) -> None:
     _say(channel, {"id": press, "got": True})
     if isinstance(msg.get("yt"), dict):
         return await _youtube(channel, press, msg["yt"])
+    if isinstance(msg.get("light"), dict):
+        return await _light(line, channel, press, msg["light"], lights)
     room, actions = msg.get("room"), msg.get("actions")
     if room not in ROOMS or not isinstance(actions, list) or not actions:
         return _say(channel, {"id": press, "status": 400, "out": {"ok": False, "error": "That is not a press."}})
@@ -250,6 +263,21 @@ async def _hear(line: _Line, channel, message, run: Run) -> None:
     line.presses += 1
     try:
         code, out = await asyncio.get_running_loop().run_in_executor(_pool, run, room, actions)
+    except Exception as e:
+        code, out = 500, {"ok": False, "error": str(e)}
+    _say(channel, {"id": press, "status": code, "out": out})
+
+
+async def _light(line: _Line, channel, press: str, ask: dict, lights: LightRun | None) -> None:
+    """One light or one look from the line, answered as the door answers it."""
+    path, body = ask.get("path"), ask.get("body")
+    if lights is None or path not in LIGHT_PATHS or not isinstance(body, dict):
+        return _say(channel, {"id": press, "status": 400, "out": {"ok": False, "error": "That is not a light press."}})
+    if not claim(press):
+        return _say(channel, {"id": press, "status": 200, "out": {"ok": True, "message": "Sent", "again": True}})
+    line.presses += 1
+    try:
+        code, out = await asyncio.get_running_loop().run_in_executor(_pool, lights, path, dict(body))
     except Exception as e:
         code, out = 500, {"ok": False, "error": str(e)}
     _say(channel, {"id": press, "status": code, "out": out})

@@ -221,7 +221,7 @@ class TheLivingRoomHasOneToo(unittest.TestCase):
                      "/living-room/api/actions": {"media": {"paused": True}}})
         with patch.object(gateway.Gateway, "from_file", lambda: gate):
             self.assertTrue(server._living_app_open())
-            self.assertEqual(server._living_media_now(), {"paused": True})
+            self.assertEqual(server._living_media(), {"paused": True})
         self.assertEqual(gate.asked, [("/living-room/api/status", "GET"), ("/living-room/api/actions", "POST")])
         gate.answers["/living-room/api/status"] = {"connected": True, "app": "", "title": "Home"}
         with patch.object(gateway.Gateway, "from_file", lambda: gate):

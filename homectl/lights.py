@@ -918,13 +918,19 @@ def _read_back(light: dict, want: dict) -> dict:
 
 def set_light(name: str | None, claim_look: bool = True,
               keep: str | list | None = None, room: str | None = None,
-              strict: bool = False, fade_s: float | None = None, **kw) -> dict:
+              strict: bool = False, fade_s: float | None = None, verify: bool = True, **kw) -> dict:
     """Set one light, or every light in one room, sparing any named in `keep`.
 
     `room` defaults to the bedroom, so "all" never reaches a room Chris did
     not name. claim_look=False marks this as a hand-back rather than a
     command: express._restore passes it so putting a borrowed look back does
-    not read as Chris choosing that look."""
+    not read as Chris choosing that look.
+
+    verify=False answers without reading the light back. The phone passes it
+    (`quick`): it reads the whole room again itself a moment later, and the
+    read back held every answer 0.2 s or more, which set the pace of a drag
+    (Chris, 2026-12-18: "no latency between a button press and the
+    lights")."""
     # A command that asks for nothing changes nothing, and it must not count
     # as Chris choosing a look: on 2026-10-10 a fault in the phone page sent
     # one on every tab press, and each wiped what the room's lights wore.
@@ -952,7 +958,7 @@ def set_light(name: str | None, claim_look: bool = True,
         # stays unverified for now; a probe per bulb would slow the slowest
         # path further, and one bulb is where the lies were caught. A light
         # still gliding would read as wrong, so it is not read.
-        if not fade_s:
+        if not fade_s and verify:
             observed = _read_back(picked[0], kw)
     else:
         # "all" used to walk the room one light at a time, so the slowest

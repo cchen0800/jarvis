@@ -331,11 +331,21 @@ class TheBedroomByAnotherName(AtTheDoor):
         self.assertEqual(ran, ["living"])
 
     def test_his_offer_opens_the_confined_line(self) -> None:
-        used = []
-        with patch.object(server.rtc, "answer", side_effect=lambda sdp, run: used.append(run) or "v=0"):
+        used, lit = [], []
+        with patch.object(server.rtc, "answer",
+                          side_effect=lambda sdp, run, lights=None: used.append(run) or lit.append(lights) or "v=0"):
             self.assertEqual(ask("/rtc/offer", body={"sdp": "v=0\r\n"})[0], 200)
             self.assertEqual(ask("/rtc/offer", who=CHRIS, body={"sdp": "v=0\r\n"})[0], 200)
         self.assertEqual(used, [server._rtc_run_living, server._rtc_run])
+        # His line's lights (2026-12-18) are the living room's too.
+        seen = []
+        routes = dict(server.ROUTES["POST"])
+        routes["/set"] = lambda q, b: seen.append(dict(b)) or {"ok": True, "results": []}
+        with patch.dict(server.ROUTES, {"POST": routes}):
+            lit[0]("/set", {"name": "all", "on": False, "room": "bedroom"})
+            lit[1]("/set", {"name": "all", "on": False, "room": "bedroom"})
+        self.assertEqual(seen[0]["room"], server.config.LIVING_ROOM)
+        self.assertEqual(seen[1]["room"], "bedroom")
 
 
 if __name__ == "__main__":

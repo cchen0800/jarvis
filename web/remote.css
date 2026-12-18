@@ -1187,6 +1187,11 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
   .panel.leaving:not(.typing) { left: calc(var(--col) + var(--gap)); }
   .panel.typing { position: static; max-height: 100%; }
   .top, .foot, .rest, .ask-card { right: calc(var(--col) + var(--gap)); }
+  /* The asleep page covers the TV's column only. Measured from the window's
+     right edge, it reached over the right-hand column in a window wider than
+     the two columns, and its double tap took every press on Lights (Chris,
+     2026-12-18: the lights looked locked until the TV woke). */
+  .rest { right: calc(50% + var(--gap) / 2); }
   /* The bar stays under the left column. The screens sit open over the
      right column, every name shown, and no TV: it never leaves. So the
      screen key steps out. */
