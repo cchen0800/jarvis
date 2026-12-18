@@ -55,6 +55,13 @@ SCHEMA = [
     {"name": "wake_sensitivity", "label": "Wake sensitivity", "kind": "range",
      "min": 0.2, "max": 0.8, "step": 0.05, "default": 0.5,
      "hint": "Higher hears you from further away and false-triggers more."},
+    # Chris, 2026-12-18: "No stage please. Just voice commands for light."
+    # The ear listens even with the room's switch off, runs the lights
+    # lanes only, says nothing, and never touches the TV (ears.py).
+    {"name": "voice_lights_only", "label": "Voice: lights only", "kind": "toggle",
+     "default": False,
+     "hint": "Say Jarvis, then a light command. Nothing shows on the TV, "
+             "nothing is said back, and any other request is ignored."},
     {"name": "snap_wake", "label": "Two snaps wake him", "kind": "toggle",
      "default": True,
      "hint": "Snap your fingers twice, about half a second apart, instead "

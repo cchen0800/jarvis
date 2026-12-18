@@ -31,7 +31,7 @@ class Bedroom(unittest.TestCase):
 
     def test_the_last_app_is_out_of_sight_until_the_new_page_draws(self):
         show = PANEL[PANEL.index("func show(url: URL?"):]
-        self.assertLess(show.index("if web.url?.host != nil { coverPage() }"), show.index("web.load(URLRequest(url: url))"))
+        self.assertLess(show.index("if web.url?.host != nil || web.url == nil { coverPage() }"), show.index("web.load(URLRequest(url: url))"))
         commit = PANEL[PANEL.index("didCommit nav: WKNavigation!)"):]
         self.assertIn("uncoverWhenDrawn()", commit[:600])
         self.assertIn("requestAnimationFrame(() => requestAnimationFrame(r))", PANEL)

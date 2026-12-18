@@ -153,6 +153,18 @@ def release_live(owner) -> None:
             _LIVE_OWNER = None
 
 
+def lights_only() -> bool:
+    """Chris, 2026-12-18: "No stage please. Just voice commands for light."
+    On, the ear listens even with the room's switch off, runs only the
+    lights lanes, says nothing back, and never touches the TV: no wake
+    screen, no paused video, no live session, no model."""
+    try:
+        from homectl import settings
+        return bool(settings.get("voice_lights_only"))
+    except Exception:
+        return False
+
+
 def live_enabled() -> bool:
     return config.ENV.get("LIVE_ENABLED", "0") not in ("0", "false", "no")
 
@@ -334,6 +346,8 @@ def _go_home(why: str) -> None:
     the panel is already on whatever he was using, and at three in the
     morning home is the clock precisely so a deck cannot light the room.
     """
+    if lights_only():
+        return                       # the TV is not the voice's to touch
     try:
         kind = str((_get("/tv/state?wait=0") or {}).get("kind") or "")
     except Exception as e:
@@ -832,6 +846,8 @@ def _pop_os() -> None:
     taste rules (mid-video, other input, blackout, quiet hours) live in the
     server's /tv/pop; this fires and forgets because the TV wake takes
     seconds and the conversation must not wait on it."""
+    if lights_only():
+        return
     try:
         # Generous: waking a dark panel and walking the input picker costs
         # ~25 s, and the old 15 s timeout expired on every cold TV, so the log
@@ -1322,8 +1338,37 @@ class Session:
         except Exception:
             pass
 
+    async def _lights_only(self, text: str) -> None:
+        """One utterance in lights-only mode: a light command runs, anything
+        else is let go. Nothing is said and nothing reaches the TV. Only the
+        name ("Jarvis") opens the reply window, silently."""
+        loop = asyncio.get_running_loop()
+        norm = (text or "").lower().strip(" .,!?")
+        result = None
+        if len(norm) >= 2 and norm not in DISMISS_WORDS:
+            try:
+                result = await loop.run_in_executor(None, lambda: _post(
+                    "/ask/fast", {"text": text, "speak": False, "lights_only": True}, 30))
+            except Exception as e:
+                log(f"lights only: ask failed: {e}")
+        if result and result.get("matched"):
+            log(f"lights only: {text!r} -> {result.get('answer', '')!r}")
+            self.prompt_until = time.time() + followup_s()
+        elif len(norm) < 2:
+            self.prompt_until = time.time() + PROMPT_WINDOW_S
+        else:
+            log(f"lights only: not a light command, ignored: {text!r}")
+            self.prompt_until = 0.0
+        loop.run_in_executor(None, DUCK.restore)
+        BRAIN.wake.reset()
+        self.state = "idle"
+        await self.send(state="answer", heard=text,
+                        text=(result or {}).get("answer", "") if result else "")
+        await self.send(state="idle",
+                        listening="followup" if self.prompt_until > time.time() else None)
+
     async def on_chunk(self, chunk: np.ndarray) -> None:
-        if standby.is_off():
+        if standby.is_off() and not lights_only():
             # The switch is off. Nothing is scored, nothing is transcribed,
             # nothing is billed. A session still open when it flipped is shut
             # here rather than left to time out talking.
@@ -1696,6 +1741,9 @@ class Session:
                 asyncio.get_running_loop().run_in_executor(None, _earcon)
             else:
                 await self.send_self(jarvis="earcon", tone="heard")
+            if fast_home and lights_only():
+                log(f"lights only: not going home for {heard!r}")
+                fast_home = False
             if fast_home:
                 await asyncio.get_running_loop().run_in_executor(
                     None, _fast_dispatch, heard)
@@ -1708,8 +1756,11 @@ class Session:
             # Not awaited, and not inside run_live: the screen has to come
             # back whether or not this wake becomes a live conversation. The
             # ADB wake takes seconds; the conversation must not wait on it.
-            loop.run_in_executor(None, _pop_os)
-            if (live_enabled() and BRAIN.ready()
+            # Lights only: the TV is left as it is.
+            if not lights_only():
+                loop.run_in_executor(None, _pop_os)
+            # Lights only: always the local path, never a live session.
+            if lights_only() or (live_enabled() and BRAIN.ready()
                     and config.ENV.get("EARS_LOCAL_FIRST", "0") == "1"):
                 self.local_first = True
                 self.woke_by_snap = snapped
@@ -2054,8 +2105,11 @@ class Session:
 
         if voiced_s < MIN_UTTER_S:
             # A bare "hey jarvis": answer, then listen again without the wake word.
-            await self.send(state="answer", text="Yes?")
-            if self.in_room:
+            # Lights only: no "Yes?", the window opens in silence.
+            await self.send(state="answer", text="" if lights_only() else "Yes?")
+            if lights_only():
+                pass
+            elif self.in_room:
                 await asyncio.get_running_loop().run_in_executor(
                     None, lambda: _post("/say", {"text": "Yes?", "asked": True}, 30))
             else:
@@ -2083,7 +2137,7 @@ class Session:
             text = await BRAIN.transcribe(pcm)
         except Exception as exc:
             log(f"transcription failed: {type(exc).__name__}")
-            if self.local_first and live_enabled():
+            if self.local_first and live_enabled() and not lights_only():
                 self.local_first = False
                 self.handoff = pcm.copy()
                 self.state = "waking"
@@ -2099,6 +2153,9 @@ class Session:
         # fast lanes fullmatch the bare command, so the name comes off here.
         text = strip_wake_prefix(text)
         await self.send(state="thinking", heard=text)
+        if lights_only():
+            await self._lights_only(text)
+            return
         if not text or len(text) < 2:
             loop.run_in_executor(None, DUCK.restore)
             self.state = "idle"
@@ -2147,7 +2204,7 @@ class Session:
             ask_started = time.perf_counter()
             room = self.in_room
             result = None
-            if self.local_first and live_enabled():
+            if self.local_first and live_enabled() and not lights_only():
                 if self.utter_s < MAX_UTTER_S:
                     result = await loop.run_in_executor(
                         None, lambda: _post("/ask/fast", {"text": text, "speak": room}, 30))

@@ -2385,14 +2385,14 @@ def _light_lanes(q: str, the: str, bedroom: bool = True) -> str | None:
     return None
 
 
-def _fast_elsewhere(q: str, the: str, room: str) -> str | None:
+def _fast_elsewhere(q: str, the: str, room: str, bedroom: bool = False) -> str | None:
     """The lanes for a question asked from a room that is not the bedroom
     (the living room's Ask button): its lights, its looks by name, and
     "everything off" or "goodnight" as its Off look. Nothing here reaches the
     bedroom's TV, screen or music; a sentence that is not one of these goes
     to the model, which is told which room he is in."""
     import re as _re
-    said = _light_lanes(q, the, bedroom=False)
+    said = _light_lanes(q, the, bedroom=bedroom)
     if said is not None:
         return said
     looks = presets.all_presets(room)
@@ -2423,7 +2423,7 @@ def _fast_elsewhere(q: str, the: str, room: str) -> str | None:
 
 
 def _fast_intent(question: str, speak: bool = True,
-                 by: str = "voice") -> str | None:
+                 by: str = "voice", lights_only: bool = False) -> str | None:
     """Execute unambiguous room commands directly. Returns the short answer,
     or None to fall through to Claude. The caller speaks a cached acknowledgment.
 
@@ -2444,6 +2444,11 @@ def _fast_intent(question: str, speak: bool = True,
     # screen, its music or its own lights by name is the bedroom's only, and
     # is skipped: "TV off" said on the couch must never turn off the bedroom.
     bedroom = config.here() == config.DEFAULT_ROOM
+
+    # The ear in lights-only mode (settings voice_lights_only): the lights,
+    # the room's looks by name and everything off, and nothing else.
+    if lights_only:
+        return _fast_elsewhere(q, the, config.here(), bedroom=bedroom)
 
     if q in ("what time is it", "what is the time", "tell me the time"):
         return "It is " + time.strftime("%I:%M %p").lstrip("0") + "."
@@ -3319,12 +3324,14 @@ def _answer_action(b):
     raise ValueError("use show, list, previous, keep or send")
 
 
-def ask_fast(question: str, speak: bool = True, by: str = "voice") -> dict:
-    """Execute a complete local command once; a miss never calls a model."""
+def ask_fast(question: str, speak: bool = True, by: str = "voice",
+             lights_only: bool = False) -> dict:
+    """Execute a complete local command once; a miss never calls a model.
+    `lights_only` runs the lights lanes and nothing else."""
     turn = convo.Turn("ask/local-first")
     turn.hear(question)
     try:
-        answer = _fast_intent(question, speak=speak, by=by)
+        answer = _fast_intent(question, speak=speak, by=by, lights_only=lights_only)
     except Exception as e:
         turn.error(type(e).__name__)
         turn.write()
@@ -9383,7 +9390,8 @@ ROUTES = {
         "/watches": lambda q, b: _watch_reminder(b),
         "/personal": lambda q, b: _personal_task(b),
         "/ask/fast": lambda q, b: ask_fast(b["text"], speak=b.get("speak", True),
-                                           by=_ask_door(q)),
+                                           by=_ask_door(q),
+                                           lights_only=bool(b.get("lights_only"))),
         "/ask":      lambda q, b: ask(b["text"], speak=b.get("speak", True),
                                       speaker=b.get("speaker"), by=_ask_door(q)),
         "/initiative": lambda q, b: initiative.notice(
