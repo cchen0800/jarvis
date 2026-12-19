@@ -92,6 +92,10 @@ FFMPEG = ENV.get("GUARD_FFMPEG", "/opt/homebrew/bin/ffmpeg")
 DEVICE = ENV.get("GUARD_DEVICE", "0")
 SIZE = ENV.get("GUARD_SIZE", "1920x1080")
 FPS = ENV.get("GUARD_FPS", "30")
+# The archive keeps 15 a second. The camera asks for 30 but sends about 13
+# in a lit room, so at 30 more than half the archive's frames were copies
+# the encoder still had to take (ffmpeg's own count, 2026-12-19).
+ARCHIVE_FPS = ENV.get("GUARD_ARCHIVE_FPS", "15")
 BITRATE = ENV.get("GUARD_BITRATE", "1M")
 MAXRATE = ENV.get("GUARD_MAXRATE", "1200k")
 BUFSIZE = ENV.get("GUARD_BUFSIZE", "2400k")
@@ -138,7 +142,12 @@ AWAY_AFTER_MIN = float(ENV.get("GUARD_AWAY_AFTER_MIN", "10"))
 CONVERSATION = VAR / "conversation.jsonl"
 
 MOTION_DELTA = int(ENV.get("GUARD_MOTION_DELTA", "28"))
-MOTION_AREA = float(ENV.get("GUARD_MOTION_AREA", "0.012"))
+# 3% of the frame, in squares of 10 pixels whose own change of light is
+# taken out first (motion_score). Sun on the wall reached 2.4% that way at
+# its worst on 2026-12-19; a person walking scored 3% to 6%.
+MOTION_AREA = float(ENV.get("GUARD_MOTION_AREA", "0.03"))
+MOTION_WIDTH = 160
+BLOCK = 10
 MOTION_HITS = int(ENV.get("GUARD_MOTION_HITS", "2"))
 DARK_MEAN = float(ENV.get("GUARD_DARK_MEAN", "14"))
 SETTLE_S = float(ENV.get("GUARD_SETTLE_S", "20"))
@@ -146,8 +155,11 @@ SETTLE_S = float(ENV.get("GUARD_SETTLE_S", "20"))
 # frame, separated by semicolons. The TV lives in one of these.
 IGNORE = ENV.get("GUARD_IGNORE", "")
 
-COOLDOWN_MIN = float(ENV.get("GUARD_ALERT_COOLDOWN_MIN", "5"))
-ALERTS_PER_H = int(ENV.get("GUARD_ALERTS_PER_H", "6"))
+# One alert a minute at most. At five, an intruder had five quiet minutes
+# after the first photo (2026-12-19: "lockdown mode").
+COOLDOWN_MIN = float(ENV.get("GUARD_ALERT_COOLDOWN_MIN", "1"))
+ALERTS_PER_H = int(ENV.get("GUARD_ALERTS_PER_H", "20"))
+PUBLIC_URL = ENV.get("GUARD_PUBLIC_URL", "https://jarvis.leveragedxlabs.com")
 TG_TOKEN = ENV.get("GUARD_TG_TOKEN") or ENV.get("WATCHDOG_TG_TOKEN", "")
 TG_CHAT = ENV.get("GUARD_TG_CHAT") or ENV.get("WATCHDOG_TG_CHAT", "")
 
@@ -230,31 +242,60 @@ def parse_ignore(spec: str, width: int, height: int) -> set[int]:
     return skip
 
 
+def _blocks(width: int, height: int, skip: frozenset[int]) -> list[list[int]]:
+    """The motion frame cut into BLOCK x BLOCK squares, masked pixels left
+    out. Worked out once per frame size, not twice a second."""
+    key = (width, height, skip)
+    if key not in _BLOCK_CACHE:
+        _BLOCK_CACHE.clear()
+        out = []
+        for by in range(0, height, BLOCK):
+            for bx in range(0, width, BLOCK):
+                idx = [y * width + x
+                       for y in range(by, min(height, by + BLOCK))
+                       for x in range(bx, min(width, bx + BLOCK))
+                       if y * width + x not in skip]
+                if idx:
+                    out.append(idx)
+        _BLOCK_CACHE[key] = out
+    return _BLOCK_CACHE[key]
+
+
+_BLOCK_CACHE: dict = {}
+
+
 def motion_score(before: bytes, after: bytes, skip: set[int] = frozenset(),
-                 delta: int = MOTION_DELTA) -> tuple[float, float]:
+                 delta: int = MOTION_DELTA,
+                 width: int = MOTION_WIDTH) -> tuple[float, float]:
     """Fraction of pixels that changed, and the mean brightness of `after`.
 
-    The whole frame lifting or dropping together is the camera's own
-    auto-exposure, not a person, so the median shift between the two frames
-    is subtracted before anything is counted. Without that, switching a lamp
-    on reads as every pixel moving at once.
+    Each small square of the frame has its own brightness change taken out
+    before anything is counted. A square that got lighter or darker all
+    over is light, not a person: the camera's auto-exposure, a lamp coming
+    on, or sun on the wall when a cloud passes. A person brings a new shape
+    into a square, and a shape survives the subtraction.
+
+    Until 2026-12-19 the whole frame shared one shift. Sun on the wall by
+    the bed then sent four alerts in 40 minutes to an empty room (2.3% to
+    4.8% of the frame). Replayed on six real clips, the squares took all of
+    those to zero and still caught both people (tools/cam_replay.py).
     """
     if len(before) != len(after) or not after:
         return 0.0, 0.0
+    n = len(after)
+    height = n // width
     counted = 0
     changed = 0
-    total = 0
-    shift = (sum(after) - sum(before)) // len(after)
-    for i, (b, a) in enumerate(zip(before, after)):
-        total += a
-        if i in skip:
-            continue
-        counted += 1
-        if abs((a - shift) - b) > delta:
-            changed += 1
+    for idx in _blocks(width, height, frozenset(skip)):
+        b = [before[i] for i in idx]
+        a = [after[i] for i in idx]
+        shift = (sum(a) - sum(b)) // len(idx)
+        counted += len(idx)
+        changed += sum(1 for x, y in zip(b, a) if abs((y - shift) - x) > delta)
+    mean = sum(after) / n
     if not counted:
-        return 0.0, total / len(after)
-    return changed / counted, total / len(after)
+        return 0.0, mean
+    return changed / counted, mean
 
 
 def is_motion(score: float, mean: float, hits: int) -> bool:
@@ -265,8 +306,9 @@ def is_motion(score: float, mean: float, hits: int) -> bool:
     honest answer is "cannot tell" rather than "someone is here". `hits`
     demands the change survive two frames in a row, which is half a second,
     because a single frame of compression noise is not a person. `area` is
-    the size of the thing: 1.2% of a 160x90 frame is roughly a torso at
-    across-the-room distance.
+    the size of the thing: 3% of the frame, after each square's own change
+    of light is taken out, is a person crossing the room. It was 1.2% with
+    one shift for the whole frame, and sun on the wall cleared that.
     """
     if mean < DARK_MEAN:
         return False
@@ -381,7 +423,7 @@ def ffmpeg_command() -> list[str]:
         # read a two minute clip as 14 ms, segments never rolled, and the two
         # small outputs starved behind the storm and each wrote one frame.
         # One missing flag, four symptoms.
-        "-map", "0:v", "-r", FPS, "-c:v", "hevc_videotoolbox", "-b:v", BITRATE,
+        "-map", "0:v", "-r", ARCHIVE_FPS, "-c:v", "hevc_videotoolbox", "-b:v", BITRATE,
         # VideoToolbox treats -b:v as a suggestion and shot to 2.1 Mbps
         # against a 1M target, which is 46 GB for two days rather than 22.
         # The ceiling is what actually binds it.
@@ -404,13 +446,18 @@ def ffmpeg_command() -> list[str]:
         # took the first hour's names and ffmpeg wrote over them.
         str(CLIPS / "%Y-%m-%d_%H-%M-%S%z.mp4"),
         # 2. the motion frame
+        # Every small output drops frames BEFORE it resizes (`fps=` first in
+        # the filter). With only `-r`, ffmpeg resized all 30 frames a second
+        # from 1080p and then threw most away: four resizes of 30 frames for
+        # pictures that need 2, 1, 10 and 15. On a test feed that was 47% of
+        # a core; dropping first is 16% (2026-12-19).
         # `-r 2 -fps_mode cfr` rather than an `fps=2` filter: the output owns
         # its rate, so it does not depend on the input guess described above.
-        "-map", "0:v", "-vf", "scale=160:90,format=gray", "-r", "2",
+        "-map", "0:v", "-vf", "fps=2,scale=160:90,format=gray", "-r", "2",
         "-fps_mode", "cfr", "-update", "1", "-f", "image2", "-y",
         str(MOTION_PGM),
         # 3. the alert frame
-        "-map", "0:v", "-vf", "scale=960:-2", "-r", "1", "-fps_mode", "cfr",
+        "-map", "0:v", "-vf", "fps=1,scale=960:-2", "-r", "1", "-fps_mode", "cfr",
         "-q:v", "5", "-update", "1", "-f", "image2", "-y", str(SNAP_JPG),
         # 4. the live picture, which /cam/live.mjpg sends on to the phone.
         # `-atomic_writing` writes a temporary file and renames it, and a
@@ -418,7 +465,7 @@ def ffmpeg_command() -> list[str]:
         # whole new one. Without it, ten rewrites a second of the same path
         # means the phone shows a picture that is grey below the middle
         # roughly every other frame.
-        "-map", "0:v", "-vf", "scale=" + LIVE_WIDTH + ":-2", "-r", LIVE_FPS,
+        "-map", "0:v", "-vf", f"fps={LIVE_FPS},scale={LIVE_WIDTH}:-2", "-r", LIVE_FPS,
         "-fps_mode", "cfr", "-q:v", LIVE_QUALITY, "-update", "1",
         "-atomic_writing", "1", "-f", "image2", "-y", str(LIVE_JPG),
     ]
@@ -431,7 +478,7 @@ def ffmpeg_command() -> list[str]:
             # `-bf 0` matters more than it looks: a B frame cannot be shown
             # until the frame after it arrives, which is latency bought for
             # a bitrate saving nobody asked for.
-            "-map", "0:v", "-vf", "scale=" + WEBRTC_WIDTH + ":-2",
+            "-map", "0:v", "-vf", f"fps={WEBRTC_FPS},scale={WEBRTC_WIDTH}:-2",
             "-r", WEBRTC_FPS, "-fps_mode", "cfr",
             "-c:v", "h264_videotoolbox", "-profile:v", "baseline",
             "-b:v", WEBRTC_BITRATE, "-realtime", "1",
@@ -737,9 +784,44 @@ def tell_him(text: str, photo: bytes | None = None) -> bool:
     return _post(f"{base}/sendMessage", {"chat_id": TG_CHAT, "text": text})
 
 
-def armed() -> bool:
-    """He asked for alerts. Nothing else switches them on."""
-    return ARMED_FILE.exists()
+def arm_state(now: float | None = None) -> tuple[bool, float]:
+    """Lockdown: (switched on, when alerts start).
+
+    The phone writes `{"from": <time>}` into var/cam/armed: alerts start a
+    minute after the press, so he can leave the room without setting them
+    off. An empty file (made by hand, or before 2026-12-19) starts at once.
+    """
+    try:
+        text = ARMED_FILE.read_text()
+    except OSError:
+        return False, 0.0
+    try:
+        start = float(json.loads(text).get("from") or 0.0)
+    except (ValueError, AttributeError, TypeError):
+        start = 0.0
+    return True, start
+
+
+def armed(now: float | None = None) -> bool:
+    """He asked for alerts, and the minute to leave has passed. Nothing else
+    switches them on."""
+    on, start = arm_state()
+    return on and (now or time.time()) >= start
+
+
+def alert_text(clock: str, files: list[Path]) -> str:
+    """The words under the photo. The clip is a link the phone opens behind
+    the Google login. A bare file name was worse than none: Telegram read
+    "...-0800.mp4" as a web address and the tap went nowhere."""
+    text = f"Movement in the bedroom at {clock}."
+    if files:
+        text += f"\nClip: {PUBLIC_URL}/cam/clip?name={files[-1].name}"
+    return text
+
+
+def lockdown_text(on: bool) -> str:
+    return ("Lockdown is on. Movement in the bedroom now sends an alert."
+            if on else "Lockdown is off.")
 
 
 def on_call(now: float | None = None) -> bool:
@@ -751,7 +833,9 @@ def on_call(now: float | None = None) -> bool:
     return age < CALL_FRESH_S
 
 
-def may_alert(now: float, last_at: float, recent: list[float]) -> bool:
+def may_alert(now: float, last_at: float, recent: list[float],
+              cooldown_min: float = COOLDOWN_MIN,
+              per_hour: int = ALERTS_PER_H) -> bool:
     """The throttle: one alert per cooldown, and a ceiling per hour.
 
     There are deliberately no quiet hours here. The watchdog holds a dead
@@ -759,9 +843,9 @@ def may_alert(now: float, last_at: float, recent: list[float]) -> bool:
     through an empty apartment at three in the morning is the one message
     that must never be held.
     """
-    if now - last_at < COOLDOWN_MIN * 60:
+    if now - last_at < cooldown_min * 60:
         return False
-    return len([t for t in recent if now - t < 3600]) < ALERTS_PER_H
+    return len([t for t in recent if now - t < 3600]) < per_hour
 
 
 # ---------------------------------------------------------------- the loop
@@ -811,10 +895,18 @@ def main() -> int:
     last_frame_mtime = 0
 
     calling = False
+    # Lockdown says when it starts and when it ends, so the first message he
+    # gets is not an intruder. Seeded from the file, so a restart says nothing.
+    was_armed = armed()
 
     while not stopping:
         now = time.time()
         recorder.poll()
+        if armed(now) != was_armed:
+            was_armed = not was_armed
+            log("lockdown on" if was_armed else "lockdown off")
+            tell_him(lockdown_text(was_armed))
+            next_status = 0.0
         # The TV app waits for this status before Teams gets the camera, so
         # it is written at once, not at the next 5 seconds.
         if on_call(now) != calling:
@@ -851,7 +943,7 @@ def main() -> int:
                 log(f"motion frame is {width}x{height}, "
                     f"{len(skip)} pixels ignored")
             if previous is not None and len(previous) == len(pixels):
-                score, mean = motion_score(previous, pixels, skip)
+                score, mean = motion_score(previous, pixels, skip, width=width)
                 hits = hits + 1 if score >= MOTION_AREA else 0
                 moving = is_motion(score, mean, hits)
                 if recorder.settling() or OFF_FILE.exists():
@@ -860,16 +952,11 @@ def main() -> int:
                     activity.observe(now, moving, mean, score, away)
                 if moving and hits:
                     last_motion_at = now
-                    if armed() and may_alert(now, last_alert_at, alerts):
+                    if armed(now) and may_alert(now, last_alert_at, alerts):
                         last_alert_at = now
                         alerts.append(now)
-                        newest = clips()[-1].name if clips() else "no clip"
-                        tell_him(
-                            f"Movement in the bedroom at "
-                            f"{time.strftime('%-I:%M %p')}.\n"
-                            f"{score * 100:.1f}% of the frame moved. "
-                            f"Footage: {newest}",
-                            whole_jpeg(SNAP_JPG))
+                        tell_him(alert_text(time.strftime('%-I:%M %p'),
+                                            clips()), whole_jpeg(SNAP_JPG))
                         log(f"alerted: score {score:.4f}, armed")
                     hits = 0
             previous = pixels
@@ -888,7 +975,8 @@ def main() -> int:
                 "recording": growing(),
                 "off": OFF_FILE.exists(),
                 "call": calling,
-                "armed": armed(),
+                "armed": armed(now),
+                "armed_from": arm_state()[1] or None,
                 "ffmpeg_pid": recorder.proc.pid if recorder.proc else None,
                 "ffmpeg_failures": recorder.failures,
                 "clips": len(files),

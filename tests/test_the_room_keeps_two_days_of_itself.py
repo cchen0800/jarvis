@@ -22,17 +22,21 @@ from unittest import mock
 import guard
 
 
-def pgm(width, height, fill=100, blob=None):
+def pgm(width, height, fill=100, blob=None, flat=False):
     """A binary PGM the way ffmpeg writes one, optionally with a bright box.
 
-    `blob` is (x, y, w, h, value): the thing that moved.
+    `blob` is (x, y, w, h, value): the thing that moved. It is striped,
+    because a person is not one flat grey: clothes, arms and a face have
+    edges, and edges are what survive taking each square's own change of
+    light out (guard.motion_score). `flat=True` makes it one grey.
     """
     pixels = bytearray([fill]) * (width * height)
     if blob:
         x, y, w, h, value = blob
         for row in range(y, y + h):
-            start = row * width + x
-            pixels[start:start + w] = bytes([value]) * w
+            for col in range(x, x + w):
+                stripe = (col // 3) % 2 and not flat
+                pixels[row * width + col] = value // 3 if stripe else value
     return b"P5\n%d %d\n255\n" % (width, height) + bytes(pixels)
 
 
@@ -81,6 +85,21 @@ class WhatCountsAsMovement(unittest.TestCase):
         before = guard.parse_pgm(pgm(160, 90, fill=90))[2]
         after = guard.parse_pgm(pgm(160, 90, fill=130))[2]
         score, _ = guard.motion_score(before, after)
+        self.assertLess(score, guard.MOTION_AREA)
+
+    def test_sun_on_the_wall_is_not_movement(self):
+        """2026-12-19: a cloud passed, the patch of sun by the bed got
+        lighter, and an empty room sent four alerts. Light that changes a
+        part of the frame all over, with a soft edge, is still light."""
+        width, height = 160, 90
+        before = bytearray([90]) * (width * height)
+        after = bytearray(before)
+        for y in range(10, 70):
+            for x in range(0, 70):
+                # full strength inside, fading over the last 12 pixels
+                edge = min(1.0, (70 - x) / 12, (y - 9) / 12, (70 - y) / 12)
+                after[y * width + x] = 90 + int(60 * max(0.0, edge))
+        score, _ = guard.motion_score(bytes(before), bytes(after))
         self.assertLess(score, guard.MOTION_AREA)
 
     def test_a_speck_of_noise_does_not_clear_the_bar(self):
@@ -236,7 +255,7 @@ class TheThrottle(unittest.TestCase):
 
     def test_a_second_alert_inside_the_cooldown_is_held(self):
         now = 1_000_000.0
-        self.assertFalse(guard.may_alert(now, now - 60, [now - 60]))
+        self.assertFalse(guard.may_alert(now, now - 30, [now - 30]))
 
     def test_past_the_cooldown_it_goes(self):
         now = 1_000_000.0
@@ -361,7 +380,18 @@ class TheCaptureItself(unittest.TestCase):
         cmd = guard.ffmpeg_command()
         rates = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-r"]
         self.assertEqual(len(rates), 5, "one -r per output")
-        self.assertEqual(rates[0], guard.FPS, "the archive records at the camera's rate")
+        self.assertEqual(rates[0], guard.ARCHIVE_FPS,
+                         "the archive keeps 15 a second, the camera's real rate")
+
+    def test_every_small_output_drops_frames_before_it_resizes(self):
+        """`-r` alone resized all 30 frames a second from 1080p and then
+        threw most away: 47% of a core on a test feed, 16% with `fps=`
+        first (2026-12-19)."""
+        cmd = guard.ffmpeg_command()
+        filters = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-vf"]
+        self.assertEqual(len(filters), 4)
+        for f in filters:
+            self.assertTrue(f.startswith("fps="), f)
 
 
 class TheRecorderLeavesNothingBehind(unittest.TestCase):

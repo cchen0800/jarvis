@@ -593,8 +593,15 @@ moves while it is armed. Stdlib only and no homectl import, like
 - **No alert unless Chris arms it.** Since 2026-10-12 the home or away guess
   sends nothing: it had called him out for two days while he sat in the
   room. `var/cam/armed` is the only switch. The phone's Camera sheet sets it
-  ("Motion alerts", `POST /cam/arm`, the owner's only). Armed alerts on any
+  ("Lockdown", `POST /cam/arm`, the owner's only), and so does "Lock down
+  the bedroom" on the power sheet, which also turns the bedroom off. Alerts
+  start a minute after the press, so he can leave first. Armed alerts on any
   movement, home or not. The guess still labels events in the report.
+- **Light on the wall is not movement.** Since 2026-12-19 each 10-pixel
+  square of the motion frame has its own change of light taken out before
+  anything is counted, and the bar is 3%. Tune it on real clips with
+  `tools/cam_replay.py`, never by guessing: sun on the wall sent four
+  alerts in 40 minutes to an empty room before.
 - **A push does not restart the eye.** The deploy hook has no line for
   `guard.py`, so the Mini keeps running the old one. After a push that
   changes it: `launchctl kickstart -k gui/502/com.chris.jarvis-guard`, then

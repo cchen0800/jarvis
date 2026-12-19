@@ -598,6 +598,8 @@ ROOM_SNAPSHOT_MAX_AGE = 10.0
 CAM_ROOT = Path(config.ENV.get("GUARD_ROOT", str(config.APP_DIR / "var" / "cam")))
 # guard.py writes status.json every 5 s; older than this, guard has stopped.
 CAM_STATUS_STALE_S = 60.0
+# Lockdown's alerts start this long after the press: time to leave the room.
+CAM_EXIT_DELAY_S = 60.0
 # A clip is named by its start time and nothing else. The name is the only
 # thing the phone sends back, and this is the whole of what it may say, so
 # the path can never walk out of the clips folder.
@@ -666,23 +668,44 @@ def clip_started(name: str) -> float:
 
 
 def cam_arm(body: dict) -> dict:
-    """Switch the movement alerts on or off.
+    """Switch Lockdown on or off: the bedroom camera's movement alerts.
 
     guard.py sends an alert only while var/cam/armed exists, and this is the
     one place that file is made. It is a file because guard imports nothing
     from the app and reads the folder twice a second anyway.
+
+    Since 2026-12-19 ("create some type of lockdown mode") the file says
+    when alerts start: `delay_s` after the press, a minute unless the phone
+    says otherwise, so he can walk out without setting them off. Lockdown
+    also switches recording back on: alerts from a camera that is off would
+    never come.
     """
-    on = bool((body or {}).get("on"))
+    body = body or {}
+    on = bool(body.get("on"))
     flag = CAM_ROOT / "armed"
+    try:
+        delay = max(0.0, min(600.0, float(body.get("delay_s", CAM_EXIT_DELAY_S))))
+    except (TypeError, ValueError):
+        delay = CAM_EXIT_DELAY_S
+    start = round(time.time() + delay, 1)
     try:
         if on:
             CAM_ROOT.mkdir(parents=True, exist_ok=True)
-            flag.touch()
+            flag.write_text(json.dumps({"from": start}))
+            (CAM_ROOT / "off").unlink(missing_ok=True)
         else:
             flag.unlink(missing_ok=True)
     except OSError as e:
         return {"ok": False, "error": str(e), "armed": flag.exists()}
-    return {"ok": True, "armed": on}
+    return {"ok": True, "armed": on, **({"from": start} if on else {})}
+
+
+def _armed_from() -> float | None:
+    """When Lockdown's alerts start, or None for at once or not on."""
+    try:
+        return float(json.loads((CAM_ROOT / "armed").read_text()).get("from")) or None
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
 
 
 def cam_power(body: dict) -> dict:
@@ -726,6 +749,7 @@ def cam_report() -> dict:
     # The file, not guard's copy of it: status.json is up to five seconds old,
     # and the switch on the phone has to read back what was just pressed.
     out["armed"] = (CAM_ROOT / "armed").exists()
+    out["armed_from"] = _armed_from() if out["armed"] else None
     out["off"] = (CAM_ROOT / "off").exists()
     if out["off"]:
         out["recording"] = False

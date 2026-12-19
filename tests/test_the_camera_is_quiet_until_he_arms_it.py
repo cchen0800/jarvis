@@ -10,6 +10,7 @@ them. So the guess sends nothing now, and one file decides:
 - /cam reads the file itself, so the switch on the phone reads back at once
 """
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -35,9 +36,29 @@ class TheSwitch(unittest.TestCase):
         self.assertFalse(server.cam_report()["armed"])
 
     def test_arming_is_what_guard_reads(self):
-        self.assertEqual(server.cam_arm({"on": True}), {"ok": True, "armed": True})
+        out = server.cam_arm({"on": True, "delay_s": 0})
+        self.assertTrue(out["ok"] and out["armed"])
         self.assertTrue(guard.armed())
         self.assertTrue(server.cam_report()["armed"])
+
+    def test_lockdown_gives_him_a_minute_to_leave(self):
+        """2026-12-19: alerts start a minute after the press, so walking out
+        of the room does not send the first one."""
+        now = time.time()
+        out = server.cam_arm({"on": True})
+        self.assertAlmostEqual(out["from"], now + server.CAM_EXIT_DELAY_S, delta=2)
+        self.assertFalse(guard.armed(now))
+        self.assertTrue(guard.armed(now + server.CAM_EXIT_DELAY_S + 1))
+        self.assertAlmostEqual(server.cam_report()["armed_from"], out["from"])
+
+    def test_a_file_made_by_hand_arms_at_once(self):
+        (self.root / "armed").touch()
+        self.assertTrue(guard.armed())
+
+    def test_lockdown_turns_recording_back_on(self):
+        (self.root / "off").touch()
+        server.cam_arm({"on": True})
+        self.assertFalse((self.root / "off").exists())
 
     def test_disarming_is_quiet_again(self):
         server.cam_arm({"on": True})
@@ -62,7 +83,7 @@ class TheLoop(unittest.TestCase):
 
     def test_the_alert_asks_armed_and_not_the_guess(self):
         source = Path(guard.__file__).read_text()
-        self.assertIn("if armed() and may_alert(", source)
+        self.assertIn("if armed(now) and may_alert(", source)
         self.assertNotIn("if away and may_alert(", source)
 
 
@@ -78,3 +99,16 @@ class WhoMayArm(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheMessages(unittest.TestCase):
+
+    def test_the_clip_is_a_link_he_can_open(self):
+        """A bare "...-0800.mp4" was read by Telegram as a web address."""
+        text = guard.alert_text("1:08 PM", [Path("2026-12-19_13-01-27-0800.mp4")])
+        self.assertIn("/cam/clip?name=2026-12-19_13-01-27-0800.mp4", text)
+        self.assertTrue(text.split("Clip: ")[1].startswith("https://"))
+
+    def test_lockdown_says_when_it_starts_and_ends(self):
+        self.assertIn("on", guard.lockdown_text(True))
+        self.assertIn("off", guard.lockdown_text(False))

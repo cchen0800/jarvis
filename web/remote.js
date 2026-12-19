@@ -6957,7 +6957,14 @@
     : !c.guard ? 'The camera is not running.'
     : c.off ? 'Off'
     : c.call ? 'On a call'
-    : c.recording ? 'Recording' : 'Not recording';
+    : (c.recording ? 'Recording' : 'Not recording') + lockWords(c);
+  // Lockdown (2026-12-19): on, or how long until its alerts start.
+  const lockWords = c => {
+    if (!c || !c.armed) return '';
+    // A clock time, not a countdown: the line is read every few seconds, not every second.
+    if (!c.armed_from || c.armed_from * 1000 <= Date.now()) return ' · Lockdown on';
+    return ' · Lockdown from ' + new Date(c.armed_from * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+  };
   function paintCam() {
     const c = camSeen;
     for (const line of [$('#cam-line'), $('#cam-line-set')]) if (line) line.textContent = c ? camWords(c) : '';
@@ -7015,7 +7022,7 @@
       setTimeout(readCam, 1200); setTimeout(readCam, 6000);
     });
     flip($('#cam-rec'), '/cam/power', on => on ? 'Camera on' : 'Camera off');
-    flip($('#cam-armed'), '/cam/arm', on => on ? 'Motion alerts on' : 'Motion alerts off');
+    flip($('#cam-armed'), '/cam/arm', on => on ? 'Lockdown starts in 1 minute' : 'Lockdown off');
     // The Home line, a moment after the page is up: not one more request at open.
     setTimeout(readCam, 1500);
   }
@@ -7208,6 +7215,24 @@
     paintStatus();
     if (panel === 'lights') loadLights();
   }
+  // Lock down (Chris, 2026-12-19: "a way for me to arm the security camera
+  // when I'm leaving my room or the house"): the bedroom's TV and lights
+  // off, then Lockdown, whose alerts start a minute later.
+  const lockDown = $('#lock-down');
+  if (lockDown) lockDown.addEventListener('click', async () => {
+    if (lockDown.classList.contains('busy')) return;
+    haptic();
+    lockDown.classList.add('busy');
+    try {
+      const arm = await call('/cam/arm', {on: true});
+      if (arm.ok === false) throw new Error(failed(arm, 'The camera did not take that.'));
+      const off = await call('/all-off', {room: 'bedroom'}, {timeout: 45000}).catch(e => ({ok: false, said: e.message}));
+      if (off.ok === false) say('Lockdown starts in 1 minute. ' + (off.said || 'The bedroom did not all turn off.'), true);
+      else { say('Lockdown starts in 1 minute. The bedroom is off.'); closeSheet(tvSheet); }
+    } catch (e) { say(e.message, true); }
+    lockDown.classList.remove('busy');
+    readCam(); readTv(ROOMS.bedroom); paintStatus();
+  });
   const allOff = $('#all-off'), roomOff = $('#room-off');
   if (allOff) allOff.addEventListener('click', () => offRooms(allOff, false));
   if (roomOff) roomOff.addEventListener('click', () => offRooms(roomOff, true));
