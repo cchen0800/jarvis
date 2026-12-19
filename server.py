@@ -687,7 +687,7 @@ def cam_arm(body: dict) -> dict:
         delay = max(0.0, min(600.0, float(body.get("delay_s", CAM_EXIT_DELAY_S))))
     except (TypeError, ValueError):
         delay = CAM_EXIT_DELAY_S
-    start = round(time.time() + delay, 1)
+    start = int((time.time() + delay) * 10) / 10   # down: "at once" is never late
     try:
         if on:
             CAM_ROOT.mkdir(parents=True, exist_ok=True)

@@ -112,8 +112,11 @@ LIVE_QUALITY = ENV.get("GUARD_LIVE_QUALITY", "7")
 # reading drops packets, where a pipe nothing is reading stalls ffmpeg and
 # takes the recorder down with it. An empty GUARD_WEBRTC_SINK turns the
 # whole output off, and the camera goes on recording exactly as before.
-WEBRTC_SINK = ENV.get("GUARD_WEBRTC_SINK",
-                      "udp://127.0.0.1:8890?pkt_size=1316")
+# Off unless .env names a sink, since 2026-12-19: only the old /app panel
+# asks for WebRTC, and it shows the MJPEG picture when WebRTC does not come.
+# Left on, it resized and encoded 15 frames a second all day for nobody.
+# GUARD_WEBRTC_SINK=udp://127.0.0.1:8890?pkt_size=1316 turns it back on.
+WEBRTC_SINK = ENV.get("GUARD_WEBRTC_SINK", "")
 WEBRTC_WIDTH = ENV.get("GUARD_WEBRTC_WIDTH", "960")
 WEBRTC_FPS = ENV.get("GUARD_WEBRTC_FPS", "15")
 WEBRTC_BITRATE = ENV.get("GUARD_WEBRTC_BITRATE", "1500k")

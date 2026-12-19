@@ -305,6 +305,17 @@ class ThePictureHeIsSent(unittest.TestCase):
 
 class TheCaptureItself(unittest.TestCase):
 
+    def setUp(self):
+        # The quick copy is off by default (2026-12-19); these tests look at
+        # it switched on, as .env can.
+        patch = mock.patch.object(guard, "WEBRTC_SINK", "udp://127.0.0.1:8890?pkt_size=1316")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_quick_copy_is_off_unless_asked_for(self):
+        src = Path(guard.__file__).read_text()
+        self.assertIn('WEBRTC_SINK = ENV.get("GUARD_WEBRTC_SINK", "")', src)
+
     def test_one_input_feeds_five_outputs(self):
         cmd = guard.ffmpeg_command()
         self.assertEqual(cmd.count("-i"), 1, "the camera opens exactly once")
