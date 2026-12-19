@@ -822,9 +822,22 @@ def alert_text(clock: str, files: list[Path]) -> str:
     return text
 
 
-def lockdown_text(on: bool) -> str:
-    return ("Lockdown is on. Movement in the bedroom now sends an alert."
-            if on else "Lockdown is off.")
+def lockdown_phase(now: float | None = None) -> str:
+    """"on", "waiting" (the minute to leave) or "off"."""
+    if armed(now):
+        return "on"
+    return "waiting" if arm_state()[0] else "off"
+
+
+def lockdown_change(before: str, after: str) -> str:
+    """What to tell him when Lockdown moves, or "" for nothing. A press
+    while it is already on starts a new minute to leave, and that is not
+    "off"."""
+    if after == "on":
+        return "Lockdown is on. Movement in the bedroom now sends an alert."
+    if after == "off" and before != "off":
+        return "Lockdown is off."
+    return ""
 
 
 def on_call(now: float | None = None) -> bool:
@@ -900,15 +913,18 @@ def main() -> int:
     calling = False
     # Lockdown says when it starts and when it ends, so the first message he
     # gets is not an intruder. Seeded from the file, so a restart says nothing.
-    was_armed = armed()
+    lock = lockdown_phase()
 
     while not stopping:
         now = time.time()
         recorder.poll()
-        if armed(now) != was_armed:
-            was_armed = not was_armed
-            log("lockdown on" if was_armed else "lockdown off")
-            tell_him(lockdown_text(was_armed))
+        phase = lockdown_phase(now)
+        if phase != lock:
+            said = lockdown_change(lock, phase)
+            lock = phase
+            if said:
+                log(said)
+                tell_him(said)
             next_status = 0.0
         # The TV app waits for this status before Teams gets the camera, so
         # it is written at once, not at the next 5 seconds.

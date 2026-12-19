@@ -51,6 +51,15 @@ class TheSwitch(unittest.TestCase):
         self.assertTrue(guard.armed(now + server.CAM_EXIT_DELAY_S + 1))
         self.assertAlmostEqual(server.cam_report()["armed_from"], out["from"])
 
+    def test_the_phases_follow_the_switch(self):
+        self.assertEqual(guard.lockdown_phase(), "off")
+        server.cam_arm({"on": True})
+        now = time.time()
+        self.assertEqual(guard.lockdown_phase(now), "waiting")
+        self.assertEqual(guard.lockdown_phase(now + server.CAM_EXIT_DELAY_S + 1), "on")
+        server.cam_arm({"on": False})
+        self.assertEqual(guard.lockdown_phase(), "off")
+
     def test_a_file_made_by_hand_arms_at_once(self):
         (self.root / "armed").touch()
         self.assertTrue(guard.armed())
@@ -110,5 +119,12 @@ class TheMessages(unittest.TestCase):
         self.assertTrue(text.split("Clip: ")[1].startswith("https://"))
 
     def test_lockdown_says_when_it_starts_and_ends(self):
-        self.assertIn("on", guard.lockdown_text(True))
-        self.assertIn("off", guard.lockdown_text(False))
+        self.assertIn("is on", guard.lockdown_change("waiting", "on"))
+        self.assertIn("is off", guard.lockdown_change("on", "off"))
+        self.assertIn("is off", guard.lockdown_change("waiting", "off"))
+
+    def test_pressing_it_again_is_not_off(self):
+        """A second press starts a new minute to leave. It must not say
+        "Lockdown is off" while the bedroom is still watched."""
+        self.assertEqual(guard.lockdown_change("on", "waiting"), "")
+        self.assertEqual(guard.lockdown_change("off", "waiting"), "")
