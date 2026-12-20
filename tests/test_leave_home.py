@@ -163,3 +163,84 @@ class Everything(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LeavingLocksTheBedroom(unittest.TestCase):
+    """Chris, 2026-12-20: Leave home also turns on Lockdown."""
+
+    def house(self, by=None):
+        h = Room()
+        h.by = by                       # None: Lockdown off; "": a person's
+        h.presses = []
+
+        def lock(on):
+            h.presses.append(on)
+            h.by = leavehome.BY if on else None
+            return {"ok": True, "armed": on}
+        h.rule.lock, h.rule.lockdown = lock, lambda: h.by
+        return h
+
+    def test_away_turns_it_on_once(self):
+        h = self.house()
+        h.home = False
+        h.minutes(leavehome.AWAY_WAIT_S // 60)
+        self.assertEqual(h.presses, [])
+        h.minutes(30)
+        self.assertEqual(h.presses, [True])
+
+    def test_home_turns_off_only_its_own(self):
+        h = self.house()
+        h.home = False
+        h.minutes(10)
+        h.home = True
+        h.minutes(2)
+        self.assertEqual(h.presses, [True, False])
+        self.assertIsNone(h.by)
+
+    def test_his_own_lockdown_is_left_alone(self):
+        h = self.house(by="")
+        h.home = False
+        h.minutes(10)
+        h.home = True
+        h.minutes(2)
+        self.assertEqual(h.presses, [])
+        self.assertEqual(h.by, "")
+
+    def test_not_known_keeps_it_on(self):
+        h = self.house()
+        h.home = False
+        h.minutes(10)
+        h.home = None
+        h.minutes(5)
+        self.assertEqual(h.presses, [True])
+
+    def test_a_restart_still_knows_it_was_ours(self):
+        h = self.house(by=leavehome.BY)  # a fresh rule, the file says ours
+        h.minutes(1)
+        self.assertEqual(h.presses, [False])
+
+    def test_switched_off_rule_does_nothing(self):
+        h = self.house()
+        h.flag.touch()
+        h.home = False
+        h.minutes(20)
+        self.assertEqual(h.presses, [])
+
+
+class TheServerSaysWhoLocked(unittest.TestCase):
+    def test_cam_arm_writes_by_and_reads_it_back(self):
+        import json
+        import server
+        from unittest import mock
+        root = Path(tempfile.mkdtemp())
+        with mock.patch.object(server, "CAM_ROOT", root):
+            self.assertIsNone(server._lockdown_by())
+            server.cam_arm({"on": True, "delay_s": 0, "by": leavehome.BY})
+            self.assertEqual(server._lockdown_by(), leavehome.BY)
+            self.assertIn("from", json.loads((root / "armed").read_text()))
+            server.cam_arm({"on": True})
+            self.assertEqual(server._lockdown_by(), "")
+            (root / "armed").write_text("")
+            self.assertEqual(server._lockdown_by(), "")
+            server.cam_arm({"on": False})
+            self.assertIsNone(server._lockdown_by())

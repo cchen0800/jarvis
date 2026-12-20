@@ -691,13 +691,27 @@ def cam_arm(body: dict) -> dict:
     try:
         if on:
             CAM_ROOT.mkdir(parents=True, exist_ok=True)
-            flag.write_text(json.dumps({"from": start}))
+            by = str(body.get("by") or "")[:20]
+            flag.write_text(json.dumps({"from": start, **({"by": by} if by else {})}))
             (CAM_ROOT / "off").unlink(missing_ok=True)
         else:
             flag.unlink(missing_ok=True)
     except OSError as e:
         return {"ok": False, "error": str(e), "armed": flag.exists()}
     return {"ok": True, "armed": on, **({"from": start} if on else {})}
+
+
+def _lockdown_by() -> str | None:
+    """None while Lockdown is off, else who switched it on: "leave home"
+    for the rule (homectl/leavehome.py), "" for a person."""
+    try:
+        text = (CAM_ROOT / "armed").read_text()
+    except OSError:
+        return None
+    try:
+        return str(json.loads(text).get("by") or "")
+    except (ValueError, AttributeError, TypeError):
+        return ""
 
 
 def _armed_from() -> float | None:
@@ -10914,7 +10928,9 @@ def main() -> int:
     # dev run.
     leavehome.start(home=lambda: presence.status().get("anyone_home"),
                     judged=lambda: savings.state().get("last"),
-                    tv_off=_room_tv_off, lights_off=_room_lights_off)
+                    tv_off=_room_tv_off, lights_off=_room_lights_off,
+                    lock=lambda on: cam_arm({"on": on, "delay_s": 0, "by": leavehome.BY}),
+                    lockdown=_lockdown_by)
     # Timed lights (Labs, off by default; Chris, 2026-12-08). Each row acts
     # through the phone's own presses. None of them reaches a TV.
     routines.start(_ROUTINE_DOERS)

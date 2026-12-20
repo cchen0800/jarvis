@@ -18,8 +18,16 @@ says away and home again within minutes):
   nobody is sitting in. A living room TV that is already off says nothing
   about Aaron, so its lights stay as they are.
 
-Nothing turns back on when he comes home. `touch var/leave-home-off` stops
-the rule. Every act is a row in var/leave_home.jsonl.
+- Lockdown goes on (Chris, 2026-12-20, "Yes, add it" to "Should Leave
+  home also turn on Lockdown?"): the bedroom camera alerts on any movement.
+  It starts at once, because he left five minutes ago. If he had switched
+  it on himself, it is left alone.
+
+Nothing turns back on when he comes home. The one thing that goes off is
+the Lockdown this rule switched on, or every evening at home would send an
+alert a minute. The armed file says who switched it on (`"by": "leave
+home"`), so a restart of the app between leaving and coming back does not
+forget. `touch var/leave-home-off` stops the rule. Every act is a row in var/leave_home.jsonl.
 
 **The master switch** (`everything_off`) is a person's press on the phone:
 both TVs and every light in both rooms, at once. The lamp plug stays on, as
@@ -40,6 +48,7 @@ AWAY_WAIT_S = 5 * 60
 OFF_FLAG = config.APP_DIR / "var" / "leave-home-off"
 LOG = config.APP_DIR / "var" / ("leave_home.dev.jsonl" if devmode.ACTIVE else "leave_home.jsonl")
 ROOMS = ("bedroom", "living")
+BY = "leave home"      # the armed file's "by" when this rule switched Lockdown on
 LIGHT_ROOM = {"bedroom": "bedroom", "living": "living room"}
 
 
@@ -53,9 +62,14 @@ class Rule:
     def __init__(self, *, home: Callable[[], bool | None], judged: Callable[[], dict | None],
                  tv_off: Callable[[str], dict], lights_off: Callable[[str], dict],
                  clock: Callable[[], float] = time.time, log: Path | None = None,
-                 off_flag: Path | None = None):
+                 off_flag: Path | None = None,
+                 lock: Callable[[bool], dict] | None = None,
+                 lockdown: Callable[[], str | None] | None = None):
+        # lock(on) switches Lockdown; lockdown() says None when it is off,
+        # else who switched it on (BY for this rule, "" for a person).
         self.home, self.judged = home, judged
         self.tv_off, self.lights_off = tv_off, lights_off
+        self.lock, self.lockdown = lock, lockdown
         self.clock = clock
         self.log = log or LOG
         self.off_flag = off_flag or OFF_FLAG
@@ -74,6 +88,8 @@ class Rule:
             home = None
         # Home, or not known: nothing happens, and the next leave starts over.
         if home is not False:
+            if home and self._ours():
+                self._do("lockdown off", lambda _: self.lock(False), "bedroom")
             self.away_since, self.done = None, set()
             self.last = {"at": now, "state": "home" if home else "not known"}
             return self.last
@@ -87,6 +103,11 @@ class Rule:
         if "bedroom lights" not in self.done:
             got = self._do("bedroom lights", self.lights_off, "bedroom")
             acted.append(("bedroom lights", got))
+        if self.lock and "lockdown" not in self.done:
+            if self._who() is not None:
+                self.done.add("lockdown")         # he switched it on himself
+            else:
+                acted.append(("lockdown", self._do("lockdown", lambda _: self.lock(True), "bedroom")))
         judged = self.judged() or {}
         for room in ROOMS:
             seen = judged.get(room) or {}
@@ -109,12 +130,21 @@ class Rule:
         ok = _ok(got)
         # Lights go once per leave. A TV can come on again while he is out
         # (the morning screen, a press in the living room) and go off again.
-        if ok and what.endswith("lights"):
+        if ok and (what.endswith("lights") or what == "lockdown"):
             self.done.add(what)
         self._write({"t": round(self.clock(), 3), "did": what, "ok": ok,
                      **({"why": why} if why else {}),
                      **({} if ok else {"error": str(got.get("error") or got.get("said") or "")[:160]})})
         return got
+
+    def _who(self) -> str | None:
+        try:
+            return self.lockdown() if self.lockdown else None
+        except Exception:
+            return None
+
+    def _ours(self) -> bool:
+        return bool(self.lock) and self._who() == BY
 
     def _write(self, row: dict) -> None:
         try:

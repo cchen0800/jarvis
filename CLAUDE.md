@@ -597,6 +597,10 @@ moves while it is armed. Stdlib only and no homectl import, like
   the bedroom" on the power sheet, which also turns the bedroom off. Alerts
   start a minute after the press, so he can leave first. Armed alerts on any
   movement, home or not. The guess still labels events in the report.
+  Since 2026-12-20 Leave home (`homectl/leavehome.py`) is the one other
+  thing that arms it, by his choice: five minutes after his phone says
+  away. It writes `"by": "leave home"` into the armed file and disarms only
+  that one when his phone says home. A Lockdown he switched on stays on.
 - **Light on the wall is not movement.** Since 2026-12-19 each 10-pixel
   square of the motion frame has its own change of light taken out before
   anything is counted, and the bar is 3%. Tune it on real clips with
