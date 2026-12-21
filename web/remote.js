@@ -6968,6 +6968,15 @@
   function paintCam() {
     const c = camSeen;
     for (const line of [$('#cam-line'), $('#cam-line-set')]) if (line) line.textContent = c ? camWords(c) : '';
+    // Lock / Unlock: a pill on the Home row, a key on the asleep page.
+    const locked = Boolean(c && c.armed), up = Boolean(c && c.guard);
+    const pill = $('#home-lock'), key = $('#rest-lock');
+    if (pill && !pill.disabled) { pill.hidden = !up; pill.textContent = locked ? 'Unlock' : 'Lock'; }
+    if (key && !key.disabled) {
+      key.hidden = !up; key.classList.toggle('on', locked);
+      key.setAttribute('aria-label', locked ? 'Unlock' : 'Lock');
+      key.querySelector('use').setAttribute('href', locked ? '#i-lock' : '#i-unlock');
+    }
     if (!camSheet || !camSheet.open) return;
     const bits = [camWords(c)];
     if (c && c.guard && !c.off && c.last_motion) bits.push('last movement ' + String(c.last_motion).slice(0, 5));
@@ -7023,6 +7032,19 @@
     });
     flip($('#cam-rec'), '/cam/power', on => on ? 'Camera on' : 'Camera off');
     flip($('#cam-armed'), '/cam/arm', on => on ? 'Lockdown starts in 1 minute' : 'Lockdown off');
+    // One tap, on Home or the asleep page: Lock starts Lockdown (alerts in a minute), Unlock ends it.
+    for (const b of [$('#home-lock'), $('#rest-lock')].filter(Boolean)) b.addEventListener('click', async () => {
+      const on = !(camSeen && camSeen.armed);
+      haptic(); b.disabled = true;
+      try {
+        const out = await call('/cam/arm', {on});
+        if (out.ok === false) throw new Error(failed(out, 'The camera did not take that.'));
+        camSeen = {...(camSeen || {}), armed: on, armed_from: on ? out.from : null};
+        say(on ? 'Lockdown starts in 1 minute' : 'Lockdown off');
+      } catch (e) { say(e.message, true); }
+      b.disabled = false; paintCam();
+      setTimeout(readCam, 1200); setTimeout(readCam, 6000);
+    });
     // The Home line, a moment after the page is up: not one more request at open.
     setTimeout(readCam, 1500);
   }

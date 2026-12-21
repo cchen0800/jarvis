@@ -594,7 +594,10 @@ moves while it is armed. Stdlib only and no homectl import, like
   sends nothing: it had called him out for two days while he sat in the
   room. `var/cam/armed` is the only switch. The phone's Camera sheet sets it
   ("Lockdown", `POST /cam/arm`, the owner's only), and so does "Lock down
-  the bedroom" on the power sheet, which also turns the bedroom off. Alerts
+  the bedroom" on the power sheet, which also turns the bedroom off. Since
+  2026-12-21 ("make it easy for me to arm in the app") it is one tap: a
+  Lock / Unlock pill on the Home screen's Camera row, and a padlock key
+  beside the camera key on the asleep page (the screen when the TV is off). Alerts
   start a minute after the press, so he can leave first. Armed alerts on any
   movement, home or not. The guess still labels events in the report.
   Since 2026-12-20 Leave home (`homectl/leavehome.py`) is the one other

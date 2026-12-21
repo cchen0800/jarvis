@@ -391,6 +391,8 @@ body:has(.back-key.says:not([hidden])) .spot-mini { margin-bottom: 20px; }
 /* A section's name that folds the section: the arrow turns to the side when
    it is shut. 44 px to press, in a row as tall as a plain name. */
 .row-head h3:has(> .fold) { display: flex; }
+.cam-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cam-right .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fold { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin: -13px 0; padding-right: 12px; letter-spacing: inherit; font-weight: inherit; --press: .97; }
 .fold .ic { transition: transform .2s var(--ease-out); }
 .fold[aria-expanded="false"] .ic { transform: rotate(-90deg); }
@@ -1341,3 +1343,5 @@ button:disabled > .buzz { display: none; }
 /* The camera's key on the asleep page, so the room is one tap away with the TV off. */
 /* Beside the power key, which keeps its place in the top row (2026-12-11). */
 .rest-cam { position: absolute; right: 70px; top: calc(var(--top) + 2px); width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; color: var(--ink); --press: .92; }
+.rest-lock { position: absolute; right: 122px; top: calc(var(--top) + 2px); width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; color: var(--ink); --press: .92; }
+.rest-lock.on { background: color-mix(in oklab, var(--accent, #e5484d) 28%, transparent); }

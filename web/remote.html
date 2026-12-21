@@ -39,6 +39,8 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <symbol id="i-cam" viewBox="0 0 24 24"><rect x="3" y="7" width="12.5" height="10" rx="2.5"/><path d="M15.5 10.5L21 8v8l-5.5-2.5z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 6.8-1.2"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
     <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
     <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
@@ -186,7 +188,9 @@
                check the camera at any time ... somewhere in the app"). The
                owner's only: the server takes this row off a guest's page and
                refuses /cam there. -->
-          <!--owner--><div class="row-head" id="cam-head"><h3><button type="button" class="fold" id="home-cam">Camera<svg class="ic s16 bold" aria-hidden="true"><use href="#i-right"/></svg></button></h3><span class="sub" id="cam-line"></span></div><!--/owner-->
+          <!-- Lock / Unlock beside it switches Lockdown in one tap (Chris,
+               2026-12-21: "make it easy for me to arm in the app"). -->
+          <!--owner--><div class="row-head" id="cam-head"><h3><button type="button" class="fold" id="home-cam">Camera<svg class="ic s16 bold" aria-hidden="true"><use href="#i-right"/></svg></button></h3><span class="cam-right"><span class="sub" id="cam-line"></span><button type="button" class="pill" id="home-lock" hidden>Lock</button></span></div><!--/owner-->
           <!-- This TV's own apps, each a tile with a drawn picture, like the
                apps over them (Chris, 2026-10-08: "their own app section with
                full icons"). Games and Ultra scroll open their picks under the
@@ -697,7 +701,7 @@
   <p class="rest-note" id="off-note" role="status"></p>
   <button type="button" class="sr-only" id="wake" data-press>Wake the TV</button>
   <button type="button" class="sr-only" id="turn-on">Turn on</button>
-  <!--owner--><button type="button" class="glass rest-cam" id="rest-cam" aria-label="Camera"><svg class="ic s22" aria-hidden="true"><use href="#i-cam"/></svg></button><!--/owner-->
+  <!--owner--><button type="button" class="glass rest-cam" id="rest-cam" aria-label="Camera"><svg class="ic s22" aria-hidden="true"><use href="#i-cam"/></svg></button><button type="button" class="glass rest-lock" id="rest-lock" aria-label="Lock" hidden><svg class="ic s22" aria-hidden="true"><use href="#i-unlock"/></svg></button><!--/owner-->
 </section>
 
 <div id="credit" class="credit" hidden><strong id="credit-title"></strong><span id="credit-line"></span><span id="credit-tv" class="tv-line"></span></div>
