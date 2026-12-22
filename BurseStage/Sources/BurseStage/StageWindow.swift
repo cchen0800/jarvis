@@ -80,8 +80,12 @@ final class StageWindow: NSWindow {
             // background would put the menu bar back, and the failure would
             // arrive hours later with nothing to connect it to.
             //
-            // mainMenu + 1, not .screenSaver: one level above what has to be
-            // covered. .screenSaver is level 1000 and would also sit over the
+            // popUpMenu - 1 (100), not mainMenu + 1 (25). A pop-up that hangs
+            // from a menu bar icon is level 25 too, and on a tie the newest
+            // window wins: on 2026-12-21 a Malwarebytes card covered the
+            // clock. Menus are 101 and stay above, because the list a web
+            // page opens from a <select> in this app is one of them.
+            // Not .screenSaver: it is level 1000 and would also sit over the
             // lock screen and the login window, which is a way to lock
             // yourself out of a machine in the next room.
             // Env knob because this is a suspect in any "the TV feels slow"
@@ -91,7 +95,7 @@ final class StageWindow: NSWindow {
             // back under the menu bar, which brings the menu bar back too.
             let onTop = (ProcessInfo.processInfo.environment["BURSE_TOP_LEVEL"] ?? "1") != "0"
             level = onTop
-                ? NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
+                ? NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue - 1)
                 : .normal
             Log.say("stage window level: \(onTop ? "above the menu bar" : "normal")")
             // Furniture: on every Space, and never swept into a fullscreen
