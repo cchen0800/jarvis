@@ -148,7 +148,7 @@ test('the ball stays in the building and the players stay on their own side', ()
     assert.ok(b.y > -6 && b.y < LEN + 6 && Math.abs(b.x) < 30 && b.z > -0.5 && b.z < 14, `ball at ${b.x}, ${b.y}, ${b.z}`);
     assert.ok(s.me.y < NET - 1 && s.cpu.y > NET + 1);
     const [x, y] = project(s.me.x, s.me.y);
-    assert.ok(x > 60 && x < 1860 && y > 520 && y < 1012, `your player is on the screen, not at ${x.toFixed(0)}, ${y.toFixed(0)}`);
+    assert.ok(x > 60 && x < 1860 && y > 600 && y < 1012, `your player is on the screen, not at ${x.toFixed(0)}, ${y.toFixed(0)}`);
   }
 });
 

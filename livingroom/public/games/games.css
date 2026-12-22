@@ -20,9 +20,7 @@ body {
   overflow: hidden;
   cursor: none;
 }
-/* The 3D world is its own canvas (#world), under the board of words. */
-#stage,
-#world {
+#stage {
   position: fixed;
   inset: 0;
   margin: auto;
