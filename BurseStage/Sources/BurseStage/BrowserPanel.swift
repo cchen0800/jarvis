@@ -252,6 +252,7 @@ final class BrowserPanel: NSView {
         // 2026-10-03).
         cfg.preferences.tabFocusesLinks = true
         web = WKWebView(frame: .zero, configuration: cfg)
+        HiddenRun.prepare(web)
         calls = Calls(web: web)
         // Safari's own words, not WebKit's bare ones. A WKWebView introduces
         // itself without "Version/x Safari/x", and Amazon answers that with
@@ -397,6 +398,7 @@ final class BrowserPanel: NSView {
             before = e.before
         } else {
             next = WKWebView(frame: page.bounds, configuration: old.configuration)
+            HiddenRun.prepare(next)
             next.pageZoom = old.pageZoom
             before = []
         }

@@ -32,7 +32,8 @@
 //                     and two-finger scroll land where the TV's pointer is, and that is
 //                     usually over the video, not the comments (Chris, 2026-10-25: "I want
 //                     to be able to scroll comments in YouTube, TikTok, whatever").
-//   `status` says whether comments are open (`comments`).
+//   `status` says whether comments are open (`comments`), and which episode of
+//   a show is on (`episode`: {show, season, number, name}, null for a film).
 //
 // TikTok and Instagram are feeds of short videos. `status` never finds a film
 // there, so the phone keeps its arrows, which are the feed's own next and
@@ -829,6 +830,185 @@
     return t;
   }
 
+  // ---------------------------------------------------------------- episode
+  // Which episode is on: {show, season, number, name}, or null for a film.
+  // Chris, 2026-12-21: "for any app playing episodes like Netflix, HBO Max,
+  // can you display metadata about the actual episode number". The media
+  // session names the show only (HBO), the episode only (Apple TV) or the
+  // page ("Hulu | Watch"), so each site is asked where it keeps the rest.
+  // Netflix and HBO Max have it as data, which the page fetches from its own
+  // site once an episode. The others write it over the video, and most take
+  // the words away with the controls, so the last ones read stand in until
+  // the video changes. Where each site keeps it is from the PreMiD project's
+  // notes (github.com/PreMiD/Activities), read 2026-12-21, and Peacock's from
+  // the real page. A site can rename its boxes: then wordsAnywhere looks.
+  var EPISODE = /\bS(?:eason)?\s*(\d{1,3})[\s:,.·•|\-–]*E(?:pisode|p)?\.?\s*(\d{1,4})\b/i;
+  var LONE = /(?:^|·\s*)E(?:pisode|p)?\.?\s*(\d{1,4})\b/i;     // Netflix: "Show · E1 · Name"
+  // Words that end up beside an episode line and are not its name.
+  var NOT_NAME = /^(\d+:\d\d|\d+\s*(m|min|h|hr)\b|tv-?(ma|pg|14|g|y7?)\b|episodes?$|next|up next|cc$|hd$|4k$|audio|subtitles|back$|exit|close)/i;
+  function episodeIn(line, lone) {
+    line = String(line || '').replace(/[\u200e\u200f\u2066-\u2069]/g, '').replace(/\s+/g, ' ');
+    var m = EPISODE.exec(line), one = !m && lone ? LONE.exec(line) : null, hit = m || one;
+    // "Next episode: S1 E3" is about another one.
+    if (!hit || /\b(up next|next episode|next up)\b/i.test(line.slice(0, hit.index))) return null;
+    var name = line.slice(hit.index + hit[0].length).replace(/^[\s:,.·•|\-–"“]+/, '').split(/\s*[·•|]\s/)[0].replace(/["”\s]+$/, '');
+    return {season: m ? +m[1] : null, number: m ? +m[2] : +one[1], name: NOT_NAME.test(name) ? '' : name.slice(0, 120)};
+  }
+  // Every piece of text under a node, in order, one " · " between them.
+  function pieces(node) {
+    var out = [];
+    (function walk(n, depth) {
+      if (!n || depth > 8 || out.length > 40) return;
+      var kids = [].slice.call(n.children || []);
+      if (!kids.length) { var t = text(n); if (t) out.push(t); return; }
+      kids.forEach(function (k) { walk(k, depth + 1); });
+    })(node, 0);
+    return out.join(' · ');
+  }
+  // The show's name on the player, and the episode line near it. `line`
+  // names the line's own box; without one it is looked for beside the name.
+  var PLAYER_WORDS = {
+    netflix: {show: '[data-uia="video-title"] h4', line: '[data-uia="video-title"]', lone: true},
+    hbo: {show: '[data-testid="player-ux-asset-title"]'},
+    hulu: {show: '.PlayerMetadata__titleText', line: '.PlayerMetadata__subTitle'},
+    // Read off the real page on the bedroom TV, 2026-12-21: "S1 E8 Episode 8
+    // TVMA". PreMiD's names for it were gone.
+    peacock: {show: '[data-testid="pff-metadata-title"], [data-testid="metadata-title"]',
+      line: '[data-testid="pff-additional-metadata"], [data-testid="metadata-description"]'},
+    prime: {show: '.atvwebplayersdk-title-text', line: '.atvwebplayersdk-episode-info, .atvwebplayersdk-subtitle-text'},
+    apple: {show: '.video-metadata .title', line: '.video-metadata .subtitle-text'},
+    amc: {show: '.slot1', line: '.slot2', name: '.slot3'}
+  };
+  var SITES = [['netflix', /(^|\.)netflix\.com$/], ['hbo', /(^|\.)(hbomax|max)\.com$/], ['hulu', /(^|\.)hulu\.com$/],
+    ['disney', /(^|\.)disneyplus\.com$/], ['peacock', /(^|\.)peacocktv\.com$/], ['prime', /(^|\.)(primevideo|amazon)\.com$/],
+    ['apple', /(^|\.)tv\.apple\.com$/], ['amc', /(^|\.)amcplus\.com$/]];
+  function first(q) { return [].slice.call(document.querySelectorAll(q)).filter(text)[0] || null; }
+  function wordsOn(site) {
+    if (site === 'disney') {
+      try {
+        var d = $('disney-web-player').mediaPlayer.mediaPlaybackCriteria.metadata, got = episodeIn(d.subtitle.text);
+        if (got) got.show = d.title.text;
+        return got;
+      } catch (e) { return null; }
+    }
+    var q = PLAYER_WORDS[site];
+    if (!q) return null;
+    var show = first(q.show), line = q.line && first(q.line), found = line ? episodeIn(pieces(line), q.lone) : null;
+    for (var up = show && show.parentElement, i = 0; !found && up && i < 3; up = up.parentElement, i++) found = episodeIn(pieces(up));
+    if (!found) return null;
+    if (!found.name && q.name) found.name = text(first(q.name));
+    found.show = text(show);
+    return found;
+  }
+  // A site that renamed its boxes, or one not listed: any label that calls
+  // itself a title, an episode or metadata. A list of episodes has many, so
+  // it counts only when every one of them names the same episode.
+  function wordsAnywhere() {
+    var all = document.querySelectorAll('[data-testid*="metadata" i], [data-testid*="title" i], [data-testid*="episode" i], ' +
+      '[class*="metadata" i], [class*="subtitle" i], [class*="episode" i]');
+    var found = null;
+    for (var i = 0; i < all.length && i < 300; i++) {
+      if ((all[i].textContent || '').length > 300) continue;
+      var got = episodeIn(pieces(all[i]));
+      if (!got) continue;
+      if (found && (found.season !== got.season || found.number !== got.number)) return null;
+      if (!found || (!found.name && got.name)) found = got;
+    }
+    if (found) found.show = '';
+    return found;
+  }
+  // A page that describes its episode for search engines (Paramount+,
+  // Crunchyroll). An app that changes pages without loading one can leave the
+  // last page's words behind, so they must name this address or this title.
+  function wordsForSearch() {
+    var all = [].slice.call(document.querySelectorAll('script[type="application/ld+json"]'));
+    for (var i = 0; i < all.length; i++) {
+      try {
+        var j = JSON.parse(all[i].textContent), n = Number(j.episodeNumber);
+        if (!j.name || !(n > 0)) continue;
+        var here = String(j.url || j['@id'] || '').indexOf(location.pathname) >= 0 || (document.title || '').indexOf(j.name) >= 0;
+        if (here) return {show: (j.partOfSeries || {}).name || '', season: Number((j.partOfSeason || {}).seasonNumber) || null, number: n, name: String(j.name)};
+      } catch (e) { /* not this one */ }
+    }
+    return null;
+  }
+  // The page's own names for what plays, when they carry "S1 E2".
+  function wordsInTitles(md) {
+    var lines = [md.title, md.artist, md.album, document.title];
+    for (var i = 0; i < lines.length; i++) {
+      var got = episodeIn(lines[i]);
+      if (!got) continue;
+      var line = String(lines[i]);
+      got.show = line.slice(0, line.search(EPISODE)).replace(/[\s:,.·•|\-–(]+$/, '');
+      return got;
+    }
+    return null;
+  }
+  var ASK = {
+    netflix: {id: /^\/watch\/(\d+)/, url: function (id) { return '/nq/website/memberapi/release/metadata?movieid=' + id; },
+      read: function (j, id) {
+        var v = j.video, hit = null;
+        if (!v || v.type !== 'show') return null;
+        (v.seasons || []).forEach(function (s) {
+          (s.episodes || []).forEach(function (e) {
+            if (String(e.id || e.episodeId) === id) hit = {show: v.title, season: s.seq, number: e.seq, name: e.title};
+          });
+        });
+        if (hit && v.hiddenEpisodeNumbers) hit.season = hit.number = null;
+        return hit;
+      }},
+    hbo: {id: /^\/video\/watch\/([\w-]+)/,
+      url: function () { return 'https://default.any-amer.prd.api.hbomax.com/cms/routes' + location.pathname + '?include=default'; },
+      read: function (j, id) {
+        var all = j.included || [], one = all.filter(function (x) { return (x.attributes || {}).alternateId === id && x.attributes.episodeNumber; })[0];
+        if (!one || (one.attributes.videoType && one.attributes.videoType !== 'EPISODE')) return null;
+        var ref = (((one.relationships || {}).show || {}).data || {}).id, show = all.filter(function (x) { return ref && x.id === ref; })[0];
+        return {show: show ? show.attributes.name : '', season: one.attributes.seasonNumber, number: one.attributes.episodeNumber, name: one.attributes.name};
+      }}
+  };
+  // Asked once an episode, and again a minute later if it failed, three
+  // times in all. The answer is there for the next read, four seconds on.
+  function asked(site) {
+    var how = ASK[site], id = how && (how.id.exec(location.pathname) || [])[1];
+    if (!id || typeof window.fetch !== 'function') return null;
+    var w = window.__jarvisAsked;
+    if (!w || w.id !== id) w = window.__jarvisAsked = {id: id, got: null, done: false, flying: false, tries: 0, at: 0};
+    if (!w.done && !w.flying && w.tries < 3 && Date.now() - w.at > 60000) {
+      w.flying = true; w.tries++; w.at = Date.now();
+      window.fetch(how.url(id), {credentials: 'include'})
+        .then(function (r) { if (!r.ok) throw new Error('refused'); return r.json(); })
+        .then(function (j) { w.got = how.read(j, id); w.done = true; })
+        .then(function () { w.flying = false; }, function () { w.flying = false; });
+    }
+    return w.got;
+  }
+  var plain = function (t) { return String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); };
+  function episode(v) {
+    if (!v || app === 'youtube' || music || feed || v.tagName === 'AUDIO') return null;
+    try {
+      var site = (SITES.filter(function (s) { return s[1].test(host); })[0] || [])[0], md = {};
+      try { md = (navigator.mediaSession && navigator.mediaSession.metadata) || {}; } catch (e) { /* none */ }
+      var data = asked(site);
+      // HBO plays the next title a few seconds before its address changes:
+      // the data is then about the one before.
+      if (data && data.show && site === 'hbo' && md.title && plain(md.title) !== plain(data.show) && plain(md.title) !== plain(data.name)) data = null;
+      // Prime keeps one address for a whole season; its video is a new one.
+      var path = location.pathname, key = [path, md.title || '', site === 'prime' ? v.currentSrc : ''].join('|');
+      var last = window.__jarvisEpisode, length = Math.round(v.duration) || 0;
+      var got = data || wordsOn(site) || wordsForSearch() || wordsInTitles(md) || wordsAnywhere();
+      if (!last || last.key !== key) {
+        // The last episode's words can outlive it by a moment on the page of
+        // the next one. The same words over a video of another length wait.
+        last = window.__jarvisEpisode = {key: key, since: Date.now(), got: null, length: length,
+          old: last && last.path !== path && last.got ? {is: JSON.stringify(last.got), length: last.length} : null, path: path};
+      }
+      if (got && !data && last.old && JSON.stringify(got) === last.old.is && Math.abs(length - last.old.length) > 2
+        && Date.now() - last.since < 10000) got = null;
+      if (got) { last.got = got; last.length = length; }
+      return last.got;
+    } catch (e) { return null; }     // never the reason a video button fails
+  }
+
   function captionsState(v) {
     if (app === 'youtube') {
       var b = $('.ytp-subtitles-button');
@@ -869,7 +1049,7 @@
     }
     var skip = skipButton(), ad = adOn();
     return {
-      ok: true, found: !!v, app: app, kind: v && v.tagName === 'AUDIO' ? 'music' : 'video', title: title(v),
+      ok: true, found: !!v, app: app, kind: v && v.tagName === 'AUDIO' ? 'music' : 'video', title: title(v), episode: episode(v),
       // An ad, and its seconds left (the element is the ad while it plays).
       ad: ad, ad_left: ad && v && isFinite(v.duration) ? Math.max(0, Math.round(v.duration - v.currentTime)) : null,
       // The page's own address: autoplay and Next change the video and load

@@ -72,6 +72,10 @@ SHOT = (Path(__file__).resolve().parents[1] / "design/screensavers/shots/00-exam
 SONGS = [("Pink + White", "Frank Ocean", 184), ("Nights", "Frank Ocean", 307), ("Ivy", "Frank Ocean", 249)]
 
 
+# The episode the pretend show is on, as tvos/media.js names it.
+EPISODE = {"show": "Severance", "season": 2, "number": 3, "name": "Who Is Alive?"}
+
+
 class PretendVideo:
     """A video, or a song when the app is a music app, that plays on its own
     clock for the phone's Video and Music faces. It answers the way
@@ -99,6 +103,7 @@ class PretendVideo:
         return {"ok": True, "found": True, "app": self.app, "kind": "music" if self.music else "video",
                 "title": self.title, "artist": self.artist, "at": round(at), "length": self.length,
                 "paused": self.paused, "skip": skip, "next": True, "previous": True,
+                "episode": EPISODE if self.title.startswith("Severance") else None,
                 "captions": None if self.music else self.captions,
                 "fullscreen": False if self.music else self.fullscreen,
                 "liked": self.liked if self.music else None, "shuffle": self.shuffle if self.music else None}

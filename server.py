@@ -4944,6 +4944,21 @@ def _video_row(v) -> dict | None:
             "list": lst if re.fullmatch(r"[\w-]{2,64}", lst) else "", "mix": bool(v.get("mix"))}
 
 
+def _episode_row(ep) -> dict | None:
+    """Which episode of a show is on (tvos/media.js, episode). Two names and
+    two numbers, each checked: a streaming site's page wrote them.
+    livingroom/server.mjs episodeRow is the same."""
+    if not isinstance(ep, dict):
+        return None
+
+    def number(v, most):
+        ok = isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= most
+        return int(v) if ok else None
+    row = {"show": str(ep.get("show") or "")[:120], "season": number(ep.get("season"), 999),
+           "number": number(ep.get("number"), 9999), "name": str(ep.get("name") or "")[:120]}
+    return row if row["number"] is not None or row["name"] else None
+
+
 def _act_result(body: dict) -> dict:
     """The appliance saying what a click, a keystroke or a video actually did.
 
@@ -4991,6 +5006,9 @@ def _act_result(body: dict) -> dict:
     for key in ("app", "kind", "title", "artist", "skip", "say", "verb"):
         if body.get(key):
             got[key] = str(body[key])[:200]
+    ep = _episode_row(body.get("episode"))
+    if ep:
+        got["episode"] = ep
     for key in ("captions", "liked", "shuffle"):
         # Three answers: on, off, and "this video has none" (null).
         if key in body:

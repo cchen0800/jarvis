@@ -492,6 +492,8 @@ body:has(.back-key.says:not([hidden])) .spot-mini { margin-bottom: 20px; }
 .face-video::-webkit-scrollbar { display: none; }
 .face-video > * { flex-shrink: 0; }
 .player-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 2px 2px 0; }
+.np-names { min-width: 0; }
+.np-episode { margin: 2px 0 0; font-size: 14px; line-height: 1.35; color: var(--ink-2); overflow-wrap: anywhere; }
 .np-title { min-width: 0; font-size: 17px; font-weight: 700; line-height: 1.3; letter-spacing: -.01em; text-shadow: 0 1px 12px rgba(0, 0, 0, .45);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 

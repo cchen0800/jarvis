@@ -272,11 +272,19 @@ export const MEDIA_VERBS=['status','toggle','pause','seek','back','forward','nex
   // The videos a YouTube page shows, for the phone's own list, and a scroll
   // of the open comments (2026-10-25; homectl/tvos.py has the same).
   'list','comments_up','comments_down'];
+// Which episode of a show is on (tvos/media.js, episode), each part checked,
+// since a page wrote it (server.py _episode_row is the same).
+const episodeRow=ep=>{
+  if(!ep || typeof ep!=='object') return null;
+  const number=(v,most)=>Number.isFinite(v) && v>=0 && v<=most?Math.trunc(v):null;
+  const row={show:String(ep.show || '').slice(0,120),season:number(ep.season,999),number:number(ep.number,9999),name:String(ep.name || '').slice(0,120)};
+  return row.number!==null || row.name ? row : null;
+};
 // The video or the song, the way the phone reads it in both rooms
 // (homectl/tvos.py _media_row is the same shape).
 const mediaRow=got=>got?{app:got.app || null,kind:got.kind==='music'?'music':'video',title:got.title || '',artist:got.artist || '',
   at:got.at || 0,length:got.length || 0,paused:Boolean(got.paused),skip:got.skip || null,next:Boolean(got.next),
-  previous:Boolean(got.previous),captions:got.captions ?? null,fullscreen:Boolean(got.fullscreen),liked:got.liked ?? null,shuffle:got.shuffle ?? null,
+  previous:Boolean(got.previous),captions:got.captions ?? null,fullscreen:Boolean(got.fullscreen),liked:got.liked ?? null,shuffle:got.shuffle ?? null,episode:episodeRow(got.episode),
   ad:Boolean(got.ad),ad_left:Number.isFinite(got.ad_left)?got.ad_left:null,
   // The page's address, so the Mini knows which video is on (homectl/autofull.py).
   url:typeof got.url==='string'?got.url.slice(0,300):''}:null;

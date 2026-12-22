@@ -355,6 +355,8 @@ def _media_row(got: dict) -> dict | None:
             "next": bool(got.get("next")), "previous": bool(got.get("previous")),
             "captions": got.get("captions"), "fullscreen": bool(got.get("fullscreen")),
             "liked": got.get("liked"), "shuffle": got.get("shuffle"),
+            # Which episode of a show: {show, season, number, name}, or None.
+            "episode": got.get("episode"),
             # An ad on YouTube, and its seconds left: the phone keeps the
             # real title and says "Ad · 0:12 left".
             "ad": bool(got.get("ad")), "ad_left": got.get("ad_left")}

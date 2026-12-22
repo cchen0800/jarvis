@@ -52,6 +52,7 @@ final class StageWindow: NSWindow {
         cfg.userContentController.add(bridge, name: "burse")
         web = WKWebView(frame: .zero, configuration: cfg)
         web.setValue(false, forKey: "drawsBackground")   // no white flash on load
+        HiddenRun.prepare(web)
 
         let (rect, style) = Self.frame(on: target)
         super.init(contentRect: rect, styleMask: style,
@@ -65,6 +66,11 @@ final class StageWindow: NSWindow {
         isMovable = windowed
         if windowed {
             level = Config.windowFloats ? .floating : .normal
+            if HiddenRun.on {
+                level = HiddenRun.level
+                ignoresMouseEvents = true
+                collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+            }
         } else {
             // Above the menu bar and the Dock, which is the only way to be
             // rid of them here.

@@ -106,6 +106,9 @@ enum Config {
     static var windowZoom: Double {
         max(0.25, min(3.0, Double(env("BURSE_ZOOM") ?? "") ?? 1.0))
     }
+    /// In a window nobody sees, for a test on a Mac in use (HiddenRun.swift).
+    /// Only together with BURSE_WINDOW, so never on the Mini.
+    static var hidden: Bool { windowSize != nil && (flag("BURSE_HIDDEN") ?? false) }
     static var windowFloats: Bool { flag("BURSE_FRONT") ?? false }
     /// Ultra scroll's feeds play even when nobody can see the window. For a
     /// test on a laptop whose screen is locked (tools/ultra_qa.py): macOS

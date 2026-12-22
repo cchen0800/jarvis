@@ -70,7 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let w = StageWindow(screen: target)
         w.load(Config.stageURL)
-        w.makeKeyAndOrderFront(nil)
+        if HiddenRun.on { w.orderFrontRegardless() } else { w.makeKeyAndOrderFront(nil) }
         window = w
         Shot.shared.start(w)
         // The strip behind the TV copies a video that plays in the panel.
@@ -93,7 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             options: [.userInitiatedAllowingIdleSystemSleep],
             reason: "the stage holds a long poll for the room")
 
-        NSApp.activate(ignoringOtherApps: true)
+        if !HiddenRun.on { NSApp.activate(ignoringOtherApps: true) }
         CursorHider.start()
 
         // Where the window was last seated, so a notification that changes
@@ -369,5 +369,5 @@ app.delegate = delegate
 // cannot be brought back once something covers it, it is absent from Cmd-Tab,
 // and since the microphone loan follows what is on screen, unreachable would
 // also mean deaf.
-app.setActivationPolicy(Config.windowSize == nil ? .accessory : .regular)
+app.setActivationPolicy(Config.windowSize == nil || Config.hidden ? .accessory : .regular)
 app.run()

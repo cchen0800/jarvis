@@ -173,6 +173,12 @@ Run `remote_real.py` before you call a remote change proven. The pretend TV
 skips the step where `server.py` filters the TV page's answer (`_act_result`),
 and a fault in that step passed every pretend check on 2026-10-02. It needs a
 built TV app: `swift build -c release --package-path BurseStage`.
+It runs out of sight: the window sits under the desktop picture, takes no focus
+and makes no sound (`BURSE_HIDDEN`, `HiddenRun.swift`). Chris, 2026-12-21: a
+game test on his screen while he works is "super annoying". Any new tool that
+starts the TV app on this laptop sets it too, and `--show` is only for when he
+asks to see it. When the game checks fail, run the old code once, not again and
+again.
 
 `tools/streaming_qa.py --rounds 5` presses the real YouTube, TikTok and
 Instagram through the same chain, round after round, and prints how often

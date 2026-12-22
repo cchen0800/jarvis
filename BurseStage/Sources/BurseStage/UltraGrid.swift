@@ -560,6 +560,7 @@ final class UltraGrid: NSView, WKNavigationDelegate {
         cfg.userContentController.addUserScript(Config.quietPages ? quiet : unmute)
         let view = WKWebView(frame: .zero, configuration: cfg)
         view.setValue(false, forKey: "drawsBackground")
+        HiddenRun.prepare(view)
         let seen = Selector(("_setWindowOcclusionDetectionEnabled:"))
         if Config.alwaysVisible, view.responds(to: seen) {
             typealias Set = @convention(c) (AnyObject, Selector, Bool) -> Void

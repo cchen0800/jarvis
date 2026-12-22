@@ -2626,6 +2626,10 @@
     s.lookUntil = performance.now() + 5500; s.left = left;
     readMediaSoon(left ? 700 : 1200);
   };
+  // Which episode is on: "S3 E4", and its own name when it has one.
+  const epCode = e => !e || e.number === null || e.number === undefined ? ''
+    : e.season ? 'S' + e.season + ' E' + e.number : 'Episode ' + e.number;
+  const epName = e => e && e.name && !/^episode \d+$/i.test(e.name) ? e.name : '';
   // Four times a second while a video plays, so it writes only what changed.
   const put = (node, text) => { if (node.textContent !== text) node.textContent = text; };
   function drawBar(at) {
@@ -2644,7 +2648,7 @@
       // The small player: its line fills, and its small words say where.
       $('#pl-bar').style.transform = `scaleX(${len ? Math.min(1, at / len) : 0})`;
       const ad = m.ad ? 'Ad' + (Number.isFinite(m.ad_left) ? ' · ' + clockOf(m.ad_left) + ' left' : '') : '';
-      put($('#pl-sub'), ad || [m.paused ? 'Paused' : '', len ? clockOf(at) + ' of ' + clockOf(len) : 'Live'].filter(Boolean).join(' · '));
+      put($('#pl-sub'), ad || [epCode(m.episode), m.paused ? 'Paused' : '', len ? clockOf(at) + ' of ' + clockOf(len) : 'Live'].filter(Boolean).join(' · '));
     }
   }
   const playIcon = (b, paused) => {
@@ -2718,9 +2722,12 @@
       movieOffer(m);
       playIcon($('#np-play'), m.paused);
       playIcon($('#pl-play'), m.paused);
-      const name = m.title || here().status?.title || 'Playing';
+      const ep = m.episode, name = (ep && ep.show) || m.title || here().status?.title || 'Playing';
       setText($('#pl-title'), name);
       setText($('#np-title'), name);
+      const epLine = [epCode(ep), epName(ep)].filter(Boolean).join(' · ');
+      $('#np-episode').hidden = !epLine;
+      put($('#np-episode'), epLine);
       const skip = $('#np-skip');
       appear(skip, m.skip, 'rise');
       if (m.skip) $('#np-skip-text').textContent = m.skip.length < 24 ? m.skip : 'Skip';

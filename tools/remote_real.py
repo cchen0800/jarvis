@@ -27,7 +27,8 @@ most of the TV's answer. This tool runs the real pieces instead:
     tools/remote_real.py --stay      leave it running, to try by hand
 
 It needs a built TV app (swift build -c release --package-path BurseStage, or
---stage PATH) and ffmpeg. A window opens on this Mac while it runs. It exits 1
+--stage PATH) and ffmpeg. Its window sits under the desktop picture, with no
+sound, so nothing shows on this Mac (--show puts it on the screen). It exits 1
 when a check fails, and 2 when this machine cannot run it.
 
 The intercom checks are the one part that is heard: the chime's two notes and
@@ -69,6 +70,8 @@ video{width:100%;height:100%;background:#000}</style>
 <div id="box"><video id="film" src="film.mp4" autoplay playsinline>
 <track kind="captions" srclang="en" label="English" src="captions.vtt"></video></div>
 <script>try{navigator.mediaSession.metadata=new MediaMetadata({title:'The test film',artist:'Jarvis'})}catch(e){}</script>
+<script type="application/ld+json">{"@type":"TVEpisode","name":"The test film","episodeNumber":3,
+"partOfSeason":{"seasonNumber":2},"partOfSeries":{"name":"The test show"}}</script>
 """
 # The film with an ad's Skip button that takes only a real click, the way
 # YouTube's does (2026-10-25: a script's click left the ad playing in 23 of
@@ -234,6 +237,7 @@ def main() -> int:
     ap.add_argument("--size", default="1536x864", help="the TV app's window; 1536x864 is what a page sees on the TV")
     ap.add_argument("--phone", action="store_true", help="then tap the phone page with tools/remote_rpa.mjs")
     ap.add_argument("--shots", help="a folder for pictures of the TV app and of the phone")
+    ap.add_argument("--show", action="store_true", help="put the TV app's window on this screen; it runs under the desktop picture otherwise")
     ap.add_argument("--stay", action="store_true", help="leave everything running until Ctrl-C")
     args = ap.parse_args()
 
@@ -284,7 +288,8 @@ def main() -> int:
     log = open(tmp / "stage.log", "w")
     app = subprocess.Popen([str(binary)], stdout=log, stderr=subprocess.STDOUT, env=dict(
         os.environ, BURSE_STAGE_URL=base + "/stage", BURSE_MIC="0", BURSE_ROOM="0",
-        BURSE_WINDOW=args.size, BURSE_SHOT_S="0", BURSE_REPORT_DIR=str(tmp)))
+        BURSE_WINDOW=args.size, BURSE_SHOT_S="0", BURSE_REPORT_DIR=str(tmp),
+        BURSE_HIDDEN="0" if args.show else "1"))
 
     def call(path: str, body: dict | None = None) -> dict:
         req = urllib.request.Request(
@@ -368,6 +373,8 @@ def main() -> int:
         ok("test menu" in str(got.get("hit") or ""), "and the click says what it hit", repr(got.get("hit")))
         row = row or {}
         ok(row.get("title") == "The test film · Jarvis", "the title reaches the phone", row.get("title"))
+        ok(row.get("episode") == {"show": "The test show", "season": 2, "number": 3, "name": "The test film"},
+           "and which episode it is", row.get("episode"))
         ok(abs((row.get("length") or 0) - 600) <= 2 and row.get("paused") is False,
            "its length and that it plays", f"{row.get('length')} s, paused {row.get('paused')}")
         ok(row.get("captions") is False and row.get("fullscreen") is False,

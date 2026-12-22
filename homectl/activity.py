@@ -151,6 +151,10 @@ def video_of(media) -> dict | None:
         out["fullscreen"] = True
     if media.get("kind") == "music":
         out["music"] = True
+    ep = media.get("episode")
+    if isinstance(ep, dict):        # "S1 E3", so a report says which apps tell it
+        out["episode"] = " ".join(f"{k}{ep[f]}" for k, f in (("S", "season"), ("E", "number"))
+                                  if ep.get(f) is not None) or str(ep.get("name") or "")[:60]
     return out
 
 
