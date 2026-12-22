@@ -1,7 +1,7 @@
 // The list of games. The game you are on plays itself across the whole
 // screen, and the five names sit along the bottom. Left and right change the
 // game, OK opens it.
-import { W, H, DT, TAU, clamp, ease, lerp, rr, label, big, legend, sound, Particles, optionsOf, KEY_OF } from './kit.js';
+import { W, H, DT, TAU, clamp, ease, lerp, rr, label, big, legend, sound, Particles, optionsOf, KEY_OF, mount } from './kit.js';
 
 export default async function hub(ids, canvas = document.getElementById('stage')) {
   const g = canvas.getContext('2d');
@@ -11,13 +11,14 @@ export default async function hub(ids, canvas = document.getElementById('stage')
   if (!games.length) return;
   let at = Math.max(0, games.findIndex(game => game.id === location.hash.slice(1)));
   let demo = null, shown = at, turned = -9, clock = 0, last = 0, acc = 0, leaving = -1, slide = at;
-  const fx = new Particles();
-  const view = { t: 0, dt: 0, fx, events: [], demo: true, shake() {} };
+  const fx = new Particles(), w3 = mount(canvas);
+  const view = { t: 0, dt: 0, fx, w3, events: [], demo: true, shake() {} };
   const seed = () => (Math.random() * 2 ** 31) | 0;
   const begin = () => {
     const game = games[at];
     demo = game.create({ ...optionsOf(game), seed: seed(), demo: true });
     fx.list = [];
+    w3.fx.list = [];
     shown = at;
   };
   begin();
@@ -53,6 +54,7 @@ export default async function hub(ids, canvas = document.getElementById('stage')
       if (demo.over && (demo.overFor = (demo.overFor || 0) + DT) > 3) begin();
     }
     fx.step(real);
+    w3.fx.step(real);
     slide = lerp(slide, at, 1 - Math.exp(-real * 14));
   }
   function render() {
@@ -61,9 +63,11 @@ export default async function hub(ids, canvas = document.getElementById('stage')
     demo.events = [];
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = 1;
+    g.clearRect(0, 0, W, H);
     g.save();
     game.draw(g, demo, view);
     g.restore();
+    w3.show(view.dt);
     // Dark at the left and the bottom, where the words are.
     const side = g.createLinearGradient(0, 0, W * 0.7, 0);
     side.addColorStop(0, 'rgba(5,7,16,.82)');
@@ -109,6 +113,7 @@ export default async function hub(ids, canvas = document.getElementById('stage')
   }
   function frame(now) {
     const real = clamp((now - last) / 1000, 0, 0.1);
+    w3.pace(now - last);
     last = now;
     tick(real);
     render();

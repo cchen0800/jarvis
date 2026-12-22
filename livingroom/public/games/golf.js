@@ -1,7 +1,8 @@
 // Golf, played with taps.
 //
-// One hole fills the screen, seen from above. Players take turns, one shot
-// each, with one remote. A shot has three parts:
+// One hole at a time, seen from behind the ball, with a small map of the
+// whole hole from above. Players take turns, one shot each, with one
+// remote. A shot has three parts:
 //   left, right   turn the aim
 //   up, down      change the club
 //   OK            start the power meter, then OK again to stop it and hit
@@ -12,6 +13,8 @@
 // Distances are board units: one unit is one pixel when a hole is drawn at
 // zoom 1, and five units are two yards. z is height.
 import { W, H, DT, TAU, clamp, lerp, ease, rnd, range, emit, glow, shadow, disc, line, rr, label, big, legend, CONFETTI } from './kit.js';
+import { Builder, makeMesh, lathe, extrude, rgb, blend, shade, add, sub, mulS, cross, norm, mix3 } from './world.js';
+import { three, human, glide, spring } from './body.js';
 
 export const YARD = 0.4;
 const G = 100, TREE = 50, WIND = 2, RAD = Math.PI / 180;
@@ -683,7 +686,13 @@ export function makeBot(skill = 0.8) {
 }
 
 // ------------------------------------------------------------- the picture
-// The close view of the green, for putts and chips.
+// The hole is a real place now (world.js): ground with hills, water that
+// reflects the sky, a wood round the edge, a golfer who swings, and a camera
+// behind the ball. The rules above still count in flat board units. `S`
+// turns a board unit into metres, and the ground's height is added on top,
+// so the hills belong to the picture and never to the rules.
+const S = 0.25;
+// The old close view of the green. The small map still uses it for putts.
 const NEAR = 3.2;
 const TINT = ['#ff6b5e', '#45c4f2', '#ffd166', '#c79bff'];
 const INK = 'rgba(7,24,18,.68)', DIM = 'rgba(255,255,255,.66)';
@@ -693,317 +702,354 @@ const WOOD = [
   ['#3a8a3e', '#57a94a', '#7cc65a', '#a8e07a'],
   ['#c8668c', '#e58aa9', '#f6b3c8', '#ffd9e4'],
 ];
-const mem = new WeakMap(), arts = new Map();
-let light = null;
-const nearCam = hole => ({ x: hole.pin.x - 960 / NEAR, y: hole.pin.y - 500 / NEAR, z: NEAR });
+// Late afternoon: a low warm sun from the left, long shadows, a little haze.
+const DUSK = {
+  sun: [-0.42, 0.4, -0.7], sunColor: '#ffdcae', sunPower: 3, sky: ['#2569d0', '#bfdcf4', '#2f5a3a'], clouds: 0.42,
+  fog: 0.0016, fogColor: '#cfe1ec', bloom: 0.5, exposure: 1, vignette: 0.5, far: 1900,
+};
+const KIND = { rough: 0, fairway: 1, green: 2, sand: 3, water: 4, tee: 5 };
+// How high the water stands, and where the small map sits on the board.
+const WATER = -0.6;
+const MAP = { x: 48, y: 196, w: 404, h: 227 }, MK = MAP.w / W;
+// How far in front of the golfer's feet the ball lies, by club.
+const STAND = [1.12, 0.98, 0.9, 0.78];
+const UP3 = [0, 1, 0];
+const smooth = v => v * v * (3 - 2 * v);
+const mem = new WeakMap(), lands = new Map(), gone = [];
 
-function trace(g, dots, grow = 0, dx = 0, dy = 0) {
-  g.beginPath();
-  for (const [x, y, r] of dots) {
-    if (r + grow <= 0) continue;
-    g.moveTo(x + dx + r + grow, y + dy);
-    g.arc(x + dx, y + dy, r + grow, 0, TAU);
+// Shapes every hole shares: a tuft of leaves, a pine's skirt, a trunk that
+// is wide at the root, a far hill, and the arrow that runs down a green.
+const BLOB = lathe([[0, 0], [0.6, 0.1], [0.98, 0.42], [0.88, 0.7], [0.5, 0.94], [0, 1]], 7);
+const PINE = lathe([[0, 0], [1, 0.02], [0.45, 0.55], [0, 1]], 7);
+const TRUNK = lathe([[2.2, 0], [1.2, 0.07], [1, 0.3], [0.75, 1]], 6);
+const DOME = lathe([[1, 0], [0.93, 0.25], [0.72, 0.6], [0.38, 0.9], [0, 1]], 12);
+const ARROW = extrude([[0.42, 0], [0, -0.26], [0, -0.09], [-0.42, -0.09], [-0.42, 0.09], [0, 0.09], [0, 0.26]], 0.02);
+
+// The lines of the ground's grid: 60 cm apart round the green, where
+// the camera comes close, and `wide` apart everywhere else.
+function rows(lo, hi, mid, wide) {
+  const out = [lo];
+  for (let x = lo; x < hi - 0.01;) {
+    const k = clamp((Math.abs(x - mid) - 24) / 20, 0, 1);
+    x = Math.min(hi, x + lerp(0.6, wide, smooth(k)));
+    out.push(x);
   }
+  return Float32Array.from(out);
 }
-function fill(g, dots, grow, color, dx = 0, dy = 0) {
-  trace(g, dots, grow, dx, dy);
-  g.fillStyle = color;
-  g.fill();
-}
-// Mown stripes: every other band a little lighter.
-function stripes(g, { dots, box }, angle, gap, color) {
-  g.save();
-  trace(g, dots);
-  g.clip();
-  const reach = Math.hypot(box[2] - box[0], box[3] - box[1]) / 2 + gap;
-  g.translate((box[0] + box[2]) / 2, (box[1] + box[3]) / 2);
-  g.rotate(angle);
-  g.fillStyle = color;
-  for (let x = -reach; x < reach; x += gap * 2) g.fillRect(x, -reach, gap, reach * 2);
-  g.restore();
-}
-function canopy(g, t) {
-  const tone = WOOD[t.kind], { x, y, r } = t;
-  if (t.kind === 1) {
-    // A pine, from above: a star of branches.
-    const star = (k, dx, dy, color) => {
-      g.fillStyle = color;
-      g.beginPath();
-      for (let i = 0; i < 18; i++) {
-        const a = t.spin + (i * TAU) / 18, d = r * k * (i % 2 ? 0.62 : 1.06);
-        g.lineTo(x + dx + Math.cos(a) * d, y + dy + Math.sin(a) * d);
-      }
-      g.closePath();
-      g.fill();
-    };
-    star(1, 0, 0, tone[0]);
-    star(0.74, -r * 0.07, -r * 0.09, tone[1]);
-    star(0.46, -r * 0.13, -r * 0.16, tone[2]);
-    disc(g, x - r * 0.16, y - r * 0.2, r * 0.12, tone[3]);
-    return;
-  }
-  const lobes = (n, k, away, dx, dy, color) => {
-    g.fillStyle = color;
-    g.beginPath();
-    for (let i = 0; i < n; i++) {
-      const a = t.spin + (i * TAU) / n, cx = x + dx + Math.cos(a) * r * away, cy = y + dy + Math.sin(a) * r * away;
-      g.moveTo(cx + r * k, cy);
-      g.arc(cx, cy, r * k, 0, TAU);
+// Softens a grid of numbers: each one becomes the mean of those `r` cells round it, twice.
+function blur(a, nx, nz, r) {
+  const b = new Float32Array(a.length), span = 2 * r + 1;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let j = 0; j < nz; j++) {
+      const o = j * nx;
+      let sum = 0;
+      for (let i = -r; i <= r; i++) sum += a[o + clamp(i, 0, nx - 1)];
+      for (let i = 0; i < nx; i++) { b[o + i] = sum / span; sum += a[o + Math.min(nx - 1, i + r + 1)] - a[o + Math.max(0, i - r)]; }
     }
-    g.fill();
+    for (let i = 0; i < nx; i++) {
+      let sum = 0;
+      for (let j = -r; j <= r; j++) sum += b[clamp(j, 0, nz - 1) * nx + i];
+      for (let j = 0; j < nz; j++) { a[j * nx + i] = sum / span; sum += b[Math.min(nz - 1, j + r + 1) * nx + i] - b[Math.max(0, j - r) * nx + i]; }
+    }
+  }
+  return a;
+}
+// The last grid line at or before `v`.
+function cell(a, v) {
+  let lo = 0, hi = a.length - 2;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (a[mid] <= v) lo = mid; else hi = mid - 1;
+  }
+  return lo;
+}
+// How high the ground is at a place, in metres.
+function high(L, x, z) {
+  const { xs, zs, H, nx } = L, i = cell(xs, x), j = cell(zs, z);
+  const u = clamp((x - xs[i]) / (xs[i + 1] - xs[i]), 0, 1), v = clamp((z - zs[j]) / (zs[j + 1] - zs[j]), 0, 1), o = j * nx + i;
+  return lerp(lerp(H[o], H[o + 1], u), lerp(H[o + nx], H[o + nx + 1], u), v);
+}
+// Puts the pen flat on the ground at a place, so a mark lies along the slope.
+function lay(sc, L, x, z, lift = 0.04) {
+  const e = 0.6, n = norm([high(L, x - e, z) - high(L, x + e, z), 2 * e, high(L, x, z - e) - high(L, x, z + e)]), ax = norm(cross(n, [0, 0, 1]));
+  return sc.push().frame([x, high(L, x, z) + lift, z], ax, n, cross(ax, n));
+}
+
+// The ground of one hole as a single shape. The rules say what kind of
+// ground each spot is. The picture adds what the rules do not have: hills
+// in the long grass, a gentle roll on the fairway, a green that really
+// leans the way its putts break, bunkers and ponds that are dug in, and a
+// rise at the edge for the wood to stand on.
+function makeGround(hole, index) {
+  const dice = { seed: 500 + index * 131 }, w = hole.w * S, h = hole.h * S, M = 46, e = hole.edge * S;
+  const px = hole.pin.x * S, pz = hole.pin.y * S, wide = clamp(w / 190, 1.4, 2.1);
+  const xs = rows(-M, w + M, px, wide), zs = rows(-M, h + M, pz, wide), nx = xs.length, nz = zs.length, n = nx * nz;
+  const type = new Uint8Array(n);
+  for (let j = 0, o = 0; j < nz; j++) for (let i = 0; i < nx; i++, o++) {
+    const x = xs[i] / S, y = zs[j] / S;
+    if (x > 0 && x < hole.w && y > 0 && y < hole.h) type[o] = KIND[surfaceAt(hole, x, y)];
+  }
+  const mask = (is, r) => { const a = new Float32Array(n); for (let o = 0; o < n; o++) a[o] = is(type[o]) ? 1 : 0; return blur(a, nx, nz, r); };
+  const play = mask(k => k !== 0, 3), wet = mask(k => k === 4, 2), pit = mask(k => k === 3, 1), lawn = mask(k => k === 2, 3);
+  // The same again with soft edges only one cell wide, to paint with: a hard edge would show the grid.
+  const mown = mask(k => k === 1 || k === 5, 1), putt = mask(k => k === 2, 1), edge = v => smooth(clamp((v - 0.3) / 0.4, 0, 1));
+  const ph = Array.from({ length: 6 }, () => rnd(dice) * TAU), H = new Float32Array(n);
+  for (let j = 0, o = 0; j < nz; j++) for (let i = 0; i < nx; i++, o++) {
+    const x = xs[i], z = zs[j], out = Math.max(e - x, x - (w - e), e - z, z - (h - e));
+    const hill = (1.1 * Math.sin(x * 0.045 + ph[0]) * Math.cos(z * 0.038 + ph[1]) + 0.8 * Math.sin(x * 0.021 + z * 0.027 + ph[2]) + 0.45 * Math.sin(z * 0.083 - x * 0.06 + ph[3])) * (1 - smooth(clamp((out - 18) / 26, 0, 1)));
+    const roll = 0.3 * Math.sin(x * 0.07 + ph[4]) * Math.cos(z * 0.06 + ph[5]);
+    let y = hill * (1 - 0.9 * play[o]) + roll * play[o] + smooth(clamp((out + 6) / 50, 0, 1)) * 7.5;
+    // The green is a tilted plate: it falls the way a putt is pulled.
+    y = lerp(y, 0.4 - clamp(((x - px) * hole.slope.x + (z - pz) * hole.slope.y) * 0.005, -0.8, 0.8), smooth(lawn[o]));
+    y -= smooth(pit[o]) * 0.5;
+    H[o] = lerp(y, -1.3, smooth(wet[o]));
+  }
+  const tone = { rough: [rgb('#226228'), rgb('#3f8a36')], fringe: rgb('#3f8c3c'), fairway: rgb('#5cb24f'), green: rgb('#7ccc62'), sand: rgb('#ead9a4'), bed: rgb('#1f5f78'), bank: rgb('#b7a676') };
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 4), I = new Uint32Array((nx - 1) * (nz - 1) * 6);
+  for (let j = 0, o = 0; j < nz; j++) for (let i = 0; i < nx; i++, o++) {
+    const x = xs[i], z = zs[j], i0 = Math.max(0, i - 1), i1 = Math.min(nx - 1, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(nz - 1, j + 1);
+    const nn = norm([-(H[j * nx + i1] - H[j * nx + i0]) / (xs[i1] - xs[i0]), 1, -(H[j1 * nx + i] - H[j0 * nx + i]) / (zs[j1] - zs[j0])]);
+    P[o * 3] = x; P[o * 3 + 1] = H[o]; P[o * 3 + 2] = z;
+    N[o * 3] = nn[0]; N[o * 3 + 1] = nn[1]; N[o * 3 + 2] = nn[2];
+    const grit = 0.93 + rnd(dice) * 0.14, inside = x > e && x < w - e && z > e && z < h - e;
+    // Long grass: light and dark patches, a mown edge beside the fairway, and darker under the wood.
+    let c = blend(tone.rough[0], tone.rough[1], 0.5 + 0.5 * Math.sin(x * 0.09 + ph[1]) * Math.sin(z * 0.11 + ph[2]));
+    c = blend(c, tone.fringe, smooth(clamp(play[o] * 2.2, 0, 1)));
+    if (!inside) c = shade(c, 0.8);
+    // Mown grass in stripes, every other one a little lighter.
+    c = blend(c, shade(tone.fairway, Math.sin((x * 0.8 + z * 0.6) * Math.PI / 7) > 0 ? 1.08 : 0.93), edge(mown[o]));
+    c = blend(c, shade(tone.green, Math.sin((x * 0.87 - z * 0.5) * Math.PI / 1.7) > 0 ? 1.06 : 0.95), edge(putt[o]));
+    c = blend(c, tone.sand, edge(pit[o]));
+    c = blend(c, tone.bank, smooth(clamp((wet[o] - 0.08) / 0.3, 0, 1)));
+    c = blend(c, tone.bed, edge(wet[o]));
+    C[o * 4] = c[0] * grit; C[o * 4 + 1] = c[1] * grit; C[o * 4 + 2] = c[2] * grit;
+  }
+  for (let j = 0, q = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const a = j * nx + i;
+    I[q++] = a; I[q++] = a + nx; I[q++] = a + 1; I[q++] = a + 1; I[q++] = a + nx; I[q++] = a + nx + 1;
+  }
+  return { xs, zs, nx, nz, H, mesh: makeMesh(P, N, I, C), w, h, e, M };
+}
+function tree(b, x, y, z, R, kind, spin, rich) {
+  const tone = WOOD[kind], tall = clamp(4.5 + R * 1.15, 7.5, 15);
+  b.push().move(x, y - 0.25, z).turnY(spin);
+  b.push().size(R * 0.1, tall * (kind === 1 ? 0.5 : 0.62), R * 0.1).mesh(TRUNK, kind === 3 ? '#5d4239' : '#4b3625').pop();
+  if (kind === 1) {
+    for (let k = 0; k < 3; k++) b.push().move(0, tall * (0.2 + 0.24 * k), 0).size(R * (0.78 - 0.2 * k), tall * (0.44 - 0.06 * k), R * (0.78 - 0.2 * k)).mesh(PINE, tone[k]).pop();
+  } else {
+    b.push().move(0, 3.1, 0).size(R * 0.8, tall - 3.1, R * 0.8).mesh(BLOB, tone[1]).pop();
+    if (rich) for (let k = 0; k < 3; k++) {
+      const a = (k * TAU) / 3;
+      b.push().move(Math.cos(a) * R * 0.42, 3.4 + k * 0.7, Math.sin(a) * R * 0.42).size(R * 0.52, (tall - 3.6) * 0.66, R * 0.52).mesh(BLOB, tone[k === 1 ? 0 : 2]).pop();
+    }
+  }
+  b.pop();
+  return tall;
+}
+// Everything that stands on a hole and never moves, melted into one shape:
+// its own trees, the wood round the edge, the far hills, the tee markers.
+function makeWood(hole, index, L) {
+  const b = new Builder(), dice = { seed: 900 + index * 57 }, { w, h, e, M } = L, trees = [];
+  const plant = (x, z, R, t, rich) => {
+    const y = high(L, x, z), tall = tree(b, x, y, z, R, t.kind, t.spin, rich);
+    trees.push({ x, z, y, r: R * 0.82, top: tall });
   };
-  lobes(7, 0.6, 0.46, 0, 0, tone[0]);
-  lobes(7, 0.5, 0.38, -r * 0.1, -r * 0.12, tone[1]);
-  lobes(5, 0.36, 0.26, -r * 0.2, -r * 0.24, tone[2]);
-  lobes(3, 0.15, 0.2, -r * 0.34, -r * 0.4, tone[3]);
+  for (const t of hole.trees) plant(t.x * S, t.y * S, t.r * S, t, true);
+  // The wood: four rows, each a little further out and a little higher.
+  const small = clamp(1.3 / hole.zoom, 0.6, 1);
+  [[3, 10], [13, 12], [25, 15], [38, 18]].forEach(([out, gap], row) => {
+    const x0 = e - out, x1 = w - e + out, z0 = e - out, z1 = h - e + out;
+    const grow = (x, z) => plant(x + range(dice, -2.6, 2.6), z + range(dice, -2.6, 2.6), range(dice, 5, 8.4) * small, sprout(dice, 0, 0, 0), row < 1);
+    for (let x = x0; x <= x1; x += gap) for (const z of [z0, z1]) grow(x, z);
+    for (let z = z0 + gap; z < z1 - gap / 2; z += gap) for (const x of [x0, x1]) grow(x, z);
+  });
+  // Flat land past the wood, as far as the haze, and hills behind it.
+  const F = 1500, deep = '#2a6a34';
+  b.box(-M - F / 2, 5.5, h / 2, F, 4, h + 2 * M + 2 * F, deep);
+  b.box(w + M + F / 2, 5.5, h / 2, F, 4, h + 2 * M + 2 * F, deep);
+  b.box(w / 2, 5.5, -M - F / 2, w + 2 * M, 4, F, deep);
+  b.box(w / 2, 5.5, h + M + F / 2, w + 2 * M, 4, F, deep);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU + rnd(dice), far = Math.max(w, h) / 2 + range(dice, 330, 620), R = range(dice, 150, 300);
+    b.push().move(w / 2 + Math.cos(a) * far, 6, h / 2 + Math.sin(a) * far).size(R, range(dice, 40, 95), R).mesh(DOME, i % 3 ? '#2b6a3e' : '#35704a').pop();
+  }
+  const c = Math.cos(hole.face), sn = Math.sin(hole.face);
+  for (const side of [-1, 1]) {
+    const x = (hole.tee.x + c * 8 - sn * side * 15) * S, z = (hole.tee.y + sn * 8 + c * side * 15) * S, y = high(L, x, z);
+    b.ball(x, y + 0.07, z, 0.1, '#ffffff').ball(x, y + 0.14, z, 0.05, '#ffd166');
+  }
+  return { mesh: b.done(), trees };
 }
-// Everything on a hole that only the picture needs: the wood round the
-// edge, the tufts in the long grass, the flowers, the light on the water.
-function dress(hole, index) {
-  const dice = { seed: 500 + index * 131 }, u = 1 / hole.zoom, { w, h } = hole;
-  const trees = hole.trees.map(t => ({ ...t }));
-  for (const off of [22, -30, -92, -158]) {
-    for (let x = -200 * u; x < w + 200 * u; x += 60 * u) for (const y of [off * u, h - off * u]) trees.push(sprout(dice, x + range(dice, -18, 18) * u, y + range(dice, -14, 14) * u, range(dice, 28, 42) * u));
-    for (let y = 50 * u; y < h - 50 * u; y += 60 * u) for (const x of [off * u, w - off * u]) trees.push(sprout(dice, x + range(dice, -14, 14) * u, y + range(dice, -18, 18) * u, range(dice, 28, 42) * u));
+// A hole's ground and wood are built once and kept. Two holes are kept at
+// most. The ones let go are given back to the graphics card on the next frame.
+function landOf(index) {
+  let L = lands.get(index);
+  if (L) return L;
+  if (lands.size >= 2) {
+    const old = lands.keys().next().value, was = lands.get(old);
+    gone.push(was.mesh, was.wood);
+    lands.delete(old);
   }
-  trees.sort((a, b) => a.y - b.y);
-  const spot = () => ({ x: range(dice, -100 * u, w + 100 * u), y: range(dice, -100 * u, h + 100 * u) });
-  const tufts = Array.from({ length: 3200 }, () => ({ ...spot(), dark: rnd(dice) < 0.55, a: range(dice, -0.5, 0.5) }));
-  const blots = Array.from({ length: 44 }, () => ({ ...spot(), r: range(dice, 90, 240) * u, light: rnd(dice) < 0.5 }));
-  const flowers = [];
-  for (let i = 0; i < 70; i++) {
-    const c = spot(), color = ['#ffffff', '#ffe27a', '#ffb3cf'][i % 3];
-    if (surfaceAt(hole, c.x, c.y) !== 'rough') continue;
-    for (let k = 0; k < 5; k++) flowers.push({ x: c.x + range(dice, -14, 14) * u, y: c.y + range(dice, -12, 12) * u, color });
-  }
-  const glints = [], arrows = [];
-  for (const layer of hole.layers) {
-    if (layer.type !== 'water') continue;
-    const [x0, y0, x1, y1] = layer.box, most = clamp(Math.round(((x1 - x0) * (y1 - y0)) / (5200 * u * u)), 6, 26);
-    for (let tries = 0, made = 0; made < most && tries < 600; tries++) {
-      const x = range(dice, x0, x1), y = range(dice, y0, y1);
-      if (surfaceAt(hole, x - 14 * u, y) !== 'water' || surfaceAt(hole, x + 14 * u, y) !== 'water' || surfaceAt(hole, x, y - 10 * u) !== 'water') continue;
-      glints.push({ x, y, wide: range(dice, 10, 22) * u, at: rnd(dice) * TAU, pace: range(dice, 0.7, 1.4) });
-      made++;
-    }
-  }
+  const hole = HOLES[index], dice = { seed: 700 + index * 31 };
+  L = makeGround(hole, index);
+  Object.assign(L, { wood: null, trees: [], water: [], arrows: [], maps: null, wide: { x: 0, y: 0, z: hole.zoom }, near: { x: hole.pin.x - 960 / NEAR, y: hole.pin.y - 500 / NEAR, z: NEAR } });
+  const made = makeWood(hole, index, L);
+  L.wood = made.mesh;
+  L.trees = made.trees;
+  for (const { type, box } of hole.layers) if (type === 'water') L.water.push([(box[0] + box[2]) / 2 * S, (box[1] + box[3]) / 2 * S, (box[2] - box[0]) * S + 14, (box[3] - box[1]) * S + 14]);
   // Where the small arrows on the green start from.
   for (let x = hole.pin.x - 120; x <= hole.pin.x + 120; x += 30) {
     for (let y = hole.pin.y - 120; y <= hole.pin.y + 120; y += 30) {
       const ax = x + (Math.round((y - hole.pin.y) / 30) & 1 ? 15 : 0);
-      if ([[0, 0], [9, 0], [-9, 0], [0, 9], [0, -9]].every(([dx, dy]) => surfaceAt(hole, ax + dx, y + dy) === 'green') && Math.hypot(ax - hole.pin.x, y - hole.pin.y) > 12) arrows.push({ x: ax, y, at: rnd(dice) });
+      if ([[0, 0], [9, 0], [-9, 0], [0, 9], [0, -9]].every(([dx, dy]) => surfaceAt(hole, ax + dx, y + dy) === 'green') && Math.hypot(ax - hole.pin.x, y - hole.pin.y) > 12) L.arrows.push({ x: ax, y, at: rnd(dice) });
     }
   }
-  return { trees, tufts, blots, flowers, glints, arrows };
-}
-// One still picture of a hole, as the camera `cam` sees it.
-function paint(doc, hole, cam, decor) {
-  const c = doc.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const g = c.getContext('2d'), u = 1 / hole.zoom;
-  g.fillStyle = '#4b9a4d';
-  g.fillRect(0, 0, W, H);
-  g.setTransform(cam.z, 0, 0, cam.z, -cam.x * cam.z, -cam.y * cam.z);
-  // The long grass: soft patches of light and dark, then tufts.
-  for (const b of decor.blots) glow(g, b.x, b.y, b.r, b.light ? '#7cc45c' : '#2f7d45', b.light ? 0.3 : 0.34);
-  g.lineCap = 'round';
-  g.lineWidth = 1.6 * u;
-  for (const dark of [true, false]) {
-    g.strokeStyle = dark ? 'rgba(38,112,62,.55)' : 'rgba(134,205,110,.5)';
-    g.beginPath();
-    for (const t of decor.tufts) {
-      if (t.dark !== dark) continue;
-      g.moveTo(t.x - 3 * u, t.y - 5 * u);
-      g.lineTo(t.x + t.a * 3 * u, t.y);
-      g.lineTo(t.x + 3.5 * u, t.y - 4 * u);
-    }
-    g.stroke();
-  }
-  for (const f of decor.flowers) disc(g, f.x, f.y, 2.1 * u, f.color);
-
-  for (const layer of hole.layers) {
-    const { type, dots } = layer;
-    if (type === 'fairway') {
-      fill(g, dots, 12 * u, '#58a853');
-      fill(g, dots, 2.5 * u, '#4f9f4f');
-      fill(g, dots, 0, '#6cc162');
-      stripes(g, layer, 0.6, 26 * u, 'rgba(160,232,130,.3)');
-    } else if (type === 'green') {
-      fill(g, dots, 10 * u, '#74c765');
-      fill(g, dots, 2 * u, '#5fb257');
-      fill(g, dots, 0, '#93dc79');
-      stripes(g, layer, -0.5, 13 * u, 'rgba(196,246,160,.38)');
-      g.save();
-      trace(g, dots);
-      g.clip();
-      glow(g, hole.pin.x - 14, hole.pin.y - 18, 90, '#dcffb0', 0.3);
-      g.restore();
-    } else if (type === 'sand') {
-      fill(g, dots, 4 * u, '#a99357');
-      fill(g, dots, 0, '#d3bd80');
-      // The lip throws a shadow inside the bunker, on the side of the sun.
-      g.save();
-      trace(g, dots);
-      g.clip();
-      fill(g, dots, -1 * u, '#f3e3ac', 3 * u, 3.6 * u);
-      fill(g, dots, -7 * u, '#f9eec4', 4 * u, 5 * u);
-      const dice = { seed: Math.round(dots[0][0] * 7 + dots[0][1]) };
-      g.fillStyle = 'rgba(160,130,70,.4)';
-      for (let i = 0; i < 90; i++) {
-        const d = dots[Math.floor(rnd(dice) * dots.length)], a = rnd(dice) * TAU, k = Math.sqrt(rnd(dice)) * d[2];
-        g.fillRect(d[0] + Math.cos(a) * k, d[1] + Math.sin(a) * k, 1.4 * u, 1.4 * u);
-      }
-      g.restore();
-    } else if (type === 'water') {
-      fill(g, dots, 9 * u, '#3b8348');
-      fill(g, dots, 4 * u, '#cdbd88');
-      // The bank throws a shadow on the water, on the side of the sun.
-      fill(g, dots, 0, '#3f93c8');
-      g.save();
-      trace(g, dots);
-      g.clip();
-      fill(g, dots, 0, '#74cbee', 4 * u, 5 * u);
-      fill(g, dots, -7 * u, '#49ace2', 2 * u, 2.5 * u);
-      fill(g, dots, -20 * u, '#3396d6');
-      fill(g, dots, -38 * u, '#2a88cc');
-      g.restore();
-    } else if (type === 'tee') {
-      g.save();
-      g.translate(hole.tee.x, hole.tee.y);
-      g.rotate(hole.face);
-      const k = clamp(u * 1.25, 0.6, 1);
-      g.scale(k, k);
-      rr(g, -30, -24, 64, 48, 12);
-      g.fillStyle = '#4f9f4f';
-      g.fill();
-      rr(g, -27, -21, 58, 42, 10);
-      g.fillStyle = '#86d472';
-      g.fill();
-      g.fillStyle = 'rgba(190,245,160,.4)';
-      for (let x = -27; x < 30; x += 14) g.fillRect(x, -21, 7, 42);
-      for (const side of [-1, 1]) {
-        shadow(g, 9.5, side * 15 + 1.5, 3.4, 2.6, 0.3);
-        disc(g, 8, side * 15, 3, '#ffffff');
-        disc(g, 7.3, side * 15 - 0.8, 1.2, '#ffd166');
-      }
-      g.restore();
-    }
-  }
-  // The cup.
-  disc(g, hole.pin.x, hole.pin.y, 4.9, 'rgba(255,255,255,.75)');
-  disc(g, hole.pin.x, hole.pin.y, 4.2, '#143524');
-  disc(g, hole.pin.x + 0.6, hole.pin.y + 0.9, 2.9, '#0a2015');
-
-  // Trees: every shadow first, as one shape, then the leaves from the back forward.
-  g.fillStyle = 'rgba(8,40,30,.3)';
-  g.beginPath();
-  for (const t of decor.trees) {
-    g.moveTo(t.x + t.r * 0.5 + t.r * 1.04, t.y + t.r * 0.6);
-    g.ellipse(t.x + t.r * 0.5, t.y + t.r * 0.6, t.r * 1.04, t.r * 0.96, 0, 0, TAU);
-  }
-  g.fill();
-  for (const t of decor.trees) canopy(g, t);
-  return c;
-}
-// Morning: warm light from the top left, cool shade at the bottom right. It
-// lies over the hole and stays put while the camera moves.
-function paintLight(doc) {
-  const c = doc.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const g = c.getContext('2d'), sun = g.createLinearGradient(0, 0, W, H);
-  sun.addColorStop(0, 'rgba(255,238,170,.2)');
-  sun.addColorStop(0.5, 'rgba(255,240,190,0)');
-  sun.addColorStop(1, 'rgba(10,40,90,.22)');
-  g.fillStyle = sun;
-  g.fillRect(0, 0, W, H);
-  const edge = g.createRadialGradient(W / 2, H / 2, 620, W / 2, H / 2, 1180);
-  edge.addColorStop(0, 'rgba(0,0,0,0)');
-  edge.addColorStop(1, 'rgba(4,22,20,.34)');
-  g.fillStyle = edge;
-  g.fillRect(0, 0, W, H);
-  return c;
-}
-// The pictures of a hole are painted once and kept. Only a few holes are
-// kept at a time, because each is two full screens.
-function artOf(doc, index) {
-  let art = arts.get(index);
-  if (art) return art;
-  if (arts.size >= 3) arts.delete(arts.keys().next().value);
-  const hole = HOLES[index], decor = dress(hole, index), wide = { x: 0, y: 0, z: hole.zoom }, near = nearCam(hole);
-  art = { wide, near, far: paint(doc, hole, wide, decor), close: paint(doc, hole, near, decor), glints: decor.glints, arrows: decor.arrows };
-  arts.set(index, art);
-  return art;
+  lands.set(index, L);
+  return L;
 }
 
-// The golfer, from above: feet, shoulders, a cap, and the club.
-function golfer(g, x, y, aim, color, size, back, alpha) {
-  if (alpha <= 0) return;
-  g.save();
-  g.globalAlpha = alpha;
-  g.translate(x, y);
-  g.rotate(aim);
-  g.scale(size, size);
-  // The golfer stands to the side of the ball and faces it.
-  const sy = -26;
-  shadow(g, 6, sy + 8, 20, 12, 0.26);
-  g.fillStyle = '#20303a';
-  for (const fx of [-9, 9]) { g.beginPath(); g.ellipse(fx, sy + 9, 4.5, 7, 0, 0, TAU); g.fill(); }
-  // The club swings round the shoulders: back as the meter rises, through on the hit.
-  g.save();
-  g.translate(0, sy);
-  g.rotate(back);
-  g.strokeStyle = '#f3f6f8';
-  g.lineWidth = 3;
-  g.lineCap = 'round';
+// ---- the small map: the hole from above, as the old picture showed it
+function trace(g, dots, grow = 0) {
   g.beginPath();
-  g.moveTo(0, 4);
-  g.lineTo(0, -sy - 3);
-  g.stroke();
-  g.strokeStyle = '#3b4650';
-  g.lineWidth = 6;
-  g.beginPath();
-  g.moveTo(-1, -sy - 3);
-  g.lineTo(5, -sy - 3);
-  g.stroke();
-  g.strokeStyle = color;
-  g.lineWidth = 7;
-  g.beginPath();
-  g.moveTo(-11, 0);
-  g.lineTo(0, 9);
-  g.lineTo(11, 0);
-  g.stroke();
-  g.restore();
-  rr(g, -16, sy - 8, 32, 16, 8);
+  for (const [x, y, r] of dots) {
+    if (r + grow <= 0) continue;
+    g.moveTo(x + r + grow, y);
+    g.arc(x, y, r + grow, 0, TAU);
+  }
+}
+function fill(g, dots, grow, color) {
+  trace(g, dots, grow);
   g.fillStyle = color;
   g.fill();
-  disc(g, 0, sy, 9, '#ffffff');
-  g.fillStyle = '#ffffff';
-  g.fillRect(-6, sy, 12, 12);
-  disc(g, 0, sy, 6.5, color);
-  g.restore();
 }
-function ballAt(g, x, y, r, tint) {
-  disc(g, x, y, r + 2, 'rgba(6,30,22,.6)');
-  disc(g, x, y, r, '#ffffff');
-  disc(g, x + r * 0.22, y + r * 0.26, r * 0.62, '#e6ecef');
-  disc(g, x - r * 0.12, y - r * 0.14, r * 0.62, '#ffffff');
-  if (tint) {
-    g.strokeStyle = tint;
-    g.lineWidth = 3;
-    g.beginPath();
-    g.arc(x, y, r + 5, 0, TAU);
-    g.stroke();
+// One still picture of a hole from above, as the camera `cam` sees it, at the size of the map.
+function paintMap(doc, hole, cam) {
+  const c = doc.createElement('canvas');
+  c.width = MAP.w;
+  c.height = MAP.h;
+  const g = c.getContext('2d'), u = 1 / hole.zoom, k = cam.z * MK;
+  g.fillStyle = '#3f8c45';
+  g.fillRect(0, 0, MAP.w, MAP.h);
+  g.setTransform(k, 0, 0, k, -cam.x * k, -cam.y * k);
+  for (const { type, dots } of hole.layers) {
+    if (type === 'fairway') { fill(g, dots, 4 * u, '#4f9f4f'); fill(g, dots, 0, '#6cc162'); }
+    else if (type === 'green') { fill(g, dots, 3 * u, '#5fb257'); fill(g, dots, 0, '#9be37f'); }
+    else if (type === 'sand') { fill(g, dots, 4 * u, '#a99357'); fill(g, dots, 0, '#f3e3ac'); }
+    else if (type === 'water') { fill(g, dots, 5 * u, '#cdbd88'); fill(g, dots, 0, '#3f93c8'); }
+    else if (type === 'tee') fill(g, dots, 0, '#9be37f');
   }
+  disc(g, hole.pin.x, hole.pin.y, 4.4, '#143524');
+  for (const t of hole.trees) {
+    disc(g, t.x, t.y, t.r * 0.92, WOOD[t.kind][0]);
+    disc(g, t.x - t.r * 0.12, t.y - t.r * 0.14, t.r * 0.6, WOOD[t.kind][2]);
+  }
+  // The wood round the edge.
+  g.strokeStyle = '#1f5f38';
+  g.lineWidth = hole.edge * 2;
+  g.strokeRect(0, 0, hole.w, hole.h);
+  return c;
 }
+function chart(g, s, hole, L, m, t, heading) {
+  const p = s.players[s.turn], b = s.ball, cam = m.close ? L.near : L.wide, k = cam.z * MK;
+  const X = x => MAP.x + (x - cam.x) * k, Y = y => MAP.y + (y - cam.y) * k, doc = g.canvas?.ownerDocument;
+  if (doc && !L.maps) L.maps = { far: paintMap(doc, hole, L.wide), close: paintMap(doc, hole, L.near) };
+  g.save();
+  rr(g, MAP.x, MAP.y, MAP.w, MAP.h, 24);
+  g.clip();
+  if (L.maps) g.drawImage(m.close ? L.maps.close : L.maps.far, MAP.x, MAP.y);
+  else { g.fillStyle = '#3f8c45'; g.fillRect(MAP.x, MAP.y, MAP.w, MAP.h); }
+  const dot = (x, y, r, color) => { disc(g, x, y, r + 2, 'rgba(6,30,22,.7)'); disc(g, x, y, r, color); };
+  // The flag.
+  const fx = X(hole.pin.x), fy = Y(hole.pin.y);
+  line(g, fx, fy, fx, fy - 20, '#ffffff', 3);
+  g.fillStyle = '#ff4d5a';
+  g.beginPath();
+  g.moveTo(fx + 1, fy - 21);
+  g.lineTo(fx + 15, fy - 15);
+  g.lineTo(fx + 1, fy - 9);
+  g.closePath();
+  g.fill();
+  if ((s.phase === 'aim' || s.phase === 'power') && s.guide) {
+    // The aim line: to where a full shot lands, then on to where it stops.
+    const gd = s.guide, from = [X(p.x), Y(p.y)], mid = gd.land ? [X(gd.land.x), Y(gd.land.y)] : null, end = [X(gd.x), Y(gd.y)], to = mid || end;
+    g.setLineDash([7, 7]);
+    g.lineDashOffset = -t * 24;
+    line(g, from[0], from[1], to[0], to[1], 'rgba(6,30,22,.6)', 6);
+    line(g, from[0], from[1], to[0], to[1], '#ffffff', 3);
+    if (mid) line(g, mid[0], mid[1], end[0], end[1], 'rgba(255,255,255,.75)', 2);
+    g.setLineDash([]);
+    if (mid) {
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = 2.5;
+      g.beginPath();
+      g.arc(mid[0], mid[1], 7, 0, TAU);
+      g.stroke();
+    }
+    dot(end[0], end[1], 3.6, gd.lie === 'water' ? '#6fd0ff' : gd.lie === 'sand' ? '#ffe08a' : '#ffffff');
+    if (s.phase === 'power') {
+      const d = (s.club === 3 ? s.range * s.meter : reach(s.club, s.meter, 'green')) * k;
+      g.strokeStyle = s.meter > 1 ? '#ff5d5d' : '#ffe14a';
+      g.lineWidth = 3.5;
+      g.beginPath();
+      g.arc(from[0] + Math.cos(s.aim) * d, from[1] + Math.sin(s.aim) * d, 8, 0, TAU);
+      g.stroke();
+    }
+  }
+  s.players.forEach((q, i) => {
+    if (i !== s.turn && !q.done && q.lie !== 'tee') dot(X(q.x), Y(q.y), 4, TINT[i]);
+  });
+  const hidden = s.phase === 'intro' || s.phase === 'card' || s.phase === 'over' || (s.phase === 'holed' && far(b, hole.pin) < 1) || (s.phase === 'splash' && s.phaseT > 0.05);
+  if (!hidden) {
+    // The way the camera looks, as a fan behind the ball's dot.
+    const bx = X(b.x), by = Y(b.y);
+    g.fillStyle = 'rgba(255,255,255,.28)';
+    g.beginPath();
+    g.moveTo(bx, by);
+    g.arc(bx, by, 34, heading - 0.36, heading + 0.36);
+    g.closePath();
+    g.fill();
+    if (b.z > 2) disc(g, bx + 2, by + 2, 3.5, 'rgba(6,30,22,.4)');
+    dot(bx, by - b.z * k * 0.8, 4.6, s.players.length > 1 ? TINT[s.turn] : '#ffffff');
+  }
+  g.restore();
+  rr(g, MAP.x, MAP.y, MAP.w, MAP.h, 24);
+  g.strokeStyle = 'rgba(255,255,255,.4)';
+  g.lineWidth = 2;
+  g.stroke();
+}
+
+// ---- the golfer
+// How the golfer stands for a place in the swing. `a` is 0 with the club at
+// the ball, below 0 on the way back and above 0 on the way through. The
+// golfer faces the ball (+z) and the target is on their left (+x).
+function stance(a, putt, cheer, t) {
+  const back = clamp(-a / 2.5, 0, 1), thru = clamp(a / 2.7, 0, 1), late = clamp((a - 0.9) / 1.4, 0, 1);
+  const reach = Math.cos(a) * 0.48, hand = [Math.sin(a) * 0.48, 1.27 - reach * 0.821, 0.14 + reach * 0.571];
+  // The hips slide toward the target and turn, the back foot comes up on its
+  // toe, and the head stays down until the ball is gone.
+  const o = putt
+    ? { hip: [0, 0.88, 0], lean: 0.46, twist: a * 0.3, head: [0.5, 0], footL: [0.17, 0.07, 0], footR: [-0.17, 0.07, 0] }
+    : { hip: [thru * 0.1 - back * 0.05, 0.86 - back * 0.02 + Math.sin(t * 1.7) * 0.004, 0], lean: lerp(0.42, 0.08, late), tilt: back * 0.05 - thru * 0.07, twist: a < 0 ? -back * 0.95 : thru * 1.3,
+      head: [lerp(0.5, -0.08, late), late * 0.9], footL: [0.24, 0.07, 0], footR: [-0.24 + late * 0.05, 0.07 + late * 0.13, -late * 0.06], kneeR: [late * 0.9 - 0.12, 0.1, 1] };
+  o.handL = [hand[0] + 0.02, hand[1] + 0.03, hand[2]];
+  o.handR = [hand[0] - 0.02, hand[1] - 0.03, hand[2]];
+  if (cheer > 0) {
+    // The putt dropped: one fist in the air.
+    o.handL = mix3(o.handL, [0.34, 2.02, 0.12], cheer);
+    o.lean = lerp(o.lean, 0.02, cheer);
+    o.head = [lerp(o.head[0], -0.25, cheer), o.head[1]];
+  }
+  return o;
+}
+const dressed = i => ({ shirt: TINT[i], pants: '#f1eee2', shoes: '#ffffff', hair: '#2b1d16', hat: 'cap', hatColor: '#ffffff' });
+
 function pill(g, x, y, w, h, color = INK) {
   rr(g, x, y, w, h, Math.min(26, h / 2));
   g.fillStyle = color;
   g.fill();
 }
 
-function board(g, s, hole) {
+function board(g, s, hole, heading) {
   const p = s.players[s.turn], aiming = s.phase === 'aim' || s.phase === 'power';
   // Top left: the hole.
   pill(g, 48, 40, 404, 136);
@@ -1011,13 +1057,14 @@ function board(g, s, hole) {
   label(g, `Par ${s.par}`, 424, 84, 36, '#d6ff8f', 'right', 700);
   label(g, `${Math.round(far(aiming ? p : s.ball, hole.pin) * YARD)} yd`, 78, 146, 34, '#fff', 'left', 700);
   label(g, 'to pin', 424, 146, 30, DIM, 'right', 500);
-  // Top right: the wind, as an arrow that points where it blows.
+  // Top right: the wind, as an arrow that points where it blows as the
+  // camera sees it: up is away from you, right is to your right.
   pill(g, 1540, 40, 332, 136);
   disc(g, 1612, 108, 48, 'rgba(255,255,255,.12)');
   g.save();
   g.translate(1612, 108);
   if (s.wind.mph > 0) {
-    g.rotate(s.wind.a);
+    g.rotate(s.wind.a - heading - Math.PI / 2);
     g.fillStyle = '#fff';
     g.beginPath();
     g.moveTo(34, 0);
@@ -1143,14 +1190,20 @@ function card(g, s) {
 }
 
 export function draw(g, s, view) {
-  const doc = g.canvas.ownerDocument, hole = HOLES[s.hole], art = artOf(doc, s.hole);
-  const p = s.players[s.turn], b = s.ball, t = view.t, solo = s.players.length === 1;
+  const { sc, fx } = three(view), hole = HOLES[s.hole], L = landOf(s.hole);
+  const p = s.players[s.turn], b = s.ball, t = view.t, dt = Math.min(view.dt || 1 / 60, 0.1), solo = s.players.length === 1;
+  const aiming = s.phase === 'aim' || s.phase === 'power', since = s.t - s.hitAt;
   let m = mem.get(s);
-  if (!m) mem.set(s, (m = { hole: -1, u: 0, at: 0, trail: [], shot: -1, close: false, left: -1 }));
-  const aiming = s.phase === 'aim' || s.phase === 'power';
-
-  // The camera: the whole hole, or the green when the ball is near the pin.
-  // A long shot that comes down by the pin is followed in, once.
+  if (!m) mem.set(s, (m = { hole: -1, at: -9, shot: -1, close: false, left: -1, eye: [0, 30, 0], tgt: [0, 0, 0], fov: 42, shade: [0, 0], sw: { x: 0, v: 0 }, flag: { x: 0, v: 0 }, cheer: [0], trail: [], arc: [], rings: [], marks: [], bp: null, from: null, sink: 0, roll: 0, fdir: [1, 0, 0], orbit: null, phase: '' }));
+  // A spot of the board as a place in the world: across, up, and away.
+  const at = (x, y, z = 0) => [x * S, high(L, x * S, y * S) + z * S, y * S];
+  // A new hole, or a jump in time: nothing of the last moment is kept.
+  const jump = m.hole !== s.hole || Math.abs(s.t - m.at) > 0.5;
+  if (jump) Object.assign(m, { hole: s.hole, trail: [], arc: [], rings: [], marks: [], orbit: null, bp: null, from: null, sink: 0 });
+  m.at = s.t;
+  if (m.shot !== s.shot) { m.shot = s.shot; m.trail = []; m.sw.x = m.sw.v = 0; }
+  // The small map shows the whole hole, or the green when the ball is near
+  // the pin. A long shot that comes down by the pin is followed in, once.
   const seen = (q, mx, my) => Math.abs(q.x - hole.pin.x) < mx && Math.abs(q.y - hole.pin.y) < my;
   if (aiming || s.phase === 'rest') m.close = seen(p, 262, 112);
   else if (s.phase === 'fly') {
@@ -1158,199 +1211,274 @@ export function draw(g, s, view) {
     else if (!m.close && m.left !== s.shot && b.z < 24 && s.phaseT > 0.5 && seen(b, 232, 96)) m.close = true;
   } else if (s.phase === 'holed') m.close = !s.call || s.call.text !== 'Pick up' ? true : m.close;
   else if (s.phase !== 'splash') m.close = false;
-  // A new hole, or a jump in time: the camera is there at once.
-  if (m.hole !== s.hole || Math.abs(s.t - m.at) > 0.5) { m.hole = s.hole; m.u = m.close ? 1 : 0; m.trail = []; }
-  m.at = s.t;
-  m.u = clamp(m.u + (m.close ? 1 : -1) * view.dt / 0.75, 0, 1);
-  const e = ease.inOut(m.u), cam = { x: lerp(art.wide.x, art.near.x, e), y: lerp(art.wide.y, art.near.y, e), z: Math.exp(lerp(Math.log(art.wide.z), Math.log(NEAR), e)) };
-  const X = x => (x - cam.x) * cam.z, Y = y => (y - cam.y) * cam.z;
-  if (e > 0 && e < 1) { g.fillStyle = '#3f8a47'; g.fillRect(0, 0, W, H); }
-  if (e < 1) g.drawImage(art.far, X(art.wide.x), Y(art.wide.y), W * cam.z / art.wide.z, H * cam.z / art.wide.z);
-  if (e > 0) {
-    g.globalAlpha = e >= 1 ? 1 : clamp((e - 0.3) / 0.6, 0, 1);
-    g.drawImage(art.close, X(art.near.x), Y(art.near.y), W * cam.z / NEAR, H * cam.z / NEAR);
-    g.globalAlpha = 1;
-  }
-  g.drawImage((light ??= paintLight(doc)), 0, 0);
-  // Dust and rings lie on the ground, so they move with it when the camera does.
-  if (m.cam && (m.cam.x !== cam.x || m.cam.y !== cam.y || m.cam.z !== cam.z)) {
-    for (const q of view.fx.list || []) {
-      if (!q.ground) continue;
-      q.x = (q.x / m.cam.z + m.cam.x - cam.x) * cam.z;
-      q.y = (q.y / m.cam.z + m.cam.y - cam.y) * cam.z;
-    }
-  }
-  m.cam = cam;
 
-  // Light on the water, coming and going.
-  g.lineCap = 'round';
-  for (const k of art.glints) {
-    const a = Math.sin(t * k.pace + k.at);
-    if (a <= 0) continue;
-    const x = X(k.x) + Math.sin(t * 0.4 + k.at) * 6, y = Y(k.y);
-    if (x < -40 || x > W + 40 || y < -20 || y > H + 20) continue;
-    line(g, x - k.wide * cam.z * a, y, x + k.wide * cam.z * a, y, `rgba(255,255,255,${0.75 * a * a})`, 3);
+  // Where the ball is in the world. When it drops, the rules put it on the
+  // pin at once, and the picture lets it roll the last step and fall in.
+  const pin = at(hole.pin.x, hole.pin.y), sunk = s.phase === 'holed' && far(b, hole.pin) < 1, speed = Math.hypot(b.vx, b.vy);
+  let bw = at(b.x, b.y, Math.max(b.z, 0));
+  if (sunk) {
+    m.from ??= m.bp || bw;
+    m.sink = Math.min(1, m.sink + dt / 0.5);
+    bw = mix3(m.from, pin, ease.out(clamp(m.sink * 1.8, 0, 1)));
+    bw[1] -= clamp(m.sink * 2.4 - 1.1, 0, 1) * 0.6;
+  } else { m.from = null; m.sink = 0; m.bp = bw; }
+  if (s.phase === 'fly' && speed > 2) m.fdir = [b.vx / speed, 0, b.vy / speed];
+  if (s.phase === 'fly' && !b.air) m.roll += (speed * S * dt) / 0.07;
+  const hidden = s.phase === 'intro' || s.phase === 'card' || s.phase === 'over' || (sunk && m.sink >= 1) || (s.phase === 'splash' && s.phaseT > 0.05);
+
+  // The camera. To aim it stands behind the ball and looks down the line, so
+  // Left and Right swing the whole view. It chases a ball in the air from
+  // behind and above, and it comes down low and close for a putt.
+  const dir = [Math.cos(s.aim), 0, Math.sin(s.aim)], right = [-dir[2], 0, dir[0]], spot = at(p.x, p.y);
+  const behind = (o, d, putt) => {
+    const r = [-d[2], 0, d[0]], [back, up, side, ahead] = putt ? [6, 1.9, 0.4, 5] : [9, 2.6, 0.75, 9.5];
+    const eye = [o[0] - d[0] * back + r[0] * side, 0, o[2] - d[2] * back + r[2] * side], to = [o[0] + d[0] * ahead, 0, o[2] + d[2] * ahead];
+    eye[1] = Math.max(o[1] + up, high(L, eye[0], eye[2]) + 1.2);
+    to[1] = Math.min(high(L, to[0], to[2]), o[1] + 0.6);
+    return { eye, to };
+  };
+  const round = (far, up, pace) => {
+    m.orbit ??= Math.atan2(m.eye[2] - pin[2], m.eye[0] - pin[0]);
+    m.orbit += dt * pace;
+    return { eye: [pin[0] + Math.cos(m.orbit) * far, pin[1] + up, pin[2] + Math.sin(m.orbit) * far], to: [pin[0], pin[1] + 0.9, pin[2]] };
+  };
+  let goal, pace = 5, follow = 9, snap = jump, fov = 42;
+  if (s.phase === 'intro') {
+    // A new hole: the camera comes down from high behind the tee.
+    const k = ease.inOut(clamp(s.phaseT / (s.demo ? 1.2 : 2.4), 0, 1)), end = behind(spot, dir, false);
+    goal = { eye: mix3([spot[0] - dir[0] * 62, spot[1] + 40, spot[2] - dir[2] * 62], end.eye, k), to: mix3(pin, end.to, k) };
+    snap = true;
+  } else if (aiming) {
+    goal = behind(spot, dir, s.club === 3);
+    fov = (s.club === 3 ? 38 : 42) - (s.phase === 'power' ? clamp(s.meter, 0, 1.2) * 2.5 : 0);
+    // A new shot from somewhere else: the camera is there at once, as a cut.
+    if (m.phase !== 'aim' && m.phase !== 'power' && Math.hypot(goal.eye[0] - m.eye[0], goal.eye[2] - m.eye[2]) > 26) snap = true;
+    m.orbit = null;
+  } else if (sunk) {
+    goal = round(6.5, 2.3, 0.4);
+    pace = 2.5;
+    fov = 38;
+  } else if (s.phase === 'card' || s.phase === 'over') {
+    goal = round(17, 6.5, 0.12);
+    pace = 1.5;
+  } else {
+    // The ball is on its way, or has just stopped.
+    const putt = s.last?.club === 3, f = m.fdir, r = [-f[2], 0, f[0]], lift = bw[1] - high(L, bw[0], bw[2]), [back, up] = putt ? [6.5, 2] : [11, 3.2];
+    const eye = [bw[0] - f[0] * back + r[0] * 0.7, 0, bw[2] - f[2] * back + r[2] * 0.7];
+    eye[1] = high(L, eye[0], eye[2]) + up + lift * 0.55;
+    goal = { eye, to: [bw[0], bw[1] - lift * 0.25 + 0.3, bw[2]] };
+    // For a moment after the hit the camera stays put and only turns its head.
+    if (s.phase === 'fly' && since < 0.35) goal.eye = m.eye.slice();
+    pace = putt ? 1.4 : 2.2;
+    fov = 44;
+    m.orbit = null;
+  }
+  // Under a tree the camera ducks below the leaves.
+  for (const tr of L.trees) {
+    const dx = goal.eye[0] - tr.x, dz = goal.eye[2] - tr.z;
+    if (dx * dx + dz * dz < tr.r * tr.r && goal.eye[1] < tr.y + tr.top) goal.eye[1] = Math.min(goal.eye[1], tr.y + 2.3);
+  }
+  if (snap) { m.eye = goal.eye.slice(); m.tgt = goal.to.slice(); m.fov = fov; m.shade = [goal.to[0], goal.to[2]]; }
+  else { glide(m.eye, goal.eye, dt, pace); glide(m.tgt, goal.to, dt, aiming ? pace : follow); m.fov += (fov - m.fov) * (1 - Math.exp(-dt * 4)); }
+  m.eye[1] = Math.max(m.eye[1], high(L, m.eye[0], m.eye[2]) + 0.7);
+  m.phase = s.phase;
+  const heading = Math.atan2(m.tgt[2] - m.eye[2], m.tgt[0] - m.eye[0]);
+  // The sun's shadows cover the ground round what the camera looks at. The
+  // box moves in steps, so the shadows do not swim as the camera turns.
+  glide(m.shade, [m.tgt[0], m.tgt[2]], dt, 3);
+  sc.look({ ...DUSK, eye: m.eye, target: m.tgt, fov: m.fov, shadow: { x: Math.round(m.shade[0] / 4) * 4, y: 0, z: Math.round(m.shade[1] / 4) * 4, r: 42 } });
+  for (const mesh of gone.splice(0)) sc.drop(mesh);
+  const away = q => Math.hypot(q[0] - m.eye[0], q[1] - m.eye[1], q[2] - m.eye[2]);
+
+  // The ground, the water in its ponds, and everything that stands on the hole.
+  sc.mesh(L.mesh, '#ffffff', { fx: 2, p: 1.1, gloss: 0.04 });
+  for (const [x, z, w, d] of L.water) sc.box(x, WATER - 0.1, z, w, 0.2, d, '#3f9bd6', { fx: 1, gloss: 0.9, alpha: 0.84 });
+  sc.mesh(L.wood, '#ffffff', { gloss: 0.03 });
+  // Where a club has cut the grass.
+  for (const [x, z] of m.marks) lay(sc, L, x, z, 0.025).disc(0, 0, 0, 0.2, '#3b3222', { alpha: 0.55 }).pop();
+
+  // The cup and the flag. The flag flies the way the wind blows, and the
+  // pole shakes when a ball drops or runs round the edge.
+  lay(sc, L, pin[0], pin[2], 0.02).disc(0, 0, 0, 0.36, '#f4f7f5').disc(0, 0.012, 0, 0.3, '#07140d').pop();
+  const blow = clamp(s.wind.mph / 9, 0.12, 1), wa = s.wind.mph > 0 ? s.wind.a : 0.6, wd = [Math.cos(wa), 0, Math.sin(wa)], ws = [-wd[2], 0, wd[0]];
+  const bend = spring(m.flag, Math.sin(t * 1.3) * 0.004 * s.wind.mph, dt, 70, 5), tall = 2.7;
+  const top = [pin[0] + wd[0] * Math.sin(bend) * tall, pin[1] + Math.cos(bend) * tall, pin[2] + wd[2] * Math.sin(bend) * tall];
+  sc.rod(pin[0], pin[1] - 0.3, pin[2], top[0], top[1], top[2], 0.024, '#f4f7f5', { gloss: 0.5 });
+  sc.ball(top[0], top[1], top[2], 0.055, '#ffd166', 0.3);
+  // The cloth: six strips that stream out in a wind and hang by the pole in a calm.
+  const fly = 0.3 + 0.7 * blow, fl = norm([wd[0] * fly, fly - 1, wd[2] * fly]), fu = cross(ws, fl);
+  for (let i = 0; i < 6; i++) {
+    const k = (i + 0.5) / 6, wave = Math.sin(t * (3 + blow * 5) - i * 0.9) * 0.1 * (0.3 + blow) * k, out = 0.03 + k * 1.02;
+    sc.push().frame([top[0] + fl[0] * out + ws[0] * wave - fu[0] * 0.3, top[1] + fl[1] * out - fu[1] * 0.3, top[2] + fl[2] * out + ws[2] * wave - fu[2] * 0.3], fl, fu, ws).box(0, 0, 0, 0.18, 0.56 - k * 0.3, 0.014, '#ff4d5a', 0.15).pop();
   }
   // Small arrows that run down the slope of the green. A steeper green runs faster.
-  if (e > 0.6) {
-    const lean = Math.hypot(hole.slope.x, hole.slope.y), a = Math.atan2(hole.slope.y, hole.slope.x);
-    if (lean > 0.2) {
-      for (const k of art.arrows) {
-        const f = (t * (0.12 + lean * 0.05) + k.at) % 1, at = (f - 0.5) * 22;
-        g.globalAlpha = (0.2 + Math.sin(f * Math.PI) * 0.65) * (e - 0.6) / 0.4;
-        g.save();
-        g.translate(X(k.x + Math.cos(a) * at), Y(k.y + Math.sin(a) * at));
-        g.rotate(a);
-        for (const [grow, color] of [[2.5, 'rgba(20,90,40,.55)'], [0, '#ffffff']]) {
-          g.fillStyle = color;
-          g.beginPath();
-          g.moveTo(15 + grow * 1.6, 0);
-          g.lineTo(1 - grow, -9 - grow);
-          g.lineTo(1 - grow, -3.2 - grow);
-          g.lineTo(-14 - grow, -3.2 - grow);
-          g.lineTo(-14 - grow, 3.2 + grow);
-          g.lineTo(1 - grow, 3.2 + grow);
-          g.lineTo(1 - grow, 9 + grow);
-          g.closePath();
-          g.fill();
-        }
-        g.restore();
-      }
-      g.globalAlpha = 1;
+  const lean = Math.hypot(hole.slope.x, hole.slope.y), near = clamp((70 - away(pin)) / 25, 0, 1);
+  if (lean > 0.2 && near > 0 && s.phase !== 'intro') {
+    const sx = hole.slope.x / lean, sy = hole.slope.y / lean;
+    for (const k of L.arrows) {
+      const f = (t * (0.12 + lean * 0.05) + k.at) % 1, go = (f - 0.5) * 22, x = (k.x + sx * go) * S, z = (k.y + sy * go) * S;
+      const e = 0.5, n = norm([high(L, x - e, z) - high(L, x + e, z), 2 * e, high(L, x, z - e) - high(L, x, z + e)]), ax = norm([sx, -(n[0] * sx + n[2] * sy) / n[1], sy]);
+      sc.push().frame([x, high(L, x, z) + 0.03, z], ax, cross(n, ax), n).mesh(ARROW, '#ffffff', { alpha: (0.15 + Math.sin(f * Math.PI) * 0.5) * near, glow: 0.5 }).pop();
     }
   }
 
-  // The flag. It flies the way the wind blows.
-  const px = X(hole.pin.x), py = Y(hole.pin.y), tall = 52 + 20 * cam.z, side = s.wind.mph > 0 && s.wind.x < 0 ? -1 : 1, blow = 0.5 + s.wind.mph * 0.12;
-  line(g, px, py, px + tall * 0.34, py + tall * 0.2, 'rgba(6,30,22,.3)', 4);
-  line(g, px, py, px, py - tall, '#f4f7f5', 4 + cam.z * 0.6);
-  g.fillStyle = '#ff4d5a';
-  g.beginPath();
-  g.moveTo(px, py - tall);
-  for (let i = 1; i <= 6; i++) g.lineTo(px + side * (i / 6) * tall * 0.52, py - tall + Math.sin(t * (3 + blow * 2) - i * 0.9) * (i / 6) * tall * 0.05 * (1 + blow) + (i / 6) * tall * 0.15);
-  for (let i = 6; i >= 1; i--) g.lineTo(px + side * (i / 6) * tall * 0.52, py - tall * 0.66 + Math.sin(t * (3 + blow * 2) - i * 0.9 + 0.5) * (i / 6) * tall * 0.05 * (1 + blow) - (i / 6) * tall * 0.13);
-  g.lineTo(px, py - tall * 0.66);
-  g.closePath();
-  g.fill();
-  disc(g, px, py - tall, 4 + cam.z * 0.5, '#ffd166');
-
-  const ballR = 7.2 + 1.3 * cam.z;
-  // The aim line: dots to where a full shot lands, then on to where it stops.
+  // The aim: dots on the ground down the line, the path of a full shot
+  // through the air (drawn lower than the ball will fly, so that it stays
+  // in view), a ring where it lands and a mark where it stops.
+  const dotAt = (q, size, color, a = 0.95) => {
+    const k = size * (0.05 + away(q) * 0.0052);
+    sc.puff(q[0], q[1], q[2], k * 1.5, '#06221a', 0.4 * a).puff(q[0], q[1], q[2], k, color, a);
+  };
+  const ringAt = (q, color) => {
+    const k = 0.5 + away(q) * 0.02;
+    lay(sc, L, q[0], q[2], 0.06).disc(0, 0, 0, k, color, { alpha: 0.9, glow: 0.9 }, 0.74).pop();
+    sc.streak(q[0], q[1], q[2], q[0], q[1] + 4 + k * 4, q[2], k * 0.22, color, 0.5);
+  };
   if (aiming && s.guide) {
-    const gd = s.guide, from = [X(p.x), Y(p.y)], mid = gd.land ? [X(gd.land.x), Y(gd.land.y)] : null, end = [X(gd.x), Y(gd.y)];
-    const dots = (a, c, gap, r, skip) => {
-      const d = Math.hypot(c[0] - a[0], c[1] - a[1]), n = Math.floor(d / gap), march = (t * 34) % gap;
-      for (const [grow, color] of [[2.5, 'rgba(6,34,24,.6)'], [0, '#ffffff']]) {
-        g.fillStyle = color;
-        g.beginPath();
-        for (let i = 0; i <= n; i++) {
-          const at = i * gap + march;
-          if (at < skip || at > d - 8) continue;
-          const x = lerp(a[0], c[0], at / d), y = lerp(a[1], c[1], at / d);
-          g.moveTo(x + r + grow, y);
-          g.arc(x, y, r + grow, 0, TAU);
-        }
-        g.fill();
-      }
-    };
-    dots(from, mid || end, 30, 5, ballR + 14);
-    if (mid) {
-      dots(mid, end, 22, 3.2, 22);
-      for (const [wide, color] of [[9, 'rgba(6,34,24,.6)'], [4.5, '#ffffff']]) {
-        g.strokeStyle = color;
-        g.lineWidth = wide;
-        g.beginPath();
-        g.ellipse(mid[0], mid[1], 20, 15, 0, 0, TAU);
-        g.stroke();
-      }
+    const gd = s.guide, march = (t * 1.1) % 1, end = at(gd.x, gd.y), to = gd.land || gd, len = far(p, to) * S;
+    const n = clamp(Math.round(len / 1.4), 3, gd.land ? 22 : 60);
+    for (let i = 0; i < n; i++) {
+      const d = (i + march) * (gd.land ? 1.4 : len / n);
+      if (d < 0.5 || d > len - 0.3) continue;
+      const x = spot[0] + dir[0] * d, z = spot[2] + dir[2] * d, k = 0.07 + Math.hypot(x - m.eye[0], z - m.eye[2]) * 0.006;
+      lay(sc, L, x, z, 0.05).disc(0, 0, 0, k, '#ffffff', { alpha: 0.92, glow: 0.7 }).pop();
     }
-    disc(g, end[0], end[1], 9.5, 'rgba(6,34,24,.6)');
-    disc(g, end[0], end[1], 7, gd.lie === 'water' ? '#6fd0ff' : gd.lie === 'sand' ? '#ffe08a' : '#ffffff');
+    if (gd.land) {
+      const high0 = (G * CLUBS[s.club].air ** 2 * Math.min(s.top, 1) * S) / 8, land = at(gd.land.x, gd.land.y);
+      for (let i = 0; i < 26; i++) {
+        const k = (i + march) / 26, q = at(lerp(p.x, gd.land.x, k), lerp(p.y, gd.land.y, k));
+        q[1] += 4 * high0 * 0.4 * k * (1 - k) + 0.12;
+        if (k > 0.04) dotAt(q, 0.8, '#ffffff', 0.9);
+      }
+      ringAt(land, '#ffffff');
+      for (let i = 1; i < 7; i++) { const q = mix3(land, end, i / 7); q[1] = high(L, q[0], q[2]) + 0.15; dotAt(q, 0.6, '#ffffff', 0.8); }
+    }
+    end[1] += 0.2;
+    dotAt(end, 1.5, gd.lie === 'water' ? '#6fd0ff' : gd.lie === 'sand' ? '#ffe08a' : '#ffffff');
     // While the meter runs, a ring slides out to where the ball would stop.
     if (s.phase === 'power') {
-      const d = (s.club === 3 ? s.range * s.meter : reach(s.club, s.meter, 'green')) * cam.z, x = from[0] + Math.cos(s.aim) * d, y = from[1] + Math.sin(s.aim) * d;
-      g.lineWidth = 6;
-      g.strokeStyle = 'rgba(6,34,24,.7)';
-      g.beginPath();
-      g.arc(x, y, 19, 0, TAU);
-      g.stroke();
-      g.strokeStyle = s.meter > 1 ? '#ff5d5d' : '#ffe14a';
-      g.lineWidth = 5;
-      g.beginPath();
-      g.arc(x, y, 16, 0, TAU);
-      g.stroke();
+      const d = s.club === 3 ? s.range * s.meter : reach(s.club, s.meter, 'green');
+      const q = at(p.x + Math.cos(s.aim) * d, p.y + Math.sin(s.aim) * d), color = s.meter > 1 ? '#ff5d5d' : '#ffe14a';
+      ringAt(q, color);
+      q[1] += 0.25;
+      dotAt(q, 2, color);
     }
   }
 
-  // The balls of the players who are waiting.
-  s.players.forEach((q, i) => {
-    if (i === s.turn || q.done || q.lie === 'tee') return;
-    shadow(g, X(q.x) + 3, Y(q.y) + 3, ballR * 0.9, ballR * 0.6, 0.25);
-    ballAt(g, X(q.x), Y(q.y), ballR * 0.82, TINT[i]);
-  });
-
+  // What the rules say just happened, as things that fly, bounce and lie there.
+  const ring = (q, size, life, color, y = null) => m.rings.push({ x: q[0], z: q[2], y, size, life, color, at: t });
   for (const ev of view.events) {
-    const x = X(ev.x ?? 0), y = Y(ev.y ?? 0);
+    const q = at(ev.x ?? 0, ev.y ?? 0);
     if (ev.type === 'hit') {
-      const sand = ev.lie === 'sand', n = ev.club === 3 ? 0 : sand ? 26 : 8 + Math.round(ev.power * 10);
-      view.fx.burst(x, y, n, { ground: true, speed: 260 + ev.power * 200, angle: s.aim, spread: 1.5, life: 0.5, size: sand ? 9 : 7, colors: sand ? ['#f3e3ac', '#d3bd80', '#fff5d0'] : ['#7fd46a', '#4f9f4f', '#c9f29a'], grav: 500, drag: 2 });
-      if (ev.club !== 3) view.shake(ev.power > 1 ? 12 : 3 + ev.power * 5);
+      m.fdir = dir.slice();
+      if (ev.club === 3) continue;
+      // The club takes a piece of the ground with it: turf, sand, or the peg.
+      const sand = ev.lie === 'sand', tee = ev.lie === 'tee', n = sand ? 18 : tee ? 3 : 5 + Math.round(ev.power * 8);
+      fx.burst(q[0], q[1] + 0.06, q[2], n, { kind: 'chunk', speed: 4 + ev.power * 4.5, dir: [dir[0], 0.85, dir[2]], spread: 0.55, grav: 16, floor: q[1], bounce: 0.32, life: 2.8, size: sand ? 0.085 : 0.11, spin: 16, fade: false, colors: sand ? ['#c9ae68', '#b3975a', '#e9d59a'] : tee ? ['#ffffff', '#6aa84f'] : ['#3f7a34', '#5a4630', '#6aa84f'] });
+      fx.burst(q[0], q[1] + 0.12, q[2], sand ? 16 : 5, { kind: 'puff', speed: sand ? 3.4 : 2.4, dir: [dir[0], 0.7, dir[2]], spread: 0.9, life: sand ? 1.1 : 0.8, size: sand ? 0.6 : 0.3, drag: 2.5, colors: sand ? ['#d9c283', '#c4aa66'] : ['#b9d99a'] });
+      if (!sand && !tee) { m.marks.push([q[0] + dir[0] * 0.25, q[2] + dir[2] * 0.25]); if (m.marks.length > 14) m.marks.shift(); }
+      view.shake(ev.power > 1 ? 12 : 3 + ev.power * 5);
     } else if (ev.type === 'bounce' || ev.type === 'land') {
-      view.fx.add({ x, y, ground: true, shape: 'ring', size: 26, life: 0.4, color: 'rgba(255,255,255,.85)', shrink: false });
-      view.fx.burst(x, y, 5, { ground: true, speed: 120, life: 0.35, size: 6, colors: ev.on === 'rough' ? ['#3f8a47', '#7fd46a'] : ['#c9f29a', '#ffffff'], angle: -Math.PI / 2, spread: 2.6, grav: 420 });
+      ring(q, 0.9, 0.45, '#ffffff');
+      fx.burst(q[0], q[1] + 0.08, q[2], 6, { kind: 'puff', speed: 1.5, flat: 0.6, up: 0.7, life: 0.55, size: 0.28, drag: 3, colors: ev.on === 'rough' ? ['#7fb56a', '#a9d48f'] : ['#d6efbf', '#ffffff'] });
+      if (ev.on === 'rough') fx.burst(q[0], q[1] + 0.05, q[2], 5, { kind: 'chip', speed: 2.6, up: 2, grav: 12, floor: q[1], life: 1.6, size: 0.12, spin: 12, fade: false, colors: ['#3f8a47', '#7fd46a'] });
     } else if (ev.type === 'sand') {
-      view.fx.burst(x, y, 30, { ground: true, speed: 240, life: 0.6, size: 10, colors: ['#f3e3ac', '#d3bd80', '#fff5d0'], angle: -Math.PI / 2, spread: 2.8, grav: 620, drag: 1.5 });
+      fx.burst(q[0], q[1] + 0.1, q[2], 18, { kind: 'puff', speed: 2.8, flat: 0.4, up: 2, life: 1.1, size: 0.55, drag: 2.2, colors: ['#d9c283', '#c4aa66'] });
+      fx.burst(q[0], q[1] + 0.05, q[2], 22, { kind: 'chunk', speed: 4.5, up: 3.5, grav: 15, floor: q[1], bounce: 0.2, life: 2.4, size: 0.08, spin: 14, fade: false, colors: ['#c9ae68', '#b3975a', '#e9d59a'] });
       view.shake(5);
     } else if (ev.type === 'splash') {
-      view.fx.burst(x, y, 34, { ground: true, speed: 420, life: 0.8, size: 9, colors: ['#ffffff', '#bfe9ff', '#74cbee'], angle: -Math.PI / 2, spread: 1.9, grav: 900 });
-      for (const [size, life] of [[46, 0.6], [80, 0.9], [118, 1.2]]) view.fx.add({ x, y, ground: true, shape: 'ring', size, life, color: 'rgba(255,255,255,.9)', shrink: false });
+      const y = WATER + 0.02;
+      fx.burst(q[0], y, q[2], 22, { kind: 'puff', speed: 3.4, up: 4.5, flat: 0.5, grav: 11, life: 0.95, size: 0.45, colors: ['#ffffff', '#cfeaff'] });
+      fx.burst(q[0], y, q[2], 20, { kind: 'streak', speed: 6, up: 6, flat: 0.3, grav: 17, life: 0.85, size: 0.13, colors: ['#ffffff', '#bfe9ff'] });
+      fx.burst(q[0], y + 0.3, q[2], 8, { kind: 'glow', speed: 2.5, up: 3, grav: 9, life: 0.5, size: 0.3, colors: ['#ffffff'] });
+      [[2.2, 0.7], [3.8, 1.1], [5.6, 1.5]].forEach(([size, life]) => ring(q, size, life, '#ffffff', y));
       view.shake(8);
     } else if (ev.type === 'tree') {
-      view.fx.burst(x, y - (ev.z || 0) * cam.z * 0.8, 16, { speed: 220, life: 0.7, size: 9, colors: ['#2f8a49', '#4daa59', '#7ccb6c'], shape: 'chip', spin: 8, grav: 300, drag: 2 });
+      // Into the leaves, or against a trunk.
+      const up = (ev.z || 0) * S;
+      fx.burst(q[0], q[1] + up + 0.3, q[2], up > 1 ? 18 : 7, { kind: 'chip', speed: 3, grav: 4, drag: 1.6, floor: q[1], life: 2.6, size: 0.2, spin: 9, fade: false, colors: ['#2f8a49', '#4daa59', '#7ccb6c'] });
       view.shake(6);
     } else if (ev.type === 'lip') {
-      view.fx.add({ x, y, ground: true, shape: 'ring', size: 40, life: 0.35, color: '#ffffff', shrink: false });
+      ring(pin, 0.8, 0.35, '#ffffff');
+      m.flag.v += 1.4;
     } else if (ev.type === 'cup') {
-      view.fx.add({ x, y, ground: true, shape: 'ring', size: 90, life: 0.5, color: '#ffe14a', shrink: false });
-      view.fx.burst(x, y, 22, { ground: true, speed: 380, life: 0.6, size: 8, colors: ['#ffffff', '#ffe14a', TINT[ev.who]], shape: 'streak', drag: 3 });
+      ring(pin, 2, 0.55, '#ffe14a');
+      fx.burst(pin[0], pin[1] + 0.1, pin[2], 22, { kind: 'streak', speed: 5, up: 4, grav: 9, life: 0.7, size: 0.1, colors: ['#ffffff', '#ffe14a', TINT[ev.who]] });
+      m.flag.v += 3.2;
       view.shake(7);
-      // Birdie or better: paper from the sky.
-      if (ev.under && !view.demo) for (let i = 0; i < 110; i++) view.fx.add({ x: Math.random() * W, y: -20 - Math.random() * 260, vx: (Math.random() - 0.5) * 140, vy: 260 + Math.random() * 280, life: 2.8, size: 15, color: CONFETTI[i % CONFETTI.length], shape: 'chip', spin: (Math.random() - 0.5) * 12, grav: 120, fade: false, shrink: false });
+      // Birdie or better: paper from the sky, and it lies on the green.
+      if (ev.under && !view.demo) for (let i = 0; i < 120; i++) fx.add({ kind: 'chip', x: pin[0] + (Math.random() - 0.5) * 9, y: pin[1] + 3 + Math.random() * 4, z: pin[2] + (Math.random() - 0.5) * 9, vx: (Math.random() - 0.5) * 1.5, vy: -1 - Math.random(), vz: (Math.random() - 0.5) * 1.5, grav: 1.4, drag: 0.8, life: 4.5, size: 0.15, color: CONFETTI[i % CONFETTI.length], spin: 9 * (Math.random() - 0.5), floor: pin[1] - 0.2, fade: false, shrink: false });
     }
   }
+  m.rings = m.rings.filter(r => t - r.at < r.life && t >= r.at);
+  for (const r of m.rings) {
+    const k = (t - r.at) / r.life, size = r.size * (0.25 + 0.75 * ease.out(k)), mat = { alpha: (1 - k) * 0.85, glow: 0.6 };
+    if (r.y === null) lay(sc, L, r.x, r.z, 0.05).disc(0, 0, 0, size, r.color, mat, 0.84).pop();
+    else sc.disc(r.x, r.y, r.z, size, r.color, mat, 0.88);
+  }
 
-  // The golfer: beside the ball to aim, and gone soon after the hit.
-  const since = s.t - s.hitAt, size = 1.25 + cam.z * 0.12;
-  if (aiming) golfer(g, X(p.x), Y(p.y), s.aim, TINT[s.turn], size, s.phase === 'power' ? clamp(s.meter, 0, 1.2) * 2.2 : 0, clamp(s.phaseT / 0.25 + (s.phase === 'power' ? 1 : 0), 0, 1));
-  else if (s.last && since < 1.1 && (s.phase === 'fly' || s.phase === 'rest' || s.phase === 'splash')) golfer(g, X(s.last.x), Y(s.last.y), s.aim, TINT[s.turn], size, lerp(s.last.power * 2.2, -2.4, ease.out(clamp(since / 0.16, 0, 1))), clamp((1.1 - since) / 0.3, 0, 1));
+  // The golfer. The backswing follows the meter. On the hit the club comes
+  // through on a spring, so it whips past the ball and settles in the finish.
+  if (aiming || (s.last && (s.phase === 'fly' || s.phase === 'rest' || s.phase === 'splash' || s.phase === 'holed'))) {
+    const club = aiming ? s.club : s.last.club, putt = club === 3, o = aiming ? spot : at(s.last.x, s.last.y);
+    let a;
+    if (s.phase === 'aim') a = spring(m.sw, Math.sin(t * 2.2) * 0.03, dt, 120, 14);
+    else if (s.phase === 'power') a = spring(m.sw, -(putt ? 0.6 : 2.5) * clamp(s.meter / 1.2, 0, 1), dt, 240, 24);
+    else a = putt ? spring(m.sw, 0.55, dt, 90, 12) : spring(m.sw, 2.7, dt, 320, 22);
+    a = clamp(a, -2.7, 3.15);
+    glide(m.cheer, [sunk && s.call?.tone === 'good' ? 1 : 0], dt, 5);
+    const feet = [o[0] - right[0] * STAND[club], 0, o[2] - right[2] * STAND[club]];
+    feet[1] = high(L, feet[0], feet[2]);
+    sc.push().frame(feet, dir, UP3, right);
+    const j = human(sc, stance(a, putt, m.cheer[0], t), dressed(s.turn));
+    sc.pop();
+    // The club: from the hands, along a line that swings ahead of the arms.
+    const dn = norm([0, 0.03 - 0.876, STAND[club] - 0.414]), long = Math.hypot(0.846, STAND[club] - 0.414), c = putt ? a * 1.15 : clamp(a * 1.5, -3.8, 4.2), cs = Math.cos(c), sn = Math.sin(c);
+    const cl = [sn, cs * dn[1], cs * dn[2]], cw = [dir[0] * cl[0] + right[0] * cl[2], cl[1], dir[2] * cl[0] + right[2] * cl[2]];
+    const grip = mix3(j.haL, j.haR, 0.5), head = add(grip, mulS(cw, long)), butt = sub(grip, mulS(cw, 0.14));
+    sc.rod(butt[0], butt[1], butt[2], head[0], head[1], head[2], 0.013, '#d5dbe0', { gloss: 0.7 });
+    sc.rod(butt[0], butt[1], butt[2], grip[0] + cw[0] * 0.12, grip[1] + cw[1] * 0.12, grip[2] + cw[2] * 0.12, 0.019, '#1c2126');
+    if (club === 0) sc.ball(head[0], head[1] + 0.02, head[2], 0.062, '#20252b', { gloss: 0.8 }, 0.045, 0.062);
+    else sc.block(head[0], head[1] + 0.02, head[2], 0.075, 0.05, 0.075, putt ? '#f2f4f6' : '#aeb7bf', { gloss: 0.8 });
+    // The path the club head has just cut through the air.
+    if (Math.abs(m.sw.v) > 7 && !aiming) { m.arc.push(head); if (m.arc.length > 7) m.arc.shift(); } else m.arc = [];
+    for (let i = 1; i < m.arc.length; i++) sc.streak(...m.arc[i - 1], ...m.arc[i], 0.09, '#ffffff', 0.3 * (i / m.arc.length));
+  }
 
-  // The ball: its shadow stays on the ground, so the gap between them is its height.
-  const hidden = s.phase === 'intro' || s.phase === 'card' || s.phase === 'over' || (s.phase === 'holed' && far(b, hole.pin) < 1) || (s.phase === 'splash' && s.phaseT > 0.05);
-  if (m.shot !== s.shot) { m.shot = s.shot; m.trail = []; }
-  m.trail.push(s.phase === 'fly' ? [b.x, b.y, b.z] : null);
-  if (m.trail.length > 30) m.trail.shift();
+  // The balls of the players who are waiting, each on a ring of its colour.
+  const ballSize = q => 0.045 + away(q) * 0.0042;
+  s.players.forEach((q, i) => {
+    if (i === s.turn || q.done || q.lie === 'tee') return;
+    const w = at(q.x, q.y), r = ballSize(w) * 0.9;
+    lay(sc, L, w[0], w[2], 0.03).disc(0, 0, 0, r * 2.6, TINT[i], { alpha: 0.9, glow: 0.5 }, 0.7).pop();
+    sc.ball(w[0], w[1] + r, w[2], r, '#ffffff', { gloss: 0.5, glow: 0.12 });
+  });
+
+  // The ball. Its dark spot stays on the ground, so the gap between them is
+  // its height. It grows a little with distance, so it is never lost.
+  m.trail.push(s.phase === 'fly' && !hidden ? [bw[0], bw[1], bw[2]] : null);
+  if (m.trail.length > 26) m.trail.shift();
   if (!hidden) {
-    const lift = b.z * cam.z, bx = X(b.x), by = Y(b.y) - lift * 0.8, r = ballR * (1 + b.z / 110);
-    shadow(g, X(b.x) + 3 + lift * 0.2, Y(b.y) + 3 + lift * 0.12, r * clamp(1 - b.z / 260, 0.6, 1), r * 0.68 * clamp(1 - b.z / 260, 0.6, 1), clamp(0.36 - b.z / 400, 0.16, 0.36));
+    const r = ballSize(bw), floor = high(L, bw[0], bw[2]), lift = Math.max(0, bw[1] - floor), y = bw[1] + r;
     for (let i = 1; i < m.trail.length; i++) {
-      const a = m.trail[i - 1], c = m.trail[i];
-      if (!a || !c) continue;
-      const k = i / m.trail.length;
-      line(g, X(a[0]), Y(a[1]) - a[2] * cam.z * 0.8, X(c[0]), Y(c[1]) - c[2] * cam.z * 0.8, `rgba(255,255,255,${k * 0.75})`, r * 1.7 * k);
+      const a = m.trail[i - 1], c = m.trail[i], k = i / m.trail.length;
+      if (a && c) sc.streak(a[0], a[1] + r, a[2], c[0], c[1] + r, c[2], r * 0.9 * k, '#ffffff', 0.5 * k);
     }
+    if (!sunk) lay(sc, L, bw[0], bw[2], 0.035).disc(0, 0, 0, r * (1.25 + lift * 0.04), '#06140c', { alpha: clamp(0.5 - lift * 0.02, 0.14, 0.5) }).pop();
+    if (!solo && !b.air && (aiming || s.phase === 'rest')) lay(sc, L, bw[0], bw[2], 0.03).disc(0, 0, 0, r * 2.8, TINT[s.turn], { alpha: 0.9, glow: 0.5 }, 0.72).pop();
+    // A band round the ball turns as it rolls.
+    const f = m.fdir;
+    sc.push().home().move(bw[0], y, bw[2]).frame([bw[0], y, bw[2]], [-f[2], 0, f[0]], UP3, [f[0], 0, f[2]]).turnX(m.roll);
+    sc.ball(0, 0, 0, r, '#ffffff', { gloss: 0.55, glow: 0.14 });
+    sc.rod(-r * 0.16, 0, 0, r * 0.16, 0, 0, r * 1.015, '#d9dee2', { gloss: 0.3 });
+    sc.pop();
     // A ball in the air catches the light, so it is easy to follow.
-    if (b.z > 2) {
-      g.save();
-      g.globalCompositeOperation = 'lighter';
-      glow(g, bx, by, r * 3.4, '#ffffff', 0.5);
-      g.restore();
-    }
-    ballAt(g, bx, by, r, !solo && !b.air && (aiming || s.phase === 'rest') ? TINT[s.turn] : null);
+    if (lift > 0.5) sc.glow(bw[0], y, bw[2], r * 3.2, '#ffffff', 0.5);
   }
-  view.fx.draw(g);
+  fx.draw(sc);
   if (view.demo) return;
 
-  // What just happened: Birdie, Water.
+  // The words over the world. What just happened: Birdie, Water.
   if (s.call && s.t - s.call.at < 2.2 && s.phase !== 'card' && s.phase !== 'over') {
     const k = (s.t - s.call.at) / 2.2, pop = ease.back(clamp(k * 7, 0, 1)), text = s.call.text.toUpperCase();
     g.save();
@@ -1370,7 +1498,23 @@ export function draw(g, s, view) {
     card(g, s);
     return legend(g, [['ok', s.n + 1 >= s.course.length ? 'Finish' : 'Next hole']]);
   }
-  board(g, s, hole);
+  // A tag over the flag when it is far off: how far, and where to look.
+  if (s.phase !== 'intro' && away(pin) > 32) {
+    const [x, y, , front] = sc.project(pin[0], pin[1] + tall + 0.4, pin[2]);
+    if (front && x > 80 && x < W - 80 && y > 210 && y < 800 && (x > MAP.x + MAP.w + 70 || y > MAP.y + MAP.h + 70)) {
+      pill(g, x - 62, y - 62, 124, 44);
+      label(g, `${Math.round(far(aiming ? p : b, hole.pin) * YARD)} yd`, x, y - 39, 26, '#fff', 'center', 700);
+      g.fillStyle = INK;
+      g.beginPath();
+      g.moveTo(x - 9, y - 18);
+      g.lineTo(x + 9, y - 18);
+      g.lineTo(x, y - 6);
+      g.closePath();
+      g.fill();
+    }
+  }
+  board(g, s, hole, heading);
+  chart(g, s, hole, L, m, t, heading);
   if (s.phase === 'intro') {
     const k = clamp(s.phaseT / 2.4, 0, 1), show = ease.out(clamp(k * 5, 0, 1)) * clamp((1 - k) * 6, 0, 1);
     g.save();

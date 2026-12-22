@@ -16,7 +16,9 @@
 //
 // Distances are pixels of the 1920 by 1080 board. x runs along the street.
 // z is height: 0 is the street at the start, and stairs take it lower.
-import { W, H, DT, TAU, clamp, lerp, approach, ease, rnd, range, pick, emit, sky, glow, disc, poly, rr, label, big, bar, legend } from './kit.js';
+import { W, DT, TAU, clamp, lerp, approach, ease, rnd, range, pick, emit, disc, rr, label, big, bar, legend } from './kit.js';
+import { Builder, extrude, lathe, rgb, add as vadd, sub, mulS, norm, mix3, makeMesh } from './world.js';
+import { three, human, pose as joints, skin, Ragdoll, BONES, glide, spring } from './body.js';
 
 // The jump. An ollie stays up for 0.9 seconds and peaks 182 pixels high.
 export const GRAV = 1800, OLLIE = 810, POP = 560, KICK = 960, KICK_BIG = 1080;
@@ -610,796 +612,616 @@ export const peek = s => ({
 });
 
 // ------------------------------------------------------------- the picture
-// The street is seen from the side and a little from above. SX, GY is where
-// the wheels are on the board. The pavement shows NEAR pixels in front of
-// that line and BACK pixels behind it.
-const SX = 430, GY = 852, NEAR = 16, BACK = 20;
-const SUN = [1340, 612];
-const COL = { skin: '#f3c9a4', tee: '#fbf4e6', pants: '#e3a93f', dark: '#b97f2c', shoe: '#231531', sole: '#fff6e2', hat: '#e8443b', grip: '#241a38', wood: '#f0cf9c', under: '#ff4f7a', wheel: '#fff3d4' };
+// The street is a real place now (world.js): a wide pavement in Los Angeles
+// with the sun going down at the far end of the road. The rules above still
+// count in pixels, and U turns a pixel into metres: 100 pixels are 1 metre,
+// so the skater is 1.8 metres tall and a cone is 62 centimetres.
+// x runs along the street, y is height, and z is depth: the skater rides
+// the line z = 0, the camera stands at +z, the road is behind him at -z.
+const U = 0.01;
+// The pavement he rides runs from BACK (the kerb at the road) to FRONT
+// (out of sight under the camera). PIECE is how long one stretch of the
+// town beside the road is. LAMP is the gap between street lamps.
+const BACK = -1.7, FRONT = 14, PIECE = 48, LAMP = 24;
+const DUSK = {
+  sky: ['#1c1060', '#ff905e', '#4a2a55'], sun: [0.765, 0.123, -0.632], sunColor: '#ffb070', sunPower: 4.2, sunDisc: 0.45, clouds: 0.34,
+  skyLight: '#b78c9c', groundLight: '#96586a', fog: 0.0026, fogColor: '#ee8f7c', bloom: 0.9, exposure: 1, vignette: 0.85, far: 900,
+};
+const COL = { skin: '#f3c9a4', tee: '#fbf4e6', pants: '#e3a93f', shoe: '#231531', hat: '#e8443b', band: '#c4322f', grip: '#241a38', wood: '#f0cf9c', under: '#ff4f7a', wheel: '#fff3d4' };
+const LOOK = { skin: COL.skin, shirt: COL.tee, pants: COL.pants, shoes: COL.shoe, hair: '#3a2418' };
+const PAVE = { gloss: 0.04, fx: 2, p: 3 }, ROAD = { gloss: 0.3, fx: 2, p: 5 }, STEEL = { gloss: 0.9, glow: 0.12 };
 const mem = new WeakMap();
-let art = null;
+const ease2 = k => k * k * (3 - 2 * k);
+const any = list => list[Math.floor(Math.random() * list.length)];
 
-// The far things are painted once, each on its own wide sheet. A frame
-// only slides the sheets by: far ones slowly, near ones fast.
-function paint(doc) {
-  const sheet = (w, h) => { const c = doc.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
-  const dice = { seed: 1977 }, r = (lo, hi) => lo + rnd(dice) * (hi - lo);
-  const fade = (g, y0, y1, top, low) => { const f = g.createLinearGradient(0, y0, 0, y1); f.addColorStop(0, top); f.addColorStop(1, low); return f; };
+// ------------------------------------------------------------- shapes made once
+const CONE = lathe([[0.2, 0.03], [0.135, 0.05], [0.04, 0.6], [0, 0.62]], 12), BAND = lathe([[0.113, 0.2], [0.081, 0.4]], 12);
+const HYDRANT = lathe([[0.17, 0], [0.17, 0.07], [0.12, 0.09], [0.12, 0.5], [0.155, 0.52], [0.155, 0.56], [0.12, 0.6], [0.07, 0.67], [0.035, 0.7], [0, 0.7]], 12);
+// A ramp one metre long, one high and one deep: the kicker.
+const WEDGE = extrude([[0, 0], [1, 0], [1, 1]], 1);
+// One end of the deck, seen from above: it starts square and ends round.
+const TIP = (() => {
+  const pts = [[0, -0.135], [0.07, -0.135]];
+  for (let i = 1; i < 8; i++) { const a = -Math.PI / 2 + (Math.PI * i) / 8; pts.push([0.07 + Math.cos(a) * 0.135, Math.sin(a) * 0.135]); }
+  pts.push([0.07, 0.135], [0, 0.135]);
+  return extrude(pts, 1);
+})();
+// Five letters made of little lamps, for the sign on the taco truck.
+const LETTERS = { T: '111010010010010', A: '010101111101101', C: '111100100100111', O: '111101101101111', S: '111100111001111' };
 
-  // The sky, the sun and the clouds.
-  const [skyC, a] = sheet(W, H);
-  sky(a, [[0, '#17103f'], [0.14, '#34195f'], [0.28, '#6f2a78'], [0.4, '#bb4180'], [0.5, '#ee6763'], [0.58, '#ff9552'], [0.66, '#ffbe68'], [0.74, '#ffdc92'], [1, '#ffdc92']]);
-  let f = a.createRadialGradient(SUN[0], SUN[1], 0, SUN[0], SUN[1], 800);
-  f.addColorStop(0, 'rgba(255,240,186,.95)');
-  f.addColorStop(0.16, 'rgba(255,208,128,.6)');
-  f.addColorStop(0.45, 'rgba(255,146,98,.2)');
-  f.addColorStop(1, 'rgba(255,110,100,0)');
-  a.fillStyle = f;
-  a.fillRect(0, 0, W, H);
-  const cloud = (cx, cy, w, h, top, low) => {
-    a.fillStyle = fade(a, cy - h, cy + h, top, low);
-    for (let i = 0; i < 10; i++) {
-      a.beginPath();
-      a.ellipse(cx + r(-w, w) * 0.5, cy + r(-h, h) * 0.45, r(w * 0.18, w * 0.5), r(h * 0.25, h * 0.6), 0, 0, TAU);
-      a.fill();
+// ------------------------------------------------------------- the far things
+// The hills behind the town, with the white sign and the observatory, and
+// the towers of downtown. Each is made once. They stand so far away that
+// they hardly move, and each one comes round again after HILLS or CITY metres.
+const HILLS = 900, CITY = 640;
+let hills = null, city = null;
+function buildHills() {
+  const b = new Builder(), dice = { seed: 1977 }, r = (lo, hi) => lo + rnd(dice) * (hi - lo);
+  const ridge = (parts, base) => x => base + parts.reduce((n, [amp, turns, at]) => n + amp * Math.sin((TAU * turns * x) / HILLS + at), 0);
+  // A ridge is a wall with a wavy top, pale at the foot where the haze lies.
+  const wall = (top, z, c0, c1) => {
+    const n = 150, a = rgb(c0), c = rgb(c1), P = [], N = [], C = [], I = [];
+    for (let i = 0; i <= n; i++) {
+      const x = (i / n) * HILLS;
+      P.push(x, top(x), z, x, -6, z);
+      N.push(0, 0.3, 0.95, 0, 0.3, 0.95);
+      C.push(a[0], a[1], a[2], 0, c[0], c[1], c[2], 0);
     }
+    for (let i = 0; i < n; i++) { const q = i * 2; I.push(q, q + 1, q + 3, q, q + 3, q + 2); }
+    b.mesh(makeMesh(P, N, I, C));
   };
-  for (let i = 0; i < 7; i++) cloud(r(0, W), r(70, 300), r(260, 620), r(12, 30), 'rgba(104,62,150,.42)', 'rgba(255,128,156,.5)');
-  for (let i = 0; i < 6; i++) cloud(r(0, W), r(330, 470), r(240, 560), r(9, 22), 'rgba(176,70,134,.46)', 'rgba(255,176,112,.72)');
-  for (let i = 0; i < 4; i++) cloud(SUN[0] + r(-620, 520), r(480, 560), r(220, 420), r(5, 11), 'rgba(255,170,120,.6)', 'rgba(255,232,170,.85)');
-  // A few birds, far off.
-  a.strokeStyle = 'rgba(60,24,84,.7)';
-  a.lineWidth = 2.5;
-  a.lineCap = 'round';
-  for (const [x, y, wide] of [[620, 318, 13], [668, 300, 10], [702, 330, 9], [1004, 250, 12], [1046, 268, 9], [248, 402, 10]]) {
-    a.beginPath();
-    a.moveTo(x - wide, y - wide * 0.3);
-    a.quadraticCurveTo(x - wide * 0.4, y - wide * 0.7, x, y);
-    a.quadraticCurveTo(x + wide * 0.4, y - wide * 0.7, x + wide, y - wide * 0.3);
-    a.stroke();
-  }
-  f = a.createRadialGradient(SUN[0], SUN[1] - 34, 8, SUN[0], SUN[1], 126);
-  f.addColorStop(0, '#fffef2');
-  f.addColorStop(1, '#ffeaa8');
-  a.fillStyle = f;
-  a.beginPath();
-  a.arc(SUN[0], SUN[1], 124, 0, TAU);
-  a.fill();
-
-  // The far hills, with the white sign and the observatory.
-  const [hills, b] = sheet(2400, 360);
-  const ridge = (parts, base) => x => base + parts.reduce((n, [amp, turns, at]) => n + amp * Math.sin((TAU * turns * x) / 2400 + at), 0);
-  const hill = (top, c0, c1) => {
-    b.fillStyle = fade(b, 60, 330, c0, c1);
-    b.beginPath();
-    b.moveTo(0, 360);
-    for (let x = 0; x <= 2400; x += 8) b.lineTo(x, top(x));
-    b.lineTo(2400, 360);
-    b.fill();
-  };
-  const back = ridge([[40, 2, 0.3], [22, 5, 1.7], [9, 11, 0.4]], 138), front = ridge([[34, 3, 2.1], [18, 7, 0.9], [7, 17, 2.8]], 196);
-  hill(back, '#c2648e', '#f09a7c');
-  b.fillStyle = 'rgba(255,240,226,.9)';
-  const dome = 1668, dy = back(dome);
-  b.fillRect(dome - 30, dy - 9, 60, 11);
-  for (const [ox, rad] of [[0, 10], [-24, 6], [24, 6]]) { b.beginPath(); b.arc(dome + ox, dy - 9, rad, Math.PI, 0); b.fill(); }
-  hill(front, '#8c4689', '#c96c80');
-  b.fillStyle = 'rgba(255,246,234,.92)';
+  const back = ridge([[13, 2, 0.3], [7, 5, 1.7], [3, 11, 0.4]], 50), front = ridge([[11, 3, 2.1], [6, 7, 0.9], [2.4, 17, 2.8]], 36);
+  wall(back, -45, '#6f3a7c', '#b0627c');
+  wall(front, 0, '#4f2a6a', '#8a4a72');
+  // The observatory on the far ridge: a long white house and three domes.
+  const dome = HILLS * 0.7, dy = back(dome);
+  b.box(dome, dy + 1.4, -44, 19, 3, 2, '#fff0e2', 0.25);
+  for (const [ox, rad] of [[0, 3.2], [-7.6, 1.9], [7.6, 1.9]]) b.ball(dome + ox, dy + 2.8, -44, rad, '#fff0e2', 0.25);
   // The white letters of the sign, too small to read, in a row on the slope.
-  let low = 0;
-  for (let x = 780; x < 930; x += 10) low = Math.max(low, front(x));
-  for (let i = 0; i < 9; i++) b.fillRect(788 + i * 15, low + 12 + r(-1.5, 1.5), 10, 15);
-  b.strokeStyle = 'rgba(74,30,84,.85)';
-  b.lineWidth = 2;
-  for (const x of [282, 304, 331]) { b.beginPath(); b.moveTo(x, front(x) + 2); b.lineTo(x, front(x) - r(26, 46)); b.stroke(); }
-
-  // Downtown, in one colour that goes pale toward the ground.
-  const [city, c] = sheet(2800, 480);
-  c.fillStyle = fade(c, 20, 440, '#4f256c', '#a85a80');
-  const lit = [];
-  const block = (x, w, h, crown) => {
-    const top = 410 - h;
-    c.fillRect(x, top, w, 480 - top);
-    if (crown === 1) c.fillRect(x + w * 0.2, top - 16, w * 0.6, 16);
-    else if (crown === 2) { c.fillRect(x + w * 0.3, top - 12, w * 0.4, 12); c.fillRect(x + w / 2 - 1.5, top - 54, 3, 42); }
-    else if (crown === 3) { c.beginPath(); c.arc(x + w / 2, top, w / 2, Math.PI, 0); c.fill(); }
-    else if (crown === 4) { c.beginPath(); c.moveTo(x, top); c.lineTo(x + w, top - 22); c.lineTo(x + w, top); c.fill(); }
-    else if (crown === 5) { c.fillRect(x + 6, top - 10, w - 12, 10); c.fillRect(x + 14, top - 20, w - 28, 10); c.fillRect(x + w / 2 - 6, top - 36, 12, 16); }
-    lit.push([x, top, w, h]);
+  let low = 1e9;
+  for (let x = HILLS * 0.325; x < HILLS * 0.39; x += 4) low = Math.min(low, front(x));
+  for (let i = 0; i < 9; i++) b.box(HILLS * 0.33 + i * 5.6, low - 6 + r(-0.5, 0.5), 1, 3.6, 5.4, 0.6, '#fff6ea', 0.35);
+  // Three radio masts.
+  for (const k of [0.117, 0.127, 0.138]) { const x = HILLS * k; b.rod(x, front(x) - 1, 0, x, front(x) + r(9, 16), 0, 0.3, '#3a1d50'); }
+  return b.done();
+}
+function buildCity() {
+  const b = new Builder(), dice = { seed: 2049 }, r = (lo, hi) => lo + rnd(dice) * (hi - lo), INK = '#4a2468';
+  const tower = (x, w, h, crown, z) => {
+    b.box(x, h / 2, z, w, h, 9, INK);
+    if (crown === 1) b.box(x, h + 1.3, z, w * 0.6, 2.6, 6, INK);
+    else if (crown === 2) { b.box(x, h + 1, z, w * 0.4, 2, 5, INK); b.rod(x, h + 2, z, x, h + 9, z, 0.25, INK); }
+    else if (crown === 3) b.ball(x, h, z, w / 2, INK, 0, w * 0.4, 4);
+    else if (crown === 4) b.push().move(x - w / 2, h, z).size(w, 3.6, 9).mesh(WEDGE, INK).pop();
+    else if (crown === 5) { b.box(x, h + 0.8, z, w - 2, 1.6, 7, INK); b.box(x, h + 2.4, z, w - 4.6, 1.6, 6, INK); b.box(x, h + 4.6, z, 2, 2.8, 2, INK); }
+    // The side the sun is on, and the lit windows.
+    if (h > 18) b.box(x + w / 2 - 0.3, h / 2, z + 4.6, 0.6, h, 0.1, '#ffb084', 0.45);
+    for (let wx = x - w / 2 + 1.2; wx < x + w / 2 - 1; wx += 1.7) for (let wy = 3; wy < h - 1.5; wy += 2.4) if (rnd(dice) < 0.14) b.box(wx, wy, z + 4.6, 0.75, 1.1, 0.1, '#ffdea0', 1.5);
   };
-  for (let x = 0; x < 2800;) { const w = Math.min(2800 - x, r(54, 130)); block(x, w + 1, r(22, 78), 0); x += w; }
+  // A low row from end to end, then the tall ones gathered round the middle.
+  for (let x = 0; x < CITY;) { const w = Math.min(CITY - x, r(9, 21)); b.box(x + w / 2, 3, 6, w + 0.2, r(7, 15), 8, INK); x += w; }
   for (let i = 0; i < 22; i++) {
-    const off = (rnd(dice) + rnd(dice) + rnd(dice) - 1.5) * 520, w = r(46, 88);
-    block(1400 + off - w / 2, w, (130 + 250 * Math.exp(-((off / 300) ** 2))) * r(0.6, 1), Math.floor(r(0, 6)));
+    const off = (rnd(dice) + rnd(dice) + rnd(dice) - 1.5) * 86, w = r(7.6, 14.5);
+    tower(CITY / 2 + off, w, (21 + 41 * Math.exp(-((off / 50) ** 2))) * r(0.6, 1), Math.floor(r(0, 6)), r(-8, 0));
   }
-  for (const [x, top, w, h] of lit) {
-    if (h > 110) { c.fillStyle = 'rgba(255,176,132,.26)'; c.fillRect(x + w - 4, top, 4, h); }
-    c.fillStyle = 'rgba(255,222,160,.5)';
-    for (let wx = x + 6; wx < x + w - 6; wx += 10) for (let wy = top + 10; wy < 400; wy += 14) if (rnd(dice) < 0.16) c.fillRect(wx, wy, 4, 6);
+  return b.done();
+}
+
+// ------------------------------------------------------------- the town beside the road
+// A car, standing on its wheels at the pen's place, nose toward +x. `on`
+// lights its lamps. It is drawn by the street pieces (parked) and by the
+// frame (traffic), so it takes any pen.
+function car(p, kind, color, on = false) {
+  const [len, tall, c0, c1] = kind === 'van' ? [5, 2.1, -2.3, 1.9] : kind === 'truck' ? [5.4, 1.75, 0.2, 1.6] : [4.4, 1.42, -1.35, 0.75];
+  const low = tall * 0.54, wide = 1.8, paint = { gloss: 0.75 };
+  p.block(0, 0.26 + low / 2, 0, len, low, wide, color, paint);
+  p.block((c0 + c1) / 2, 0.2 + low + (tall - low) / 2, 0, c1 - c0, tall - low + 0.12, wide - 0.16, color, paint);
+  // The glass holds the colour of the sky.
+  for (const side of [-1, 1]) p.box((c0 + c1) / 2, 0.24 + low + (tall - low) * 0.48, side * (wide / 2 - 0.07), (c1 - c0) * 0.8, (tall - low) * 0.56, 0.03, '#ffb98a', { glow: 0.3, gloss: 1 });
+  for (const [x, turn] of [[c1 - 0.02, 1], [c0 + 0.02, -1]]) p.box(x, 0.24 + low + (tall - low) * 0.48, 0, 0.03, (tall - low) * 0.56, wide - 0.5, '#ffb98a', { glow: 0.2 * turn + 0.3, gloss: 1 });
+  for (const x of [-len * 0.31, len * 0.31]) for (const side of [-1, 1]) {
+    p.rod(x, 0.33, side * (wide / 2 - 0.24), x, 0.33, side * (wide / 2 + 0.01), 0.33, '#160a27');
+    p.rod(x, 0.33, side * (wide / 2 - 0.02), x, 0.33, side * (wide / 2 + 0.025), 0.15, '#8a7096');
+  }
+  for (const side of [-1, 1]) {
+    p.box(len / 2, 0.3 + low * 0.55, side * 0.62, 0.06, 0.14, 0.3, '#ffe9b0', on ? 5 : 0.5);
+    p.box(-len / 2, 0.3 + low * 0.6, side * 0.62, 0.06, 0.13, 0.3, '#ff5d5d', on ? 2.6 : 0.5);
+  }
+}
+const CARS = ['#3d7890', '#9a86a6', '#9b4458', '#b98a3c', '#6a5aa0', '#d8d0c8', '#2f3a5a'];
+// A fan palm: a thin trunk that leans, and a head of leaves that hang.
+function palm(b, dice, x, z, tall, lean, size) {
+  const r = (lo, hi) => lo + rnd(dice) * (hi - lo);
+  let px = x, py = -0.2;
+  for (let i = 1; i <= 4; i++) {
+    const k = i / 4, nx = x + lean * k * k, ny = tall * k;
+    b.rod(px, py, z, nx, ny, z, 0.21 - 0.09 * k, i % 2 ? '#4e3346' : '#44293e');
+    px = nx; py = ny;
+  }
+  b.ball(px, tall - 0.55, z, 0.42, '#6a4a3c', 0, 0.75, 0.42);
+  // Each leaf is three pieces, and each piece hangs a little more.
+  for (let n = 0; n < 22; n++) {
+    const len = (size * r(0.8, 1.25)) / 3, droop = r(0.32, 0.6), tone = n % 3 ? '#2c4a3a' : '#3a5c3c';
+    b.push().move(px, tall, z).turnY((n / 22) * TAU + r(-0.15, 0.15)).turnZ(r(-0.35, 0.95));
+    for (const wide of [0.5, 0.38, 0.2]) {
+      b.box(len / 2, 0, 0, len * 1.04, 0.04, wide, tone);
+      b.move(len, 0, 0).turnZ(-droop);
+    }
+    b.pop();
+  }
+}
+const TOWN = ['#5a3468', '#6b3a62', '#4a2c66', '#74486a', '#3f2a5c', '#63406e'];
+// One stretch of the town, PIECE metres of it, as one shape. The same
+// number always gives the same stretch. It holds only what the rules do not
+// touch: the far side of the road, the palms, the lamps, the houses.
+function buildPiece(n) {
+  const b = new Builder(), dice = { seed: (n * 9973 + 4421) | 0 }, r = (lo, hi) => lo + rnd(dice) * (hi - lo), x0 = n * PIECE;
+  // Paint on the road: two yellow lines down the middle, white dashes, a bike lane.
+  for (const z of [-8.3, -8.05]) b.box(x0 + PIECE / 2, -0.115, z, PIECE, 0.012, 0.1, '#d9a23a', 0.08);
+  for (let x = 1.5; x < PIECE; x += 6) b.box(x0 + x, -0.115, -11.2, 2.4, 0.012, 0.1, '#e8dcd8', 0.06);
+  b.box(x0 + PIECE / 2, -0.115, -4.3, PIECE, 0.012, 0.1, '#e8dcd8', 0.06);
+  // The kerb of the far pavement, and the wall behind it with its hedge.
+  b.box(x0 + PIECE / 2, -0.04, -13.45, PIECE, 0.16, 0.16, '#b98aa0');
+  b.box(x0 + PIECE / 2, 0.75, -16.5, PIECE, 1.5, 0.3, '#3a2156');
+  b.box(x0 + PIECE / 2, 1.52, -16.5, PIECE, 0.06, 0.36, '#ffaa78', 0.3);
+  for (let x = 0; x < PIECE; x += 3.2) b.box(x0 + x + 0.1, 0.83, -16.42, 0.2, 1.66, 0.4, '#2c1549');
+  for (let i = 0; i < 11; i++) b.ball(x0 + r(0, PIECE), 1.55, -17.2, r(0.8, 1.6), i % 2 ? '#2a4a40' : '#243c48', 0, r(0.35, 0.8), 0.8);
+
+  // What stands at the far kerb: parked cars, and sometimes a taco truck.
+  let truck = -1;
+  if (n % 2 && r(0, 1) < 0.55) truck = Math.floor(r(0, 5));
+  for (let slot = 0; slot < 7; slot++) {
+    const x = x0 + 3.5 + slot * 6.6;
+    if (slot === truck || slot === truck + 1) continue;
+    if (r(0, 1) < 0.5) continue;
+    b.push().move(x, -0.12, -12.35).turnY(r(0, 1) < 0.5 ? Math.PI : 0);
+    car(b, pick(dice, ['car', 'car', 'car', 'van', 'truck']), pick(dice, CARS));
+    b.pop();
+  }
+  if (truck >= 0) {
+    b.push().move(x0 + 3.5 + truck * 6.6 + 3.3, -0.12, -12.4);
+    b.block(0, 1.7, 0, 6.4, 2.6, 2.2, '#ab9bb2', { gloss: 0.4 });
+    b.box(0, 1.25, 1.12, 6.4, 0.34, 0.04, '#e3563f');
+    b.box(-0.6, 2.05, 1.12, 3, 1.05, 0.05, '#ffe7a8', 2.2);
+    b.push().move(-0.6, 2.7, 1.1).turnX(0.5).box(0, 0, 0.45, 3.5, 0.06, 0.9, '#e3563f').pop();
+    b.box(2.5, 2.1, 1.12, 1.1, 0.9, 0.04, '#ffb98a', 0.4);
+    for (const x of [-2.2, 2.2]) b.rod(x, 0.42, 0.75, x, 0.42, 1.14, 0.42, '#160a27');
+    b.box(-0.6, 3.35, 0.4, 2.7, 0.7, 0.14, '#1d0f36');
+    [...'TACOS'].forEach((ch, i) => {
+      for (let q = 0; q < 15; q++) if (LETTERS[ch][q] === '1') b.box(-1.62 + i * 0.5 + (q % 3) * 0.11, 3.57 - Math.floor(q / 3) * 0.11, 0.48, 0.1, 0.1, 0.03, '#ffd98c', 3);
+    });
+    b.pop();
+  }
+  // The bus stop: two posts, a roof, a bench and a lit panel.
+  if (r(0, 1) < 0.55) {
+    b.push().move(x0 + r(6, PIECE - 8), 0.04, -15.2);
+    for (const x of [-1.1, 1.1]) b.box(x, 1.25, -0.5, 0.08, 2.5, 0.08, '#1d0f36');
+    b.box(0, 2.54, -0.2, 2.6, 0.1, 1.3, '#1d0f36');
+    b.box(0, 1.4, -0.56, 2.1, 1.7, 0.03, '#6a4a7c', 0.15);
+    b.box(0, 0.46, -0.2, 1.5, 0.08, 0.4, '#2a183f');
+    for (const x of [-0.6, 0.6]) b.box(x, 0.22, -0.2, 0.06, 0.44, 0.34, '#2a183f');
+    b.box(1.55, 1.3, -0.2, 0.66, 1.1, 0.1, '#ffd6a0', 2.4);
+    b.box(1.55, 0.38, -0.2, 0.1, 0.76, 0.08, '#1d0f36');
+    b.pop();
   }
 
-  // The low town: roofs, a billboard or two, poles and their wires.
-  const [town, d] = sheet(3200, 340);
-  d.fillStyle = fade(d, 60, 320, '#391a59', '#5d2b6c');
-  const roofs = [];
-  for (let x = 0; x < 3200;) {
-    const w = Math.min(3200 - x, r(170, 400)), h = r(56, 150), top = 262 - h, kind = Math.floor(r(0, 4));
-    d.fillRect(x, top, w + 1, 340 - top);
-    if (kind === 0) d.fillRect(x + w * 0.15, top - 14, w * 0.3, 14);
-    if (kind === 1) { d.beginPath(); d.moveTo(x - 4, top); d.lineTo(x + w / 2, top - 44); d.lineTo(x + w + 4, top); d.fill(); }
-    if (kind === 2) { d.fillRect(x + w * 0.6, top - 34, 5, 34); d.fillRect(x + w * 0.6 - 14, top - 46, 34, 16); }
-    roofs.push([x, top, w, h]);
+  // The near side of the road: street lamps, a few tall palms, low plants.
+  for (let x = 6; x < PIECE; x += LAMP) {
+    b.rod(x0 + x, -0.1, -2.3, x0 + x, 6.2, -2.3, 0.075, '#241238');
+    b.rod(x0 + x, 6.15, -2.3, x0 + x, 6.35, -0.7, 0.05, '#241238');
+    b.block(x0 + x, 6.3, -0.75, 0.34, 0.14, 0.7, '#241238');
+    b.box(x0 + x, 6.22, -0.75, 0.22, 0.03, 0.5, '#ffe2a8', 6);
+  }
+  for (const x of [r(12, 22), r(36, 46)]) palm(b, dice, x0 + x, -2.35, r(9, 14), r(-1.6, 1.6), r(2, 2.7));
+  for (let i = 0; i < 5; i++) b.ball(x0 + r(0, PIECE), 0.02, -2.3, r(0.25, 0.5), i % 2 ? '#3a5a40' : '#4a6a3c', 0, r(0.2, 0.4), 0.4);
+  // Behind the wall: a row of palms, and the poles that carry the wires.
+  for (let i = 0; i < 6; i++) palm(b, dice, x0 + (i + r(0.15, 0.85)) * (PIECE / 6), r(-23, -18.5), r(8, 16), r(-2, 2), r(2.2, 3.2));
+  for (const x of [12, 36]) {
+    b.box(x0 + x, 4.6, -17.6, 0.2, 9.4, 0.2, '#2a1247');
+    b.box(x0 + x, 8.7, -17.6, 0.12, 0.12, 2.2, '#2a1247');
+    b.box(x0 + x, 8, -17.6, 0.1, 0.1, 1.7, '#2a1247');
+    for (const [z, y] of [[-18.6, 8.76], [-16.6, 8.76], [-18.3, 8.06]]) for (let i = 0; i < 4; i++) {
+      const sag = k => 1.1 * (1 - (2 * k - 1) ** 2);
+      b.rod(x0 + x + i * 6, y - sag(i / 4), z, x0 + x + (i + 1) * 6, y - sag((i + 1) / 4), z, 0.02, '#2a1247');
+    }
+  }
+
+  // The low town: flat roofs, a lit window here and there, a billboard.
+  for (let x = 0; x < PIECE;) {
+    const w = Math.min(PIECE - x, r(8, 17)), h = r(3, 5.4), z = -27 - r(0, 5), tone = pick(dice, TOWN), mid = x0 + x + w / 2, kind = Math.floor(r(0, 4));
+    b.box(mid, h / 2, z - 6, w - 0.5, h, 12, tone);
+    b.box(mid, h + 0.03, z, w - 0.5, 0.07, 0.1, '#ffaa78', 0.3);
+    if (kind === 0) b.box(mid - w * 0.2, h + 0.5, z - 3, w * 0.3, 1, 2.4, tone);
+    if (kind === 1) b.push().move(mid, h, z - 6).turnY(Math.PI / 2).size(12, 1.8, w * 0.5).mesh(WEDGE, tone).pop().push().move(mid, h, z - 6).turnY(-Math.PI / 2).size(12, 1.8, w * 0.5).mesh(WEDGE, tone).pop();
+    if (kind === 2) { b.box(mid + w * 0.2, h + 1.3, z - 2, 0.18, 2.6, 0.18, '#2c1349'); b.box(mid + w * 0.2, h + 2.4, z - 2, 1.5, 0.7, 0.12, '#2c1349'); }
+    for (let wx = x0 + x + 1.4; wx < x0 + x + w - 1.6; wx += 2.3) {
+      const lit = rnd(dice) < 0.3;
+      b.box(wx, 1.9, z + 0.03, 1, 1.2, 0.06, lit ? '#ffd696' : '#2c1a44', lit ? 1.5 : 0);
+      if (h > 4.9 && rnd(dice) < 0.6) b.box(wx, 4.1, z + 0.03, 1, 0.9, 0.06, rnd(dice) < 0.3 ? '#ffd696' : '#2c1a44', 0);
+    }
+    b.box(mid, 2.75, z + 0.5, w * 0.6, 0.08, 1, pick(dice, ['#e3563f', '#3d7890', '#b98a3c']));
     x += w;
   }
-  for (const [x, top, w, h] of roofs) {
-    d.fillStyle = 'rgba(255,170,120,.2)';
-    d.fillRect(x, top, w, 3);
-    d.fillStyle = 'rgba(255,214,150,.62)';
-    for (let wx = x + 22; wx < x + w - 30; wx += 46) if (rnd(dice) < 0.3 && h > 80) d.fillRect(wx, top + 22, 18, 22);
+  if (n % 2 === 0) {
+    const x = x0 + r(8, PIECE - 12);
+    for (const dx of [-3, 3]) b.box(x + dx, 3.6, -25.2, 0.3, 7.2, 0.3, '#2c1349');
+    b.box(x, 9, -25, 9.6, 4, 0.3, '#f58f66');
+    b.box(x, 9, -24.83, 9, 3.4, 0.06, '#ffd08a', 0.7);
+    b.ball(x - 2.2, 8.4, -24.8, 1.3, '#f0706e', 0.5, 1.3, 0.05);
+    b.box(x + 2.3, 9.6, -24.78, 2.8, 0.4, 0.04, '#40195a');
+    b.box(x + 1.9, 8.8, -24.78, 2, 0.4, 0.04, '#40195a');
   }
-  for (const x of [520, 1710, 2630]) {
-    d.fillStyle = '#2c1349';
-    d.fillRect(x + 30, 60, 7, 200);
-    d.fillRect(x + 150, 60, 7, 200);
-    d.fillStyle = '#f58f66';
-    d.fillRect(x, 28, 190, 78);
-    d.fillStyle = fade(d, 28, 106, '#ffd08a', '#f0706e');
-    d.fillRect(x + 6, 34, 178, 66);
-    d.fillStyle = 'rgba(64,26,86,.8)';
-    d.beginPath();
-    d.arc(x + 60, 100, 38, Math.PI, 0);
-    d.fill();
-    d.fillRect(x + 112, 52, 56, 8);
-    d.fillRect(x + 112, 68, 40, 8);
+  // Further back, a few taller blocks with more windows.
+  for (let x = 0; x < PIECE; x += 16) {
+    if (r(0, 1) < 0.45) continue;
+    const w = r(9, 14), h = r(9, 15), z = -58 - r(0, 12), mid = x0 + x + 8;
+    b.box(mid, h / 2, z - 6, w, h, 12, '#452660');
+    for (let wx = mid - w / 2 + 1; wx < mid + w / 2 - 0.8; wx += 1.8) for (let wy = 2; wy < h - 1; wy += 2.6) if (rnd(dice) < 0.22) b.box(wx, wy, z + 0.03, 0.8, 1.1, 0.06, '#ffd696', 1.4);
   }
-  d.strokeStyle = '#2a1247';
-  d.fillStyle = '#2a1247';
-  for (let i = -1; i < 8; i++) {
-    const x = 180 + i * 400;
-    d.fillRect(x - 4, 20, 8, 250);
-    d.fillRect(x - 34, 30, 68, 5);
-    d.fillRect(x - 26, 48, 52, 4);
-    d.lineWidth = 1.6;
-    for (const [ox, oy] of [[-30, 30], [30, 30], [-22, 48]]) {
-      d.beginPath();
-      d.moveTo(x + ox, oy);
-      d.quadraticCurveTo(x + ox + 200, oy + 34, x + ox + 400, oy);
-      d.stroke();
+  return b.done();
+}
+// The stretches near the camera, kept by their number. One is built in a
+// frame at most, so the picture never stops to build. Those left behind
+// are handed back.
+const town = new Map();
+function showTown(sc, at, all) {
+  const first = Math.floor((at - 40) / PIECE), last = Math.floor((at + 150) / PIECE);
+  let built = false;
+  for (let n = first; n <= last; n++) {
+    if (!town.has(n)) {
+      if (built && !all) continue;
+      town.set(n, buildPiece(n));
+      built = true;
     }
+    sc.mesh(town.get(n));
   }
+  for (const [n, mesh] of town) if (n < first - 1 || n > last + 1) { sc.drop(mesh); town.delete(n); }
+}
 
-  // The palms, and a few street lamps.
-  const [palms, e] = sheet(3200, 680);
-  const INK = '#1b0c35', RIM = 'rgba(255,160,104,.5)';
-  for (let i = 0; i < 15; i++) {
-    const x = 110 + i * 205 + r(-60, 60), tall = r(300, 590), lean = r(-46, 46), size = r(54, 84), tx = x + lean, ty = 660 - tall;
-    e.fillStyle = INK;
-    e.beginPath();
-    e.moveTo(x - 7, 680);
-    e.quadraticCurveTo(x + lean * 0.15 - 5, 660 - tall * 0.5, tx - 3, ty);
-    e.lineTo(tx + 3, ty);
-    e.quadraticCurveTo(x + lean * 0.15 + 6, 660 - tall * 0.5, x + 8, 680);
-    e.fill();
-    e.strokeStyle = RIM;
-    e.lineWidth = 2;
-    e.beginPath();
-    e.moveTo(x + 7, 660);
-    e.quadraticCurveTo(x + lean * 0.15 + 5, 660 - tall * 0.5, tx + 3, ty + 6);
-    e.stroke();
-    e.strokeStyle = INK;
-    e.lineCap = 'round';
-    for (let n = 0; n < 15; n++) {
-      const at = -Math.PI * ((n + 0.5) / 15) + r(-0.12, 0.12), len = size * r(0.8, 1.2), flat = 1 - Math.abs(Math.sin(at));
-      const ex = tx + Math.cos(at) * len, ey = ty + Math.sin(at) * len * 0.7 + flat * len * 0.55;
-      e.lineWidth = r(4, 7);
-      e.beginPath();
-      e.moveTo(tx, ty);
-      e.quadraticCurveTo(tx + Math.cos(at) * len * 0.6, ty + Math.sin(at) * len * 0.9 - 8, ex, ey);
-      e.stroke();
-    }
-    e.beginPath();
-    e.ellipse(tx, ty + 9, 9, 15, 0, 0, TAU);
-    e.fill();
-  }
-  for (const x of [640, 1700, 2760]) {
-    e.fillStyle = INK;
-    e.fillRect(x - 4, 330, 8, 350);
-    e.fillRect(x - 4, 326, 84, 7);
-    rr(e, x + 56, 330, 40, 12, 5);
-    e.fill();
-    glow(e, x + 76, 344, 46, '#ffe2a8', 0.8);
-  }
-
-  // The far side of the street: a wall, hedges, parked cars, a bus stop.
-  const [near, n] = sheet(3840, 400);
-  const ROAD = 232;
-  n.fillStyle = '#2c1549';
-  n.fillRect(0, ROAD - 58, 3840, 60);
-  n.fillStyle = '#24113f';
-  for (let x = 0; x < 3840; x += 320) n.fillRect(x, ROAD - 66, 16, 68);
-  n.fillStyle = '#213050';
-  for (let i = 0; i < 26; i++) { const x = r(120, 3720), w = r(50, 110); n.beginPath(); n.ellipse(x, ROAD - 58, w, r(18, 40), 0, Math.PI, 0); n.fill(); }
-  n.fillStyle = 'rgba(255,170,120,.3)';
-  n.fillRect(0, ROAD - 59, 3840, 2);
-  n.fillStyle = fade(n, ROAD, 400, '#402457', '#2a163f');
-  n.fillRect(0, ROAD, 3840, 400 - ROAD);
-  const glass = () => fade(n, ROAD - 120, ROAD - 50, 'rgba(255,196,140,.85)', 'rgba(214,110,150,.7)');
-  const wheel = (x, rad) => { disc(n, x, ROAD - rad + 2, rad, '#160a27'); disc(n, x, ROAD - rad + 2, rad * 0.45, '#70527f'); };
-  const car = (x, len, tall, color, kind) => {
-    const y = ROAD - 8, low = tall * 0.56;
-    n.fillStyle = 'rgba(16,6,30,.5)';
-    n.beginPath();
-    n.ellipse(x + len / 2 - 30, ROAD + 5, len * 0.56, 9, 0, 0, TAU);
-    n.fill();
-    const cab = kind === 'van' ? [0.04, 0.12, 0.92, 0.99] : kind === 'truck' ? [0.3, 0.37, 0.6, 0.64] : [0.2, 0.32, 0.68, 0.84];
-    n.fillStyle = color;
-    rr(n, x, y - low, len, low, 16);
-    n.fill();
-    poly(n, [[x + len * cab[0], y - low + 4], [x + len * cab[1], y - tall], [x + len * cab[2], y - tall], [x + len * cab[3], y - low + 4]], color);
-    n.fillStyle = glass();
-    n.beginPath();
-    n.moveTo(x + len * (cab[0] + 0.035), y - low + 2);
-    n.lineTo(x + len * (cab[1] + 0.02), y - tall + 9);
-    n.lineTo(x + len * (cab[2] - 0.02), y - tall + 9);
-    n.lineTo(x + len * (cab[3] - 0.035), y - low + 2);
-    n.fill();
-    n.fillStyle = color;
-    n.fillRect(x + len * ((cab[1] + cab[2]) / 2) - 4, y - tall + 6, 8, tall - low);
-    wheel(x + len * 0.19, tall * 0.25);
-    wheel(x + len * 0.8, tall * 0.25);
-    n.strokeStyle = 'rgba(255,206,150,.75)';
-    n.lineWidth = 3;
-    n.beginPath();
-    n.moveTo(x + len * cab[1] + 6, y - tall + 1);
-    n.lineTo(x + len * cab[2], y - tall + 1);
-    n.stroke();
-    n.beginPath();
-    n.moveTo(x + len * cab[3] + 4, y - low + 1);
-    n.lineTo(x + len - 14, y - low + 1);
-    n.stroke();
-    disc(n, x + len - 6, y - low * 0.6, 5, '#ffe9b0');
-    disc(n, x + 6, y - low * 0.6, 5, '#ff5d5d');
+// ------------------------------------------------------------- the street he rides
+// The rules lay the street only a little way ahead of the skater, and the
+// camera sees further than that. So the picture lays its own copy further
+// on, with the same dice from the same place. It is the same street, and
+// the rules never see the copy.
+function ahead(s, m, far) {
+  let c = m.copy;
+  if (!c || c.gen.id < s.gen.id) c = m.copy = { seed: s.seed, speed: s.speed, gen: { ...s.gen }, street: [] };
+  if (c.gen.x < far) build(c, far);
+  if (c.street.length && c.street[0].id < s.gen.id) c.street = c.street.filter(p => p.id >= s.gen.id);
+  return c.street.length ? s.street.concat(c.street) : s.street;
+}
+// The pavement between two places: flat slabs, the steps of a stair set,
+// the slope of a bank, and the plywood of a kicker.
+function pavement(sc, L, from, to) {
+  const deep = FRONT - BACK, mid = (FRONT + BACK) / 2;
+  const slab = (x0, x1, y, tone = '#d8a48e') => {
+    if (x1 - x0 < 0.005) return;
+    sc.box((x0 + x1) / 2, y - 1.5, mid, x1 - x0, 3, deep, tone, PAVE);
+    // The kerb: red paint for a no-parking zone, then a pale lip.
+    sc.box((x0 + x1) / 2, y + 0.004, BACK + 0.14, x1 - x0, 0.012, 0.28, '#c23a4f', { gloss: 0.4 });
+    sc.box((x0 + x1) / 2, y + 0.004, BACK + 0.35, x1 - x0, 0.012, 0.14, '#b98aa0');
   };
-  car(140, 330, 112, '#3d7890', 'car');
-  car(800, 360, 150, '#9a86a6', 'van');
-  car(1790, 320, 108, '#9b4458', 'car');
-  car(2240, 380, 124, '#b98a3c', 'truck');
-  car(3380, 330, 112, '#6a5aa0', 'car');
-  // The bus stop, with its lit panel.
-  n.fillStyle = '#1d0f36';
-  n.fillRect(1300, ROAD - 150, 8, 150);
-  n.fillRect(1520, ROAD - 150, 8, 150);
-  n.fillRect(1284, ROAD - 158, 262, 10);
-  n.fillRect(1330, ROAD - 46, 150, 8);
-  n.fillRect(1340, ROAD - 46, 6, 46);
-  n.fillRect(1464, ROAD - 46, 6, 46);
-  n.fillStyle = 'rgba(255,214,170,.16)';
-  n.fillRect(1308, ROAD - 148, 212, 100);
-  n.fillStyle = fade(n, ROAD - 140, ROAD - 30, '#ffe0a6', '#ff9c7a');
-  n.fillRect(1548, ROAD - 140, 66, 112);
-  n.fillStyle = '#1d0f36';
-  n.fillRect(1576, ROAD - 28, 10, 28);
-  glow(n, 1581, ROAD - 84, 120, '#ffc890', 0.5);
-  // A taco truck.
-  n.fillStyle = '#ab9bb2';
-  rr(n, 2700, ROAD - 168, 400, 160, 14);
-  n.fill();
-  n.fillStyle = '#e3563f';
-  n.fillRect(2700, ROAD - 70, 400, 22);
-  n.fillStyle = fade(n, ROAD - 150, ROAD - 80, '#ffe7a8', '#ffb46a');
-  n.fillRect(2760, ROAD - 150, 190, 72);
-  n.fillStyle = '#e3563f';
-  poly(n, [[2748, ROAD - 150], [2962, ROAD - 150], [2984, ROAD - 176], [2726, ROAD - 176]], '#e3563f');
-  n.fillStyle = glass();
-  n.fillRect(3010, ROAD - 150, 70, 60);
-  wheel(2780, 30);
-  wheel(3030, 30);
-  rr(n, 2776, ROAD - 216, 158, 40, 8);
-  n.fillStyle = '#1d0f36';
-  n.fill();
-  // Dusk over all of it, so nothing here is as bright as a cone.
-  n.globalCompositeOperation = 'source-atop';
-  n.fillStyle = 'rgba(46,18,76,.5)';
-  n.fillRect(0, 0, 3840, 400);
-  n.globalCompositeOperation = 'source-over';
-  label(n, 'TACOS', 2855, ROAD - 195, 28, '#ffd98c', 'center', 800);
-  glow(n, 2855, ROAD - 112, 150, '#ffc070', 0.35);
-
-  // Dark at the edges and behind the score.
-  const [veil, v] = sheet(W, H);
-  f = v.createRadialGradient(W / 2, 600, 560, W / 2, 600, 1300);
-  f.addColorStop(0, 'rgba(22,6,44,0)');
-  f.addColorStop(1, 'rgba(22,6,44,.5)');
-  v.fillStyle = f;
-  v.fillRect(0, 0, W, H);
-  v.fillStyle = fade(v, 0, 250, 'rgba(14,6,34,.42)', 'rgba(14,6,34,0)');
-  v.fillRect(0, 0, W, 250);
-  return { sky: skyC, hills, city, town, palms, near, veil };
-}
-// Lays a wide sheet across the board, again and again, moved along by `at`.
-function strip(g, sheet, at, y) {
-  const w = sheet.width;
-  for (let x = -(((at % w) + w) % w); x < W; x += w) g.drawImage(sheet, x, y);
-}
-
-// The line of the ground between two places on the street, as points.
-function profile(s, from, to) {
-  let x = from;
-  for (const p of s.street) if (p.to !== undefined && p.x0 < from && p.x1 > from) x = p.x0 - 1;
-  const pts = [[x, floor(s, x)]];
-  for (const p of s.street) {
-    if (p.to === undefined || p.x1 < x || p.x0 > to) continue;
-    pts.push([p.x0, p.from]);
-    if (p.kind === 'stairs') for (let i = 0; i < p.steps; i++) pts.push([p.x0 + i * RUN, p.from - i * RISE], [p.x0 + i * RUN, p.from - (i + 1) * RISE]);
-    if (p.kind === 'kicker') pts.push([p.x1, p.from + p.h]);
-    pts.push([p.x1, p.to]);
-  }
-  pts.push([to, pts[pts.length - 1][0] < to ? floor(s, to) : pts[pts.length - 1][1]]);
-  return pts;
-}
-function path(g, pts, dy = 0, joined = false) {
-  pts.forEach(([x, y], i) => (i || joined ? g.lineTo(x, y + dy) : g.moveTo(x, y + dy)));
-}
-function ground(g, s, X, Y, left, right) {
-  const pts = profile(s, left, right).map(([x, z]) => [X(x), Y(z)]), end = pts[pts.length - 1][0], top = GY - 240;
-  // The side of the pavement, down to the bottom of the board.
-  const face = g.createLinearGradient(0, GY, 0, H);
-  face.addColorStop(0, '#4c2a66');
-  face.addColorStop(0.45, '#2d1747');
-  face.addColorStop(1, '#170b2b');
-  g.fillStyle = face;
-  g.beginPath();
-  g.moveTo(pts[0][0], H + 20);
-  path(g, pts, NEAR, true);
-  g.lineTo(end, H + 20);
-  g.fill();
-  // The top of the pavement, lit from the far side.
-  const lit = g.createLinearGradient(0, top, 0, GY + 140);
-  lit.addColorStop(0, '#ffc39a');
-  lit.addColorStop(1, '#e08f7c');
-  g.fillStyle = lit;
-  g.beginPath();
-  path(g, pts, NEAR);
-  for (let i = pts.length - 1; i >= 0; i--) g.lineTo(pts[i][0], pts[i][1] - BACK);
-  g.fill();
-  g.lineJoin = 'miter';
-  g.lineCap = 'butt';
-  const edge = (dy, wide, color) => { g.strokeStyle = color; g.lineWidth = wide; g.beginPath(); path(g, pts, dy); g.stroke(); };
-  edge(-BACK + 1, 2, 'rgba(255,236,200,.75)');
-  // The kerb: a pale lip, then the red paint of a no-parking zone.
-  edge(NEAR + 5, 10, '#a56c92');
-  edge(NEAR + 19, 18, '#c23a4f');
-  edge(NEAR + 29, 2, 'rgba(20,8,36,.5)');
-  edge(NEAR + 96, 2, 'rgba(255,255,255,.05)');
-  // The joints between the slabs.
-  g.strokeStyle = 'rgba(126,60,92,.34)';
-  g.lineWidth = 2;
-  g.beginPath();
-  for (let x = Math.ceil(left / 260) * 260; x < right; x += 260) {
-    if (s.street.some(p => p.to !== undefined && p.kind !== 'bank' && x > p.x0 - 12 && x < p.x1 + 12)) continue;
-    const y = Y(floor(s, x));
-    g.moveTo(X(x) + 4, y - BACK + 2);
-    g.lineTo(X(x) - 5, y + NEAR);
-    g.moveTo(X(x) - 5, y + NEAR + 30);
-    g.lineTo(X(x) - 5, y + NEAR + 150);
-  }
-  g.stroke();
-}
-// A long evening shadow: it falls to the left, away from the sun.
-function shade(g, x, y, wide, alpha = 0.3) {
-  g.fillStyle = `rgba(58,18,74,${alpha})`;
-  g.beginPath();
-  g.ellipse(x - wide * 0.72, y + 5, wide, 7, 0, 0, TAU);
-  g.fill();
-}
-
-// ------------------------------------------------------------- the pieces
-function cone(g, x, y, lean = 0) {
-  g.save();
-  g.translate(x, y);
-  g.rotate(lean);
-  rr(g, -24, -9, 48, 10, 3);
-  g.fillStyle = '#d5501c';
-  g.fill();
-  poly(g, [[-15, -9], [-5, -62], [5, -62], [15, -9]], '#ff7a1f');
-  poly(g, [[2, -62], [5, -62], [15, -9], [8, -9]], '#ffab55');
-  poly(g, [[-10.5, -33], [-7.7, -48], [7.7, -48], [10.5, -33]], '#fff6e6');
-  g.restore();
-}
-// A thing to jump is drawn a little bigger than it is, so the eye finds it
-// early and a near miss is still a miss.
-function block(g, p, x, y, t) {
-  const mid = x + p.w / 2, flat = p.hit ? 1 : 0;
-  shade(g, mid, y, p.w * 0.9 + 36, 0.3);
-  if (!p.hit) glow(g, mid, y - p.h * 0.55, p.h * 1.5 + p.w * 0.4, '#ffe6b8', 0.3);
-  g.save();
-  g.translate(mid, y);
-  g.scale(1.18, 1.18);
-  if (p.look === 'cone') cone(g, flat * 26, 0, flat * 1.45);
-  else if (p.look === 'cones') [-40, 0, 40].forEach((dx, i) => cone(g, dx + flat * (16 + i * 8), 0, flat * (1.3 + i * 0.12)));
-  else blockArt(g, p, flat, t);
-  g.restore();
-}
-function blockArt(g, p, flat, t) {
-  g.save();
-  if (p.look === 'hydrant') {
-    rr(g, -18, -9, 36, 9, 2);
-    g.fillStyle = '#d99a1e';
-    g.fill();
-    rr(g, -13, -58, 26, 52, 5);
-    g.fillStyle = '#ffcf33';
-    g.fill();
-    g.fillStyle = '#ffe98a';
-    g.fillRect(4, -56, 6, 48);
-    rr(g, -21, -44, 42, 13, 4);
-    g.fillStyle = '#f2b824';
-    g.fill();
-    g.beginPath();
-    g.arc(0, -57, 14, Math.PI, 0);
-    g.fillStyle = '#ffcf33';
-    g.fill();
-    rr(g, -5, -70, 10, 8, 2);
-    g.fillStyle = '#d99a1e';
-    g.fill();
-  } else if (p.look === 'bin') {
-    g.rotate(flat * 1.4);
-    disc(g, -17, -6, 7, '#1b1030');
-    disc(g, 17, -6, 7, '#1b1030');
-    poly(g, [[-24, -6], [-28, -75], [28, -75], [24, -6]], '#2f80e4');
-    poly(g, [[10, -6], [12, -75], [28, -75], [24, -6]], '#63a6f5');
-    rr(g, -31, -86, 62, 13, 4);
-    g.fillStyle = '#1c5cb4';
-    g.fill();
-    g.fillStyle = 'rgba(255,255,255,.8)';
-    g.fillRect(-14, -52, 20, 5);
-    g.fillRect(-14, -42, 20, 5);
-  } else {
-    // A roadwork barrier: two striped boards on a frame, and a lamp.
-    g.rotate(flat * 1.35);
-    g.strokeStyle = '#33214f';
-    g.lineWidth = 6;
-    g.lineCap = 'round';
-    g.beginPath();
-    for (const side of [-1, 1]) { g.moveTo(side * 42, 0); g.lineTo(side * 34, -64); g.moveTo(side * 26, 0); g.lineTo(side * 34, -64); }
-    g.stroke();
-    for (const top of [-62, -34]) {
-      g.save();
-      rr(g, -45, top, 90, 19, 3);
-      g.fillStyle = '#fff6e6';
-      g.fill();
-      g.clip();
-      g.fillStyle = '#ff7a1f';
-      for (let i = -3; i < 5; i++) poly(g, [[i * 22 - 45, top + 19], [i * 22 - 34, top + 19], [i * 22 - 15, top], [i * 22 - 26, top]], '#ff7a1f');
-      g.restore();
+  const flat = (x0, x1, y) => {
+    slab(x0, x1, y);
+    // The joints between the slabs.
+    for (let x = Math.ceil((x0 + 0.2) / 2.6) * 2.6; x < x1 - 0.2; x += 2.6) sc.box(x, y + 0.003, mid + 0.25, 0.035, 0.01, deep - 0.5, '#9c6a7c');
+    if (x1 - x0 > 0.3) sc.box((x0 + x1) / 2, y + 0.003, 2.3, x1 - x0, 0.01, 0.035, '#9c6a7c');
+  };
+  let x = from, y = floor(L, from / U, true) * U;
+  for (const p of L.street) {
+    if (p.to === undefined || p.x1 * U < from) continue;
+    if (p.x0 * U > to) break;
+    const x0 = p.x0 * U, x1 = p.x1 * U, y0 = p.from * U, y1 = p.to * U;
+    if (x0 > x) flat(x, x0, y0);
+    if (p.kind === 'stairs') {
+      for (let i = 0; i < p.steps; i++) slab(x0 + i * RUN * U, x0 + (i + 1) * RUN * U, y0 - (i + 1) * RISE * U, i % 2 ? '#e2a58c' : '#eeb699');
+    } else if (p.kind === 'bank') {
+      const run = x1 - x0, rise = y1 - y0, len = Math.hypot(run, rise);
+      sc.push().move((x0 + x1) / 2, (y0 + y1) / 2, mid).turnZ(Math.atan2(rise, run)).box(0, -1.5, 0, len, 3, deep, '#d09a88', PAVE).pop();
+      sc.box((x0 + x1) / 2, y0 - 1.5, mid, run, 3, deep - 0.02, '#b98294', PAVE);
+    } else {
+      // A plywood ramp: the slope, its seams, the struts in its side, the pale lip.
+      const h = p.h * U, run = x1 - x0, a = Math.atan2(h, run), len = Math.hypot(run, h);
+      flat(x0, x1, y0);
+      sc.push().move(x0, y0, 0).size(run, h, 1.7).mesh(WEDGE, '#f6c98a', { gloss: 0.25 }).pop();
+      sc.push().move(x0, y0, 0).turnZ(a);
+      for (const k of [0.33, 0.66]) sc.box(len * k, 0.004, 0, 0.025, 0.01, 1.68, '#a8683c');
+      sc.box(len - 0.03, 0.006, 0, 0.06, 0.012, 1.7, '#fff1d6', 0.2);
+      sc.pop();
+      for (const k of [0.4, 0.7, 0.985]) sc.box(x0 + run * k, y0 + (h * k) / 2, 0.855, 0.05, h * k, 0.02, '#8a4f30');
     }
-    disc(g, 34, -70, 7, '#ffb21f');
-    if (!p.hit && Math.sin(t * 7) > 0) glow(g, 34, -70, 30, '#ffc24a', 0.8);
+    x = x1;
+    y = y1;
   }
-  g.restore();
+  if (to > x) flat(x, to, y);
 }
-function rail(g, s, p, X, Y) {
-  const x0 = X(p.x0), x1 = X(p.x1), y0 = Y(p.y0), y1 = Y(p.y1), len = x1 - x0;
-  if (p.round) {
-    // A steel bar on posts.
-    const at = k => [lerp(x0, x1, k), lerp(y0, y1, k)];
-    shade(g, x0 + len / 2, Y(floor(s, (p.x0 + p.x1) / 2)), len * 0.5 + 40, 0.2);
-    g.strokeStyle = '#3a2459';
-    g.lineWidth = 7;
-    g.lineCap = 'butt';
-    g.beginPath();
-    for (let n = Math.max(2, Math.round(len / 190)), i = 0; i <= n; i++) {
-      const k = lerp(0.04, 0.96, i / n), [x, y] = at(k);
-      g.moveTo(x, y);
-      g.lineTo(x, Y(floor(s, lerp(p.x0, p.x1, k))) + 2);
-    }
-    g.stroke();
-    g.lineCap = 'round';
-    for (const [dy, wide, color] of [[2, 11, '#c9891c'], [0, 9, '#ffc933'], [-2.5, 3, '#fff3b8']]) {
-      g.strokeStyle = color;
-      g.lineWidth = wide;
-      g.beginPath();
-      g.moveTo(x0, y0 + dy);
-      g.lineTo(x1, y1 + dy);
-      g.stroke();
-    }
-    return;
-  }
-  const base = Y(p.y0 - TOPS[p.look]) + 5, back = p.look === 'curb' ? 9 : 13;
-  shade(g, x0 + len * 0.36, base - 3, len * 0.5 + 30, 0.24);
-  if (p.look === 'bench') {
-    g.fillStyle = '#2a183f';
-    for (const x of [x0 + 26, x1 - 36]) { g.fillRect(x, y0 + 8, 10, base - y0 - 8); g.fillRect(x - 8, base - 6, 26, 6); }
-    rr(g, x0, y0 - back, len, back + 2, 3);
-    g.fillStyle = '#f2b871';
-    g.fill();
-    g.fillStyle = 'rgba(120,60,40,.35)';
-    for (const dy of [-9, -5]) g.fillRect(x0 + 3, y0 + dy, len - 6, 1.5);
-    rr(g, x0, y0, len, 11, 3);
-    g.fillStyle = '#b06f3c';
-    g.fill();
-    g.fillStyle = '#ffe2ae';
-    g.fillRect(x0 + 2, y0 - 1, len - 4, 3);
-    return;
-  }
-  const red = p.look === 'curb';
-  g.fillStyle = red ? '#ffe37a' : '#ffd0aa';
-  g.fillRect(x0, y0 - back, len, back);
-  const front = g.createLinearGradient(0, y0, 0, base);
-  front.addColorStop(0, red ? '#f4b92c' : '#9a7aa6');
-  front.addColorStop(1, red ? '#c9831f' : '#69497f');
-  g.fillStyle = front;
-  g.fillRect(x0, y0, len, base - y0);
-  g.fillStyle = 'rgba(40,14,56,.22)';
-  for (let x = x0 + 150; x < x1 - 40; x += 150) g.fillRect(x, y0 - back, 2, base - y0 + back);
-  // The metal edge that a board slides on.
-  g.fillStyle = red ? '#fff6c4' : '#ffd94d';
-  g.fillRect(x0, y0 - 2, len, red ? 3 : 5);
-  g.fillStyle = 'rgba(30,10,46,.3)';
-  g.fillRect(x1 - 3, y0, 3, base - y0);
-}
-function patch(g, p, x0, x1, y) {
-  // Grass or gravel across the pavement.
-  const grass = p.look === 'grass', fill = g.createLinearGradient(0, y - BACK, 0, y + NEAR);
-  fill.addColorStop(0, grass ? '#a6d655' : '#6d5488');
-  fill.addColorStop(1, grass ? '#4f9a45' : '#4a3566');
-  g.fillStyle = fill;
-  g.fillRect(x0, y - BACK, x1 - x0, BACK + NEAR);
-  g.fillStyle = grass ? '#3d7a3c' : '#38264f';
-  g.fillRect(x0, y + NEAR, x1 - x0, 12);
-  g.fillStyle = 'rgba(40,14,56,.3)';
-  g.fillRect(x0 - 3, y - BACK, 3, BACK + NEAR);
-  g.fillRect(x1, y - BACK, 3, BACK + NEAR);
-  const dice = { seed: p.id * 7919 };
-  for (let x = x0 + 6; x < x1 - 6; x += 13) {
-    const dy = rnd(dice) * (BACK + NEAR - 6) - BACK + 6, tall = 7 + rnd(dice) * 9;
-    if (grass) poly(g, [[x - 4, y + dy], [x, y + dy - tall], [x + 2, y + dy - 2], [x + 6, y + dy - tall * 0.8], [x + 7, y + dy]], rnd(dice) < 0.5 ? '#c4ea6c' : '#6fb44a');
-    else { g.fillStyle = rnd(dice) < 0.5 ? '#d9c6e6' : '#2c1c42'; g.fillRect(x + rnd(dice) * 8, y + dy, 5, 4); g.fillRect(x - 4, y + dy - 7, 3, 3); }
+// Grass or gravel across the pavement.
+function patch(sc, p) {
+  const grass = p.look === 'grass', x0 = p.x0 * U, x1 = p.x1 * U, y = p.base * U, dice = { seed: p.id * 7919 }, r = (lo, hi) => lo + rnd(dice) * (hi - lo);
+  sc.box((x0 + x1) / 2, y + 0.008, (FRONT + BACK) / 2 + 0.3, x1 - x0, 0.03, FRONT - BACK - 0.6, grass ? '#5f9a40' : '#4a3566', { gloss: 0.05, fx: 2, p: grass ? 9 : 14 });
+  for (const z of [BACK + 0.6, FRONT]) sc.box((x0 + x1) / 2, y + 0.02, z, x1 - x0 + 0.08, 0.06, 0.08, grass ? '#b98aa0' : '#33214f');
+  const n = Math.round((x1 - x0) * 22);
+  for (let i = 0; i < n; i++) {
+    const x = r(x0 + 0.08, x1 - 0.08), z = r(BACK + 0.8, 4.6), tall = r(0.07, 0.2);
+    if (grass) sc.cone(x, y, z, x + r(-0.05, 0.05), y + tall, z, 0.035, i % 2 ? '#c4ea6c' : '#6fb44a');
+    else sc.box(x, y + 0.04, z, r(0.05, 0.12), r(0.03, 0.07), r(0.05, 0.1), i % 2 ? '#d9c6e6' : '#2c1c42');
   }
   // Dug-up road has a striped board at each end.
-  if (!grass) for (const x of [x0 - 5, x1 - 5]) {
-    g.save();
-    rr(g, x, y - BACK - 20, 10, BACK + NEAR + 16, 3);
-    g.fillStyle = '#fff6e6';
-    g.fill();
-    g.clip();
-    for (let i = 0; i < 5; i++) poly(g, [[x, y - BACK - 20 + i * 14], [x + 10, y - BACK - 26 + i * 14], [x + 10, y - BACK - 19 + i * 14], [x, y - BACK - 13 + i * 14]], '#ff7a1f');
-    g.restore();
-  }
-  if (grass) for (let x = x0 + 8; x < x1 - 8; x += 17) poly(g, [[x - 5, y - BACK + 1], [x - 1, y - BACK - 9], [x + 2, y - BACK - 2], [x + 6, y - BACK - 11], [x + 8, y - BACK + 1]], '#8fcf4f');
-}
-function stairs(g, p, X, Y) {
-  // The steps, drawn clean over the kerb paint: each tread lit, each side dark.
-  const y0 = Y(p.from), y1 = Y(p.to), x0 = X(p.x0), x1 = X(p.x1);
-  poly(g, [[x0 - 12, y0 + NEAR - 1], [x1 + 2, y1 + NEAR - 1], [x1 + 2, y1 + NEAR + 30], [x0 + 12, y0 + NEAR + 62], [x0 - 12, y0 + NEAR + 30]], '#48275f');
-  for (let i = 0; i < p.steps; i++) {
-    const x = x0 + i * RUN, y = y0 + (i + 1) * RISE;
-    g.fillStyle = i % 2 ? '#f6b08c' : '#ffc39c';
-    g.fillRect(x, y - BACK, RUN + 1, BACK + NEAR);
-    g.fillStyle = '#8f5d8c';
-    g.fillRect(x, y + NEAR, RUN + 1, 9);
-    g.fillStyle = 'rgba(70,24,80,.34)';
-    g.fillRect(x, y - BACK - RISE, 4, BACK + NEAR + RISE);
+  if (!grass) for (const x of [x0 - 0.03, x1 + 0.03]) {
+    for (let z = BACK + 0.7, i = 0; z < 5; z += 0.36, i++) sc.box(x, y + 0.17, z + 0.18, 0.06, 0.24, 0.36, i % 2 ? '#ff7a1f' : '#fff6e6', 0.12);
+    for (const z of [BACK + 0.9, 1.6, 4.6]) sc.box(x, y + 0.03, z, 0.3, 0.06, 0.08, '#33214f');
   }
 }
-function kicker(g, p, X, Y) {
-  // A plywood ramp.
-  const x0 = X(p.x0), x1 = X(p.x1), y = Y(p.from), top = y - p.h;
-  poly(g, [[x0, y + NEAR], [x1, top + NEAR], [x1, top - BACK], [x0, y - BACK]], '#f6c98a');
-  g.strokeStyle = 'rgba(150,84,40,.4)';
-  g.lineWidth = 2;
-  g.beginPath();
-  for (const k of [0.33, 0.66]) { g.moveTo(lerp(x0, x1, k), lerp(y, top, k) - BACK); g.lineTo(lerp(x0, x1, k), lerp(y, top, k) + NEAR); }
-  g.stroke();
-  poly(g, [[x0, y + NEAR], [x1, top + NEAR], [x1, y + NEAR]], '#b8713f');
-  g.strokeStyle = 'rgba(70,30,30,.35)';
-  g.beginPath();
-  for (const k of [0.4, 0.7]) { g.moveTo(lerp(x0, x1, k), lerp(y, top, k) + NEAR); g.lineTo(lerp(x0, x1, k), y + NEAR); }
-  g.stroke();
-  g.fillStyle = '#fff1d6';
-  g.fillRect(x1 - 5, top - BACK, 5, BACK + NEAR);
+// A thing to grind. Its top is where the rules have it. The edge a board
+// slides on is bright metal, with a glint that runs along it.
+function rail(sc, L, p, t) {
+  const x0 = p.x0 * U, x1 = p.x1 * U, y0 = p.y0 * U, y1 = p.y1 * U, len = x1 - x0, mid = (x0 + x1) / 2;
+  const k = (t * 0.4 + p.id * 0.37) % 1, gx = lerp(x0, x1, k), gy = lerp(y0, y1, k) + 0.02, far = Math.sin(Math.PI * k);
+  sc.glow(gx, gy, 0.06, 0.3, '#fff6d0', 0.8 * far);
+  sc.streak(gx - 0.5, lerp(y0, y1, k - 0.5 / len) + 0.02, 0.06, gx + 0.5, lerp(y0, y1, k + 0.5 / len) + 0.02, 0.06, 0.05, '#fff3b8', 0.6 * far);
+  if (p.round) {
+    // A steel bar on posts.
+    for (let n = Math.max(2, Math.round(len / 1.9)), i = 0; i <= n; i++) {
+      const q = lerp(0.04, 0.96, i / n), x = lerp(x0, x1, q);
+      sc.rod(x, floor(L, x / U) * U, 0, x, lerp(y0, y1, q) - 0.03, 0, 0.032, '#3a2459', { gloss: 0.5 });
+    }
+    sc.cap(x0, y0 - 0.04, 0, x1, y1 - 0.04, 0, 0.04, '#ffc933', STEEL);
+    sc.rod(x0, y0 - 0.006, 0.014, x1, y1 - 0.006, 0.014, 0.008, '#fff3b8', 1.2);
+    return;
+  }
+  const base = y0 - TOPS[p.look] * U, tall = y0 - base;
+  if (p.look === 'bench') {
+    for (const z of [-0.17, 0, 0.17]) sc.box(mid, y0 - 0.03, z, len, 0.06, 0.15, '#f2b871', { gloss: 0.3 });
+    sc.box(mid, y0 - 0.075, 0, len - 0.1, 0.03, 0.44, '#b06f3c');
+    for (const x of [x0 + 0.3, x1 - 0.3]) { sc.box(x, base + (tall - 0.09) / 2, 0, 0.1, tall - 0.09, 0.4, '#2a183f'); sc.box(x, base + 0.03, 0, 0.26, 0.06, 0.5, '#2a183f'); }
+    return;
+  }
+  const red = p.look === 'curb', wide = red ? 0.46 : 0.6;
+  sc.box(mid, base + tall / 2, 0, len, tall, wide, red ? '#f4b92c' : '#9a7aa6', { gloss: 0.2, fx: 2, p: 9 });
+  sc.box(mid, y0 + 0.002, 0, len - 0.02, 0.008, wide - 0.08, red ? '#ffe37a' : '#ffd0aa');
+  for (let x = x0 + 1.5; x < x1 - 0.4; x += 1.5) sc.box(x, base + tall / 2, 0, 0.02, tall + 0.012, wide + 0.01, red ? '#c9831f' : '#69497f');
+  for (const z of [-1, 1]) sc.box(mid, y0 - 0.018, z * (wide / 2 - 0.018), len, 0.04, 0.04, red ? '#fff6c4' : '#ffd94d', { gloss: 1, glow: 0.22 });
+}
+// A thing to jump, standing at the pen's place.
+function thing(sc, look, t, lamp = true) {
+  if (look === 'hydrant') {
+    sc.mesh(HYDRANT, '#ffcf33', { gloss: 0.5 });
+    sc.rod(0, 0.36, -0.2, 0, 0.36, 0.2, 0.055, '#f2b824', { gloss: 0.5 });
+    sc.rod(0, 0.36, 0, 0.19, 0.36, 0, 0.07, '#f2b824', { gloss: 0.5 });
+    sc.box(0, 0.72, 0, 0.07, 0.06, 0.07, '#d99a1e');
+  } else if (look === 'bin') {
+    sc.block(0, 0.42, 0, 0.5, 0.7, 0.52, '#2f80e4', { gloss: 0.4 });
+    sc.block(0, 0.8, 0, 0.62, 0.13, 0.62, '#1c5cb4', { gloss: 0.4 });
+    for (const side of [-1, 1]) sc.rod(-0.17, 0.07, side * 0.2, -0.17, 0.07, side * 0.28, 0.07, '#1b1030');
+    for (const y of [0.5, 0.4]) sc.box(-0.04, y, 0.265, 0.2, 0.05, 0.01, '#ffffff');
+  } else if (look === 'barrier') {
+    // A roadwork barrier: two striped boards on a frame, and a lamp.
+    for (const x of [-0.34, 0.34]) for (const z of [-0.2, 0.2]) sc.rod(x, 0, z, x, 0.66, 0, 0.025, '#33214f');
+    for (const y of [0.53, 0.25]) for (let i = 0; i < 6; i++) sc.box(-0.375 + i * 0.15, y, 0, 0.15, 0.19, 0.035, i % 2 ? '#ff7a1f' : '#fff6e6', 0.1);
+    const on = lamp && Math.sin(t * 7) > 0;
+    sc.ball(0.34, 0.72, 0, 0.07, '#ffb21f', on ? 4 : 0.3);
+  } else {
+    sc.box(0, 0.025, 0, 0.44, 0.05, 0.44, '#d5501c');
+    sc.mesh(CONE, '#ff7a1f', { gloss: 0.35, glow: 0.12 });
+    sc.mesh(BAND, '#fff6e6', { glow: 0.25 });
+  }
+}
+// The parts a thing breaks into when the skater hits it: each cone of a
+// row is a part of its own.
+const partsOf = p => (p.look === 'cones' ? [-0.4, 0, 0.4].map(dx => ['cone', dx]) : [[p.look, 0]]);
+// A thing to jump is drawn a little bigger than it is, so the eye finds it
+// early and a near miss is still a miss.
+const BIG = 1.15;
+function blocks(sc, s, m, L, p, t, dt) {
+  const mid = (p.x0 + p.w / 2) * U, y = p.base * U;
+  if (!p.hit) {
+    sc.glow(mid, y + p.h * U * 0.55, -0.3, (p.h * 1.5 + p.w * 0.4) * U * 0.5, '#ffe6b8', 0.22);
+    for (const [look, dx] of partsOf(p)) { sc.push().move(mid + dx, y, 0).size(BIG); thing(sc, look, t); sc.pop(); }
+    return;
+  }
+  // Knocked over: each part is thrown forward, tips, slides and lies there.
+  let list = m.props.get(p.id);
+  if (!list) {
+    const fresh = s.sk.mode === 'bail' && s.sk.bailT < 0.2, v = fresh ? s.sk.bailV * U : 0;
+    list = partsOf(p).map(([look, dx], i) => ({
+      look, x: mid + dx, y, z: 0, vx: v * (0.55 + Math.random() * 0.35), vy: fresh ? 1.5 + Math.random() * 2 : 0, vz: fresh ? (Math.random() - 0.4) * 2.2 : 0,
+      tip: fresh ? 0 : -Math.PI / 2, w: fresh ? -4 - Math.random() * 5 : 0, yaw: fresh ? 0 : i * 0.5 - 0.3, turn: fresh ? (Math.random() - 0.5) * 6 : 0,
+      half: (look === 'bin' ? 0.27 : look === 'barrier' ? 0.03 : look === 'hydrant' ? 0.15 : 0.2) * BIG,
+    }));
+    m.props.set(p.id, list);
+  }
+  for (const b of list) {
+    b.vy -= 20 * dt;
+    b.w -= 7 * dt;
+    b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+    b.tip += b.w * dt;
+    b.yaw += b.turn * dt;
+    if (b.tip < -Math.PI / 2) { b.tip = -Math.PI / 2; b.w *= -0.25; }
+    const rest = floor(L, b.x / U) * U + b.half * Math.sin(-b.tip);
+    if (b.y < rest) {
+      b.y = rest;
+      b.vy = b.vy < -1.2 ? -b.vy * 0.3 : 0;
+      const grip = Math.exp(-5 * dt);
+      b.vx *= grip; b.vz *= grip; b.turn *= grip;
+    }
+    sc.push().move(b.x, b.y, b.z).turnY(b.yaw).turnZ(b.tip).size(BIG);
+    thing(sc, b.look, t, false);
+    sc.pop();
+  }
 }
 
 // ------------------------------------------------------------- the skater, drawn
-// The board is a real shape with a length, a width and a kick at each end.
-// It turns three ways: `roll` along its length (a kickflip), `yaw` flat (a
-// shove-it) and `pitch` nose up (an ollie, a manual).
-const TILT_S = 0.27, TILT_C = 0.963;
-const DECK = [];
-for (let i = 0; i <= 8; i++) { const at = -Math.PI / 2 + (Math.PI * i) / 8; DECK.push([49 + Math.cos(at) * 17, Math.sin(at) * 17]); }
-for (let i = 0; i <= 8; i++) { const at = Math.PI / 2 + (Math.PI * i) / 8; DECK.push([-49 + Math.cos(at) * 17, Math.sin(at) * 17]); }
-for (const p of DECK) p.push(Math.abs(p[0]) > 40 ? ((Math.abs(p[0]) - 40) / 26) ** 1.4 * 12 : 0);
-const WHEELS = [[40, -14, -10], [-40, -14, -10], [40, 14, -10], [-40, 14, -10]];
-function turned([px, py, pz], roll, yaw, pitch) {
-  const y1 = py * Math.cos(roll) - pz * Math.sin(roll), z1 = py * Math.sin(roll) + pz * Math.cos(roll);
-  const x2 = px * Math.cos(yaw) - y1 * Math.sin(yaw), y2 = px * Math.sin(yaw) + y1 * Math.cos(yaw);
-  return [x2 * Math.cos(pitch) - z1 * Math.sin(pitch), y2, x2 * Math.sin(pitch) + z1 * Math.cos(pitch)];
-}
-// Draws the board with its middle at x, y. Gives back where the feet stand.
-function board(g, x, y, roll, yaw, pitch) {
-  const at = p => { const [px, py, pz] = turned(p, roll, yaw, pitch); return [x + px, y - (pz * TILT_C + py * TILT_S), py]; };
-  const up = turned([0, 0, 1], roll, yaw, pitch), top = up[2] * TILT_S - up[1] * TILT_C > 0;
-  const wheels = () => {
-    const spots = WHEELS.map(at).sort((a, b) => b[2] - a[2]);
-    g.strokeStyle = '#b9b3c9';
-    g.lineWidth = 4;
-    g.lineCap = 'round';
-    for (const side of [0, 1]) {
-      const [a, b] = [at(WHEELS[side]), at(WHEELS[side + 2])];
-      g.beginPath();
-      g.moveTo(a[0], a[1]);
-      g.lineTo(b[0], b[1]);
-      g.stroke();
+// The board, with the pen at the ground under its middle and its nose
+// toward +x. A flat deck with a kick at each end, grip on top and colour
+// underneath, two trucks, and four wheels that turn by `spin`.
+function deck(sc, spin) {
+  sc.box(0, 0.144, 0, 0.72, 0.013, 0.27, COL.grip, { gloss: 0.03 });
+  sc.box(0, 0.131, 0, 0.72, 0.013, 0.27, COL.under, { gloss: 0.5 });
+  sc.box(0, 0.1375, 0, 0.722, 0.006, 0.274, COL.wood);
+  sc.box(0, 0.1235, 0, 0.62, 0.004, 0.06, '#ffe14d', 0.2);
+  for (const e of [1, -1]) {
+    sc.push().move(e * 0.36, 0.1375, 0);
+    if (e < 0) sc.turnY(Math.PI);
+    sc.turnZ(0.33).turnX(Math.PI / 2);
+    sc.push().move(0, 0, -0.0065).size(1, 1, 0.013).mesh(TIP, COL.grip, { gloss: 0.03 }).pop();
+    sc.push().move(0, 0, 0.0065).size(1, 1, 0.013).mesh(TIP, COL.under, { gloss: 0.5 }).pop();
+    sc.pop();
+    const x = e * 0.3;
+    sc.box(x, 0.115, 0, 0.1, 0.022, 0.08, '#b9b3c9', { gloss: 0.8 });
+    sc.box(x, 0.085, 0, 0.04, 0.05, 0.05, '#8f88a6', { gloss: 0.8 });
+    sc.rod(x, 0.052, -0.1, x, 0.052, 0.1, 0.016, '#d5d0e2', { gloss: 0.9 });
+    for (const side of [-1, 1]) {
+      sc.rod(x, 0.052, side * 0.088, x, 0.052, side * 0.138, 0.052, COL.wheel, { gloss: 0.4 });
+      sc.rod(x, 0.052, side * 0.136, x, 0.052, side * 0.142, 0.022, '#c9a56a');
+      sc.box(x + Math.cos(spin) * 0.033, 0.052 + Math.sin(spin) * 0.033, side * 0.139, 0.014, 0.014, 0.006, '#e8443b');
     }
-    for (const [wx, wy] of spots) { disc(g, wx, wy, 8.5, COL.wheel); disc(g, wx, wy, 3, '#c9a56a'); }
-  };
-  const deck = () => {
-    g.beginPath();
-    DECK.forEach((p, i) => { const [dx, dy] = at(p); if (i) g.lineTo(dx, dy); else g.moveTo(dx, dy); });
-    g.closePath();
-    g.fillStyle = top ? COL.grip : COL.under;
-    g.fill();
-    g.strokeStyle = COL.wood;
-    g.lineWidth = 3.5;
-    g.lineJoin = 'round';
-    g.stroke();
-    if (!top) {
-      const [a, b] = [at([-34, 0, 0]), at([34, 0, 0])];
-      g.strokeStyle = '#ffe14d';
-      g.lineWidth = 5;
-      g.beginPath();
-      g.moveTo(a[0], a[1]);
-      g.lineTo(b[0], b[1]);
-      g.stroke();
-    }
-  };
-  if (top) { wheels(); deck(); } else { deck(); wheels(); }
-  return [at([31, 0, 0]), at([-37, 0, 0])];
-}
-function limb(g, pts, wide, color) {
-  g.strokeStyle = color;
-  g.lineWidth = wide;
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-  g.beginPath();
-  path(g, pts);
-  g.stroke();
-}
-// Where the knee goes, for a hip and a foot.
-function knee(ax, ay, bx, by, len, side) {
-  const dx = bx - ax, dy = by - ay, d = Math.min(len * 2 - 0.5, Math.hypot(dx, dy)) || 1;
-  const bend = Math.acos(clamp(d / (2 * len), -1, 1)), dir = Math.atan2(dy, dx) + side * bend;
-  return [ax + Math.cos(dir) * len, ay + Math.sin(dir) * len];
-}
-// The body, from the hips at hx, hy. `feet` is where each ankle is and
-// which way that knee bends. Angles of the arms start from straight down.
-// With `ink` it draws only a dark edge around the body, so a white shirt
-// still shows in front of a white van.
-function body(g, hx, hy, P, feet, ink = null) {
-  const sx = hx + Math.sin(P.lean) * 58, sy = hy - Math.cos(P.lean) * 58;
-  const nx = sx + Math.sin(P.lean * 0.5 + 0.1) * 25, ny = sy - Math.cos(P.lean * 0.5 + 0.1) * 25;
-  const bone = (pts, wide, color) => limb(g, pts, ink ? wide + 7 : wide, ink || color);
-  const dot = (x, y, rad, color) => disc(g, x, y, ink ? rad + 3.5 : rad, ink || color);
-  const arm = (ox, a1, a2) => {
-    const ex = sx + ox + Math.sin(a1) * 30, ey = sy + 6 + Math.cos(a1) * 30, wx = ex + Math.sin(a2) * 29, wy = ey + Math.cos(a2) * 29;
-    bone([[sx + ox, sy + 6], [ex, ey], [wx, wy]], 11, COL.skin);
-    if (!ink) limb(g, [[sx + ox, sy + 6], [lerp(sx + ox, ex, 0.55), lerp(sy + 6, ey, 0.55)]], 15, COL.tee);
-    dot(wx, wy, 7, COL.skin);
-  };
-  arm(-12, P.b1, P.b2);
-  for (const [fx, fy, side, ox] of [[...feet[1], -9], [...feet[0], 9]]) {
-    const kn = knee(hx + ox, hy, fx, fy, 43, side);
-    bone([[hx + ox, hy], kn, [fx, fy]], 17, COL.pants);
-    if (!ink) limb(g, [[hx + ox + 4, hy + 2], [kn[0] + 4, kn[1]]], 4, COL.dark);
-    g.save();
-    g.translate(fx, fy);
-    g.rotate(-P.pitch);
-    rr(g, -13, -6, 31, 13, 6);
-    g.fillStyle = ink || COL.shoe;
-    g.fill();
-    if (ink) { g.strokeStyle = ink; g.lineWidth = 6; g.stroke(); } else { g.fillStyle = COL.sole; g.fillRect(-11, 5, 27, 3); }
-    g.restore();
   }
-  bone([[hx, hy - 2], [sx, sy]], 34, COL.tee);
-  if (!ink) limb(g, [[hx + 12, hy - 8], [sx + 12, sy + 2]], 4, 'rgba(255,206,140,.75)');
-  arm(12, P.f1, P.f2);
-  // The head, in a beanie.
-  dot(nx, ny, 16, COL.skin);
-  if (ink) return dot(nx, ny - 3, 17, ink);
-  disc(g, nx + 7, ny + 2, 2.2, '#3a2030');
-  g.fillStyle = COL.hat;
-  g.beginPath();
-  g.arc(nx, ny - 2, 17, Math.PI * 0.98, Math.PI * 2.02);
-  g.fill();
-  rr(g, nx - 18, ny - 7, 36, 8, 4);
-  g.fillStyle = '#c4322f';
-  g.fill();
 }
-const EDGE_INK = '#2a1247';
-// The body the skater is moving into, from the state of the run.
-function aim(s, t) {
-  const k = s.sk, P = { hip: 74, lean: 0.16, shift: 0, f1: 0.5, f2: 1.0, b1: -0.55, b2: -0.2, pitch: 0, yaw: 0, pivot: 0 };
-  const slope = Math.atan2(floor(s, k.x + 36) - floor(s, k.x - 36), 72);
+// The body the skater is moving into, from the state of the run. Heights
+// are metres above the top of the board. `tilt` leans him back along the
+// street, `lean` bends him over his toes, `twist` turns his shoulders the
+// way he rides. px, py is the point the board tips about.
+function aim(s, L, t) {
+  const k = s.sk, P = { hip: 0.78, lean: 0.2, tilt: -0.05, twist: 0.5, shift: 0, lx: 0.4, ly: 0.2, lz: 0.22, rx: -0.38, ry: 0.14, rz: 0.12, pitch: 0, yaw: 0, px: 0, py: 0, nod: 0.05, look: 0.7 };
+  const slope = Math.atan2(floor(L, k.x + 36) - floor(L, k.x - 36), 72);
   if (k.mode === 'roll') {
     // Knees bend to take a landing, and bend again as a thing to jump comes near.
     const soak = clamp(1 - k.landT / 0.32, 0, 1) ** 1.5;
     const next = s.street.find(p => p.kind !== 'bank' && p.x1 > k.x && !p.done), set = next && next.x0 - k.x < k.v * 0.55 ? 0.6 : 0;
     const bend = Math.max(soak, set);
-    Object.assign(P, { pitch: clamp(slope, -0.5, 0.5), hip: 74 - 28 * bend, lean: 0.16 + 0.34 * bend, b1: -0.55 - 0.5 * bend, b2: -0.2 - 0.4 * bend, f1: 0.5 - 0.2 * bend });
-    if (k.manual > 0) Object.assign(P, { pitch: P.pitch + 0.3, pivot: -40, hip: 64, lean: -0.08 + Math.sin(t * 9) * 0.05, shift: -16, f1: 1.5, f2: 1.9, b1: -1.25 + Math.sin(t * 7) * 0.12, b2: -0.9 });
-    else if (k.pushT < 0.42) Object.assign(P, { hip: 62, lean: 0.5, shift: 8, f1: 0.9, f2: 1.5, b1: -1.0, b2: -1.3 });
+    Object.assign(P, { pitch: clamp(slope, -0.5, 0.5), hip: 0.78 - 0.28 * bend, lean: 0.2 + 0.32 * bend, lx: 0.4 + 0.1 * bend, ly: 0.2 - 0.16 * bend, rx: -0.38 - 0.12 * bend, ry: 0.14 - 0.14 * bend });
+    if (k.manual > 0) Object.assign(P, { pitch: P.pitch + 0.3, px: -0.3, py: 0.052, hip: 0.7, lean: 0.24, tilt: 0.14 + Math.sin(t * 9) * 0.05, shift: -0.16, twist: 0.3, lx: 0.5, ly: 0.26 + Math.sin(t * 7) * 0.09, rx: -0.5, ry: 0.24 - Math.sin(t * 7) * 0.09 });
+    else if (k.pushT < 0.42) Object.assign(P, { hip: 0.66, lean: 0.26, tilt: -0.3, twist: 1.05, shift: 0.1, lx: 0.3, ly: 0.12, lz: 0.42, rx: -0.3, ry: 0.32, rz: -0.25 });
   } else if (k.mode === 'air') {
-    // Tucked at the top, legs out again for the ground.
+    // Tucked at the top, legs out again for the ground. The tail goes down
+    // at the pop, the board levels, and the nose dips a little on the way down.
     const tuck = clamp(k.airT / 0.14, 0, 1) * (1 - 0.55 * clamp(-k.vz / 760, 0, 1));
     const pop = 0.52 * Math.exp(-k.airT * 5.5) * Math.min(1, k.airT * 30) - 0.12 * clamp(-k.vz / 700, 0, 1);
-    Object.assign(P, { hip: 74 - 34 * tuck, lean: 0.3 + 0.1 * tuck, pitch: pop + (k.from === 'kicker' ? 0.3 * Math.exp(-k.airT * 3) : 0), f1: 1.25, f2: 1.75, b1: -1.5, b2: -1.95 });
-    if (k.trick) Object.assign(P, { f1: 1.7, f2: 2.2, b1: -1.9, b2: -2.4, hip: P.hip + 6 });
+    Object.assign(P, { hip: 0.78 - 0.36 * tuck, lean: 0.36, tilt: -0.08, pitch: pop + (k.from === 'kicker' ? 0.3 * Math.exp(-k.airT * 3) : 0), py: 0.13, lx: 0.44, ly: 0.24, lz: 0.3, rx: -0.44, ry: 0.3, rz: 0.2 });
+    if (k.trick) Object.assign(P, { ly: 0.32, ry: 0.38, lx: 0.52, rx: -0.52, hip: P.hip + 0.05 });
   } else if (k.mode === 'grind') {
     const p = s.street.find(q => q.id === k.rail), down = p ? Math.atan2(p.y1 - p.y0, p.x1 - p.x0) : 0, sway = Math.sin(t * 11) * 0.07;
-    Object.assign(P, { hip: 60, lean: 0.2 + sway, pitch: down, f1: 1.1 + sway, f2: 1.5, b1: -1.65 + sway, b2: -2.05 });
-    if (k.stance === 'left') Object.assign(P, { yaw: Math.PI / 2, hip: 62, lean: 0.05 + sway, f1: 1.3 - sway, f2: 1.7, b1: -1.35 + sway, b2: -1.8 });
-    if (k.stance === 'down') Object.assign(P, { pitch: down + 0.3, pivot: -40, lean: -0.1 + sway, shift: -16 });
-    if (k.stance === 'right') Object.assign(P, { pitch: down - 0.3, pivot: 40, lean: 0.4 + sway, shift: 18 });
+    Object.assign(P, { hip: 0.62, lean: 0.3, tilt: -0.06 + sway, pitch: down, lx: 0.52, ly: 0.4 + sway, rx: -0.52, ry: 0.44 - sway });
+    if (k.stance === 'left') Object.assign(P, { yaw: Math.PI / 2, twist: 0, look: 0, hip: 0.64, lean: 0.16, tilt: sway, lx: 0.56, rx: -0.56 });
+    if (k.stance === 'down') Object.assign(P, { pitch: down + 0.3, px: -0.3, py: 0.052, tilt: 0.16 + sway, shift: -0.16 });
+    if (k.stance === 'right') Object.assign(P, { pitch: down - 0.3, px: 0.3, py: 0.052, tilt: -0.3 + sway, shift: 0.18 });
   }
   return P;
 }
-function rider(g, s, m, x, y, t, snap, dt) {
-  const k = s.sk;
-  if (k.mode === 'bail') return wipeout(g, s, x, y);
-  const to = aim(s, t), blend = snap || !m.pose ? 1 : 1 - Math.exp(-dt * 16);
-  m.pose ??= { ...to };
-  for (const key of Object.keys(to)) m.pose[key] = key === 'pivot' ? to[key] : lerp(m.pose[key], to[key], blend);
-  const P = m.pose;
-  // The flip itself is not eased: it is the board coming round.
-  let roll = 0, yaw = P.yaw, drop = 0;
-  if (k.trick) {
-    const p = clamp(k.trick.t / TRICKS[k.trick.key].time, 0, 1), turn = p * p * (3 - 2 * p) * 0.7 + p * 0.3;
-    if (k.trick.key === 'left') roll = TAU * turn;
-    if (k.trick.key === 'right') roll = -TAU * turn;
-    if (k.trick.key === 'down') yaw += Math.PI * turn;
-    if (k.trick.key === 'up') { roll = TAU * turn; yaw += TAU * turn; }
-    drop = Math.sin(Math.PI * p) * 24;
-  }
-  const bx = x + P.pivot - P.pivot * Math.cos(P.pitch), by = y - 19 + P.pivot * Math.sin(P.pitch);
-  // A push: the back foot leaves the board and shoves the ground.
-  const shove = k.mode === 'roll' && k.manual <= 0 && k.pushT < 0.42 ? k.pushT / 0.42 : -1;
-  g.save();
-  if (k.safe > 0 && Math.floor(t * 12) % 2) g.globalAlpha = 0.45;
-  const feet = board(g, bx, by + drop, roll, yaw, P.pitch).map(p => [p[0], p[1] - 9]);
-  if (k.trick) {
-    // The feet are off the board while it turns under them.
-    feet[0] = [bx + 31, by - 24];
-    feet[1] = [bx - 31, by - 27];
-  }
-  if (shove >= 0) feet[1] = [x - 6 - 58 * ease2(shove), y - 6 - Math.sin(Math.PI * shove) * 4];
-  const legs = [[...feet[0], -1], [...feet[1], shove >= 0 ? -1 : 1]];
-  body(g, bx + P.shift + 4, by - P.hip, P, legs, EDGE_INK);
-  body(g, bx + P.shift + 4, by - P.hip, P, legs);
-  g.restore();
+// The red beanie, over a head that is already drawn.
+function beanie(sc, j) {
+  const up = norm(sub(j.head, j.neck)), a = vadd(j.head, mulS(up, 0.045)), b = vadd(j.head, mulS(up, 0.095)), c = vadd(j.head, mulS(up, 0.085));
+  sc.push().home();
+  sc.rod(a[0], a[1], a[2], b[0], b[1], b[2], 0.139, COL.band);
+  sc.ball(c[0], c[1], c[2], 0.137, COL.hat, { gloss: 0.1 }, 0.125, 0.137);
+  sc.pop();
 }
-const ease2 = k => k * k * (3 - 2 * k);
-// The bail: over the front, onto the ground, and up again.
-function wipeout(g, s, x, y) {
-  const k = s.sk, bt = s.over ? Math.min(k.bailT, 1.1) : k.bailT;
-  const fly = clamp(bt / 0.72, 0, 1), sit = clamp((bt - 0.72) / 0.25, 0, 1), up = ease2(clamp((bt - 1.15) / 0.35, 0, 1));
-  // The board runs on alone, turns over, and is brought back.
-  const far = clamp(k.bailV * 0.34, 110, 300) * ease.out(clamp(bt / 0.7, 0, 1)) * (1 - up);
-  const hop = Math.sin(Math.PI * clamp(bt / 0.45, 0, 1)) * 34 * (1 - up);
-  board(g, x + far + 4, y - 19 - hop, fly < 1 ? bt * 15 : Math.PI * (1 - up), 0, fly < 1 ? Math.sin(bt * 9) * 0.5 : 0);
-  const wave = Math.sin(bt * 22);
-  const hip = lerp(lerp(52 + Math.sin(Math.PI * fly) * 46, 15, ease2(sit)), 74, up), spin = fly < 1 ? TAU * fly ** 0.85 : 0;
-  const P = fly < 1
-    ? { lean: 0.5, pitch: 0, f1: 2.3 + wave * 0.5, f2: 2.6, b1: -2.2 + wave * 0.5, b2: -2.7 }
-    : { lean: lerp(-0.3, 0.16, up), pitch: 0, f1: lerp(0.9, 0.5, up), f2: lerp(1.5, 1.0, up), b1: lerp(-0.75, -0.55, up), b2: lerp(-0.1, -0.2, up) };
-  const hx = x - 6 * (1 - up), hy = y - 19 * up - hip;
-  g.save();
-  g.translate(hx, hy);
-  g.rotate(spin);
-  const feet = fly < 1
-    ? [[26 + wave * 6, 40, -1], [-22, 46 - wave * 6, 1]]
-    : [[lerp(62, 35, up), hip - 8 - 11 * up, -1], [lerp(40, -33, up), hip - 8 - 11 * up, up > 0.5 ? 1 : -1]];
-  body(g, 0, 0, P, feet, EDGE_INK);
-  body(g, 0, 0, P, feet);
-  g.restore();
+// The skater on the board. He stands sideways the way a regular rider
+// does: left foot at the nose, chest to the camera. Gives back where his
+// joints are, for the fall. With `show` false it only works them out.
+function rider(sc, s, m, L, t, dt, snap, show = true) {
+  const k = s.sk, to = aim(s, L, t), blend = snap || !m.pose ? 1 : 1 - Math.exp(-dt * 16);
+  m.pose ??= { ...to };
+  for (const key of Object.keys(to)) m.pose[key] = key === 'px' || key === 'py' ? to[key] : lerp(m.pose[key], to[key], blend);
+  const P = m.pose;
+  // The flip itself is not eased: it is the board coming round. A kickflip
+  // rolls the board about its length with the toe edge coming up, and a
+  // heelflip the other way. A pop shove-it turns it flat, half a turn, tail
+  // going round behind him. A 360 flip is a whole shove-it turn and a
+  // kickflip at once.
+  let roll = 0, yaw = 0, drop = 0, flick = 0, part = 0;
+  if (k.trick) {
+    part = clamp(k.trick.t / TRICKS[k.trick.key].time, 0, 1);
+    const turn = part * part * (3 - 2 * part) * 0.7 + part * 0.3;
+    if (k.trick.key === 'left') { roll = -TAU * turn; flick = -1; }
+    if (k.trick.key === 'right') { roll = TAU * turn; flick = 1; }
+    if (k.trick.key === 'down') yaw = -Math.PI * turn;
+    if (k.trick.key === 'up') { roll = -TAU * turn; yaw = -TAU * turn; flick = -1; }
+    drop = Math.sin(Math.PI * part) * 0.12;
+  }
+  // A bar is round, so the trucks sit down over it. A board across it sits lower still.
+  const on = k.mode === 'grind' ? s.street.find(q => q.id === k.rail) : null, sit = on?.round ? (k.stance === 'left' ? 0.1 : 0.062) : on && k.stance === 'left' ? 0.05 : 0;
+  m.spin += (k.mode === 'roll' ? k.v * U * dt : k.mode === 'air' ? k.v * U * dt * 0.5 : 0) / 0.052;
+  sc.push().home().move(k.x * U, k.z * U - sit, 0).turnY(P.yaw);
+  if (show) {
+    sc.push().move(P.px, P.py - drop, 0).turnZ(P.pitch).move(-P.px, -P.py, 0);
+    if (k.trick) sc.move(0, 0.137, 0).turnY(yaw).turnX(roll).move(0, -0.137, 0);
+    deck(sc, m.spin);
+    sc.pop();
+  }
+  // Where a spot on the board is, once the board is tipped.
+  const c = Math.cos(P.pitch), sn = Math.sin(P.pitch), at = (x, y) => [P.px + (x - P.px) * c - (y - P.py) * sn, P.py + (x - P.px) * sn + (y - P.py) * c];
+  let footL = [...at(0.27, 0.222), -0.05], footR = [...at(-0.29, 0.222), -0.05];
+  const top = at(P.shift, 0.15)[1];
+  if (k.trick) {
+    // The feet are off the board while it turns under them. The front
+    // foot flicks out to start it: off the heel edge for a kickflip.
+    const out = Math.sin(Math.PI * clamp(part * 1.6, 0, 1));
+    footL = [0.27 + out * 0.1, 0.44 + out * 0.06, -0.05 + flick * out * 0.3];
+    footR = [-0.27, 0.47, -0.05];
+  }
+  // A push: the back foot leaves the board and shoves the ground beside it.
+  const shove = k.mode === 'roll' && k.manual <= 0 && k.pushT < 0.42 ? k.pushT / 0.42 : -1;
+  if (shove >= 0) footR = [0.1 - 0.7 * ease2(shove), 0.075 + Math.sin(Math.PI * shove) * 0.05, 0.27];
+  if (snap || !m.footL) { m.footL = footL; m.footR = footR; } else { glide(m.footL, footL, dt, 34); glide(m.footR, footR, dt, 34); }
+  // A landing sinks the hips on a spring, and they come up again.
+  const sink = snap ? (m.sink.x = m.sink.v = 0) : clamp(spring(m.sink, 0, dt, 150, 13), -0.3, 0.12), hipY = Math.max(top + P.hip + sink, top + 0.36);
+  const stand = {
+    hip: [P.shift, hipY, 0.02], lean: P.lean, tilt: P.tilt, twist: P.twist, head: [P.nod, P.look], footL: m.footL, footR: m.footR,
+    handL: [P.shift + P.lx, hipY + P.ly, P.lz], handR: [P.shift + P.rx, hipY + P.ry, P.rz], kneeL: [0.3, 0.1, 1], kneeR: [-0.3, 0.1, 1],
+  };
+  const j = show ? human(sc, stand, LOOK) : joints(sc, stand, 1);
+  sc.pop();
+  if (show) beanie(sc, j);
+  return j;
+}
+// The bail. The body goes loose and tumbles down the pavement with the
+// speed it had, the board shoots off by itself, and then he gets up.
+function wipeout(sc, s, m, L, t, dt, snap) {
+  const k = s.sk, ground = (x, z) => floor(L, x / U) * U, fresh = k.bailT < 0.12 && !snap;
+  if (!m.rag) {
+    const j = m.joints || rider(sc, s, m, L, t, dt, true, false), v = fresh ? k.bailV * U : 0;
+    // Over the front when a cone or a gap stops the wheels. A board that
+    // is still turning slips out forward and he lands on his back.
+    m.rag = new Ragdoll(j, [v * (k.why === 'trick' ? 0.75 : 0.95), fresh ? 2.6 : 0, fresh ? (Math.random() - 0.5) * 1.4 : 0], { spin: fresh ? (k.why === 'trick' ? 3.2 : -5.5) : 0, kick: fresh ? 1.6 : 0 });
+    m.loose = { x: k.x * U, y: k.z * U + 0.05, z: 0, vx: v * (k.why === 'trick' ? 1.5 : 1.1) + (fresh ? 1 : 0), vy: fresh ? 2.4 : 0, vz: fresh ? -0.8 - Math.random() * 1.4 : 0, yaw: 0, pitch: 0, roll: fresh ? 0 : Math.PI, wy: fresh ? (Math.random() - 0.5) * 9 : 0, wz: fresh ? 3 : 0, wx: fresh ? 12 * (Math.random() < 0.5 ? -1 : 1) : 0 };
+  }
+  // He is back on the board when the rules say so: the last part of the
+  // fall carries him to it.
+  const up = s.over ? 0 : ease2(clamp((k.bailT - 1.05) / 0.45, 0, 1)), rag = m.rag, b = m.loose;
+  if (!snap) {
+    if (k.bailT > 0.35 && !s.over) rag.shove(clamp((k.x * U - 0.3 - rag.mid[0]) * 5, -6, 6) * dt, 0, clamp(-rag.mid[2] * 4, -3, 3) * dt);
+    rag.step(dt, ground, { grip: 0.95, bounce: 0.3 });
+    // The board: it flies, lands, bounces, and comes to rest on one face.
+    b.vy -= 20 * dt;
+    b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+    b.yaw += b.wy * dt; b.pitch += b.wz * dt; b.roll += b.wx * dt;
+    const low = ground(b.x, b.z);
+    if (b.y <= low) {
+      b.y = low;
+      b.vy = b.vy < -1 ? -b.vy * 0.35 : 0;
+      const grip = Math.exp(-3.5 * dt);
+      b.vx *= grip; b.vz *= grip; b.wy *= grip;
+      b.wz = 0;
+      b.pitch = lerp(b.pitch, 0, 1 - Math.exp(-dt * 14));
+      b.wx *= Math.exp(-6 * dt);
+      if (Math.abs(b.wx) < 5) b.roll = lerp(b.roll, Math.round(b.roll / Math.PI) * Math.PI, 1 - Math.exp(-dt * 12));
+    }
+  }
+  const home = [k.x * U, k.z * U, 0];
+  sc.push().home().move(lerp(b.x, home[0], up), lerp(b.y, home[1], up), lerp(b.z, home[2], up)).turnY(b.yaw * (1 - up)).turnZ(b.pitch * (1 - up));
+  sc.move(0, 0.137, 0).turnX(b.roll * (1 - up)).move(0, -0.137, 0);
+  deck(sc, m.spin);
+  sc.pop();
+  let j = rag.joints();
+  if (up > 0) {
+    const to = rider(sc, s, m, L, t, dt, true, false);
+    for (const n of BONES) j[n] = mix3(j[n], to[n], up);
+    j.face = to.face;
+  }
+  skin(sc, j, LOOK);
+  beanie(sc, j);
+  return j;
 }
 
 // ------------------------------------------------------------- the words
@@ -1408,7 +1230,7 @@ function inked(g, text, x, y, size, color, align = 'center', display = true) {
   write(g, text, x + 3, y + 4, size, 'rgba(24,8,44,.6)', align);
   write(g, text, x, y, size, color, align);
 }
-function hud(g, s, t, cx) {
+function hud(g, s, t, cx, gy) {
   const k = s.sk;
   // The score, and the time or the boards that are left.
   rr(g, 56, 44, 380, 132, 26);
@@ -1466,8 +1288,8 @@ function hud(g, s, t, cx) {
     inked(g, '+' + fmt(s.banked.pts), 0, 0, s.banked.pts >= SLOW_AT ? 112 : 84, '#ffe14d');
     g.restore();
   }
-  // How much of the manual is left.
-  if (k.manual > 0) bar(g, cx - 70, GY + 44, 140, 12, k.manual / MANUAL_T, '#ffe14d', 'rgba(14,6,34,.6)');
+  // How much of the manual is left, under his wheels.
+  if (k.manual > 0) bar(g, cx - 70, gy + 44, 140, 12, k.manual / MANUAL_T, '#ffe14d', 'rgba(14,6,34,.6)');
   if (s.over) return;
   const keys = k.mode === 'air' ? [['left', 'Kickflip'], ['right', 'Heelflip'], ['up', '360 Flip'], ['down', 'Shove-it'], ['ok', 'Grind']]
     : k.mode === 'grind' ? [['left', 'Boardslide'], ['right', 'Nosegrind'], ['down', '5-0'], ['ok', 'Off']]
@@ -1476,89 +1298,147 @@ function hud(g, s, t, cx) {
 }
 
 export function draw(g, s, view) {
-  art ??= paint(g.canvas.ownerDocument);
-  const k = s.sk, t = view.t, fx = view.fx;
+  const { sc, fx } = three(view);
+  const k = s.sk, t = view.t, dt = Math.min(view.dt || DT, 0.1);
   let m = mem.get(s);
-  if (!m) mem.set(s, (m = { alt: floor(s, k.x, true), at: s.t, pose: null, lead: 0 }));
+  if (!m) mem.set(s, (m = { at: -9, pose: null, footL: null, footR: null, joints: null, rag: null, loose: null, copy: null, props: new Map(), cam: [0, 0], sink: { x: 0, v: 0 }, dip: { x: 0, v: 0 }, wide: 0, spin: 0, leaf: 0, jet: null }));
   // When the clock was run forward (a new run, the checks) nothing eases.
   const snap = Math.abs(s.t - m.at) > 0.25;
   m.at = s.t;
-  const level = floor(s, k.x + 150, true);
-  m.alt = snap ? level : lerp(m.alt, level, 1 - Math.exp(-view.dt * 4.5));
-  // The faster the street, the further left the skater rides, to show more of what is coming.
-  const lead = clamp((pace(s, k.x) - 700) / 400, 0, 1) * 90;
-  m.lead = snap ? lead : lerp(m.lead, lead, 1 - Math.exp(-view.dt * 2));
-  const cx = SX - m.lead, X = x => cx + x - k.x, Y = z => GY - (z - m.alt), down = -m.alt;
-  const left = k.x - cx - 80, right = k.x - cx + W + 80, wy = Y(k.z), gy = Y(floor(s, k.x));
+  const L = { base: s.base, street: ahead(s, m, k.x + 12000) };
+  const kx = k.x * U, ky = k.z * U, fl = floor(L, k.x) * U, vx = k.v * U;
+  if (snap) { m.rag = m.loose = m.joints = m.jet = null; m.props.clear(); }
+  if (k.mode !== 'bail') m.rag = m.loose = null;
 
-  g.drawImage(art.sky, 0, 0);
-  strip(g, art.hills, k.x * 0.025 + 500, 470 - down * 0.03);
-  strip(g, art.city, k.x * 0.06 + 700, 348 - down * 0.06);
-  g.globalCompositeOperation = 'lighter';
-  glow(g, SUN[0], SUN[1], 460, '#ffb46a', 0.42);
-  g.globalCompositeOperation = 'source-over';
-  strip(g, art.town, k.x * 0.14, 548 - down * 0.12);
-  strip(g, art.palms, k.x * 0.28, 176 - down * 0.2);
-  strip(g, art.near, k.x * 0.6, 578 - down * 0.4);
-  ground(g, s, X, Y, left, right);
-
-  // The pieces of the street, far end first.
-  const seen = s.street.filter(p => p.x1 > left - 200 && p.x0 < right + 200);
-  for (const p of seen) if (p.kind === 'rough') patch(g, p, X(p.x0), X(p.x1), Y(p.base));
-  for (const p of seen) if (p.kind === 'stairs') stairs(g, p, X, Y);
-  for (const p of seen) if (p.kind === 'kicker') kicker(g, p, X, Y);
-  for (const p of seen) if (p.kind === 'rail') rail(g, s, p, X, Y);
-  for (const p of seen) if (p.kind === 'block') block(g, p, X(p.x0), Y(p.base), t);
-
-  // What just happened, as dust and sparks.
-  const dust = (n, speed, o = {}) => fx.burst(cx, wy, n, { speed, angle: -Math.PI / 2, spread: 2.6, life: 0.5, size: 13, colors: ['rgba(255,226,196,.8)', 'rgba(232,170,150,.7)'], grav: 260, drag: 2.5, ...o });
-  const sparks = (n, speed) => {
-    for (let i = 0; i < n; i++) {
-      const at = Math.PI + (Math.random() - 0.5) * 1.1 - 0.35, v = speed * (0.4 + Math.random() * 0.8);
-      fx.add({ x: cx + (Math.random() - 0.5) * 60, y: wy + 2, vx: Math.cos(at) * v, vy: Math.sin(at) * v, turn: at, shape: 'streak', size: 7 + Math.random() * 6, life: 0.25 + Math.random() * 0.3, color: ['#fff6c9', '#ffd23a', '#ff8a3c'][i % 3], grav: 900, glow: 2.2 });
-    }
+  // What just happened, as dust, sparks and a shove on the camera.
+  const dust = (n, speed, o = {}) => fx.burst(kx, ky + 0.06, 0, n, { kind: 'puff', speed, flat: 0.75, up: 0.5, life: 0.55, size: 0.2, colors: ['#ffe2c4', '#e8aa96'], drag: 3, ...o });
+  const sparks = n => {
+    for (let i = 0; i < n; i++) fx.add({ kind: 'streak', x: kx + (Math.random() - 0.5) * 0.5, y: ky + 0.03, z: (Math.random() - 0.5) * 0.1, vx: vx * 0.3 - Math.random() * 5, vy: 0.5 + Math.random() * 3.2, vz: (Math.random() - 0.3) * 3, grav: 13, life: 0.25 + Math.random() * 0.3, size: 0.07, color: ['#fff6c9', '#ffd23a', '#ff8a3c'][i % 3] });
   };
-  for (const e of view.events) {
-    if (e.type === 'ollie') dust(e.from === 'kicker' ? 10 : 5, 170);
-    else if (e.type === 'land') { dust(e.hard > 900 ? 16 : 8, e.hard > 900 ? 300 : 200); view.shake(e.hard > 900 ? 9 : 3); }
-    else if (e.type === 'lock') sparks(14, 620);
-    else if (e.type === 'push') dust(4, 150, { angle: Math.PI, spread: 0.8 });
-    else if (e.type === 'bail') { dust(20, 420, { spread: TAU }); view.shake(18); }
-    else if (e.type === 'bank' && e.pts >= 800) fx.burst(W / 2, 110, e.pts >= SLOW_AT ? 46 : 16, { speed: 560, life: 0.8, size: 9, colors: ['#ffe14d', '#fff', '#ff8a3c'], shape: 'streak', drag: 2.4, glow: 2 });
-    else if (e.type === 'trick' && k.mode === 'air') fx.burst(cx, wy - 14, 7, { speed: 260, life: 0.35, size: 7, colors: ['#fff', '#ffe14d'], drag: 3 });
+  for (const e of snap ? [] : view.events) {
+    if (e.type === 'ollie') dust(e.from === 'kicker' ? 9 : 5, 1.6);
+    else if (e.type === 'land') {
+      const hard = e.hard > 900;
+      dust(hard ? 14 : 7, hard ? 2.8 : 1.8);
+      m.sink.v -= clamp(e.hard / 700, 0.6, 2.2);
+      m.dip.v -= clamp(e.hard / 900, 0.4, 2);
+      view.shake(hard ? 9 : 3);
+    } else if (e.type === 'lock') sparks(14);
+    else if (e.type === 'push') dust(4, 1.4, { dir: [-1, 0.3, 0.4], spread: 0.5 });
+    else if (e.type === 'bail') {
+      dust(18, 3.6, { flat: 0.3 });
+      view.shake(18);
+      m.dip.v -= 1.6;
+      // A hydrant that is knocked off its pipe throws water. A bin spills.
+      const p = L.street.find(q => q.hit && !m.props.has(q.id));
+      if (p?.look === 'hydrant') m.jet = { x: (p.x0 + p.w / 2) * U, y: p.base * U, until: s.t + 3.2 };
+      if (p?.look === 'bin') fx.burst((p.x0 + p.w / 2) * U, p.base * U + 0.7, 0, 9, { kind: 'chunk', speed: 3, up: 2.5, dir: [1, 0.4, 0], spread: 0.8, grav: 18, life: 4, size: 0.11, colors: ['#f4ead2', '#e3563f', '#3d7890', '#d9a23a'], floor: p.base * U, spin: 12 });
+    } else if (e.type === 'bank' && e.pts >= 800) view.fx.burst(W / 2, 110, e.pts >= SLOW_AT ? 46 : 16, { speed: 560, life: 0.8, size: 9, colors: ['#ffe14d', '#fff', '#ff8a3c'], shape: 'streak', drag: 2.4, glow: 2 });
+    else if (e.type === 'trick' && k.mode === 'air') fx.burst(kx, ky + 0.14, 0, 7, { kind: 'glow', speed: 2.4, life: 0.35, size: 0.07, colors: ['#ffffff', '#ffe14d'], drag: 3 });
   }
-  if (k.mode === 'grind' && Math.random() < 0.8) sparks(2, 520);
-  if (k.manual > 0 && Math.random() < 0.3) fx.add({ x: cx - 44, y: wy, vx: -200 - Math.random() * 200, vy: -60 - Math.random() * 90, size: 6, life: 0.3, color: 'rgba(255,226,196,.7)', grav: 400 });
 
-  // The skater's shadow stays on the ground and thins with height.
-  const high = clamp((k.z - floor(s, k.x)) / 320, 0, 1);
-  shade(g, cx + 20, gy, 104 - high * 44, 0.34 - high * 0.2);
-  rider(g, s, m, cx, wy, t, snap, view.dt);
-  fx.draw(g);
+  // The camera rides beside him, a little above and looking up the street.
+  // It follows with some weight: it trails a push, pulls back and opens up
+  // with speed, rises with a big jump and dips when he lands.
+  const level = floor(L, k.x + 150, true) * U, air = Math.max(0, ky - fl), quick = clamp((k.v - 520) / 560, 0, 1);
+  const goal = [kx + vx * 0.16, level + air * 0.22];
+  if (snap) { m.cam = [kx, goal[1]]; m.wide = quick; m.dip.x = m.dip.v = 0; } else {
+    m.cam[0] += (goal[0] - m.cam[0]) * (1 - Math.exp(-dt * 6));
+    m.cam[1] += (goal[1] - m.cam[1]) * (1 - Math.exp(-dt * 4.5));
+    m.wide += (quick - m.wide) * (1 - Math.exp(-dt * 1.5));
+    spring(m.dip, 0, dt, 60, 9);
+  }
+  const [cx, cy] = m.cam, dip = clamp(m.dip.x, -0.5, 0.3);
+  sc.look({
+    ...DUSK, eye: [cx - 1.6 - m.wide * 0.8, cy + 2.7 + dip + m.wide * 0.3, 13.6 + m.wide * 2], target: [cx + 5.6 + m.wide, cy + 2.45 + dip * 0.6, 0], fov: 36 + m.wide * 3,
+    shadow: { x: cx + 6, y: cy, z: 0, r: 11 },
+  });
 
-  // Speed, as thin lines of light.
-  const rush = clamp((k.v - 700) / 520, 0, 0.5) + clamp(k.push / 0.8, 0, 1) * 0.35;
-  if (rush > 0.02) {
-    g.strokeStyle = `rgba(255,236,206,${rush * 0.55})`;
-    g.lineWidth = 3;
-    g.lineCap = 'round';
-    g.beginPath();
-    for (let i = 0; i < 12; i++) {
-      const lane = (i * 0.618) % 1, x = W + 300 - ((t * (1500 + lane * 900) + i * 517) % (W + 600)), y = 250 + lane * 560, len = 120 + lane * 160;
-      g.moveTo(x, y);
-      g.lineTo(x + len, y);
+  // The far things, then the town beside the road, then the road itself.
+  hills ??= buildHills();
+  city ??= buildCity();
+  for (let n = 0, at = Math.floor((cx - 150) / HILLS) * HILLS; n < 3; n++) sc.push().move(at + n * HILLS, 0, -440).mesh(hills).pop();
+  for (let n = 0, at = Math.floor((cx - 60) / CITY) * CITY; n < 3; n++) sc.push().move(at + n * CITY + 130, 0, -300).mesh(city).pop();
+  showTown(sc, cx, snap);
+  const gx = Math.round(cx / 20) * 20;
+  sc.box(gx, -1.62, -8.2, 520, 3, 10.6, '#4a3458', ROAD);
+  sc.box(gx, -1.54, -2.3, 520, 3, 1.2, '#5c4a44', { fx: 2, p: 8 });
+  sc.box(gx, -1.53, -1.76, 520, 3, 0.12, '#b08a96', PAVE);
+  sc.box(gx, -1.47, -14.9, 520, 3, 2.8, '#c9988a', PAVE);
+  sc.box(gx, -1.5, -96, 700, 3, 160, '#38223f');
+  pavement(sc, L, kx - 14, kx + 120);
+
+  // The pieces of the street the rules laid.
+  for (const p of L.street) {
+    if (p.x1 * U < kx - 14 || p.x0 * U > kx + 120) continue;
+    if (p.kind === 'rough') patch(sc, p);
+    else if (p.kind === 'rail') rail(sc, L, p, t);
+    else if (p.kind === 'block') blocks(sc, s, m, L, p, t, snap ? 0 : dt);
+  }
+  for (const id of m.props.keys()) if (!L.street.some(p => p.id === id)) m.props.delete(id);
+  if (m.jet && s.t < m.jet.until && !snap) {
+    for (let i = 0; i < 2; i++) fx.add({ kind: 'puff', x: m.jet.x, y: m.jet.y + 0.1, z: 0, vx: (Math.random() - 0.5) * 1.6, vy: 7 + Math.random() * 3, vz: (Math.random() - 0.5) * 1.6, grav: 13, drag: 0.3, life: 0.95, size: 0.3, color: '#d6ecff' });
+    sc.rod(m.jet.x, m.jet.y, 0, m.jet.x, m.jet.y + 1.2, 0, 0.07, '#e6f4ff', { alpha: 0.5, glow: 0.4 });
+  }
+
+  // Cars go by on the road, lamps lit, each way.
+  for (let i = 0; i < 3; i++) {
+    for (const [z, speed, turn] of [[-5.9, 11.5, 0], [-9.7, -10, Math.PI]]) {
+      const x = cx - 70 + ((((i * 87 + (turn ? 31 : 0) + t * speed - cx + 70) % 261) + 261) % 261);
+      sc.push().move(x, -0.12, z).turnY(turn);
+      car(sc, ['car', 'van', 'truck'][(i + (turn ? 1 : 0)) % 3], CARS[(i * 2 + (turn ? 3 : 0)) % CARS.length], true);
+      sc.pop();
+      sc.glow(x + (turn ? -2.5 : 2.5), 0.75, z, 1.1, '#ffe9b0', 0.5);
     }
-    g.stroke();
   }
-  g.drawImage(art.veil, 0, 0);
-  if (view.demo) return;
+  // The two street lamps nearest ahead throw their own light on the pavement.
+  for (let i = 0, at = Math.floor((kx - 4 - 6) / LAMP) * LAMP + 6; i < 3; i++) {
+    const x = at + i * LAMP;
+    sc.glow(x, 6.2, -0.75, 1.5, '#ffe2a8', 0.75);
+    if (i < 2) sc.light(x, 5.6, -0.6, '#ffd49a', 9.5, 1.5);
+  }
+  // A few birds, far off.
+  for (let i = 0; i < 6; i++) {
+    const bx = cx + 70 + i * 13 + (i % 2) * 9 + Math.sin(t * 0.1 + i) * 8, by = 34 + (i % 3) * 5 + Math.sin(t * 0.7 + i * 2) * 0.6, flap = Math.sin(t * 5 + i * 1.7) * 0.5;
+    for (const side of [-1, 1]) sc.push().move(bx, by, -170).turnX(side * (0.3 + flap)).box(0, 0, side * 0.75, 0.4, 0.07, 1.5, '#3c1854').pop();
+  }
 
+  // The skater. A warm lamp that only he has keeps him out of his own shade.
+  sc.light(kx - 1, ky + 2.4, 5.5, '#ffb48c', 9, 1.25);
+  if (k.mode === 'bail') m.joints = wipeout(sc, s, m, L, t, dt, snap);
+  else m.joints = rider(sc, s, m, L, t, dt, snap, !(k.safe > 0 && Math.floor(t * 12) % 2));
+  if (!snap) {
+    if (k.mode === 'grind') {
+      // Sparks from the truck on the rail, and their light.
+      if (Math.random() < 0.85) sparks(2);
+      sc.light(kx, ky + 0.2, 0.3, '#ffb040', 3.5, 1.6 + Math.random() * 1.2);
+      sc.glow(kx - 0.25, ky + 0.02, 0.05, 0.3 + Math.random() * 0.2, '#ffd23a', 0.8);
+    }
+    if (k.manual > 0 && Math.random() < 0.3) fx.add({ kind: 'puff', x: kx - 0.42, y: ky + 0.04, z: 0, vx: -1 - Math.random() * 2, vy: 0.5 + Math.random(), vz: (Math.random() - 0.5) * 0.6, life: 0.35, size: 0.1, color: '#ffe2c4', drag: 2 });
+    // Leaves and paper on the pavement lift as he goes by.
+    if (k.mode !== 'bail' && (m.leaf -= dt) <= 0) {
+      m.leaf = 0.25 + Math.random() * 0.4;
+      fx.add({ kind: 'chip', x: kx + 0.5 + Math.random() * 2.5, y: fl + 0.03, z: (Math.random() - 0.5) * 2.4, vx: vx * (0.25 + Math.random() * 0.4), vy: 1 + Math.random() * 1.6, vz: (Math.random() - 0.5) * 2.4, grav: 4.5, drag: 1.4, life: 2.2, size: 0.085, color: any(['#d9a23a', '#b5652a', '#f4ead2', '#8a9a3a']), spin: 11, floor: fl, shrink: false });
+    }
+  }
+  fx.draw(sc);
+  // Speed, as thin lines of light that go by.
+  const rush = clamp((k.v - 700) / 520, 0, 0.5) + clamp(k.push / 0.8, 0, 1) * 0.35;
+  if (rush > 0.02) for (let i = 0; i < 12; i++) {
+    const lane = (i * 0.618) % 1, x = cx + 24 - ((t * (15 + lane * 9) + i * 5.17) % 32), y = cy + 0.3 + lane * 2.6, z = 1 + ((i * 0.37) % 1) * 5, len = 0.7 + lane * 0.9;
+    sc.streak(x, y, z, x + len, y, z, 0.012, '#ffecce', rush * 0.3);
+  }
+
+  // The words over the world.
+  const [px, py] = sc.project(kx, ky, 0), gy = sc.project(kx, fl, 0)[1];
+  view.fx.draw(g);
+  if (view.demo) return;
   // The name of the trick, big, as it lands.
   if (s.pop && s.t - s.pop.at < 0.9) {
     const p = (s.t - s.pop.at) / 0.9, pop = ease.back(clamp(p * 6, 0, 1));
     g.save();
     g.globalAlpha = p > 0.6 ? (1 - p) / 0.4 : 1;
-    g.translate(cx + 150, clamp(wy - 290 - p * 40, 250, 620));
+    g.translate(px + 150, clamp(py - 290 - p * 40, 250, 620));
     g.scale(pop, pop);
     inked(g, s.pop.name.toUpperCase(), 0, 0, 72, '#fff');
     g.restore();
@@ -1567,12 +1447,12 @@ export function draw(g, s, view) {
     const p = k.bailT / 1.1;
     g.save();
     g.globalAlpha = p > 0.7 ? (1 - p) / 0.3 : 1;
-    g.translate(cx + 150, 470 - p * 30);
+    g.translate(px + 150, 470 - p * 30);
     g.scale(ease.back(clamp(p * 6, 0, 1)), ease.back(clamp(p * 6, 0, 1)));
     inked(g, 'BAIL', 0, 0, 96, '#ff6b7a');
     g.restore();
   }
-  hud(g, s, t, cx);
+  hud(g, s, t, px, gy);
 }
 
 export default {

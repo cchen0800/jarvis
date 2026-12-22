@@ -14,7 +14,9 @@
 // The lane is a line. `x` is a place on it in board pixels, with your base
 // on the left. `row` is only how near the camera a unit stands, so a crowd
 // does not pile into one spot. The rules measure along x and nothing else.
-import { W, H, TAU, clamp, lerp, ease, approach, rnd, emit, sky, glow, shadow, disc, poly, line, rr, label, big, bar, keycap } from './kit.js';
+import { W, TAU, clamp, lerp, ease, approach, rnd, emit, disc, poly, line, rr, label, big, bar, keycap } from './kit.js';
+import { Builder, lathe, ground, makeMesh, blend, sub, mulS, cross, norm, len, mix3 } from './world.js';
+import { three, human, pose, skin, Ragdoll, glide, spring } from './body.js';
 
 // Places on the lane, measured from a side's own end of the board.
 export const CRYSTAL_X = 112, INNER_X = 340, OUTER_X = 580, HOME_X = 212, SPAWN_X = 176, EDGE = 60;
@@ -669,175 +671,479 @@ export function step(s, dt, input) {
 }
 
 // ------------------------------------------------------------- the picture
-// The lane runs across the board at this height. A unit's row moves it up or
-// down the path a little, and makes it a little bigger or smaller.
-const LANE_Y = 706, ROW = 54;
-const rowY = row => LANE_Y + row * ROW;
-const rowK = row => 1 + row * 0.06;
+// The lane is a real place now (world.js): a stone road through a forest at
+// dusk, with a river under a bridge in the middle. The rules above still
+// count along one line in board pixels. M turns those into metres, and a
+// unit's row becomes how far across the road it walks, so a fight is a crowd.
+const M = 0.025, ROW_Z = 2.3, LANE_HALF = 3.1, TOWER_Z = -4.3;
+const wx = x => (x - W / 2) * M;
+const rowZ = row => row * ROW_Z;
 // Teal is yours, crimson is theirs. Nothing else on the board uses these two.
 const TEAM = [
   { main: '#22dcc0', lite: '#b4fff2', dark: '#0e8f86', deep: '#0a4f55', glow: '#3dffe0' },
   { main: '#ff4b6c', lite: '#ffc4cf', dark: '#b01f48', deep: '#5c1030', glow: '#ff5a7a' },
 ];
-const INK = 'rgba(8,9,24,.85)', SKIN = '#f3d3b4', STEEL = '#d5dcee', GOLD = '#ffd166';
-// How far above the ground a shot lands on each kind of target.
-const TALL = { soldier: 26, hero: 84, tower: 150, crystal: 120 };
+const SKIN = '#f3d3b4', STEEL = '#d5dcee', GOLD = '#ffd166', BONE = '#f4f0e6', WOOD = '#b98b5a';
+const STONE = ['#5b6193', '#3c4070', '#8a90c0', '#474c80'];
+const SOFT = { gloss: 0.12 }, SHINY = { gloss: 0.75 };
+// How far above the ground a shot lands on each kind of target, in metres.
+const TALL = { soldier: 0.65, hero: 1.2, tower: 2.6, crystal: 2.0 };
+// How big each soldier and each hero is beside a person of 1.8 metres.
+const SOLDIER_SIZE = [0.62, 0.56, 0.95], HERO_SIZE = [0.98, 1.06, 1.02];
+const TOWER_XS = [OUTER_X, INNER_X].flatMap(x => [wx(x), -wx(x)]);
+const DUSK = {
+  sky: ['#120f40', '#c05a7e', '#1a1436'], stars: 0.8, clouds: 0.3, sunDisc: 0, sun: [-0.5, 0.62, 0.55], sunColor: '#ffc7a0', sunPower: 1.9,
+  skyLight: '#3d3c96', groundLight: '#2a1f52', ambient: 1.1, fog: 0.0085, fogColor: '#5d4486', bloom: 1.0, exposure: 1.05, vignette: 0.85,
+};
 const mem = new WeakMap();
-let backdrop = null;
+// Where a unit stands in the world: [x, z]. A soldier stands a little off
+// its true place along the road, so a crowd is a crowd and not a pile.
+function placeOf(u) {
+  if (u.kind === 'tower') return [wx(u.x), TOWER_Z];
+  if (u.kind === 'crystal') return [wx(u.x), 0];
+  if (u.kind === 'hero') return [wx(u.x), rowZ(u.row)];
+  return [wx(u.x) + (((u.id * 37) % 7) - 3) * 0.08, rowZ(u.row)];
+}
+// The point a unit's last hit was aimed at.
+const aimAt = u => [wx(u.aim), TALL[u.aimKind], u.aimKind === 'tower' ? TOWER_Z : u.aimKind === 'crystal' ? 0 : rowZ(u.aimRow)];
+const via = (a, dir, n) => [a[0] + dir[0] * n, a[1] + dir[1] * n, a[2] + dir[2] * n];
+const rod = (sc, a, b, r, color, mat) => sc.rod(a[0], a[1], a[2], b[0], b[1], b[2], r, color, mat);
+// The road is flat. Off the bridge, a body falls to the river.
+const floorAt = (x, z) => (Math.abs(x) < 2.5 && Math.abs(z) > LANE_HALF + 0.5 ? -0.85 : 0);
 
-function pine(g, x, base, tall, wide, color) {
-  g.fillStyle = color;
-  g.beginPath();
+// ---- the land, built once
+const hash2 = (x, z) => { const v = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return v - Math.floor(v); };
+function noise2(x, z) {
+  const xi = Math.floor(x), zi = Math.floor(z), fx = x - xi, fz = z - zi, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  return lerp(lerp(hash2(xi, zi), hash2(xi + 1, zi), u), lerp(hash2(xi, zi + 1), hash2(xi + 1, zi + 1), u), v);
+}
+// The river crosses the road at its middle and winds away on both sides.
+const bend = z => Math.sin(z * 0.11) * 2.2 * clamp((Math.abs(z) - 4) / 8, 0, 1);
+// How high the ground is at a place, and its colour: flat by the road,
+// rolling grass beside it, purple hills far behind, and the river's bed.
+function terrain(x, z) {
+  const away = clamp((Math.abs(z) - 4.2) / 7, 0, 1), n = noise2(x * 0.13 + 9, z * 0.13 + 4);
+  let y = (n - 0.45) * 1.5 * away, c = blend('#2a5a56', '#4c7a50', n * 0.6 + noise2(x * 0.45, z * 0.45) * 0.4);
+  if (z < -14) {
+    const k = (-14 - z) / 46;
+    y += k ** 1.5 * 15 * (0.5 + noise2(x * 0.045 + 2, 1.5) * 0.9);
+    c = blend(c, '#4a3a86', clamp(k * 1.7, 0, 1));
+  }
+  if (z > 6) y -= (z - 6) * 0.1;
+  const cut = clamp(1 - Math.abs(x - bend(z)) / 3.2, 0, 1), dip = cut * cut * (3 - 2 * cut);
+  if (dip > 0.3) c = blend(c, '#20264e', (dip - 0.3) / 0.7);
+  return [lerp(y, -1.5, dip), c];
+}
+// A shape turned on a wheel with flat faces: a cut stone.
+function facet(profile, seg = 6) {
+  const P = [], N = [], I = [];
+  for (let j = 0; j < profile.length - 1; j++) for (let i = 0; i < seg; i++) {
+    const [r0, y0] = profile[j], [r1, y1] = profile[j + 1], a0 = (i / seg) * TAU, a1 = ((i + 1) / seg) * TAU, am = (a0 + a1) / 2;
+    const n = norm([Math.cos(am) * (y1 - y0), r0 - r1, Math.sin(am) * (y1 - y0)]), b = P.length / 3;
+    P.push(Math.cos(a0) * r0, y0, Math.sin(a0) * r0, Math.cos(a1) * r0, y0, Math.sin(a1) * r0, Math.cos(a1) * r1, y1, Math.sin(a1) * r1, Math.cos(a0) * r1, y1, Math.sin(a0) * r1);
+    for (let k = 0; k < 4; k++) N.push(n[0], n[1], n[2]);
+    I.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  return makeMesh(P, N, I);
+}
+function pine(b, x, y, z, tall, color) {
+  b.rod(x, y, z, x, y + tall * 0.3, z, tall * 0.03, '#2a2040');
+  for (let i = 0; i < 3; i++) b.cone(x, y + tall * (0.18 + i * 0.22), z, x, y + tall * (0.6 + i * 0.2), z, tall * 0.24 * (1 - i * 0.24), color);
+}
+let land = null, props = null, towerMesh = null, rubbleMesh = null, gemMesh = null, crystalMesh = null, robeMesh = null;
+// Every lamp along the road: [x, y, z, colour]. Each gets a soft light drawn round it.
+const LAMPS = [];
+const wallR = y => lerp(1.0, 0.82, clamp((y - 0.45) / 2.65, 0, 1));
+
+// Everything that never moves, melted into two shapes: the ground with the
+// road on it (drawn with grain), and what stands on the ground.
+function buildWorld() {
+  const dice = { seed: 4242 }, r = () => rnd(dice), b = new Builder(), q = new Builder();
+  b.mesh(ground(-74, -62, 74, 15, 118, 77, terrain));
+  // The road: a dark bed, flat stones of many sizes on it, a kerb each side.
+  b.box(0, -0.08, 0, 46, 0.12, LANE_HALF * 2 + 0.5, '#40386a');
+  for (let x = -22.8; x < 22.8;) {
+    const w = 1.1 + r() * 0.9;
+    for (let z = -LANE_HALF; z < LANE_HALF - 0.01;) {
+      const deep = Math.min(1.1 + r() * 0.9, LANE_HALF - z);
+      b.box(x + w / 2, -0.01, z + deep / 2, w - 0.07, 0.07, deep - 0.07, blend('#665a92', '#8a7fb6', r()));
+      z += deep;
+    }
+    x += w;
+  }
+  for (const side of [-1, 1]) for (let x = -22.6; x < 22.6; x += 0.9 + r() * 0.5) {
+    if (Math.abs(x) < 4.6) continue;
+    b.push().move(x, 0.05, side * (LANE_HALF + 0.2)).turnY((r() - 0.5) * 0.3).box(0, 0, 0, 0.8, 0.2 + r() * 0.14, 0.42, blend('#4a4476', '#6a6298', r())).pop();
+  }
+  // The bridge over the river: a thick deck, one pier, a low wall each side.
+  b.box(0, -0.47, 0, 8.6, 0.7, LANE_HALF * 2 + 0.9, '#4a4278');
+  b.box(0, -1.2, 0, 1.2, 1.4, LANE_HALF * 2 + 0.5, '#3a3466');
+  for (const side of [-1, 1]) {
+    b.box(0, 0.24, side * (LANE_HALF + 0.3), 8.6, 0.46, 0.3, '#5a5288');
+    for (const x of [-4.3, 4.3]) b.box(x, 0.4, side * (LANE_HALF + 0.3), 0.5, 0.8, 0.5, '#6a6298');
+  }
+  const lamp = (x, z, tall, color) => {
+    q.rod(x, 0, z, x, tall, z, 0.07, '#2a2548');
+    q.ball(x, tall + 0.14, z, 0.17, color, 5);
+    LAMPS.push([x, tall + 0.14, z, color]);
+  };
+  for (const side of [0, 1]) {
+    const team = TEAM[side], sx = side === 0 ? -1 : 1, cx = wx(spot(side, CRYSTAL_X)), hx = wx(spot(side, HOME_X));
+    // A round stone floor under the crystal, with a line of the side's light in it.
+    b.rod(cx, 0, 0, cx, 0.16, 0, 2.7, '#3a3f72');
+    b.rod(cx, 0.16, 0, cx, 0.3, 0, 1.7, '#4a5088');
+    b.disc(cx, 0.175, 0, 2.5, team.main, 0.8, 0.93);
+    // The mark on the road where a hero rests and stands up again.
+    b.disc(hx, 0.045, rowZ(0.4), 1.2, team.main, 0.7, 0.875);
+    b.disc(hx, 0.045, rowZ(0.4), 0.7, team.dark, 0.3, 0.8);
+    // The wall behind the base, from the back round to the end of the road.
+    for (let a = -84; a <= 8; a += 13) {
+      const rad = (a * Math.PI) / 180, px = cx + sx * Math.cos(rad) * 5.6, pz = Math.sin(rad) * 5.6, tall = 2.6 + (a % 2 ? 0.5 : 0);
+      q.push().move(px, 0, pz).turnY(Math.atan2(px - cx, pz));
+      q.box(0, tall / 2 - 0.3, 0, 1.45, tall + 0.6, 0.8, blend('#34386a', '#474c84', r()));
+      for (const k of [-0.45, 0.45]) q.box(k, tall + 0.2, 0, 0.42, 0.4, 0.8, '#50568e');
+      if (a === -58 || a === -19) q.box(0, 1.9, -0.43, 0.8, 1.5, 0.05, team.main, 0.3).box(0, 2.2, -0.47, 0.3, 0.3, 0.03, team.lite, 0.8);
+      q.pop();
+    }
+    for (const x of TOWER_XS) if (x * sx > 0) b.rod(x, -0.02, TOWER_Z, x, 0.07, TOWER_Z, 1.9, '#3c4070');
+    lamp(cx + sx * 0.4, -3.9, 2.2, team.glow);
+    lamp(hx, LANE_HALF + 0.5, 0.9, team.glow);
+    lamp(sx * 12.5, -LANE_HALF - 0.5, 2, team.glow);
+    lamp(sx * 12.5, LANE_HALF + 0.5, 0.9, team.glow);
+    lamp(sx * 6.4, -LANE_HALF - 0.5, 2, '#ffb060');
+    lamp(sx * 4.3, -LANE_HALF - 0.3, 1.4, '#ffb060');
+    lamp(sx * 4.3, LANE_HALF + 0.3, 1.0, '#ffb060');
+  }
+  const clear = (x, z, gap) => Math.abs(x - bend(z)) > gap && !(z > -8.5 && z < 0 && TOWER_XS.some(tx => Math.abs(x - tx) < 2.6)) && !(Math.abs(x) > 14.5 && Math.abs(x) < 29 && z > -8.5 && z < 0);
+  // Pines behind the road, thicker and taller toward the hills.
+  for (let i = 0; i < 190; i++) {
+    const x = (r() - 0.5) * 140, z = -7.4 - r() ** 1.3 * 44, tall = 3.2 + r() * 3 - z * 0.1, tone = blend('#1d5560', '#2c3a86', r());
+    if (clear(x, z, 4.2)) pine(q, x, terrain(x, z)[0] - 0.2, z, tall, tone);
+  }
+  // Rocks and bushes on both sides. Nothing tall stands between the road and the camera.
+  for (let i = 0; i < 54; i++) {
+    const near = i % 3 === 0, x = (r() - 0.5) * 64, z = near ? 4.4 + r() * 5 : -4.8 - r() * 9, w = 0.4 + r() * (near ? 0.5 : 1.1), tone = blend('#3d3b6e', '#5a5890', r()), spin = r() * 6, tip = (r() - 0.5) * 0.6;
+    if (clear(x, z, 3.6)) q.push().move(x, terrain(x, z)[0] + w * 0.2, z).turnY(spin).turnX(tip).box(0, 0, 0, w * 1.3, w * 0.8, w, tone).pop();
+  }
+  for (let i = 0; i < 40; i++) {
+    const near = i % 3 === 0, x = (r() - 0.5) * 64, z = near ? 4.2 + r() * 5 : -4.6 - r() * 8, w = 0.35 + r() * 0.4, tone = blend('#2a6a58', '#2f5a7a', r());
+    if (clear(x, z, 3.6)) q.ball(x, terrain(x, z)[0] + w * 0.4, z, w, tone, 0, w * 0.7, w * 0.9);
+  }
+  for (let i = 0; i < 170; i++) {
+    const x = (r() - 0.5) * 52, z = (i % 2 ? 1 : -1) * (LANE_HALF + 0.7 + r() * 2.6), tall = 0.25 + r() * 0.3, lean = (r() - 0.5) * 0.2;
+    if (clear(x, z, 3.4)) q.cone(x, terrain(x, z)[0], z, x + lean, terrain(x, z)[0] + tall, z, 0.09, i % 3 ? '#3f8060' : '#356a70');
+  }
+  land = b.done();
+  props = q.done();
+
+  // A tower: a round stone body, a ring of teeth on top, a lit window.
+  const tw = new Builder();
+  tw.mesh(lathe([[1.3, 0], [1.3, 0.3], [1.0, 0.45], [0.82, 3.1], [0.8, 3.2], [1.08, 3.5], [1.08, 3.62], [0, 3.62]], 14), STONE[0]);
+  for (let i = 0; i < 8; i++) tw.push().turnY((i / 8) * TAU).box(0, 3.82, 0.94, 0.4, 0.42, 0.28, '#6f76aa').pop();
+  for (const y of [1.2, 2.1, 2.9]) tw.rod(0, y, 0, 0, y + 0.07, 0, wallR(y) + 0.03, STONE[3]);
+  tw.box(0, 2.62, wallR(2.62) - 0.02, 0.24, 0.5, 0.1, '#ffd9a0', 2.5);
+  towerMesh = tw.done();
+  // What is left of one: a broken ring of wall and loose stones.
+  const rb = new Builder(), rr2 = { seed: 99 };
+  rb.mesh(lathe([[1.3, 0], [1.3, 0.3], [1.0, 0.45], [0.96, 0.8], [0.7, 0.95], [0, 0.6]], 9), STONE[1]);
+  for (let i = 0; i < 16; i++) {
+    const a = rnd(rr2) * TAU, far = 0.6 + rnd(rr2) * 1.6, w = 0.25 + rnd(rr2) * 0.45;
+    rb.push().move(Math.cos(a) * far, w * 0.3 + (far < 1 ? 0.7 : 0), Math.sin(a) * far).turnY(rnd(rr2) * 6).turnX(rnd(rr2) * 2).box(0, 0, 0, w * 1.3, w * 0.8, w, STONE[i % 4]).pop();
+  }
+  rubbleMesh = rb.done();
+  gemMesh = facet([[0, -0.5], [0.32, 0], [0, 0.5]], 4);
+  crystalMesh = facet([[0, 0], [0.62, 0.85], [0.62, 1.9], [0, 2.9]], 6);
+  robeMesh = lathe([[0.34, 0], [0.33, 0.06], [0.21, 0.6], [0.16, 0.95]], 10);
+}
+
+// ---- bodies
+// Feet that walk: one forward and down while the other is back and up.
+function stride(p, f, far, lift, hipY = 0.9) {
+  const a = Math.sin(f), b = Math.cos(f);
+  p.footL = [0.11, 0.07 + Math.max(0, b) * lift, a * far];
+  p.footR = [-0.11, 0.07 + Math.max(0, -b) * lift, -a * far];
+  p.hip = [0, hipY + Math.abs(a) * 0.03, 0];
+}
+// A soldier's body from where its joints are, in a dozen shapes: a crowd
+// of them costs what one hero does. The same drawing serves one that
+// stands and one that has been knocked off its feet.
+function trooper(sc, j, body, team, type) {
+  const k = j.k, up = norm(sub(j.neck, j.hip)), side = norm(sub(j.shL, j.shR)), fwd = norm(cross(side, up)), tall = len(sub(j.neck, j.hip));
+  for (const n of ['L', 'R']) {
+    rod(sc, j['hp' + n], j['kn' + n], 0.085 * k, team.dark, SOFT);
+    rod(sc, j['kn' + n], j['ft' + n], 0.07 * k, team.deep, SOFT);
+    rod(sc, j['sh' + n], j['ha' + n], 0.06 * k, body, SOFT);
+  }
+  sc.push().frame(j.hip, cross(up, fwd), up, fwd).ball(0, tall * 0.52, 0, 0.23 * k, body, SOFT, tall * 0.72, 0.18 * k).pop();
+  const h = via(j.head, up, 0.05 * k);
+  sc.ball(h[0], h[1], h[2], 0.17 * k, SKIN, SOFT);
+  if (type === 0) {
+    // The sword: a bright cap.
+    sc.push().frame(via(h, up, 0.05 * k), cross(up, fwd), up, fwd).ball(0, 0, 0, 0.18 * k, team.lite, SHINY, 0.13 * k, 0.18 * k).pop();
+  } else if (type === 1) {
+    // The sling: a pointed hat.
+    const a = via(h, up, 0.07 * k), b = via(via(h, up, 0.6 * k), fwd, -0.12 * k);
+    sc.cone(a[0], a[1], a[2], b[0], b[1], b[2], 0.21 * k, team.deep, SOFT);
+  } else {
+    // The brute: two horns.
+    for (const s of [-1, 1]) {
+      const a = via(via(h, side, s * 0.13 * k), up, 0.08 * k), b = via(via(h, side, s * 0.3 * k), up, 0.4 * k);
+      sc.cone(a[0], a[1], a[2], b[0], b[1], b[2], 0.06 * k, BONE, SOFT);
+    }
+  }
+}
+// One soldier: where it stands, how it walks, swings and reels, and what it
+// carries. Gives back its joints, kept for the moment it is knocked down.
+function drawSoldier(sc, u, s, t) {
+  const team = TEAM[u.side], d = dirOf(u.side), k = SOLDIER_SIZE[u.type], [px, pz] = placeOf(u);
+  const since = s.t - u.hitT, lunge = since < 0.2 ? Math.sin((since / 0.2) * Math.PI) : 0, hit = s.t - u.hurtT;
+  // A hit rocks it back on its heels, and it rights itself.
+  const reel = hit < 0.6 ? Math.exp(-hit * 7) * Math.cos(hit * 15) : 0;
+  const p = { lean: 0.1 + lunge * 0.3 - reel * 0.5 };
+  if (u.moving) stride(p, t * 9 + u.id * 1.7, 0.24, 0.14);
+  if (u.stun > 0) p.head = [0.4, Math.sin(t * 5 + u.id) * 0.4];
+  let swing = 0;
+  if (u.type === 0) {
+    p.handR = mix3([-0.3, 1.2, 0.05], [-0.12, 0.95, 0.55], lunge);
+    p.handL = [0.28, 1.1, 0.32];
+    swing = lerp(-0.5, 1.6, lunge);
+  } else if (u.type === 1) {
+    p.handR = mix3([-0.3, 1.25, 0.1], [-0.2, 1.7, 0.45], lunge);
+  } else {
+    p.handR = mix3([-0.24, 1.7, -0.1], [-0.1, 0.9, 0.55], lunge);
+    p.handL = mix3([0.2, 1.55, 0], [0.1, 0.85, 0.5], lunge);
+    swing = lerp(-0.7, 1.7, lunge);
+  }
+  sc.push().home().move(px - d * reel * 0.16, 0, pz).turnY(d * (Math.PI / 2 - 0.25));
+  const j = pose(sc, p, k), o = sc.at(0, 0, 0), X = sub(sc.at(1, 0, 0), o), Y = [0, 1, 0], Z = sub(sc.at(0, 0, 1), o);
+  sc.pop();
+  trooper(sc, j, hit < 0.07 ? '#ffffff' : u.stun > 0 ? team.lite : team.main, team, u.type);
+  const dir = [Z[0] * Math.sin(swing), Math.cos(swing), Z[2] * Math.sin(swing)];
+  if (u.type === 0) {
+    rod(sc, j.haR, via(j.haR, dir, 0.8 * k), 0.035 * k, '#f1f5ff', SHINY);
+    sc.push().frame(via(j.haL, Z, 0.06 * k), X, Y, Z).box(0, 0, 0, 0.36 * k, 0.46 * k, 0.07 * k, team.dark, SOFT).pop();
+  } else if (u.type === 1) {
+    // The stone glows in its hand until it is thrown.
+    if (since >= 0.2) sc.ball(j.haR[0], j.haR[1] + 0.09 * k, j.haR[2], 0.1 * k, team.lite, 1.8);
+  } else {
+    const end = via(j.haR, dir, 1.0 * k);
+    rod(sc, j.haR, end, 0.05 * k, '#c79a62', SOFT);
+    sc.ball(end[0], end[1], end[2], 0.17 * k, '#c79a62', SOFT);
+  }
+  if (u.stun > 0) sc.ball(px + Math.cos(t * 7 + u.id) * 0.2, 2.1 * k, pz + Math.sin(t * 7 + u.id) * 0.2, 0.05, GOLD, 2);
+  return j;
+}
+
+// The three heroes. The big shapes wear the side's colour, so the side
+// reads before the hero does: the mage's robe and hat, the knight's
+// tabard, plume and shield, the archer's hood and cloak.
+const LOOKS = TEAM.map(team => [
+  { skin: SKIN, shirt: team.main, pants: team.dark, shoes: team.deep, hair: team.deep, size: HERO_SIZE[0] },
+  { skin: '#aab4d2', shirt: '#b4bedc', pants: '#272b49', legs: '#8e98bc', shoes: '#3a3f66', hair: '#e4e9f6', size: HERO_SIZE[1] },
+  { skin: SKIN, shirt: '#4b4468', sleeve: team.main, pants: '#272b49', shoes: '#3a2c2a', hair: team.main, size: HERO_SIZE[2] },
+]);
+const HURT = LOOKS.map(list => list.map(look => ({ ...look, shirt: '#ffffff', sleeve: '#ffffff' })));
+// The mage: a robe that hangs from the hips, a tall hat, and a staff with a
+// stone that burns at its tip. `tip` is how far the staff leans forward.
+function mageGear(sc, j, f, team, tip, lit, w) {
+  const k = j.k, hy = norm(sub(j.head, j.neck)), low = [j.hip[0], j.hip[1] - 0.93 * k, j.hip[2]];
+  sc.push().frame(low, mulS(f.X, k), [0, k, 0], mulS(f.Z, k)).mesh(robeMesh, team.main, SOFT).pop();
+  sc.rod(low[0], low[1], low[2], low[0], low[1] + 0.06 * k, low[2], 0.35 * k, team.lite, SOFT);
+  rod(sc, via(j.hip, hy, 0.02 * k), via(j.hip, hy, 0.09 * k), 0.2 * k, GOLD, SHINY);
+  const brim = via(j.head, hy, 0.11 * k), top = via(via(j.head, hy, 0.78 * k), f.Z, -0.14 * k);
+  rod(sc, brim, via(brim, hy, 0.03 * k), 0.31 * k, team.deep, SOFT);
+  rod(sc, via(brim, hy, 0.03 * k), via(brim, hy, 0.1 * k), 0.2 * k, team.lite, SOFT);
+  sc.cone(brim[0], brim[1], brim[2], top[0], top[1], top[2], 0.19 * k, team.deep, SOFT);
+  const dir = norm([f.Z[0] * Math.sin(tip), Math.cos(tip), f.Z[2] * Math.sin(tip)]), orb = via(j.haR, dir, 1.05 * k);
+  rod(sc, via(j.haR, dir, -0.7 * k), via(j.haR, dir, 0.95 * k), 0.028 * k, WOOD, SOFT);
+  sc.ball(orb[0], orb[1], orb[2], 0.12 * k, team.lite, 2 + lit * 2.5);
+  sc.glow(orb[0], orb[1], orb[2], 0.7 + lit * 0.9, team.glow, 0.7);
+  w.tip = orb;
+}
+// The knight: a helmet with a plume, a tabard, a long sword and a shield.
+// `swing` is the blade's angle, from back over the shoulder to down in front.
+function knightGear(sc, j, f, team, swing, w) {
+  const k = j.k, hy = norm(sub(j.head, j.neck)), hz = j.face, hx = norm(cross(hy, hz)), up = norm(sub(j.neck, j.hip)), tall = len(sub(j.neck, j.hip));
+  sc.push().frame(j.head, hx, hy, cross(hx, hy));
+  sc.ball(0, 0.04 * k, 0, 0.15 * k, '#e4e9f6', SHINY).box(0, 0.035 * k, 0.125 * k, 0.2 * k, 0.045 * k, 0.07 * k, '#1a1630');
+  sc.cone(0, 0.16 * k, 0, 0, 0.4 * k, -0.24 * k, 0.075 * k, team.main, SOFT);
+  sc.pop();
+  const side = norm(sub(j.shL, j.shR)), fwd = norm(cross(side, up));
+  sc.push().frame(j.hip, side, up, fwd).box(0, tall * 0.42, 0, 0.27 * k, tall * 0.95, 0.29 * k, team.main, SOFT).pop();
+  const dir = norm([f.Z[0] * Math.sin(swing), Math.cos(swing), f.Z[2] * Math.sin(swing)]);
+  sc.push().frame(j.haR, f.X, dir, cross(f.X, dir));
+  sc.box(0, 0.62 * k, 0, 0.025 * k, 1.0 * k, 0.09 * k, '#f1f5ff', SHINY).box(0, 0.09 * k, 0, 0.05 * k, 0.05 * k, 0.32 * k, GOLD, SHINY);
+  sc.pop();
+  sc.push().frame(via(j.haL, f.Z, 0.07 * k), f.X, f.Y, f.Z);
+  sc.block(0, 0, 0, 0.5 * k, 0.68 * k, 0.08 * k, team.main, { gloss: 0.5 }).box(0, 0, 0.045 * k, 0.07 * k, 0.5 * k, 0.02 * k, team.lite).box(0, 0.06 * k, 0.045 * k, 0.34 * k, 0.07 * k, 0.02 * k, team.lite);
+  sc.pop();
+  w.tip = via(j.haR, dir, 1.0 * k);
+}
+// The archer: a hood, a cloak down the back, and a bow with an arrow on the
+// string until it is loosed. `drawn` is how far the string is pulled.
+function archerGear(sc, j, f, team, drawn, nocked, w) {
+  const k = j.k, hy = norm(sub(j.head, j.neck)), hz = j.face, up = norm(sub(j.neck, j.hip)), side = norm(sub(j.shL, j.shR)), fwd = norm(cross(side, up));
+  const hood = via(via(j.head, hy, 0.05 * k), hz, -0.03 * k), peak = via(via(j.head, hy, 0.2 * k), hz, -0.32 * k);
+  sc.ball(hood[0], hood[1], hood[2], 0.15 * k, team.main, SOFT);
+  sc.cone(hood[0], hood[1] + 0.03 * k, hood[2], peak[0], peak[1], peak[2], 0.11 * k, team.dark, SOFT);
+  sc.push().frame(j.neck, side, up, fwd).box(0, -0.48 * k, -0.16 * k, 0.44 * k, 0.95 * k, 0.04 * k, team.dark, SOFT).pop();
+  rod(sc, via(j.hip, up, 0.03 * k), via(j.hip, up, 0.09 * k), 0.19 * k, GOLD, SHINY);
+  const c = j.haL, at = a => via(via(c, f.Y, Math.sin(a) * 0.68 * k), f.Z, -(1 - Math.cos(a)) * 0.5 * k);
+  let was = at(-1.08);
+  for (let i = 1; i <= 6; i++) { const now = at(-1.08 + i * 0.36); rod(sc, was, now, 0.022 * k, '#e3bb80', SOFT); was = now; }
+  const top = at(1.08), low = at(-1.08), pull = via(c, f.Z, -(0.2 + drawn * 0.42) * k);
+  sc.streak(top[0], top[1], top[2], pull[0], pull[1], pull[2], 0.012, '#ffffff', 0.8).streak(low[0], low[1], low[2], pull[0], pull[1], pull[2], 0.012, '#ffffff', 0.8);
+  const head = via(pull, f.Z, 0.85 * k);
+  if (nocked) {
+    rod(sc, pull, head, 0.014 * k, '#f6f1e2', SOFT);
+    sc.cone(head[0], head[1], head[2], head[0] + f.Z[0] * 0.12, head[1], head[2] + f.Z[2] * 0.12, 0.04 * k, team.lite, SOFT);
+  }
+  w.tip = head;
+}
+// One hero that is on its feet. `w` is what the picture remembers of it:
+// the spring it rocks on when it is hit, its joints, the tip of its weapon.
+function drawHero(sc, h, s, t, dt, w, lights) {
+  const team = TEAM[h.side], d = dirOf(h.side), k = HERO_SIZE[h.type], x = wx(h.x), z = rowZ(h.row);
+  const atk = clamp((s.t - h.hitT) / 0.28, 0, 1), cst = clamp((s.t - h.castT) / 0.45, 0, 1), flash = s.t - h.hurtT < 0.08;
+  // Each hit shoves it back, and it comes upright again like a weight on a spring.
+  if (h.hurtT !== w.hurtT) { w.hurtT = h.hurtT; w.lean.v -= 5; }
+  const reel = spring(w.lean, 0, dt, 140, 9), f = t * 11 + h.side * 2, p = { lean: 0.08 + reel };
+  // A ring on the ground in the side's colour: yours is the bright one.
+  sc.disc(x, 0.06, z, 0.68, team.main, { glow: h.side === 0 ? 1.6 : 0.8, alpha: 0.95 }, 0.825);
+  const dash = h.dash ? clamp(h.dash.t / h.dash.time, 0, 1) : -1;
+  if (h.type === 0 && dash >= 0) {
+    // In the middle of a blink the mage is only light.
+    sc.glow(x, 1.1, z, 1.8, team.glow, 0.9).streak(x - d * 0.9, 1.1, z, x + d * 0.9, 1.1, z, 0.5, '#ffffff', 0.8);
+    return;
+  }
+  let roll = 0, tip = 0, swing = 0, drawn = 0;
+  if (h.type === 0) {
+    // The mage floats, and the staff tips forward on a cast or a hit.
+    const bob = Math.sin(t * 2.4) * 0.05;
+    tip = (1 - atk) * 0.35 + (1 - cst) * 0.5;
+    p.hip = [0, 1.02 + bob, 0];
+    p.footL = [0.09, 0.2 + bob, -0.06];
+    p.footR = [-0.09, 0.17 + bob, 0.05];
+    p.handR = [-0.3, 1.28 + bob, 0.26 + tip * 0.3];
+    p.handL = cst < 1 ? [0.22, 1.6 + bob, 0.4] : [0.26, 1.02 + bob, 0.1];
+    if (h.moving) p.lean += 0.14;
+  } else if (h.type === 1) {
+    // The sword arm: back and high at rest, forward and down on a hit.
+    const e = ease.out(atk), rush = dash >= 0;
+    if (h.moving) stride(p, f, rush ? 0.42 : 0.3, 0.18);
+    else { p.footL = [0.15, 0.07, 0.1]; p.footR = [-0.15, 0.07, -0.12]; p.hip = [0, 0.86, 0]; }
+    swing = rush ? 1.45 : lerp(1.9, -0.45, e);
+    p.handR = rush ? [-0.22, 1.15, 0.5] : mix3([-0.18, 1.05, 0.5], [-0.3, 1.5, -0.02], e);
+    p.handL = h.shield > 0 || rush ? [0.08, 1.25, 0.48] : [0.3, 1.1, 0.34];
+    p.lean += rush ? 0.5 : (1 - e) * 0.3;
+    p.twist = -(1 - e) * 0.4;
+  } else if (dash >= 0) {
+    // The archer goes over backward in a ball.
+    roll = dash * TAU;
+    p.hip = [0, 0.6, 0];
+    p.footL = [0.1, 0.32, 0.28];
+    p.footR = [-0.1, 0.3, 0.26];
+    p.handL = [0.2, 0.7, 0.3];
+    p.handR = [-0.2, 0.7, 0.3];
+    p.lean += 0.7;
+    p.head = [0.6, 0];
+  } else {
+    if (h.moving) stride(p, f, 0.3, 0.18);
+    drawn = atk >= 1 ? 1 : atk * 0.4;
+    p.handL = [0.1, 1.38, 0.62];
+    p.handR = [-0.08, 1.38, 0.42 - drawn * 0.42];
+    p.elbowR = [-0.7, 0.3, -1];
+    p.twist = 0.35;
+  }
+  if (h.stun > 0) p.head = [0.45, Math.sin(t * 5) * 0.4];
+  sc.push().home().move(x + d * reel * 0.4, 0, z).turnY(d * (Math.PI / 2 - 0.3));
+  const o = sc.at(0, 0, 0), frame = { X: sub(sc.at(1, 0, 0), o), Y: [0, 1, 0], Z: sub(sc.at(0, 0, 1), o) };
+  if (roll) sc.move(0, 0.6 * k, 0).turnX(-roll).move(0, -0.6 * k, 0);
+  const j = human(sc, p, (flash ? HURT : LOOKS)[h.side][h.type]);
+  sc.pop();
+  w.j = j;
+  if (h.type === 0) {
+    mageGear(sc, j, frame, team, tip, 1 - cst, w);
+    lights.push({ pri: h.side === 0 ? 3 : 2, x: w.tip[0], y: w.tip[1], z: w.tip[2], color: team.glow, reach: 4.5, power: 1.2 + (1 - cst) * 2 });
+  } else if (h.type === 1) {
+    knightGear(sc, j, frame, team, swing, w);
+    // The blade leaves an arc in the air.
+    const since = s.t - h.hitT;
+    if (since < 0.2 && dash < 0) for (let i = 0; i < 6; i++) {
+      const a = -0.5 + i * 0.38, b = a + 0.38, far = 1.25 * k, c = j.shR, fade = (1 - since / 0.2) * 0.7 * ((i + 1) / 6);
+      sc.streak(c[0] + frame.Z[0] * Math.sin(a) * far, c[1] + Math.cos(a) * far, c[2] + frame.Z[2] * Math.sin(a) * far, c[0] + frame.Z[0] * Math.sin(b) * far, c[1] + Math.cos(b) * far, c[2] + frame.Z[2] * Math.sin(b) * far, 0.14, '#ffffff', fade);
+    }
+  } else if (!roll) archerGear(sc, j, frame, team, drawn, atk >= 1, w);
+  if (h.shield > 0) {
+    // The shield: a pale shell round the hero, and a ring at its feet.
+    sc.ball(x, 1.05 * k, z, 1.05 * k, '#ffffff', { alpha: 0.17, gloss: 0.9, glow: 0.25 }, 1.3 * k);
+    sc.disc(x, 0.08, z, 1.1, '#ffffff', { alpha: 0.7, glow: 1.4 }, 0.9);
+  }
+  if (h.stun > 0) for (let i = 0; i < 3; i++) sc.ball(x + Math.cos(t * 7 + i * 2.1) * 0.36, 2.15 * k + Math.sin(t * 7 + i * 2.1) * 0.05, z + Math.sin(t * 7 + i * 2.1) * 0.36, 0.07, GOLD, 2.2);
+  // At rest on the home mark, the hero's health comes back as light that rises.
+  if (h.stance === 0 && h.hp < h.max && Math.abs(h.x - spot(h.side, HOME_X)) <= 2 && s.t - h.hurtT > 1.5) {
+    for (let i = 0; i < 4; i++) { const a = (t * 0.9 + i / 4) % 1; sc.glow(x + Math.cos(i * 2.4 + t) * 0.5, a * 2.2, z + Math.sin(i * 2.4 + t) * 0.5, 0.22, team.lite, (1 - a) * 0.8); }
+  }
+}
+// A fallen hero waits at home as a shade, and the mark under it fills as the wait runs out.
+function drawShade(sc, h, s, t) {
+  const team = TEAM[h.side], x = wx(spot(h.side, HOME_X)), z = rowZ(h.row), left = clamp((h.back - s.t) / downFor(h.level), 0, 1);
+  sc.cone(x, 0.1, z, x, 1.5, z, 0.36, team.lite, { alpha: 0.2, glow: 0.5 });
+  sc.ball(x, 1.62 + Math.sin(t * 2) * 0.04, z, 0.17, team.lite, { alpha: 0.3, glow: 0.6 });
+  sc.disc(x, 0.07, z, 1.15 * (1 - left) + 0.05, team.main, { alpha: 0.3, glow: 0.8 });
+  sc.glow(x, 1.1, z, 1.3, team.glow, 0.25);
+}
+
+// ---- buildings
+function drawTower(sc, tw, s, t, m, lights) {
+  const team = TEAM[tw.side], x = wx(tw.x), z = TOWER_Z;
+  if (!tw.alive) {
+    // It goes down into its own dust, and the stump and stones are what stays.
+    const k = m.fallen.has(tw.id) ? clamp((t - m.fallen.get(tw.id)) / 0.55, 0, 1) : 1;
+    sc.push().home().move(x, 0, z);
+    if (k < 1) sc.push().move(0, -k * 3.5, 0).turnZ(k * 0.22 * dirOf(tw.side)).mesh(towerMesh, '#ffffff', SOFT).pop();
+    if (k > 0.25) sc.mesh(rubbleMesh, '#ffffff', SOFT);
+    sc.pop();
+    return;
+  }
+  const hit = s.t - tw.hurtT < 0.08, fired = clamp(1 - (s.t - tw.hitT) / 0.3, 0, 1), oy = 4.75 + Math.sin(t * 2 + tw.x) * 0.1;
+  sc.push().home().move(x, 0, z).mesh(towerMesh, hit ? [2.1, 2.1, 2.5] : '#ffffff', SOFT);
+  sc.box(0, 1.55, wallR(1.55) + 0.03, 0.44, 1.0, 0.05, team.main, 0.3).ball(0, 1.75, wallR(1.75) + 0.06, 0.09, team.lite, 1.2);
+  // The stone that shoots, afloat over the top.
+  sc.move(0, oy, 0).turnY(t * 1.3).size(1 + fired * 0.3, 1.25 + fired * 0.3, 1 + fired * 0.3).mesh(gemMesh, team.main, { glow: 1.3 + fired * 3, gloss: 0.85 });
+  sc.pop();
+  sc.glow(x, oy, z, 1.3 + fired * 1.5, team.glow, 0.55 + fired * 0.45);
+  const since = s.t - tw.hitT;
+  if (since < 0.24) {
+    // The shot: a line of light from the stone to what it hit.
+    const k = since / 0.24, [ax, ay, az] = aimAt(tw);
+    sc.streak(x, oy, z, ax, ay, az, 0.2 * (1 - k) + 0.03, team.main, 1 - k).streak(x, oy, z, ax, ay, az, 0.07 * (1 - k) + 0.015, '#ffffff', 1 - k);
+    sc.glow(ax, ay, az, 1.4 * (1 - k) + 0.2, team.glow, 1 - k);
+    lights.push({ pri: 6, x: ax, y: ay + 0.4, z: az, color: team.glow, reach: 5, power: 3 * (1 - k) });
+  }
+}
+function drawCrystal(sc, c, s, t, lights) {
+  const team = TEAM[c.side], x = wx(c.x);
+  if (!c.alive) {
+    for (const [dx, dz, tall, tilt] of [[-0.7, 0.2, 0.3, 0.3], [-0.1, -0.3, 0.5, -0.15], [0.55, 0.3, 0.24, 0.4], [0.9, -0.5, 0.14, -0.5]]) {
+      sc.push().home().move(x + dx, 0.25, dz).turnZ(tilt).size(0.7, tall, 0.7).mesh(crystalMesh, team.dark, SHINY).pop();
+    }
+    return;
+  }
+  // It glows with its health: full and slow when whole, dim and quick when nearly gone.
+  const share = clamp(c.hp / c.max, 0, 1), hit = s.t - c.hurtT < 0.08, cy = 0.8 + Math.sin(t * 1.6 + c.side * 2) * 0.12;
+  const beat = 0.5 + 0.5 * Math.sin(t * (2.2 + 7 * (1 - share)) + c.side), lit = 0.25 + share * 0.75 + beat * (0.15 + 0.35 * share);
+  sc.push().home().move(x, cy, 0).turnY(t * 0.25).mesh(crystalMesh, hit ? '#ffffff' : team.main, { glow: hit ? 3 : lit, gloss: 0.9 }).pop();
+  // Three splinters turn around it.
   for (let i = 0; i < 3; i++) {
-    const top = base - tall + i * tall * 0.22, bottom = base - tall * (0.52 - i * 0.2), half = wide * (0.45 + i * 0.27);
-    g.moveTo(x, top);
-    g.lineTo(x + half, bottom);
-    g.lineTo(x - half, bottom);
-    g.closePath();
+    const a = t * 0.9 + i * (TAU / 3) + c.side;
+    sc.push().home().move(x + Math.cos(a) * 1.25, cy + 1.5 + Math.sin(a * 1.7) * 0.25, Math.sin(a) * 1.25).turnY(a).size(0.45, 0.7, 0.45).mesh(gemMesh, team.lite, { glow: 1.2, gloss: 0.9 }).pop();
   }
-  g.rect(x - wide * 0.07, base - tall * 0.14, wide * 0.14, tall * 0.14);
-  g.fill();
-}
-function ridge(g, base, tall, color, dice, pace = 48) {
-  g.fillStyle = color;
-  g.beginPath();
-  g.moveTo(0, H);
-  let y = base - tall * rnd(dice);
-  for (let x = 0; x <= W + pace; x += pace) {
-    y = clamp(y + (rnd(dice) - 0.5) * tall * 0.55, base - tall, base);
-    g.lineTo(x, y);
-  }
-  g.lineTo(W, H);
-  g.closePath();
-  g.fill();
-}
-function haze(g, y0, y1, color) {
-  const fill = g.createLinearGradient(0, y0, 0, y1);
-  fill.addColorStop(0, 'rgba(0,0,0,0)');
-  fill.addColorStop(0.55, color);
-  fill.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = fill;
-  g.fillRect(0, y0, W, y1 - y0);
-}
-// The forest at dusk, painted once: sky, hills, three rows of trees with
-// mist between them, the path, and dark leaves close to the camera.
-function paintBackdrop(doc) {
-  const c = doc.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const g = c.getContext('2d'), dice = { seed: 4242 }, r = () => rnd(dice);
-  sky(g, [[0, '#0b0a2c'], [0.28, '#1d1756'], [0.58, '#532a78'], [0.8, '#b24c74'], [0.93, '#ee8a5e'], [1, '#ffc27a']], 0, 610);
-  for (let i = 0; i < 150; i++) {
-    const y = r() * 340;
-    g.fillStyle = `rgba(255,255,255,${(0.2 + r() * 0.6) * (1 - y / 360)})`;
-    g.fillRect(r() * W, y, 2 + r() * 2, 2 + r() * 2);
-  }
-  // The last of the sun, low behind the trees.
-  g.globalCompositeOperation = 'lighter';
-  glow(g, W / 2, 590, 760, '#ff9d5c', 0.6);
-  glow(g, W / 2, 590, 300, '#ffe6b0', 0.8);
-  g.globalCompositeOperation = 'source-over';
-  ridge(g, 520, 150, '#40296e', dice, 64);
-  ridge(g, 560, 90, '#35245f', dice, 40);
-  for (let i = 0; i < 70; i++) pine(g, r() * W, 598 + r() * 8, 70 + r() * 80, 44 + r() * 26, '#2c2259');
-  haze(g, 470, 620, 'rgba(255,170,150,.22)');
-  for (let i = 0; i < 40; i++) pine(g, r() * W, 622 + r() * 8, 150 + r() * 110, 80 + r() * 40, '#1f1a4b');
-  haze(g, 520, 650, 'rgba(190,150,255,.16)');
-  // The nearest row leaves a gap in the middle, so the low sun shows through.
-  for (let i = 0; i < 22; i++) {
-    const x = r() * W, mid = Math.abs(x - W / 2) < 230;
-    pine(g, x, 640 + r() * 6, (mid ? 150 : 250) + r() * 130, 120 + r() * 50, '#14133a');
-  }
-  haze(g, 500, 640, 'rgba(120,100,220,.2)');
-  // The forest floor, and the path through it.
-  const floor = g.createLinearGradient(0, 600, 0, H);
-  floor.addColorStop(0, '#1a2c4a');
-  floor.addColorStop(0.3, '#12233a');
-  floor.addColorStop(1, '#070c18');
-  g.fillStyle = floor;
-  g.fillRect(0, 606, W, H - 606);
-  const path = g.createLinearGradient(0, 606, 0, 806);
-  path.addColorStop(0, '#75619c');
-  path.addColorStop(0.5, '#5a4a85');
-  path.addColorStop(1, '#3d3162');
-  g.fillStyle = path;
-  g.beginPath();
-  g.moveTo(0, 620);
-  for (let x = 0; x <= W; x += 60) g.lineTo(x, 614 + Math.sin(x * 0.011) * 5 + r() * 5);
-  g.lineTo(W, 800);
-  for (let x = W; x >= 0; x -= 60) g.lineTo(x, 796 + Math.sin(x * 0.008) * 7 + r() * 6);
-  g.closePath();
-  g.fill();
-  for (let i = 0; i < 300; i++) {
-    const x = r() * W, y = 626 + r() * 160;
-    g.fillStyle = r() < 0.5 ? 'rgba(255,235,255,.07)' : 'rgba(10,8,40,.14)';
-    g.beginPath();
-    g.ellipse(x, y, 8 + r() * 26, 3 + r() * 5, 0, 0, TAU);
-    g.fill();
-  }
-  // Warm light down the middle of the path, and each base lit in its colour.
-  g.globalCompositeOperation = 'lighter';
-  g.save();
-  g.translate(W / 2, 690);
-  g.scale(1, 0.24);
-  glow(g, 0, 0, 800, '#ff9d5c', 0.34);
-  g.restore();
-  for (const side of [0, 1]) {
-    g.save();
-    g.translate(spot(side, 150), 706);
-    g.scale(1, 0.34);
-    glow(g, 0, 0, 520, TEAM[side].glow, 0.36);
-    g.restore();
-  }
-  g.globalCompositeOperation = 'source-over';
-  // Grass along both edges of the path.
-  for (let i = 0; i < 260; i++) {
-    const top = r() < 0.5, x = r() * W, y = top ? 612 + r() * 8 : 800 + r() * 12, tall = 10 + r() * 16;
-    poly(g, [[x - 5, y], [x + 5, y], [x + (r() - 0.5) * 8, y - tall]], top ? '#274668' : r() < 0.5 ? '#1b3a55' : '#10263d');
-  }
-  // A stone floor under each crystal.
-  for (const side of [0, 1]) {
-    const x = spot(side, CRYSTAL_X);
-    g.fillStyle = '#272c55';
-    g.beginPath();
-    g.ellipse(x, 668, 132, 34, 0, 0, TAU);
-    g.fill();
-    g.fillStyle = '#343a6e';
-    g.beginPath();
-    g.ellipse(x, 660, 116, 28, 0, 0, TAU);
-    g.fill();
-  }
-  // Close to the camera: two trunks that frame the lane, and low bushes.
-  const near = '#05070f';
-  for (const side of [0, 1]) {
-    const x = side === 0 ? 0 : W, d = side === 0 ? 1 : -1;
-    poly(g, [[x, 0], [x + d * 44, 0], [x + d * 30, 430], [x + d * 40, 700], [x + d * 84, H], [x, H]], near);
-    poly(g, [[x + d * 30, 300], [x + d * 96, 196], [x + d * 104, 208], [x + d * 34, 350]], near);
-    // Leaves hang over the top corner, thick at the trunk and thin toward the middle.
-    for (let i = 0; i < 26; i++) {
-      const out = r() * 420, drop = (1 - out / 420) * 150;
-      disc(g, x + d * out, r() * drop - 24, 34 + r() * 40, near);
-    }
-    for (let i = 0; i < 10; i++) {
-      const lx = x + d * (60 + r() * 330), ly = 20 + (1 - (lx - x) * d / 420) * 150 + r() * 30;
-      poly(g, [[lx - 13, ly - 20], [lx + 13, ly - 20], [lx + (r() - 0.5) * 14, ly + 34]], near);
-    }
-  }
-  for (let x = -40; x < W + 80; x += 70) disc(g, x + r() * 30, 890 + r() * 40, 64 + r() * 50, near);
-  g.fillStyle = near;
-  g.fillRect(0, 930, W, H - 930);
-  for (let i = 0; i < 46; i++) {
-    const x = r() * W, y = 852 + r() * 20, lean = (r() - 0.5) * 40;
-    poly(g, [[x - 9, y + 40], [x + 9, y + 40], [x + lean, y - 20 - r() * 34]], near);
-  }
-  const edge = g.createRadialGradient(W / 2, 600, 560, W / 2, 600, 1240);
-  edge.addColorStop(0, 'rgba(0,0,0,0)');
-  edge.addColorStop(1, 'rgba(3,4,14,.62)');
-  g.fillStyle = edge;
-  g.fillRect(0, 0, W, H);
-  return c;
+  sc.glow(x, cy + 1.45, 0, 2.2 + share * 1.6 + beat * 0.4, team.glow, 0.3 + share * 0.3);
+  lights.push({ pri: 1.5, x, y: 2.2, z: 1.2, color: team.glow, reach: 9, power: 0.6 + share * 1.2 });
 }
 
+// ---- the words over the world
 // A health bar with a dark rim, so it reads over any background.
 function health(g, x, y, w, h, share, color) {
   rr(g, x - w / 2 - 3, y - 3, w + 6, h + 6, (h + 6) / 2);
@@ -845,275 +1151,10 @@ function health(g, x, y, w, h, share, color) {
   g.fill();
   bar(g, x - w / 2, y, w, h, share, color, 'rgba(255,255,255,.14)');
 }
-function outline(g, width = 4) {
-  g.strokeStyle = INK;
-  g.lineWidth = width;
-  g.lineJoin = 'round';
-  g.stroke();
-}
-
-function drawTower(g, tw, s, t, bloom) {
-  const team = TEAM[tw.side], x = tw.x, y = rowY(tw.row), d = dirOf(tw.side);
-  shadow(g, x, y + 6, 78, 17, 0.42);
-  if (!tw.alive) {
-    // What is left of it: a stump and a few stones.
-    poly(g, [[x - 54, y + 8], [x + 54, y + 8], [x + 40, y - 34], [x + 14, y - 52], [x - 8, y - 30], [x - 38, y - 44]], '#2c2f55');
-    poly(g, [[x - 54, y + 8], [x - 8, y + 8], [x - 8, y - 30], [x - 38, y - 44]], '#232647');
-    disc(g, x + 66, y + 4, 13, '#2c2f55');
-    disc(g, x - 70, y + 8, 10, '#232647');
-    return;
-  }
-  const hit = s.t - tw.hurtT < 0.08;
-  poly(g, [[x - 56, y + 8], [x + 56, y + 8], [x + 40, y - 46], [x - 40, y - 46]], '#3c4070');
-  g.fillStyle = hit ? '#b9bfe6' : '#5b6193';
-  g.fillRect(x - 31, y - 204, 62, 160);
-  // The side that faces away from the low sun is darker.
-  g.fillStyle = 'rgba(16,16,48,.34)';
-  g.fillRect(d > 0 ? x - 31 : x + 9, y - 204, 22, 160);
-  for (let i = 0; i < 4; i++) g.fillRect(x - 31, y - 82 - i * 36, 62, 3);
-  poly(g, [[x - 46, y - 200], [x + 46, y - 200], [x + 38, y - 226], [x - 38, y - 226]], '#6f76aa');
-  g.fillStyle = '#6f76aa';
-  for (const k of [-1, 0, 1]) g.fillRect(x + k * 28 - 9, y - 242, 18, 18);
-  poly(g, [[x - 17, y - 190], [x + 17, y - 190], [x + 17, y - 108], [x, y - 126], [x - 17, y - 108]], team.main);
-  poly(g, [[x - 17, y - 190], [x + 17, y - 190], [x + 17, y - 176], [x - 17, y - 176]], team.dark);
-  disc(g, x, y - 152, 8, team.lite);
-  // The stone that shoots, afloat over the top.
-  const fired = clamp(1 - (s.t - tw.hitT) / 0.3, 0, 1), oy = y - 280 + Math.sin(t * 2 + x) * 4;
-  poly(g, [[x, oy - 28], [x + 18, oy], [x, oy + 28], [x - 18, oy]], team.main);
-  poly(g, [[x, oy - 28], [x + 18, oy], [x, oy + 6], [x - 5, oy - 4]], team.lite);
-  bloom.push(x, oy, 64 + fired * 70, team.glow, 0.55 + fired * 0.45);
-  health(g, x, y - 346, 132, 16, tw.hp / tw.max, team.main);
-}
-function drawCrystal(g, c, s, t, bloom) {
-  const team = TEAM[c.side], x = c.x, y = 656;
-  if (!c.alive) {
-    for (const [dx, tall] of [[-34, 30], [-6, 52], [26, 24], [48, 12]]) poly(g, [[x + dx - 14, y], [x + dx + 14, y], [x + dx + 4, y - tall]], team.dark);
-    return;
-  }
-  const hit = s.t - c.hurtT < 0.08, cy = y - 126 + Math.sin(t * 1.6 + c.side * 2) * 7;
-  shadow(g, x, y + 2, 60, 12, 0.4);
-  poly(g, [[x, cy - 98], [x + 46, cy - 40], [x + 46, cy + 36], [x, cy + 94], [x - 46, cy + 36], [x - 46, cy - 40]], hit ? '#ffffff' : team.main);
-  poly(g, [[x, cy - 98], [x - 46, cy - 40], [x - 46, cy + 36], [x, cy + 94], [x - 12, cy]], team.dark);
-  poly(g, [[x, cy - 98], [x + 46, cy - 40], [x + 10, cy - 20]], team.lite);
-  poly(g, [[x + 10, cy - 20], [x + 46, cy - 40], [x + 46, cy + 36], [x + 14, cy + 30]], 'rgba(255,255,255,.2)');
-  // Three splinters turn around it.
-  for (let i = 0; i < 3; i++) {
-    const a = t * 0.9 + i * (TAU / 3) + c.side, sx = x + Math.cos(a) * 78, sy = cy + Math.sin(a) * 22 + 10;
-    poly(g, [[sx, sy - 13], [sx + 7, sy], [sx, sy + 13], [sx - 7, sy]], Math.sin(a) > 0 ? team.lite : team.dark);
-  }
-  bloom.push(x, cy, 190 + Math.sin(t * 2.2 + c.side) * 16, team.glow, 0.62);
-  health(g, x, y - 264, 176, 18, c.hp / c.max, team.main);
-}
-
-// A soldier: a round body in its side's colour, two eyes, and what it carries.
-function drawSoldier(g, m, s, t) {
-  const team = TEAM[m.side], d = dirOf(m.side), k = rowK(m.row), r = [22, 19, 34][m.type] * k;
-  const since = s.t - m.hitT, lunge = since < 0.2 ? Math.sin((since / 0.2) * Math.PI) : 0;
-  const ground = rowY(m.row), hop = m.moving ? Math.abs(Math.sin(t * 9 + m.id * 1.7)) * 6 : 0;
-  // Each one stands a little off its true place, so a crowd is a crowd and not a pile.
-  const base = m.x + (((m.id * 37) % 7) - 3) * 6;
-  const x = base + (m.type === 1 ? -d * lunge * 5 : d * lunge * 13), y = ground - hop;
-  shadow(g, base, ground + 3, r * 1.1, r * 0.32, 0.34);
-  g.fillStyle = s.t - m.hurtT < 0.07 ? '#ffffff' : m.stun > 0 ? team.lite : team.main;
-  g.beginPath();
-  g.moveTo(x - r, y - r * 0.2);
-  g.lineTo(x - r, y - r * 0.9);
-  g.arc(x, y - r * 0.9, r, Math.PI, 0);
-  g.lineTo(x + r, y - r * 0.2);
-  g.quadraticCurveTo(x + r, y, x + r * 0.7, y);
-  g.lineTo(x - r * 0.7, y);
-  g.quadraticCurveTo(x - r, y, x - r, y - r * 0.2);
-  g.closePath();
-  g.fill();
-  outline(g, 3);
-  g.fillStyle = team.dark;
-  g.fillRect(x - r * 0.72, y - r * 0.34, r * 1.44, r * 0.2);
-  const ex = x + d * r * 0.38, ey = y - r * 1.08;
-  disc(g, ex - r * 0.24, ey, r * 0.22, '#fff');
-  disc(g, ex + r * 0.24, ey, r * 0.22, '#fff');
-  disc(g, ex - r * 0.24 + d * r * 0.07, ey, r * 0.1, '#10122a');
-  disc(g, ex + r * 0.24 + d * r * 0.07, ey, r * 0.1, '#10122a');
-  const hx = x + d * r * 0.95, hy = y - r * 0.75;
-  if (m.type === 1) {
-    // The sling: a pointed hat, and a stone that glows in its hand.
-    poly(g, [[x - r * 0.85, y - r * 1.62], [x + r * 0.85, y - r * 1.62], [x - d * r * 0.25, y - r * 2.8]], team.deep);
-    disc(g, hx + d * 4, hy - r * 0.3, r * 0.34, team.lite);
-  } else {
-    // A blade (or the brute's club) that comes down on each hit.
-    const a = lerp(-1.15, 0.35, lunge), len = r * (m.type === 2 ? 1.7 : 1.5);
-    if (m.type === 2) {
-      poly(g, [[x - r * 0.8, y - r * 1.5], [x - r * 0.4, y - r * 1.75], [x - r * 1.05, y - r * 2.3]], '#f4f0e6');
-      poly(g, [[x + r * 0.8, y - r * 1.5], [x + r * 0.4, y - r * 1.75], [x + r * 1.05, y - r * 2.3]], '#f4f0e6');
-    } else poly(g, [[x - r * 0.3, y - r * 1.85], [x + r * 0.3, y - r * 1.85], [x - d * r * 0.1, y - r * 2.35]], team.lite);
-    line(g, hx, hy, hx + d * Math.cos(a) * len, hy + Math.sin(a) * len, m.type === 2 ? '#c79a62' : '#f1f5ff', m.type === 2 ? 11 : 6);
-  }
-  if (m.hp < m.max) {
-    const w = r * 2;
-    g.fillStyle = 'rgba(6,7,20,.8)';
-    g.fillRect(x - w / 2 - 2, y - r * 2.9 - 2, w + 4, 10);
-    g.fillStyle = team.main;
-    g.fillRect(x - w / 2, y - r * 2.9, w * clamp(m.hp / m.max, 0, 1), 6);
-  }
-}
-
-// The three heroes, each drawn facing right and about 170 pixels tall. The
-// big shapes wear the side's colour, so the side reads before the hero does.
-const FIGURES = [
-  function mage(g, team, a) {
-    g.translate(0, -8 + Math.sin(a.t * 2.4) * 4);
-    g.fillStyle = a.flash ? '#fff' : team.main;
-    g.beginPath();
-    g.moveTo(-38, 8);
-    g.lineTo(38, 8);
-    g.lineTo(22, -86);
-    g.lineTo(-22, -86);
-    g.closePath();
-    g.fill();
-    outline(g);
-    poly(g, [[-38, 8], [-12, 8], [-12, -86], [-22, -86]], team.dark);
-    g.fillStyle = team.lite;
-    g.fillRect(-36, -2, 72, 8);
-    g.fillStyle = GOLD;
-    g.fillRect(-24, -64, 48, 8);
-    // The staff tips forward on a cast or a hit.
-    const lean = (1 - a.atk) * 0.35 + (1 - a.cast) * 0.5;
-    g.save();
-    g.translate(40, -60);
-    g.rotate(lean);
-    line(g, 0, 64, 6, -92, '#b98b5a', 7);
-    disc(g, 7, -104, 15, team.lite);
-    disc(g, 7, -104, 7, '#fff');
-    g.restore();
-    line(g, 10, -76, 40, -70, team.main, 14);
-    disc(g, 0, -106, 26, SKIN);
-    disc(g, 12, -108, 4, '#1a1630');
-    g.fillStyle = team.deep;
-    g.beginPath();
-    g.ellipse(0, -124, 46, 10, 0, 0, TAU);
-    g.fill();
-    poly(g, [[-29, -126], [29, -126], [-10, -200]], team.deep);
-    poly(g, [[-27, -128], [27, -128], [22, -141], [-23, -141]], team.lite);
-  },
-  function knight(g, team, a) {
-    const step = a.walk * 7;
-    g.fillStyle = '#272b49';
-    g.fillRect(-19, -42 + Math.max(0, step), 15, 42 - Math.max(0, step));
-    g.fillRect(5, -42 + Math.max(0, -step), 15, 42 - Math.max(0, -step));
-    // The sword arm: back and high at rest, forward and down on a hit.
-    g.save();
-    g.translate(-16, -92);
-    g.rotate(lerp(1.9, -0.45, ease.out(a.atk)));
-    g.fillStyle = '#f1f5ff';
-    g.fillRect(-5, -104, 10, 104);
-    g.fillStyle = GOLD;
-    g.fillRect(-16, -8, 32, 8);
-    g.restore();
-    rr(g, -31, -112, 62, 78, 15);
-    g.fillStyle = a.flash ? '#fff' : STEEL;
-    g.fill();
-    outline(g);
-    poly(g, [[-14, -110], [14, -110], [16, -36], [-16, -36]], team.main);
-    g.fillStyle = '#8d6b3f';
-    g.fillRect(-31, -56, 62, 8);
-    rr(g, -24, -158, 48, 50, 17);
-    g.fillStyle = a.flash ? '#fff' : '#e4e9f6';
-    g.fill();
-    outline(g);
-    g.fillStyle = '#1a1630';
-    g.fillRect(-2, -138, 27, 9);
-    poly(g, [[-8, -158], [6, -158], [-16, -196], [-34, -170]], team.main);
-    rr(g, 12, -110, 44, 68, 13);
-    g.fillStyle = team.main;
-    g.fill();
-    outline(g);
-    g.fillStyle = team.lite;
-    g.fillRect(30, -102, 8, 52);
-    g.fillRect(19, -84, 30, 8);
-  },
-  function archer(g, team, a) {
-    const step = a.walk * 9;
-    line(g, -7, -46, -11 - step, 0, '#272b49', 12);
-    line(g, 7, -46, 11 + step, 0, '#272b49', 12);
-    poly(g, [[-12, -112], [10, -112], [-4, -32], [-50, -20 + step], [-34, -72]], a.flash ? '#fff' : team.main);
-    poly(g, [[-12, -112], [-34, -72], [-50, -20 + step], [-30, -44]], team.dark);
-    g.fillStyle = '#4b4468';
-    g.beginPath();
-    g.moveTo(-16, -44);
-    g.lineTo(16, -44);
-    g.lineTo(13, -106);
-    g.lineTo(-13, -106);
-    g.closePath();
-    g.fill();
-    outline(g);
-    g.fillStyle = GOLD;
-    g.fillRect(-16, -58, 32, 7);
-    disc(g, 0, -124, 23, SKIN);
-    disc(g, 10, -126, 4, '#1a1630');
-    poly(g, [[-27, -116], [-24, -146], [0, -154], [22, -144], [12, -136], [-8, -130], [-13, -106]], team.main);
-    poly(g, [[-27, -116], [-24, -146], [-40, -122]], team.dark);
-    // The bow, and an arrow on the string until it is loosed.
-    const drawn = a.atk >= 1 ? 1 : a.atk * 0.4;
-    g.strokeStyle = '#e3bb80';
-    g.lineWidth = 7;
-    g.lineCap = 'round';
-    g.beginPath();
-    g.arc(22, -86, 54, -1.15, 1.15);
-    g.stroke();
-    const sx = 22 + Math.cos(1.15) * 54, top = -86 - Math.sin(1.15) * 54, bottom = -86 + Math.sin(1.15) * 54, pull = sx - drawn * 26;
-    g.strokeStyle = 'rgba(255,255,255,.8)';
-    g.lineWidth = 2;
-    g.beginPath();
-    g.moveTo(sx, top);
-    g.lineTo(pull, -86);
-    g.lineTo(sx, bottom);
-    g.stroke();
-    if (a.atk >= 1) {
-      line(g, pull, -86, 86, -86, '#f6f1e2', 4);
-      poly(g, [[98, -86], [84, -93], [84, -79]], team.lite);
-    }
-    line(g, 6, -98, pull, -86, SKIN, 9);
-  },
-];
-const FIGURE_SCALE = [0.9, 0.96, 1.1];
-function drawHero(g, h, s, t, bloom, ghost = 0) {
-  const team = TEAM[h.side], d = dirOf(h.side), k = rowK(h.row) * FIGURE_SCALE[h.type], y = rowY(h.row);
-  const x = ghost ? spot(h.side, HOME_X) : h.x;
-  const a = { t, walk: h.moving && !ghost ? Math.sin(t * 12) : 0, atk: clamp((s.t - h.hitT) / 0.28, 0, 1), cast: clamp((s.t - h.castT) / 0.45, 0, 1), flash: !ghost && s.t - h.hurtT < 0.08 };
-  if (ghost) g.globalAlpha = ghost;
-  else {
-    // A ring on the ground in the side's colour: yours is the bright one.
-    shadow(g, x, y + 4, 54, 15, 0.4);
-    g.strokeStyle = team.main;
-    g.lineWidth = h.side === 0 ? 6 : 4;
-    g.beginPath();
-    g.ellipse(x, y + 4, 58, 16, 0, 0, TAU);
-    g.stroke();
-  }
-  g.save();
-  g.translate(x, y - (a.walk ? Math.abs(a.walk) * 4 : 0));
-  g.scale(d * k, k);
-  FIGURES[h.type](g, team, a);
-  g.restore();
-  g.globalAlpha = 1;
-  if (ghost) return;
-  if (h.type === 0) bloom.push(x + d * 44 * k, y - 172 * k, 40 + (1 - a.cast) * 50, team.glow, 0.7);
-  if (h.shield > 0) {
-    g.fillStyle = 'rgba(255,255,255,.14)';
-    g.strokeStyle = 'rgba(255,255,255,.85)';
-    g.lineWidth = 5;
-    g.beginPath();
-    g.ellipse(x, y - 86, 78, 104, 0, 0, TAU);
-    g.fill();
-    g.stroke();
-  }
-  if (h.stun > 0) for (let i = 0; i < 3; i++) disc(g, x + Math.cos(t * 7 + i * 2.1) * 34, y - 184 + Math.sin(t * 7 + i * 2.1) * 9, 7, GOLD);
-}
-// Health, level and (for yours) the stance, over a hero's head.
-function heroPlate(g, h, s, view) {
-  // Two heroes toe to toe: their plates slide apart, so both can be read.
-  const foe = s.heroes[1 - h.side], close = foe.alive ? 210 - Math.abs(foe.x - h.x) : 0;
-  const away = h.x < foe.x ? -1 : h.x > foe.x ? 1 : h.side === 0 ? -1 : 1;
-  const team = TEAM[h.side], x = h.x + (close > 0 ? (away * close) / 2 : 0), y = rowY(h.row) - 232;
+// Health, level and (for yours) the stance, over a hero's head. `x`, `y` is
+// the top of its head on the board.
+function heroPlate(g, h, x, y, view) {
+  const team = TEAM[h.side];
   health(g, x + 16, y, 150, 20, h.hp / h.max, team.main);
   if (h.shield > 0) {
     g.fillStyle = '#fff';
@@ -1305,273 +1346,386 @@ function hud(g, s, view, m) {
   disc(g, W / 2 + 150, 68, 10, TEAM[1].main);
   big(g, String(s.kills[1]), W / 2 + 112, 72, 54, TEAM[1].lite);
 }
+// The whole lane as one line under the clock, because the camera shows only
+// the part of it round your hero: both crystals, the four towers with their
+// health, every soldier, both heroes, and a frame round what is on screen.
+function laneMap(g, s, mid, half) {
+  const wide = 640, x0 = W / 2 - wide / 2, y = 142, at = x => x0 + (x / W) * wide;
+  rr(g, x0 - 26, y - 22, wide + 52, 44, 22);
+  g.fillStyle = PANEL;
+  g.fill();
+  g.fillStyle = 'rgba(255,255,255,.16)';
+  g.fillRect(x0, y - 2, wide, 4);
+  const lo = clamp(at(mid - half), x0 - 8, x0 + wide), hi = clamp(at(mid + half), x0, x0 + wide + 8);
+  rr(g, lo, y - 15, hi - lo, 30, 8);
+  g.strokeStyle = 'rgba(255,255,255,.6)';
+  g.lineWidth = 2;
+  g.stroke();
+  for (const m of s.soldiers) {
+    if (!m.alive) continue;
+    g.fillStyle = TEAM[m.side].lite;
+    g.fillRect(at(m.x) - 1.5, y + (m.side === 0 ? -8 : 2), 3, m.type === 2 ? 8 : 6);
+  }
+  for (const b of [...s.towers, ...s.crystals]) {
+    const x = at(b.x), team = TEAM[b.side], tone = b.alive ? team.main : 'rgba(255,255,255,.2)';
+    if (b.kind === 'crystal') poly(g, [[x, y - 12], [x + 8, y], [x, y + 12], [x - 8, y]], tone);
+    else { g.fillStyle = tone; g.fillRect(x - 5, y - 9, 10, 18); }
+    if (b.alive && b.hp < b.max) {
+      g.fillStyle = 'rgba(6,7,20,.9)';
+      g.fillRect(x - 13, y + 13, 26, 5);
+      g.fillStyle = team.lite;
+      g.fillRect(x - 13, y + 13, 26 * clamp(b.hp / b.max, 0, 1), 5);
+    }
+  }
+  for (const h of s.heroes) {
+    const x = at(h.alive ? h.x : spot(h.side, HOME_X));
+    disc(g, x, y, 9, h.side === 0 ? '#ffffff' : 'rgba(6,7,20,.9)');
+    disc(g, x, y, 6.5, h.alive ? TEAM[h.side].main : 'rgba(255,255,255,.25)');
+  }
+}
+
+// An oval laid on the road: a circle of the rules, pressed to the road's width.
+function oval(sc, x, y, r, color, mat, inner = 0) {
+  sc.push().home().move(x, y, 0).size(1, 1, Math.min(1, (LANE_HALF - 0.1) / r)).disc(0, 0, 0, r, color, mat, inner).pop();
+}
 
 export function draw(g, s, view) {
-  backdrop ??= paintBackdrop(g.canvas.ownerDocument);
+  const { sc, fx } = three(view);
+  if (!land) buildWorld();
+  const me = s.heroes[0], foe = s.heroes[1];
   let m = mem.get(s);
-  if (!m) mem.set(s, (m = { floats: [], flashes: [], trails: [], ready: [true, true, false], readyAt: [-9, -9, -9], bloom: [] }));
-  const t = view.t, fx = view.fx, me = s.heroes[0], bloom = m.bloom;
-  bloom.length = 0;
-  g.drawImage(backdrop, 0, 0);
+  if (!m) mem.set(s, (m = { floats: [], flashes: [], trails: [], scorch: [], ready: [true, true, false], readyAt: [-9, -9, -9], seen: new Map(), rags: [], fallen: new Map(), marks: new Map(), chipAt: -9, punch: 0,
+    cam: [wx(me.x), 1], eye: [wx(me.x)], bars: [], lights: [], hero: s.heroes.map(h => ({ lean: { x: 0, v: 0 }, hurtT: h.hurtT, j: null, tip: null, rag: null })) }));
+  const t = view.t, dt = Math.min(view.dt || 1 / 60, 0.1), bars = m.bars, lights = m.lights;
+  bars.length = 0;
+  lights.length = 0;
 
-  // What just happened, as sparks, rings and numbers.
+  // The camera has weight. It follows your hero, leans toward the fight and
+  // the way you are set to go, backs off when the fight is wide, and comes
+  // in close for a moment on your big spell.
+  const myX = wx(me.alive ? me.x : m.hero[0].rag ? me.x : spot(0, HOME_X));
+  let lo = myX, hi = myX;
+  for (const u of s.soldiers) { const x = wx(u.x); if (u.alive && Math.abs(x - myX) < 13) { lo = Math.min(lo, x); hi = Math.max(hi, x); } }
+  if (foe.alive && Math.abs(wx(foe.x) - myX) < 15) { lo = Math.min(lo, wx(foe.x)); hi = Math.max(hi, wx(foe.x)); }
+  let goal = myX * 0.55 + ((lo + hi) / 2) * 0.45 + (me.alive ? (me.stance - 1) * 1.3 : 0), back = 1 + clamp((hi - lo - 13) / 14, 0, 1) * 0.26;
+  if (s.won >= 0) { goal = wx(s.crystals[1 - s.won].x) * 0.82; back = 1.12; }
+  glide(m.cam, [clamp(goal, -15.5, 15.5), back], dt, 2.4);
+  glide(m.eye, [m.cam[0]], dt, 1.5);
+  m.punch = Math.max(0, m.punch - dt * 2.2);
+  const cx = m.cam[0], zoom = m.cam[1] * (1 - 0.08 * ease.out(m.punch)), target = [cx, 2.3, -0.5];
+  sc.look({ ...DUSK, target, eye: [cx + (m.eye[0] - cx) * 0.45, target[1] + 5.2 * zoom, target[2] + 17.6 * zoom], fov: 40, shadow: { x: cx, y: 0, z: -1, r: 15 * zoom } });
+  const seen = x => Math.abs(x - cx) < 17 * zoom;
+
+  // What just happened, as sparks, stones, dust and numbers.
   for (const e of view.events) {
-    const team = TEAM[e.side ?? 0];
+    const team = TEAM[e.side ?? 0], x = wx(e.x ?? W / 2), hz = rowZ(0.4);
     if (e.type === 'fall') {
-      const y = rowY(e.row) - 22;
-      fx.burst(e.x, y, e.unit === 2 ? 14 : 7, { speed: 260, life: 0.5, size: e.unit === 2 ? 13 : 9, colors: [team.main, team.lite, team.dark], grav: 700, drag: 1.5 });
-      if (e.sfx) fx.add({ x: e.x, y: y - 20, vy: -190, life: 0.7, size: 16, color: GOLD, grav: 260, shrink: false });
+      const z = rowZ(e.row);
+      fx.burst(x, 0.6, z, e.unit === 2 ? 8 : 4, { kind: 'glow', speed: 3.5, life: 0.45, size: 0.14, colors: [team.main, team.lite], grav: 9, drag: 1.5 });
+      // What it carried lands beside it.
+      fx.add({ kind: 'chunk', x, y: 0.8, z, vx: -dirOf(e.side) * (1 + Math.random() * 3), vy: 3 + Math.random() * 3, vz: (Math.random() - 0.5) * 4, grav: 20, floor: 0.03, bounce: 0.35, spin: 12 * (Math.random() - 0.5), life: 2.4, size: e.unit === 2 ? 0.34 : 0.26, tall: 0.22, deep: 0.3,
+        color: e.unit === 0 ? '#f1f5ff' : e.unit === 1 ? team.deep : '#c79a62', fade: false, shrink: false });
+      if (e.unit === 2) fx.burst(x, 0.2, z, 5, { kind: 'puff', speed: 1.6, flat: 0.7, up: 0.5, life: 0.7, size: 0.5, colors: ['#b9b3d8'], drag: 2 });
+      if (e.sfx) fx.add({ kind: 'glow', x, y: 1.3, z, vy: 2.6, grav: 3.5, life: 0.7, size: 0.3, color: GOLD, shrink: false });
     } else if (e.type === 'spark') {
-      fx.burst(e.x, rowY(e.row) - 40, 6, { speed: 320, life: 0.3, size: 8, colors: ['#fff', team.lite], drag: 3 });
+      fx.burst(x, 0.8, rowZ(e.row), 6, { kind: 'glow', speed: 4.5, life: 0.3, size: 0.13, colors: ['#ffffff', team.lite], drag: 3 });
     } else if (e.type === 'zap') {
-      fx.burst(e.x, rowY(0.4) - 90, 10, { speed: 380, life: 0.3, size: 8, colors: ['#fff', TEAM[1 - e.side].lite], shape: 'streak', drag: 3 });
+      fx.burst(x, 1.2, hz, 10, { kind: 'streak', speed: 6, life: 0.3, size: 0.12, colors: ['#ffffff', TEAM[1 - e.side].lite], drag: 3 });
       if (e.side === 0) view.shake(6);
     } else if (e.type === 'cast') {
-      const y = rowY(0.4) - 84;
-      if (e.part === 'dash') m.trails.push({ x0: e.x, x1: e.to, at: t, side: e.side });
-      if (e.part === 'shield') fx.add({ x: e.x, y, shape: 'ring', size: 120, life: 0.4, color: '#ffffff', shrink: false });
-      if (e.part === 'shot') fx.burst(e.x + dirOf(e.side) * 50, y, 8, { speed: 300, life: 0.3, size: 8, colors: ['#fff', team.lite], angle: e.side === 0 ? 0 : Math.PI, spread: 1.4, drag: 3 });
+      const d = dirOf(e.side), to = wx(e.to);
+      if (e.side === 0 && e.slot === 2) m.punch = 1;
+      if (e.slot === 2) m.flashes.push({ x, z: hz, r: 2.2, at: t, color: team.glow });
+      if (e.part === 'dash') {
+        m.trails.push({ x0: x, x1: to, at: t, side: e.side });
+        if (e.hero === 0) for (const at of [x, to]) fx.burst(at, 1.1, hz, 12, { kind: 'glow', speed: 3, life: 0.4, size: 0.18, colors: ['#ffffff', team.lite, team.main], drag: 2.5 });
+        else fx.burst(x, 0.15, hz, 7, { kind: 'puff', speed: 1.8, flat: 0.7, up: 0.4, life: 0.6, size: 0.45, colors: ['#b9b3d8'], drag: 2.5 });
+      }
+      if (e.part === 'shield') m.flashes.push({ x, z: hz, r: 1.8, at: t, color: '#ffffff', ring: '#ffffff' });
+      if (e.part === 'shot') fx.burst(x + d * 1.2, 1.2, hz, 8, { kind: 'streak', speed: 6, life: 0.3, size: 0.12, colors: ['#ffffff', team.lite], dir: [d, 0, 0], spread: 0.7, drag: 3 });
     } else if (e.type === 'burst') {
+      const r = e.r * M, wide = Math.min(LANE_HALF, r);
       if (!e.first) {
         // One more tick of the arrow rain.
-        for (let i = 0; i < 5; i++) fx.burst(e.x + (Math.random() * 2 - 1) * e.r, LANE_Y + (Math.random() - 0.5) * 80, 3, { speed: 150, life: 0.3, size: 7, colors: ['#fff', team.lite], angle: -Math.PI / 2, spread: 2 });
+        for (let i = 0; i < 5; i++) fx.burst(x + (Math.random() * 2 - 1) * r, 0.1, (Math.random() * 2 - 1) * wide, 3, { kind: 'glow', speed: 2, up: 1.5, life: 0.3, size: 0.1, colors: ['#ffffff', team.lite] });
         continue;
       }
-      const rain = e.name === 'Arrow rain', hot = e.name === 'Meteor';
-      m.flashes.push({ x: e.x, r: e.r, at: t, color: team.glow, ring: team.lite });
-      if (!rain) {
-        fx.burst(e.x, LANE_Y + 10, e.r > 100 ? 46 : 16, { speed: e.r * 4, life: 0.75, size: 13, colors: hot ? ['#fff', '#ffd27a', '#ff8a4d', team.lite] : ['#cfc9ff', '#8a84b8', team.lite, '#fff'], angle: -Math.PI / 2, spread: 2.6, grav: 1100, drag: 1 });
-        view.shake(e.r > 100 ? 18 : 9);
+      const rain = e.name === 'Arrow rain', hot = e.name === 'Meteor', small = r < 2.5, z = small ? hz : 0;
+      m.flashes.push({ x, z, r, at: t, color: hot ? '#ff9a4d' : team.glow, ring: team.lite });
+      if (rain) continue;
+      // Stones jump out of the road and come down again, with the dust.
+      for (let i = 0, n = small ? 9 : 26; i < n; i++) {
+        const a = Math.random() * TAU, far = (hot ? Math.random() : 0.45 + Math.random() * 0.55) * r * 0.85, v = 2 + Math.random() * 4;
+        fx.add({ kind: 'chunk', x: x + Math.cos(a) * far, y: 0.1, z: z + clamp(Math.sin(a) * far, -wide, wide), vx: Math.cos(a) * v, vy: 4 + Math.random() * 6, vz: Math.sin(a) * v * 0.6, grav: 22, floor: 0.03, bounce: 0.3, spin: 14 * (Math.random() - 0.5), life: 2 + Math.random() * 1.5,
+          size: 0.16 + Math.random() * 0.26, color: hot && i % 3 === 0 ? '#ff8a4d' : STONE[i % 4], glow: hot && i % 3 === 0 ? 2.5 : 0, fade: false, shrink: false });
       }
+      fx.burst(x, 0.3, z, small ? 6 : 14, { kind: 'puff', speed: r * 1.1, flat: 0.8, up: 0.8, life: 1.1, size: 0.9, colors: hot ? ['#6a4a5a', '#8a6a70'] : ['#b9b3d8'], drag: 2 });
+      fx.burst(x, 0.4, z, small ? 8 : 24, { kind: hot ? 'streak' : 'glow', speed: r * 2.4, up: 3, life: 0.6, size: 0.16, colors: hot ? ['#ffffff', '#ffd27a', '#ff8a4d'] : ['#cfc9ff', team.lite, '#ffffff'], grav: 14, drag: 1 });
+      if (!small) m.scorch.push({ x, r: r * 0.7, at: t, hot });
+      if (m.scorch.length > 5) m.scorch.shift();
+      // A body already on the ground is thrown again by the blast.
+      for (const q of m.rags) { const [bx, , bz] = q.rag.mid, away = bx - x; if (Math.abs(away) < r) q.rag.shove(Math.sign(away || 1) * 4, 5, (bz - z) * 0.8); }
+      view.shake(small ? 9 : 18);
     } else if (e.type === 'slain') {
-      fx.burst(e.x, rowY(0.4) - 80, 54, { speed: 620, life: 0.9, size: 13, colors: [team.main, team.lite, '#fff'], grav: 500, drag: 1.4 });
-      fx.add({ x: e.x, y: rowY(0.4) - 80, shape: 'ring', size: 170, life: 0.6, color: team.lite, shrink: false });
-      m.flashes.push({ x: e.x, r: 190, at: t, color: team.glow });
+      const w = m.hero[e.side], d = dirOf(e.side);
+      fx.burst(x, 1.1, hz, 40, { kind: 'glow', speed: 7, life: 0.9, size: 0.18, colors: [team.main, team.lite, '#ffffff'], grav: 8, drag: 1.4 });
+      m.flashes.push({ x, z: hz, r: 4.2, at: t, color: team.glow, ring: team.lite });
+      // The hero goes down as a loose body, thrown back the way it came.
+      if (w.j) w.rag = { rag: new Ragdoll(w.j, [-d * (4 + Math.random() * 2), 5 + Math.random() * 2, (Math.random() - 0.5) * 3], { spin: d * 3, kick: 2 }), at: t };
+      fx.add({ kind: 'chunk', x, y: 1.4, z: hz, vx: -d * 2, vy: 6, vz: 2 * (Math.random() - 0.5) + 1.5, grav: 20, floor: 0.04, bounce: 0.35, spin: 9, life: 5, size: 0.5, tall: 0.12, deep: 0.2, color: [team.lite, '#f1f5ff', '#e3bb80'][s.heroes[e.side].type], fade: false, shrink: false });
       view.shake(16);
     } else if (e.type === 'tower') {
-      fx.burst(e.x, rowY(BACK_ROW) - 120, 70, { speed: 560, life: 1.1, size: 18, colors: ['#5b6193', '#3c4070', '#8a90c0', team.lite], grav: 1200, drag: 0.8, shape: 'chip', spin: 8 });
-      fx.burst(e.x, rowY(BACK_ROW) - 20, 24, { speed: 240, life: 1.2, size: 44, colors: ['rgba(190,190,230,.25)'], angle: -Math.PI / 2, spread: 3, drag: 1.5, shrink: false });
-      m.flashes.push({ x: e.x, r: 240, at: t, color: team.glow });
-      view.shake(22);
+      const tw = s.towers.find(b => b.side === e.side && b.x === e.x);
+      if (tw) m.fallen.set(tw.id, t);
+      // The tower comes apart: stones from every height of it, and its dust.
+      for (let i = 0; i < 64; i++) {
+        const a = Math.random() * TAU, y = 0.3 + Math.random() * 4, v = 1.5 + Math.random() * 5, top = i < 4;
+        fx.add({ kind: 'chunk', x: x + Math.cos(a) * 0.8, y: top ? 4.7 : y, z: TOWER_Z + Math.sin(a) * 0.8, vx: Math.cos(a) * v, vy: Math.random() * 6 - 1 + (top ? 4 : 0), vz: Math.sin(a) * v + 1.2, grav: 20, floor: 0.04, bounce: 0.32, spin: 12 * (Math.random() - 0.5),
+          life: 5 + Math.random() * 4, size: top ? 0.3 : 0.22 + Math.random() * 0.5, color: top ? team.main : STONE[i % 4], glow: top ? 2 : 0, fade: false, shrink: false });
+      }
+      for (let i = 0; i < 20; i++) fx.add({ kind: 'puff', x: x + (Math.random() - 0.5) * 2, y: 0.3 + Math.random() * 3.2, z: TOWER_Z + (Math.random() - 0.5) * 2, vx: (Math.random() - 0.5) * 5, vy: Math.random() * 1.5, vz: (Math.random() - 0.5) * 5, drag: 1.6, life: 1.4 + Math.random(), size: 1.3 + Math.random(), color: '#a8a2c8', shrink: false });
+      m.flashes.push({ x, z: TOWER_Z + 1.5, r: 5.5, at: t, color: team.glow });
+      view.shake(24);
     } else if (e.type === 'crystal') {
-      for (let i = 0; i < 3; i++) fx.add({ x: e.x, y: 530, shape: 'ring', size: 200 + i * 160, life: 0.6 + i * 0.25, color: i ? team.lite : '#fff', shrink: false });
-      fx.burst(e.x, 530, 150, { speed: 1000, life: 1.5, size: 20, colors: [team.main, team.lite, '#fff', team.dark], grav: 700, drag: 0.9, shape: 'chip', spin: 10 });
-      m.flashes.push({ x: e.x, r: 420, at: t, color: team.glow });
+      // The crystal bursts into shards of its own light.
+      for (let i = 0; i < 80; i++) {
+        const a = Math.random() * TAU, up = Math.random(), v = 3 + Math.random() * 9;
+        fx.add({ kind: 'chunk', x: x + Math.cos(a) * 0.4, y: 0.9 + up * 2.6, z: Math.sin(a) * 0.4, vx: Math.cos(a) * v, vy: 2 + Math.random() * 9, vz: Math.sin(a) * v * 0.7, grav: 16, floor: 0.05, bounce: 0.4, spin: 14 * (Math.random() - 0.5),
+          life: 3 + Math.random() * 3, size: 0.1 + Math.random() * 0.22, tall: 2.6, deep: 0.6, color: [team.main, team.lite, team.main, team.dark][i % 4], glow: [0.9, 1.5, 0.5, 0.2][i % 4], fade: false, shrink: false });
+      }
+      fx.burst(x, 2.2, 0, 60, { kind: 'streak', speed: 16, life: 1.1, size: 0.2, colors: [team.lite, '#ffffff', team.main], grav: 6, drag: 0.9 });
+      for (let i = 0; i < 3; i++) m.flashes.push({ x, z: 0, r: 5 + i * 3.5, at: t + i * 0.12, color: team.glow, ring: i ? team.lite : '#ffffff' });
       view.shake(32);
     } else if (e.type === 'level') {
-      fx.add({ x: e.x, y: rowY(0.4) - 80, shape: 'ring', size: 150, life: 0.6, color: GOLD, shrink: false });
-      fx.burst(e.x, rowY(0.4), 26, { speed: 420, life: 0.9, size: 10, colors: [GOLD, '#fff', team.lite], angle: -Math.PI / 2, spread: 1.2, grav: -200, drag: 1.2 });
-      if (e.side === 0) m.floats.push({ x: e.x, y: rowY(0.4) - 350, text: `LEVEL ${e.level}`, color: GOLD, size: 64, at: t, life: 1.6 });
+      m.flashes.push({ x, z: hz, r: 1.9, at: t, color: GOLD, ring: GOLD });
+      fx.burst(x, 0.2, hz, 26, { kind: 'glow', speed: 2.2, flat: 0.5, up: 4, life: 0.9, size: 0.13, colors: [GOLD, '#ffffff', team.lite], grav: -3, drag: 1.2 });
+      if (e.side === 0) m.floats.push({ x, y: 3.6, z: hz, text: `LEVEL ${e.level}`, color: GOLD, size: 64, at: t, life: 1.6 });
     } else if (e.type === 'back') {
-      fx.add({ x: e.x, y: rowY(0.4) - 80, shape: 'ring', size: 140, life: 0.5, color: team.lite, shrink: false });
+      m.flashes.push({ x, z: hz, r: 1.8, at: t, color: team.glow, ring: team.lite });
+      fx.burst(x, 0.2, hz, 18, { kind: 'streak', speed: 1, flat: 0.8, up: 7, life: 0.6, size: 0.14, colors: [team.lite, '#ffffff'] });
+      m.hero[e.side].rag = null;
     } else if (e.type === 'dmg') {
       // Hits that land close together read as one number.
       const last = m.floats.findLast(f => f.side === e.side);
       if (last && t - last.at < 0.35) { last.n += e.n; last.text = String(last.n); last.at = t; }
-      else m.floats.push({ side: e.side, n: e.n, x: e.x + (Math.random() - 0.5) * 30, y: rowY(0.4) - (e.side === 0 ? 318 : 276), text: String(e.n), color: e.side === 0 ? '#ff8a96' : '#ffffff', size: 44, at: t, life: 0.9 });
+      else m.floats.push({ side: e.side, n: e.n, x: x + (Math.random() - 0.5) * 0.5, y: e.side === 0 ? 3.1 : 2.75, z: hz, text: String(e.n), color: e.side === 0 ? '#ff8a96' : '#ffffff', size: 44, at: t, life: 0.9 });
     }
   }
 
-  // Slow mist over the far edge of the path, and fireflies.
-  g.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 3; i++) {
-    g.save();
-    g.translate(((t * (9 + i * 4) + i * 760) % (W + 1100)) - 550, 618 + i * 8);
-    g.scale(1, 0.16);
-    glow(g, 0, 0, 560, '#b9a2ff', 0.13);
-    g.restore();
+  // The land, the river, and the lamps along the road.
+  sc.mesh(land, '#ffffff', { fx: 2, p: 1.4, gloss: 0.03 });
+  sc.mesh(props, '#ffffff', { gloss: 0 });
+  sc.box(0, -0.95, -23, 17, 0.1, 78, '#27467f', { fx: 1, gloss: 0.95 });
+  for (let i = 0; i < LAMPS.length; i++) {
+    const [x, y, z, color] = LAMPS[i];
+    if (seen(x)) sc.glow(x, y, z, 0.95 + Math.sin(t * 9 + i * 2.3) * 0.08, color, 0.5);
+  }
+  // Slow mist on the river, and fireflies over the grass.
+  for (let i = 0; i < 5; i++) {
+    const z = ((t * 0.5 + i * 9) % 34) - 26;
+    if (Math.abs(z) > LANE_HALF + 1.5) sc.puff(bend(z) + Math.sin(i * 3.1) * 1.2, -0.3, z, 3.2, '#b9a2ff', 0.13);
   }
   for (let i = 0; i < 26; i++) {
-    const x = ((i * 397) % W) + Math.sin(t * 0.31 + i * 1.7) * 60, y = 470 + ((i * 131) % 400) + Math.sin(t * 0.47 + i * 2.3) * 24;
-    const blink = 0.35 + 0.65 * Math.abs(Math.sin(t * 0.9 + i * 1.3));
-    glow(g, x, y, 20, '#ffe6a0', blink);
+    const x = ((i * 397) % 480) / 10 - 24 + Math.sin(t * 0.31 + i * 1.7) * 0.8, z = (i % 2 ? -4.2 - ((i * 53) % 60) / 10 : 3.8 + ((i * 53) % 40) / 10);
+    if (seen(x)) sc.glow(x, 0.5 + ((i * 131) % 20) / 10 + Math.sin(t * 0.47 + i * 2.3) * 0.3, z, 0.16, '#ffe6a0', 0.35 + 0.65 * Math.abs(Math.sin(t * 0.9 + i * 1.3)));
   }
-  // Light left on the ground by a blast.
+
+  // What a blast leaves on the road, and the light and the ring that run out from it.
+  m.scorch = m.scorch.filter(q => t - q.at < 9);
+  for (const q of m.scorch) oval(sc, q.x, 0.035, q.r, q.hot ? '#120a14' : '#1a1830', { alpha: 0.55 * (1 - (t - q.at) / 9) });
   m.flashes = m.flashes.filter(f => t - f.at < 0.45);
   for (const f of m.flashes) {
-    g.save();
-    g.translate(f.x, LANE_Y + 6);
-    g.scale(1, 0.32);
-    glow(g, 0, 0, f.r * 1.5, f.color, 1 - (t - f.at) / 0.45);
-    g.restore();
-  }
-  g.globalCompositeOperation = 'source-over';
-  // The ring that runs out along the ground from it.
-  for (const f of m.flashes) {
-    if (!f.ring) continue;
-    const k = (t - f.at) / 0.45, r = f.r * (0.4 + 0.75 * ease.out(k));
-    g.strokeStyle = f.ring;
-    g.globalAlpha = 1 - k;
-    g.lineWidth = 10 * (1 - k) + 2;
-    g.beginPath();
-    g.ellipse(f.x, LANE_Y + 8, r, r * 0.34, 0, 0, TAU);
-    g.stroke();
-    g.globalAlpha = 1;
+    const k = (t - f.at) / 0.45;
+    if (k < 0) continue;
+    sc.glow(f.x, 0.4, f.z, Math.min(f.r, 4.5) * 0.9, f.color, (1 - k) * 0.4);
+    lights.push({ pri: 5 + f.r, x: f.x, y: 1.6, z: f.z, color: f.color, reach: Math.min(f.r * 2 + 3, 13), power: 2.2 * (1 - k) });
+    if (f.ring) oval(sc, f.x, 0.07, f.r * (0.4 + 0.75 * ease.out(k)), f.ring, { alpha: 1 - k, glow: 1.5 }, 0.93);
   }
 
   // The line a hero should not cross alone: how far their next tower shoots.
   const post = gate(s, 1);
   if (post && post.kind === 'tower' && s.won < 0) {
     const near = me.alive ? Math.abs(me.x - post.x) - T_RANGE : 999, onMe = s.t - post.hitT < 1 && post.aimKind === 'hero';
-    g.save();
-    g.setLineDash([22, 16]);
-    g.lineDashOffset = -t * 20;
-    g.strokeStyle = TEAM[1].main;
-    g.globalAlpha = onMe ? 0.95 : near < 70 ? 0.5 + 0.2 * Math.sin(t * 6) : 0.22;
-    g.lineWidth = onMe ? 6 : 4;
-    g.beginPath();
-    g.ellipse(post.x, LANE_Y + 8, T_RANGE, 84, 0, 0, TAU);
-    g.stroke();
-    if (onMe) { g.globalAlpha = 0.1; g.fillStyle = TEAM[1].main; g.fill(); }
-    g.restore();
+    oval(sc, wx(post.x), 0.05, T_RANGE * M, TEAM[1].main, { alpha: onMe ? 0.95 : near < 70 ? 0.5 + 0.2 * Math.sin(t * 6) : 0.24, glow: onMe ? 2 : 1 }, 0.975);
+    if (onMe) oval(sc, wx(post.x), 0.045, T_RANGE * M, TEAM[1].main, { alpha: 0.1 });
   }
-
   // Where a spell is about to land.
   for (const z of s.zones) {
-    const team = TEAM[z.side], k = z.first ? clamp((s.t - z.born) / Math.max(0.01, z.at - z.born), 0, 1) : 1;
-    g.fillStyle = team.main;
-    g.strokeStyle = team.lite;
-    g.lineWidth = 5;
-    g.globalAlpha = 0.16;
-    g.beginPath();
-    g.ellipse(z.x, LANE_Y + 8, z.r, z.r * 0.34, 0, 0, TAU);
-    g.fill();
-    g.globalAlpha = 0.9;
-    g.stroke();
-    g.globalAlpha = 0.3;
-    g.beginPath();
-    g.ellipse(z.x, LANE_Y + 8, z.r * k, z.r * 0.34 * k, 0, 0, TAU);
-    g.fill();
-    g.globalAlpha = 1;
+    const team = TEAM[z.side], k = z.first ? clamp((s.t - z.born) / Math.max(0.01, z.at - z.born), 0, 1) : 1, x = wx(z.x), r = z.r * M;
+    oval(sc, x, 0.05, r, team.main, { alpha: 0.16 });
+    oval(sc, x, 0.06, r, team.lite, { alpha: 0.9, glow: 1.4 }, 0.95);
+    oval(sc, x, 0.055, r * k, team.main, { alpha: 0.3, glow: 0.6 });
   }
 
-  for (const c of s.crystals) drawCrystal(g, c, s, t, bloom);
-  for (const tw of s.towers) drawTower(g, tw, s, t, bloom);
-  // A fallen hero waits at home as a shade, with the seconds left over it.
-  for (const h of s.heroes) {
-    if (h.alive || s.won >= 0) continue;
-    drawHero(g, h, s, t, bloom, 0.3);
-    if (!view.demo && h.side === 1) big(g, String(Math.max(1, Math.ceil(h.back - s.t))), spot(h.side, HOME_X), rowY(h.row) - 220, 56, TEAM[h.side].lite);
+  for (const c of s.crystals) {
+    const x = wx(c.x);
+    if (!seen(x)) continue;
+    drawCrystal(sc, c, s, t, lights);
+    if (c.alive) bars.push(x, 4.75, 0, 176, 18, c.hp / c.max, TEAM[c.side].main);
+    if (c.hurtT !== m.marks.get(c.id)) {
+      // Each hit knocks a splinter of light off it.
+      if (m.marks.has(c.id) && t - m.chipAt > 0.12) { m.chipAt = t; fx.burst(x, 1.2 + Math.random() * 2, 0.5, 2, { kind: 'chunk', speed: 3, up: 2, grav: 18, floor: 0.04, life: 1.4, size: 0.12, tall: 2, colors: [TEAM[c.side].lite], glow: 2, spin: 9 }); }
+      m.marks.set(c.id, c.hurtT);
+    }
   }
-  const units = s.soldiers.filter(u => u.alive);
-  for (const h of s.heroes) if (h.alive) units.push(h);
-  units.sort((a, b) => a.row - b.row || a.id - b.id);
-  for (const u of units) {
-    if (u.kind === 'hero') drawHero(g, u, s, t, bloom);
-    else drawSoldier(g, u, s, t);
+  for (const tw of s.towers) {
+    const x = wx(tw.x);
+    if (tw.alive && tw.hitT !== m.marks.get(-tw.id)) {
+      // A tower's shot is felt, more so when it is on you.
+      if (m.marks.has(-tw.id) && seen(x)) view.shake(tw.aimKind === 'hero' && tw.side === 1 ? 5 : 2.5);
+      m.marks.set(-tw.id, tw.hitT);
+    }
+    if (!seen(x)) continue;
+    drawTower(sc, tw, s, t, m, lights);
+    if (tw.alive) bars.push(x, 5.7, TOWER_Z, 132, 16, tw.hp / tw.max, TEAM[tw.side].main);
+    if (tw.alive && tw.hurtT !== m.marks.get(tw.id)) {
+      // Each hit knocks a stone or two out of the wall.
+      if (m.marks.has(tw.id) && t - m.chipAt > 0.12) { m.chipAt = t; fx.burst(x + (Math.random() - 0.5), 0.8 + Math.random() * 2.4, TOWER_Z + 0.9, 2, { kind: 'chunk', speed: 2.5, up: 1.5, grav: 18, floor: 0.04, life: 1.8, size: 0.14, colors: STONE, spin: 9, dir: [0, 0.3, 1], spread: 0.8 }); }
+      m.marks.set(tw.id, tw.hurtT);
+    }
+  }
+
+  // The soldiers. One that was here a moment ago and is gone has fallen:
+  // it is thrown back as a loose body, away from the side that killed it.
+  for (const u of s.soldiers) {
+    if (!u.alive) continue;
+    const [px, pz] = placeOf(u), k = SOLDIER_SIZE[u.type], was = m.seen.get(u.id) || {};
+    was.at = t; was.side = u.side; was.type = u.type;
+    was.j = seen(px) ? drawSoldier(sc, u, s, t) : null;
+    m.seen.set(u.id, was);
+    if (was.j && u.hp < u.max) bars.push(px, 1.9 * k + 0.25, pz, u.type === 2 ? 62 : 40, 6, u.hp / u.max, TEAM[u.side].main);
+  }
+  for (const [id, q] of m.seen) {
+    if (q.at === t) continue;
+    m.seen.delete(id);
+    if (!q.j || t - q.at > 0.25) continue;
+    const d = dirOf(q.side), heavy = q.type === 2 ? 0.6 : 1;
+    m.rags.push({ rag: new Ragdoll(q.j, [-d * (2.5 + Math.random() * 3.5) * heavy, (2.5 + Math.random() * 3) * heavy, (Math.random() - 0.5) * 3.5], { spin: d * (1 + Math.random() * 3), kick: 1 }), side: q.side, type: q.type, at: t, end: 0 });
+  }
+  // At most eight lie on the road at once. The oldest goes first.
+  while (m.rags.length > 8) m.rags.shift();
+  for (const q of m.rags) {
+    q.rag.step(dt, floorAt);
+    if (!q.end && (t - q.at > 3 || q.rag.still > 0.5)) q.end = t;
+    const j = q.rag.joints(), sink = q.end ? (t - q.end) / 0.6 : 0;
+    // It sinks into the road at the end, so it does not blink out.
+    if (sink > 0) for (const n in j) if (n !== 'k') j[n][1] -= sink * 0.4 * j.k;
+    if (seen(j.hip[0]) && sink < 1) trooper(sc, j, TEAM[q.side].main, TEAM[q.side], q.type);
+  }
+  m.rags = m.rags.filter(q => !q.end || t - q.end < 0.6);
+
+  // The two heroes: on their feet, or down as a loose body with a shade at home.
+  for (const h of s.heroes) {
+    const w = m.hero[h.side];
+    if (h.alive) { w.rag = null; drawHero(sc, h, s, t, dt, w, lights); continue; }
+    if (w.rag) {
+      w.rag.rag.step(dt, floorAt);
+      skin(sc, w.rag.rag.joints(), LOOKS[h.side][h.type]);
+    }
+    if (s.won < 0) drawShade(sc, h, s, t);
   }
 
   // The streak a dash leaves behind.
   m.trails = m.trails.filter(q => t - q.at < 0.35);
   for (const q of m.trails) {
-    const k = 1 - (t - q.at) / 0.35, y = rowY(0.4) - 80;
-    g.globalAlpha = k * 0.7;
-    line(g, q.x0, y - 30, q.x1, y - 30, TEAM[q.side].lite, 10 * k);
-    line(g, q.x0, y, q.x1, y, TEAM[q.side].main, 26 * k);
-    line(g, q.x0, y + 34, q.x1, y + 34, TEAM[q.side].lite, 10 * k);
-    g.globalAlpha = 1;
+    const k = 1 - (t - q.at) / 0.35, a = wx(q.x0), b = wx(q.x1), z = rowZ(0.4);
+    sc.streak(a, 1.75, z, b, 1.75, z, 0.1 * k, TEAM[q.side].lite, k * 0.7).streak(a, 1.1, z, b, 1.1, z, 0.3 * k, TEAM[q.side].main, k * 0.7).streak(a, 0.45, z, b, 0.45, z, 0.1 * k, TEAM[q.side].lite, k * 0.7);
   }
-  // What flies: sling stones, a hero's own shots, and each tower's beam.
-  for (const u of units) {
-    const since = s.t - u.hitT, team = TEAM[u.side], d = dirOf(u.side);
-    if (since >= 0.2) continue;
-    const ty = rowY(u.aimRow) - TALL[u.aimKind], k = since / 0.2;
-    if (u.kind === 'soldier') {
-      if (u.type !== 1) continue;
-      const x = lerp(u.x + d * 22, u.aim, k), y = lerp(rowY(u.row) - 40, ty, k) - Math.sin(k * Math.PI) * 26;
-      disc(g, x, y, 7, team.lite);
-    } else if (u.type === 1) {
-      // The knight's blade leaves an arc in the air.
-      g.strokeStyle = `rgba(255,255,255,${0.8 * (1 - k)})`;
-      g.lineWidth = 12 * (1 - k) + 2;
-      g.lineCap = 'round';
-      g.beginPath();
-      g.arc(u.x + d * 26, rowY(u.row) - 86, 84, d > 0 ? -1.2 : Math.PI - 1.2, d > 0 ? 1.2 : Math.PI + 1.2);
-      g.stroke();
+  // What flies: sling stones, and a hero's own shots.
+  for (const u of s.soldiers) {
+    const since = s.t - u.hitT;
+    if (u.type !== 1 || !u.alive || since >= 0.2) continue;
+    const k = since / 0.2, [px, pz] = placeOf(u), [ax, ay, az] = aimAt(u);
+    if (seen(px)) sc.ball(lerp(px, ax, k), lerp(0.9, ay, k) + Math.sin(k * Math.PI) * 0.7, lerp(pz, az, k), 0.07, TEAM[u.side].lite, 2);
+  }
+  for (const h of s.heroes) {
+    const since = s.t - h.hitT, from = m.hero[h.side].tip, team = TEAM[h.side];
+    if (!h.alive || h.type === 1 || since >= 0.2 || !from) continue;
+    const k = since / 0.2, to = aimAt(h), at = mix3(from, to, k), tail = mix3(from, to, Math.max(0, k - 0.3));
+    if (h.type === 0) {
+      sc.streak(tail[0], tail[1], tail[2], at[0], at[1], at[2], 0.12, team.main, 0.9).ball(at[0], at[1], at[2], 0.1, '#ffffff', 3).glow(at[0], at[1], at[2], 0.7, team.glow, 0.9);
     } else {
-      const x0 = u.x + d * 50, y0 = rowY(u.row) - (u.type === 0 ? 150 : 96), x = lerp(x0, u.aim, k), y = lerp(y0, ty, k);
-      const back = Math.atan2(y0 - ty, x0 - u.aim);
-      line(g, x, y, x + Math.cos(back) * 46, y + Math.sin(back) * 46, u.type === 0 ? team.main : '#f6f1e2', u.type === 0 ? 9 : 4);
-      if (u.type === 0) { disc(g, x, y, 11, '#fff'); bloom.push(x, y, 44, team.glow, 0.9); }
+      sc.streak(tail[0], tail[1], tail[2], at[0], at[1], at[2], 0.035, '#f6f1e2', 0.9);
     }
   }
-  for (const tw of s.towers) {
-    const since = s.t - tw.hitT;
-    if (!tw.alive || since >= 0.24) continue;
-    const k = since / 0.24, team = TEAM[tw.side], y0 = rowY(tw.row) - 280, ty = rowY(tw.aimRow) - TALL[tw.aimKind] * 0.6;
-    g.globalAlpha = 1 - k;
-    line(g, tw.x, y0, tw.aim, ty, team.main, 16 * (1 - k) + 2);
-    line(g, tw.x, y0, tw.aim, ty, '#ffffff', 6 * (1 - k) + 1);
-    g.globalAlpha = 1;
-    bloom.push(tw.aim, ty, 70 * (1 - k) + 10, team.glow, 1 - k);
-  }
   for (const q of s.shots) {
-    const team = TEAM[q.side], d = dirOf(q.side), y = rowY(0.4) - 84, tail = Math.min(170, Math.abs(q.x - q.from));
+    const team = TEAM[q.side], d = dirOf(q.side), x = wx(q.x), y = 1.2, z = rowZ(0.4), tail = Math.min(4.2, Math.abs(q.x - q.from) * M);
     if (q.hero === 2) {
-      for (const dy of [-26, 0, 26]) {
-        line(g, q.x - d * tail * 0.6, y + dy, q.x, y + dy, 'rgba(255,255,255,.35)', 5);
-        line(g, q.x - d * 54, y + dy, q.x, y + dy, '#f6f1e2', 5);
-        poly(g, [[q.x + d * 16, y + dy], [q.x - d * 2, y + dy - 9], [q.x - d * 2, y + dy + 9]], team.lite);
+      // The archer's volley: three arrows side by side.
+      for (const dz of [-0.6, 0, 0.6]) {
+        sc.streak(x - d * tail * 0.6, y, z + dz, x, y, z + dz, 0.035, '#ffffff', 0.35);
+        sc.rod(x - d * 1.3, y, z + dz, x, y, z + dz, 0.025, '#f6f1e2').cone(x, y, z + dz, x + d * 0.35, y, z + dz, 0.08, team.lite, 1);
       }
     } else {
-      g.globalAlpha = 0.55;
-      line(g, q.x - d * tail, y, q.x, y, team.main, 20);
-      g.globalAlpha = 1;
-      line(g, q.x - d * tail * 0.5, y, q.x, y, team.lite, 9);
-      disc(g, q.x, y, 20, team.lite);
-      disc(g, q.x, y, 10, '#fff');
-      bloom.push(q.x, y, 96, team.glow, 1);
+      // The mage's bolt: a ball of light with a long tail.
+      sc.streak(x - d * tail, y, z, x, y, z, 0.3, team.main, 0.55).streak(x - d * tail * 0.5, y, z, x, y, z, 0.14, team.lite, 0.9);
+      sc.ball(x, y, z, 0.24, team.lite, 3.5).glow(x, y, z, 1.8, team.glow, 1);
+      lights.push({ pri: 7, x, y, z, color: team.glow, reach: 6, power: 3 });
     }
   }
   // A spell on its way down: the meteor, the knight's quake, the arrows.
   for (const z of s.zones) {
-    const team = TEAM[z.side], d = dirOf(z.side);
+    const team = TEAM[z.side], d = dirOf(z.side), x = wx(z.x), r = z.r * M;
     if (z.name === 'Meteor') {
-      const k = clamp((s.t - z.born) / (z.at - z.born), 0, 1), fall = 1 - ease.in(k), x = z.x - d * 520 * fall, y = LANE_Y - 10 - 760 * fall;
-      g.globalAlpha = 0.5;
-      line(g, x - d * 150, y - 220, x, y, '#ff8a4d', 34);
-      g.globalAlpha = 1;
-      line(g, x - d * 70, y - 104, x, y, '#ffd27a', 22);
-      disc(g, x, y, 34, '#ffb35c');
-      disc(g, x, y, 20, '#fff6d8');
-      bloom.push(x, y, 170, '#ff9a4d', 1);
+      const k = clamp((s.t - z.born) / (z.at - z.born), 0, 1), drop = 1 - k ** 1.6, px = x - d * 8 * drop, py = 0.5 + 12 * drop, pz = -2 * drop;
+      sc.streak(px - d * 3.6, py + 5.6, pz - 0.9, px, py, pz, 0.7, '#ff8a4d', 0.5).streak(px - d * 1.7, py + 2.7, pz - 0.4, px, py, pz, 0.4, '#ffd27a', 0.9);
+      sc.ball(px, py, pz, 0.62, '#ffb35c', 4).glow(px, py, pz, 3.4, '#ff9a4d', 1);
+      lights.push({ pri: 12, x: px, y: py, z: pz, color: '#ff9a4d', reach: 14, power: 3.5 });
+      if (Math.random() < 0.7) fx.add({ kind: 'streak', x: px, y: py, z: pz, vx: (Math.random() - 0.5) * 3, vy: Math.random() * 2, vz: (Math.random() - 0.5) * 3, grav: 6, life: 0.5, size: 0.16, color: '#ffd27a' });
     } else if (z.name === 'Arrow rain') {
       for (let i = 0; i < 16; i++) {
-        const x = z.x + (Math.random() * 2 - 1) * z.r, y = LANE_Y - 300 + Math.random() * 330;
-        line(g, x - d * 16, y - 64, x, y, i % 3 ? 'rgba(255,255,255,.75)' : team.lite, 4);
+        const ax = x + (Math.random() * 2 - 1) * r, az = (Math.random() * 2 - 1) * Math.min(LANE_HALF, r), ay = Math.random() * 7.5;
+        sc.streak(ax - d * 0.4, ay + 1.6, az, ax, ay, az, 0.03, i % 3 ? '#ffffff' : team.lite, 0.75);
       }
     } else {
+      // The quake gathers: a ring that closes on the knight.
       const k = clamp((s.t - z.born) / (z.at - z.born), 0, 1);
-      g.strokeStyle = team.lite;
-      g.lineWidth = 8;
-      g.globalAlpha = k;
-      g.beginPath();
-      g.ellipse(z.x, LANE_Y + 8, z.r * (1.2 - k * 0.9), z.r * 0.34 * (1.2 - k * 0.9), 0, 0, TAU);
-      g.stroke();
-      g.globalAlpha = 1;
+      oval(sc, x, 0.08, r * (1.2 - k * 0.9), team.lite, { alpha: k, glow: 1.6 }, 0.94);
     }
   }
   // After the last crystal breaks, the pieces keep flying for a moment.
   if (s.won >= 0 && s.t < s.endAt + 1.5 && Math.random() < 0.6) {
     const c = s.crystals[1 - s.won], team = TEAM[c.side];
-    fx.burst(c.x + (Math.random() - 0.5) * 120, 560 + (Math.random() - 0.5) * 160, 4, { speed: 420, life: 0.8, size: 12, colors: [team.lite, '#fff', team.main], grav: 500 });
+    fx.burst(wx(c.x) + (Math.random() - 0.5) * 3, 1 + Math.random() * 4, (Math.random() - 0.5) * 3, 4, { kind: 'glow', speed: 6, life: 0.8, size: 0.2, colors: [team.lite, '#ffffff', team.main], grav: 8 });
   }
+  // The four lamps that matter most this frame.
+  lights.sort((a, b) => b.pri - a.pri);
+  for (let i = 0; i < Math.min(4, lights.length); i++) { const l = lights[i]; sc.light(l.x, l.y, l.z, l.color, l.reach, l.power); }
+  fx.draw(sc);
 
-  // Every light on the board in one pass.
-  g.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < bloom.length; i += 5) glow(g, bloom[i], bloom[i + 1], bloom[i + 2], bloom[i + 3], bloom[i + 4]);
-  g.globalCompositeOperation = 'source-over';
-  fx.draw(g);
+  // The words over the world. Health over each building and each soldier that is hurt.
+  for (let i = 0; i < bars.length; i += 7) {
+    const [x, y, k, front] = sc.project(bars[i], bars[i + 1], bars[i + 2]);
+    if (!front || x < -100 || x > W + 100) continue;
+    const size = clamp(k / 66, 0.6, 1.3), w = bars[i + 3] * size, h = bars[i + 4];
+    if (h > 8) { health(g, x, y, w, h, bars[i + 5], bars[i + 6]); continue; }
+    g.fillStyle = 'rgba(6,7,20,.8)';
+    g.fillRect(x - w / 2 - 2, y - 2, w + 4, h + 4);
+    g.fillStyle = bars[i + 6];
+    g.fillRect(x - w / 2, y, w * clamp(bars[i + 5], 0, 1), h);
+  }
   // Behind the title screen and under the result, the scene is left bare.
   if (view.demo || s.over) return;
-  for (const h of s.heroes) if (h.alive) heroPlate(g, h, s, view);
+  // The seconds until their hero is back, over its shade.
+  if (!foe.alive && s.won < 0) {
+    const [x, y, , front] = sc.project(wx(spot(1, HOME_X)), 2.5, rowZ(foe.row));
+    if (front) big(g, String(Math.max(1, Math.ceil(foe.back - s.t))), x, y, 56, TEAM[1].lite);
+  }
+  // Two heroes toe to toe: their plates slide apart, so both can be read.
+  const tops = s.heroes.map(h => sc.project(wx(h.x), 2.3 * HERO_SIZE[h.type], rowZ(h.row)));
+  for (const h of s.heroes) {
+    if (!h.alive) continue;
+    const mine = tops[h.side], other = tops[1 - h.side], close = s.heroes[1 - h.side].alive ? 210 - Math.abs(other[0] - mine[0]) : 0;
+    const away = mine[0] < other[0] ? -1 : mine[0] > other[0] ? 1 : h.side === 0 ? -1 : 1;
+    if (mine[3]) heroPlate(g, h, mine[0] + (close > 0 ? (away * close) / 2 : 0), mine[1] - 40, view);
+  }
 
   m.floats = m.floats.filter(f => t - f.at < f.life);
   for (const f of m.floats) {
-    const k = (t - f.at) / f.life, pop = 1 + (1 - ease.out(clamp(k * 6, 0, 1))) * 0.7;
+    const k = (t - f.at) / f.life, pop = 1 + (1 - ease.out(clamp(k * 6, 0, 1))) * 0.7, [x, y] = sc.project(f.x, f.y, f.z);
     g.save();
     g.globalAlpha = 1 - ease.in(k);
-    g.translate(f.x, f.y - k * 60);
+    g.translate(x, y - k * 60);
     g.scale(pop, pop);
     big(g, f.text, 3, 3, f.size, 'rgba(6,7,20,.8)');
     big(g, f.text, 0, 0, f.size, f.color);
@@ -1584,13 +1738,14 @@ export function draw(g, s, view) {
     m.ready[i] = ready;
   }
   hud(g, s, view, m);
+  laneMap(g, s, cx / M + W / 2, (12.2 * zoom) / M);
   // The call: Tower down, Enemy slain, Big wave.
   const calling = s.call && s.t - s.call.at < 1.9;
   if (calling) {
     const k = (s.t - s.call.at) / 1.9, pop = ease.back(clamp(k * 6, 0, 1)), text = s.call.text.toUpperCase();
     g.save();
     g.globalAlpha = k > 0.8 ? (1 - k) / 0.2 : 1;
-    g.translate(W / 2, 250);
+    g.translate(W / 2, 270);
     g.scale(pop, pop);
     const wide = Math.max(380, text.length * 50 + 130);
     rr(g, -wide / 2, -66, wide, 132, 66);
@@ -1599,10 +1754,10 @@ export function draw(g, s, view) {
     big(g, text, 0, 6, 86, s.call.tone === 'bad' ? '#fff' : '#06121a');
     g.restore();
   } else if (!me.alive && s.won < 0) {
-    rr(g, W / 2 - 230, 190, 460, 120, 60);
+    rr(g, W / 2 - 230, 210, 460, 120, 60);
     g.fillStyle = PANEL;
     g.fill();
-    big(g, `BACK IN ${Math.max(1, Math.ceil(me.back - s.t))}`, W / 2, 256, 78, '#fff');
+    big(g, `BACK IN ${Math.max(1, Math.ceil(me.back - s.t))}`, W / 2, 276, 78, '#fff');
   }
   if (s.t < 9 && s.won < 0) {
     rr(g, W / 2 - 250, 822, 500, 54, 27);

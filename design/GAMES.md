@@ -56,9 +56,13 @@ So each game is made for taps:
 
 ## Where it lives
 
-- `livingroom/public/games/kit.js`: what the games share. The drawing
-  helpers, the sounds (made from tones, no sound files), and the runner: the
-  title screen, Pause, the result, the best score, and the loop.
+- `livingroom/public/games/kit.js`: what the games share. The helpers for
+  the words on screen, the sounds (made from tones, no sound files), and the
+  runner: the title screen, Pause, the result, the best score, and the loop.
+- `livingroom/public/games/world.js`: the 3D world every game is drawn in
+  (see "The games are 3D" below).
+- `livingroom/public/games/body.js`: a person who can be put in any pose,
+  the same person as a loose body that falls, and sparks and broken pieces.
 - `livingroom/public/games/<game>.js`: one file for each game.
 - `livingroom/public/games/hub.js`: the list of games. The game you are on
   plays itself across the whole screen behind the five names.
@@ -110,7 +114,8 @@ A game is three functions and a few facts (`tennis.js` is the pattern):
 - `create(opts)` makes the starting state, a plain object.
 - `step(state, dt, input)` is the rules, one sixtieth of a second at a time.
   `input.left` is true for the one step in which a tap arrived.
-- `draw(g, state, view)` paints that state on a board of 1920 by 1080.
+- `draw(g, state, view)` shows that state: the world in 3D, then the words
+  over it on a board of 1920 by 1080.
 
 The rules never touch the page. That is what lets `node --test` play whole
 games with no browser. Three more things follow from it:
@@ -121,6 +126,46 @@ games with no browser. Three more things follow from it:
   screen and behind the list of games, and it plays the checks.
 - **The picture is checked without a screen.** The checks run every game's
   whole drawing code on a canvas that draws nothing, so a mistake in it throws.
+
+## The games are 3D
+
+Chris, 2026-12-21: "Rework all of the games to be much more 3D rendered and
+more impressive, more like an actual video game. As similar as you can to
+GTA 6 physics while keeping the resources idle. Or not as intense."
+
+So each game is now a real 3D place with a sun, shadows, fog, a sky and a
+soft glow round bright things. The rules did not change at all: the same
+`create` and `step`, the same levels, the same checks. Only `draw` changed.
+
+- **Two canvases.** The world is painted on `#world` by the graphics card
+  (WebGL 2). The words (score, meter, key hints) stay on `#stage`, a clear
+  sheet over it. A hit shakes the world, and the words stay still to be read.
+- **A game describes a frame, it does not paint it.** `draw` starts with
+  `sc.look({...})` (the camera, the sun, the sky), then names shapes: boxes,
+  balls, rods, discs, and shapes it built once. `Scene` only writes numbers
+  down, so the whole picture code still runs in `node --test` with no screen.
+  `Renderer` is the only part that needs a graphics card.
+- **Scenery is built once.** A stadium or a street is thousands of boxes.
+  `Builder` melts them into one shape when the game starts, and that one
+  shape is drawn each frame. Only what moves is described again.
+- **A person is a pose.** `human(sc, pose, look)` takes where the hands and
+  feet are and works out the knees and elbows. Every game's people use it.
+- **The physics is in the picture, never in the rules.** The rules say "he
+  was knocked out". The picture decides how the body lands: `Ragdoll` is a
+  person as loose weights on sticks, under gravity. `Sparks3` throws pieces
+  that tumble, bounce and lie there. The same seed and taps still give the
+  same game, because none of this feeds back into `step`.
+- **It is not GTA 6.** That is a console game with a studio behind it. What
+  these have of it is weight: bodies that go limp and fall, things that
+  break into pieces, a camera that lags and catches up.
+- **A slow machine gets a lighter picture by itself.** Three levels: full
+  (smooth edges, sharp shadows, glow), lighter (softer shadows, 80% size),
+  lightest (no shadows, no glow, 60% size). The page drops one level when
+  frames come late. If the lighter picture is no quicker, the TV itself is
+  the slow part (a TV at 30 pictures a second), and the full picture comes
+  back and stays. `?q=0`, `?q=1` or `?q=2` on the address fixes the level.
+- **Nothing is loaded.** No pictures, no models, no library: every shape and
+  every shader is written in `world.js`. The page still talks to nothing.
 
 To add a sixth game: write `<game>.js`, then add its name to `GAMES` in
 `livingroom/server.mjs`, `GAMES` in `boot.js`, the buttons in
@@ -197,7 +242,9 @@ for a steady hand (birdie is its normal score).
    button stays hidden, because the P3 does not list `games` yet.
 2. **The P3** gets its half by hand: copy `livingroom/server.mjs` and the
    folder `livingroom/public/games/` into `C:\Users\Public\JarvisLivingRoom`,
-   then restart the server (`restart-jarvis-livingroom.ps1`). The games use
+   then restart the server (`restart-jarvis-livingroom.ps1`). The folder has
+   two new files since 2026-12-21, `world.js` and `body.js`: a P3 with the
+   new games but without them shows a black page. The games use
    two fonts from `/tvos/fonts/`, which the P3 serves from `public/fonts`:
    `geist-latin.woff2` (or `geist.woff2`) and `anton-latin.woff2`. A missing
    font shows as plain letters, not as an error.

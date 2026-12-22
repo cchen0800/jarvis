@@ -10,7 +10,9 @@
 //
 // Distances are metres on a real court. y runs from your baseline (0) to
 // the far baseline (LEN), x is across, z is height.
-import { W, H, TAU, clamp, lerp, ease, rnd, range, emit, sky, glow, shadow, disc, poly, rr, label, big, legend, CONFETTI } from './kit.js';
+import { W, clamp, lerp, ease, rnd, range, emit, disc, rr, label, big, legend } from './kit.js';
+import { Scene, Builder, add, sub, mulS, cross, norm } from './world.js';
+import { three, human, glide, spring, confetti } from './body.js';
 
 export const LEN = 23.77, HALF = 4.115, NET = LEN / 2, BOX = 6.4, NET_H = 1.0;
 const G = 13, BOUNCE = 0.72, SKID = 0.7, REACH = 1.0, TAU_HIT = 0.25;
@@ -409,213 +411,151 @@ export function makeBot(wobble = 0.1, lapse = 0.06) {
 }
 
 // ------------------------------------------------------------- the picture
-const NEAR = 152, FAR = 86;                       // pixels for one metre, at each baseline
-const A = 1 / NEAR, B = (1 / FAR - 1 / NEAR) / LEN;
-const K = (930 - 372) / (NEAR - FAR), TOP = 930 - K * NEAR;
-// Where a point of the court is on the screen, and how big things are there.
+// The court is a real place now (world.js): a stadium at night, two people,
+// a ball that throws a shadow. The rules above still count in their own
+// metres, and P turns a place on the court into a place in that world:
+// x across, then height, then depth toward the camera.
+const P = (x, y, z = 0) => [x, z, NET - y];
+const CAM = { eye: [0, 7.4, NET + 15.2], target: [0, 0.6, 3.2], fov: 30 };
+const NIGHT = {
+  sky: ['#050816', '#1b2152', '#0a0f22'], stars: 0.9, sunDisc: 0, sun: [0.28, 1, 0.42], sunColor: '#e6ecff', sunPower: 2.5,
+  skyLight: '#1c2a66', groundLight: '#12305a', fog: 0.009, fogColor: '#0c1230', bloom: 1.1, exposure: 1.0, vignette: 0.9,
+  shadow: { x: 0, y: 0, z: 1, r: 19 },
+};
+const still = new Scene().look(CAM);
+// Where a point of the court is on the screen with the camera at rest, and
+// how many pixels a metre is there.
 export function project(x, y, z = 0) {
-  const s = 1 / (A + B * y);
-  return [W / 2 + x * s, TOP + K * s - z * s * 0.92, s];
+  const [sx, sy, k] = still.project(...P(x, y, z));
+  return [sx, sy, k];
 }
 const mem = new WeakMap();
-let backdrop = null;
+const WIDE = HALF + 1.37;
+const CROWD = ['#1e2248', '#2f2850', '#1a3558', '#44243a', '#4a3a22', '#22443c', '#6a6678', '#26283e'];
+let arena = null, seats = [];
 
-function paintBackdrop(doc) {
-  const c = doc.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const g = c.getContext('2d');
-  sky(g, ['#070a1f', '#161443', '#3a1d5c', '#16233f']);
-  // The stands: rows of people as small dots of light.
-  let seed = { seed: 77 };
-  for (let rowN = 0; rowN < 9; rowN++) {
-    const y = 96 + rowN * 26, wide = 880 + rowN * 54;
-    g.fillStyle = `rgba(${18 + rowN * 3},${20 + rowN * 3},${52 + rowN * 4},1)`;
-    g.fillRect(W / 2 - wide, y, wide * 2, 28);
-    for (let i = 0; i < 150; i++) {
-      const x = W / 2 + (rnd(seed) * 2 - 1) * wide, tone = rnd(seed);
-      g.fillStyle = tone < 0.5 ? 'rgba(160,170,230,.26)' : tone < 0.8 ? 'rgba(255,200,170,.3)' : 'rgba(255,255,255,.42)';
-      g.fillRect(x, y + 6 + rnd(seed) * 14, 5, 6);
+// Everything that never moves, melted into one shape: the ground, the
+// lines, the walls, three stands full of people, the four lamp masts.
+function buildArena() {
+  const b = new Builder(), dice = { seed: 77 };
+  b.box(0, -0.06, -4, 120, 0.1, 130, '#0a3338');
+  const stripe = (x, z, w, d) => b.box(x, 0.022, z, w, 0.012, d, '#f4f7ff', 0.25);
+  for (const x of [-WIDE, -HALF, HALF, WIDE]) stripe(x, 0, 0.07, LEN + 0.07);
+  for (const z of [-NET, NET]) stripe(0, z, WIDE * 2 + 0.07, 0.1);
+  for (const z of [-BOX, BOX]) stripe(0, z, HALF * 2, 0.07);
+  stripe(0, 0, 0.07, BOX * 2);
+  stripe(0, NET - 0.15, 0.07, 0.3);
+  stripe(0, -NET + 0.15, 0.07, 0.3);
+  // The boards round the court, each with a line of light along the top.
+  const board = (x, z, w, d) => { b.box(x, 0.55, z, w, 1.1, d, '#0d2550'); b.box(x, 1.12, z, w, 0.05, d + 0.02, '#58c4ff', 2.2); };
+  board(0, -NET - WALL - 0.4, WIDE * 2 + 10, 0.3);
+  for (const side of [-1, 1]) board(side * (WIDE + 4.8), 0, 0.3, LEN + 2 * WALL + 1);
+  // A stand: steps that climb away from the court, and a person on each seat.
+  const stand = (cx, cz, wide, rows, ax, az) => {
+    for (let r = 0; r < rows; r++) {
+      const out = 1 + r * 0.95, y = 0.9 + r * 0.6, x = cx + ax * out, z = cz + az * out;
+      b.box(x, y / 2, z, ax ? 0.95 : wide, y, ax ? wide : 0.95, r % 2 ? '#141a3e' : '#181f48');
+      for (let i = 0, n = Math.floor(wide / 0.62); i < n; i++) {
+        if (rnd(dice) < 0.12) continue;
+        const along = (i + 0.5) * 0.62 - wide / 2 + (rnd(dice) - 0.5) * 0.1, px = ax ? x : cx + along, pz = ax ? cz + along : z;
+        const tone = CROWD[Math.floor(rnd(dice) * CROWD.length)], tall = 0.5 + rnd(dice) * 0.12;
+        b.box(px, y + tall / 2, pz, 0.4, tall, 0.3, tone);
+        b.box(px, y + tall + 0.13, pz, 0.2, 0.22, 0.2, rnd(dice) < 0.5 ? '#7a5c4a' : '#523a2c');
+        if (rnd(dice) < 0.25) seats.push([px, y + tall + 0.25, pz]);
+      }
     }
-  }
-  // The wall behind the court, and the ground around it.
-  const wall = g.createLinearGradient(0, 322, 0, 372);
-  wall.addColorStop(0, '#0b1d3a');
-  wall.addColorStop(1, '#0e2a4f');
-  g.fillStyle = wall;
-  g.fillRect(0, 322, W, 60);
-  label(g, 'S T A G E   O P E N', W / 2, 349, 26, 'rgba(255,255,255,.34)', 'center', 700);
-  const ground = g.createLinearGradient(0, 372, 0, H);
-  ground.addColorStop(0, '#0e5a57');
-  ground.addColorStop(1, '#0a3f45');
-  g.fillStyle = ground;
-  g.fillRect(0, 372, W, H - 372);
-  // The court.
-  const corner = (x, y) => project(x, y).slice(0, 2);
-  const court = g.createLinearGradient(0, 372, 0, 930);
-  court.addColorStop(0, '#2463c9');
-  court.addColorStop(1, '#3b86f0');
-  poly(g, [corner(-HALF - 1.37, 0), corner(HALF + 1.37, 0), corner(HALF + 1.37, LEN), corner(-HALF - 1.37, LEN)], court);
-  // Light pooled in the middle of the court.
-  g.save();
-  g.globalCompositeOperation = 'lighter';
-  glow(g, W / 2, 640, 760, '#7fb6ff', 0.2);
-  g.restore();
-  g.strokeStyle = 'rgba(255,255,255,.95)';
-  g.lineCap = 'butt';
-  const stripe = (x0, y0, x1, y1) => {
-    const [ax, ay, as] = project(x0, y0), [bx, by, bs] = project(x1, y1);
-    g.lineWidth = Math.max(3, ((as + bs) / 2) * 0.07);
-    g.beginPath();
-    g.moveTo(ax, ay);
-    g.lineTo(bx, by);
-    g.stroke();
+    // The wall behind the last row.
+    const out = 1 + rows * 0.95, y = 0.9 + rows * 0.6;
+    b.box(cx + ax * out, y / 2 + 0.6, cz + az * out, ax ? 0.5 : wide, y + 1.2, ax ? wide : 0.5, '#0b1030');
   };
-  for (const x of [-HALF - 1.37, -HALF, HALF, HALF + 1.37]) stripe(x, 0, x, LEN);
-  for (const y of [0, LEN]) stripe(-HALF - 1.37, y, HALF + 1.37, y);
-  for (const y of [NET - BOX, NET + BOX]) stripe(-HALF, y, HALF, y);
-  stripe(0, NET - BOX, 0, NET + BOX);
-  stripe(0, 0, 0, 0.3);
-  stripe(0, LEN, 0, LEN - 0.3);
-  // The four lamps: a rack of bulbs on a mast, and the light they throw.
-  for (const [x, y] of [[150, 86], [W - 150, 86], [520, 52], [W - 520, 52]]) {
-    g.fillStyle = '#070919';
-    g.fillRect(x - 5, y, 10, 290);
-    rr(g, x - 66, y - 26, 132, 52, 10);
-    g.fillStyle = '#0d1030';
-    g.fill();
-    g.save();
-    g.globalCompositeOperation = 'lighter';
-    glow(g, x, y, 300, '#bcd2ff', 0.5);
-    for (let i = 0; i < 8; i++) {
-      const bx = x - 45 + (i % 4) * 30, by = y - 11 + Math.floor(i / 4) * 22;
-      glow(g, bx, by, 26, '#ffffff', 0.9);
-    }
-    g.restore();
-    for (let i = 0; i < 8; i++) disc(g, x - 45 + (i % 4) * 30, y - 11 + Math.floor(i / 4) * 22, 7, '#ffffff');
+  stand(0, -NET - WALL - 0.6, 44, 7, 0, -1);
+  for (const side of [-1, 1]) stand(side * (WIDE + 5), -2, 40, 9, side, 0);
+  // Four masts with a rack of lamps on each.
+  for (const [x, z] of [[-15, -27], [15, -27], [-24, 8], [24, 8]]) {
+    b.rod(x, 0, z, x, 15, z, 0.22, '#0a0d22');
+    b.push().move(x, 15.6, z).turnY(Math.atan2(-x, -z)).turnX(0.5);
+    b.box(0, 0, 0, 3.4, 1.7, 0.3, '#0d1030');
+    for (let i = 0; i < 8; i++) b.box(-1.2 + (i % 4) * 0.8, -0.4 + Math.floor(i / 4) * 0.8, 0.18, 0.55, 0.55, 0.08, '#ffffff', 9);
+    b.pop();
   }
-  // Dark at the edges, so the court holds the eye.
-  const edge = g.createRadialGradient(W / 2, 600, 500, W / 2, 600, 1250);
-  edge.addColorStop(0, 'rgba(0,0,0,0)');
-  edge.addColorStop(1, 'rgba(2,4,14,.6)');
-  g.fillStyle = edge;
-  g.fillRect(0, 0, W, H);
-  return c;
+  // The posts of the net, and the umpire's high chair.
+  for (const side of [-1, 1]) b.rod(side * (HALF + 1.6), 0, 0, side * (HALF + 1.6), NET_H + 0.07, 0, 0.05, '#c9d2e8');
+  b.push().move(HALF + 3.1, 0, 0);
+  for (const [x, z] of [[-0.35, -0.35], [0.35, -0.35], [-0.35, 0.35], [0.35, 0.35]]) b.rod(x, 0, z, x * 0.7, 1.7, z * 0.7, 0.035, '#d8def0');
+  b.box(0, 1.72, 0, 0.7, 0.08, 0.7, '#e9eefc');
+  b.box(0.3, 2.1, 0, 0.08, 0.7, 0.7, '#e9eefc');
+  b.push().move(0, 0.82, 0).turnY(-Math.PI / 2);
+  human(b, { hip: [0, 1.05, 0], footL: [0.12, 0.55, 0.35], footR: [-0.12, 0.55, 0.35], handL: [0.2, 1.0, 0.3], handR: [-0.2, 1.0, 0.3] }, { shirt: '#f4f7ff', pants: '#1a2140', size: 0.95 });
+  b.pop().pop();
+  return b.done();
 }
 
-// One player, drawn from behind (you) or from the front (the CPU): shoes,
-// legs, shorts, shirt, head, and the arm with the racket.
-function figure(g, p, o) {
-  const [sx, sy, s] = project(p.x, p.y);
-  const stride = o.run ? Math.sin(o.t * 16) : 0, bob = o.run ? Math.abs(stride) * 0.04 * s : 0;
-  const hip = sy - 0.84 * s - bob, sh = sy - 1.38 * s - bob, head = sy - 1.6 * s - bob;
-  const flip = o.far ? -1 : 1, up = o.far ? -1 : 1;
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-  // Legs and shoes.
-  for (const side of [-1, 1]) {
-    const lift = side * stride > 0 ? Math.abs(stride) * 0.16 * s : 0;
-    const fx = sx + side * 0.17 * s + side * stride * 0.1 * s, fy = sy - lift;
-    g.strokeStyle = o.skin;
-    g.lineWidth = 0.13 * s;
-    g.beginPath();
-    g.moveTo(sx + side * 0.1 * s, hip);
-    g.lineTo(sx + side * 0.16 * s + side * stride * 0.05 * s, (hip + fy) / 2 + 0.02 * s);
-    g.lineTo(fx, fy - 0.07 * s);
-    g.stroke();
-    rr(g, fx - 0.11 * s, fy - 0.1 * s, 0.22 * s, 0.11 * s, 0.05 * s);
-    g.fillStyle = '#f4f6ff';
-    g.fill();
+// How a player stands at this moment: ready, running, or in a swing.
+function stance(o) {
+  const p = { hip: [0, 0.84 + Math.sin(o.t * 6 + o.far) * 0.012, 0], lean: 0.24, head: [-0.12, 0], footL: [0.2, 0.07, 0.02], footR: [-0.2, 0.07, -0.02], handR: [-0.3, 1.0, 0.32], handL: [0.1, 1.0, 0.36] };
+  const sp = clamp(o.speed / 5, 0, 1);
+  if (sp > 0.06) {
+    const f = o.t * (9 + sp * 6), a = Math.sin(f), b = Math.cos(f), far = 0.12 + sp * 0.24;
+    p.footL = [0.13 + o.lx * a * far, 0.07 + Math.max(0, b) * 0.22 * sp, o.lz * a * far];
+    p.footR = [-0.13 - o.lx * a * far, 0.07 + Math.max(0, -b) * 0.22 * sp, -o.lz * a * far];
+    p.hip = [0, 0.84 + Math.abs(a) * 0.03, 0];
+    p.tilt = -o.lx * 0.2 * sp;
+    p.lean = 0.24 + o.lz * 0.16 * sp;
+    p.handL = [0.34, 1.0 - a * 0.12, 0.2 + a * 0.16];
   }
-  // Shorts, then the shirt.
-  rr(g, sx - 0.22 * s, hip - 0.12 * s, 0.44 * s, 0.34 * s, 0.09 * s);
-  g.fillStyle = o.dark;
-  g.fill();
-  g.fillStyle = o.color;
-  g.beginPath();
-  g.moveTo(sx - 0.27 * s, sh + 0.06 * s);
-  g.quadraticCurveTo(sx, sh - 0.08 * s, sx + 0.27 * s, sh + 0.06 * s);
-  g.lineTo(sx + 0.21 * s, hip - 0.06 * s);
-  g.lineTo(sx - 0.21 * s, hip - 0.06 * s);
-  g.closePath();
-  g.fill();
-  g.fillStyle = 'rgba(255,255,255,.22)';
-  g.fillRect(sx - 0.2 * s, sh + 0.2 * s, 0.4 * s, 0.05 * s);
-  // The free arm, out for balance.
-  g.strokeStyle = o.skin;
-  g.lineWidth = 0.1 * s;
-  g.beginPath();
-  g.moveTo(sx - flip * 0.25 * s, sh + 0.1 * s);
-  g.lineTo(sx - flip * 0.42 * s, sh + 0.42 * s - stride * 0.06 * s);
-  g.stroke();
-  // Head and hair. You are seen from behind, so it is mostly hair.
-  disc(g, sx, head, 0.15 * s, o.skin);
-  g.fillStyle = o.hair;
-  g.beginPath();
-  if (o.far) g.arc(sx, head - 0.02 * s, 0.155 * s, Math.PI * 1.05, Math.PI * 1.95);
-  else g.arc(sx, head, 0.155 * s, Math.PI * 0.8, Math.PI * 2.2);
-  g.fill();
-  g.fillStyle = o.accent;
-  g.fillRect(sx - 0.155 * s, head - 0.06 * s, 0.31 * s, 0.05 * s);
-  // The racket arm. It waits up and to the side, goes back, and comes through.
-  const k = o.swing >= 0 ? clamp(o.swing / 0.28, 0, 1) : -1;
-  const sweep = q => lerp(0.9, -2.5, ease.out(q));
-  const a = k < 0 ? -0.75 : sweep(k), from = [sx + flip * 0.25 * s, sh + 0.1 * s];
-  const reach = (angle, len) => [from[0] + flip * Math.cos(angle) * len * s, from[1] + up * Math.sin(angle) * len * s];
-  const hand = reach(a, 0.5), tip = reach(a, 1.16);
-  if (k >= 0 && k < 1) {
-    // The path the racket has just cut through the air.
-    g.strokeStyle = `rgba(255,255,255,${0.42 * (1 - k)})`;
-    g.lineWidth = 0.34 * s;
-    g.beginPath();
-    for (let i = 0; i <= 8; i++) {
-      const [x, y] = reach(sweep(Math.max(0, k - 0.5 + (i / 8) * 0.5)), 0.98);
-      i ? g.lineTo(x, y) : g.moveTo(x, y);
+  if (o.mood > 0) {
+    // The point is yours: a jump and a fist in the air.
+    const up = Math.abs(Math.sin(o.since * 7)) * 0.16 * o.mood;
+    p.hip = [0, 0.9 + up, 0];
+    p.footL = [0.16, 0.07 + up, 0];
+    p.footR = [-0.16, 0.07 + up, 0];
+    p.handL = [0.3, 1.5 + 0.5 * o.mood, 0.15];
+    p.handR = [-0.42, 1.2 + 0.3 * o.mood, 0.2];
+    p.lean = 0;
+    p.head = [-0.35, 0];
+  } else if (o.mood < 0) {
+    // The point is lost: the head drops and the shoulders with it.
+    p.hip = [0, 0.82, 0];
+    p.lean = 0.24 - o.mood * 0.3;
+    p.head = [0.5, 0];
+    p.handL = [0.2, 0.62, 0.3];
+    p.handR = [-0.3, 0.6, 0.3];
+  }
+  if (o.toss) {
+    p.handL = [0.16, 1.95, 0.22];
+    p.handR = [-0.34, 1.55, -0.3];
+    p.lean = 0.05;
+    p.head = [-0.5, 0];
+  }
+  if (o.swing >= 0) {
+    const e = ease.out(clamp(o.swing / 0.28, 0, 1));
+    if (o.kind === 'smash' || o.kind === 'serve') {
+      p.handR = [lerp(-0.3, -0.05, e), lerp(2.0, 0.9, e), lerp(-0.25, 0.6, e)];
+      p.lean = 0.1 + e * 0.4;
+      p.handL = [0.25, lerp(1.6, 0.9, e), 0.2];
+    } else {
+      const [a0, a1, h0, h1] = o.kind === 'lob' ? [-2.0, 1.3, 0.45, 1.8] : o.kind === 'drop' ? [-1.2, 0.7, 1.3, 0.8] : [-2.1, 1.5, 0.75, 1.35];
+      const a = lerp(a0, a1, e);
+      p.handR = [0.62 * Math.sin(a), lerp(h0, h1, e), 0.15 + 0.55 * Math.cos(a)];
+      p.twist = a * 0.32;
+      p.handL = [0.36, 1.05, 0.05];
     }
-    g.stroke();
   }
-  g.strokeStyle = o.skin;
-  g.lineWidth = 0.1 * s;
-  g.beginPath();
-  g.moveTo(from[0], from[1]);
-  g.lineTo(hand[0], hand[1]);
-  g.stroke();
-  g.strokeStyle = '#e9eefc';
-  g.lineWidth = 0.05 * s;
-  g.beginPath();
-  g.moveTo(hand[0], hand[1]);
-  g.lineTo(lerp(hand[0], tip[0], 0.45), lerp(hand[1], tip[1], 0.45));
-  g.stroke();
-  g.save();
-  g.translate(lerp(hand[0], tip[0], 0.72), lerp(hand[1], tip[1], 0.72));
-  g.rotate(Math.atan2(tip[1] - hand[1], tip[0] - hand[0]));
-  g.beginPath();
-  g.ellipse(0, 0, 0.26 * s, 0.19 * s, 0, 0, TAU);
-  g.fillStyle = 'rgba(255,255,255,.2)';
-  g.fill();
-  g.lineWidth = 0.05 * s;
-  g.strokeStyle = o.accent;
-  g.stroke();
-  g.restore();
+  return p;
 }
-
-function net(g) {
-  const [lx, ly, ls] = project(-HALF - 1.6, NET), [rx] = project(HALF + 1.6, NET), top = ly - NET_H * ls * 0.92;
-  g.fillStyle = 'rgba(8,14,34,.38)';
-  g.fillRect(lx, top, rx - lx, ly - top);
-  g.strokeStyle = 'rgba(255,255,255,.13)';
-  g.lineWidth = 1.5;
-  g.beginPath();
-  for (let x = lx; x <= rx; x += 16) { g.moveTo(x, top); g.lineTo(x, ly); }
-  for (let y = top; y <= ly; y += 13) { g.moveTo(lx, y); g.lineTo(rx, y); }
-  g.stroke();
-  g.fillStyle = '#f4f7ff';
-  g.fillRect(lx, top - 5, rx - lx, 9);
-  g.fillRect(W / 2 - 4, top, 8, ly - top);
-  g.fillStyle = '#c9d2e8';
-  g.fillRect(lx - 7, top - 12, 10, ly - top + 14);
-  g.fillRect(rx - 3, top - 12, 10, ly - top + 14);
+// The racket in the right hand: a handle along the forearm and a strung head.
+function racket(sc, j, color) {
+  const d = norm(add(norm(sub(j.haR, j.elR)), [0, 0.3, 0])), a = j.haR, grip = add(a, mulS(d, 0.3)), head = add(a, mulS(d, 0.5));
+  const side = norm(cross(d, j.face)), flat = cross(side, d);
+  sc.push().home();
+  sc.rod(a[0], a[1], a[2], grip[0], grip[1], grip[2], 0.02, '#e9eefc');
+  sc.frame(head, mulS(side, 0.15), flat, mulS(d, 0.2));
+  sc.disc(0, 0, 0, 1, color, { glow: 0.9 }, 0.85);
+  sc.disc(0, 0, 0, 0.86, '#ffffff', { alpha: 0.2 });
+  sc.pop();
 }
+const YOU = { shirt: '#ff7a4d', pants: '#22264a', legs: '#f2c7a5', skin: '#f2c7a5', hair: '#3a2a22', hat: 'band', hatColor: '#ffd166' };
+const CPU = { shirt: '#35c9f5', pants: '#16224a', legs: '#e8b895', skin: '#e8b895', hair: '#1c1a2e', hat: 'band', hatColor: '#b8f3ff' };
 
 function board(g, s) {
   const [a, b] = scoreText(s), x = 64, y = 54;
@@ -637,116 +577,137 @@ function board(g, s) {
 }
 
 export function draw(g, s, view) {
-  backdrop ??= paintBackdrop(g.canvas.ownerDocument);
+  const { sc, fx } = three(view);
+  arena ??= buildArena();
   let m = mem.get(s);
-  if (!m) mem.set(s, (m = { trail: [], flash: 0, lit: [] }));
-  const b = s.ball, t = view.t;
-  g.drawImage(backdrop, 0, 0);
+  if (!m) mem.set(s, (m = { trail: [], flash: 0, lit: [], marks: [], net: { x: 0, v: 0 }, squash: 0, punch: 0, cam: [0, 0], who: [{ x: s.me.x, y: s.me.y, v: [0, 0] }, { x: s.cpu.x, y: s.cpu.y, v: [0, 0] }] }));
+  const b = s.ball, t = view.t, dt = Math.min(view.dt || 1 / 60, 0.1);
 
   for (const e of view.events) {
     if (e.type === 'bounce') {
-      if (e.y < -3 || e.y > LEN + 3) continue;
-      const [x, y, k] = project(e.x, e.y);
-      view.fx.add({ x, y, shape: 'ring', size: k * 0.6, life: 0.4, color: 'rgba(255,255,255,.9)', shrink: false });
-      view.fx.burst(x, y, 6, { speed: 160, life: 0.35, size: 7, colors: ['rgba(255,255,255,.7)'], angle: -Math.PI / 2, spread: 2.4, grav: 500 });
+      if (e.y < -4 || e.y > LEN + 4) continue;
+      const [x, y, z] = P(e.x, e.y);
+      m.marks.push({ x, z, at: t });
+      if (m.marks.length > 14) m.marks.shift();
+      m.squash = 1;
+      fx.burst(x, 0.05, z, 7, { kind: 'puff', speed: 1.4, flat: 0.7, up: 0.6, life: 0.5, size: 0.16, colors: ['#cfe0ff'], drag: 3 });
     } else if (e.type === 'hit') {
-      const [x, y] = project(e.x, e.y, e.z);
-      view.fx.burst(x, y, 6 + e.level * 9, { speed: 300 + e.level * 220, life: 0.4, size: 7 + e.level * 2, colors: e.level === 2 ? ['#fff', '#d8ff3e', '#ffd166'] : ['#fff', '#d8ff3e'], shape: e.level === 2 ? 'streak' : 'dot', drag: 3 });
-      if (e.level === 2) view.fx.add({ x, y, shape: 'ring', size: 110, life: 0.35, color: '#d8ff3e', shrink: false });
+      const [x, y, z] = P(e.x, e.y, e.z);
+      fx.burst(x, y, z, 6 + e.level * 10, { kind: e.level === 2 ? 'streak' : 'glow', speed: 4 + e.level * 4, life: 0.35, size: 0.09 + e.level * 0.03, colors: e.level === 2 ? ['#ffffff', '#d8ff3e', '#ffd166'] : ['#ffffff', '#d8ff3e'], drag: 4 });
+      if (e.level === 2) m.punch = 1;
       view.shake(e.level === 2 ? 14 : e.level === 1 ? 4 : 0);
     } else if (e.type === 'wall') {
-      const [x, y] = project(e.x, e.y, e.z);
-      view.fx.burst(x, y, 5, { speed: 140, life: 0.3, size: 5, colors: ['rgba(255,255,255,.7)'] });
+      const [x, y, z] = P(e.x, e.y, e.z);
+      fx.burst(x, y, z, 5, { kind: 'puff', speed: 1.2, life: 0.4, size: 0.14, colors: ['#cfe0ff'] });
     } else if (e.type === 'net') {
-      const [x, y] = project(e.x, NET, e.z);
-      view.fx.burst(x, y, 10, { speed: 220, life: 0.4, size: 6, colors: ['#fff'], grav: 600 });
+      fx.burst(e.x, e.z, 0, 10, { kind: 'glow', speed: 2.2, life: 0.4, size: 0.07, grav: 9, colors: ['#ffffff'] });
+      m.net.v += b.by === 0 ? -3 : 3;
       view.shake(8);
     } else if (e.type === 'point') {
       m.flash = 1;
-      if (e.who === 0) for (let i = 0; i < (e.game ? 90 : 26); i++) view.fx.add({ x: Math.random() * W, y: -20 - Math.random() * 200, vx: (Math.random() - 0.5) * 120, vy: 260 + Math.random() * 260, life: 2.6, size: 14, color: CONFETTI[i % CONFETTI.length], shape: 'chip', spin: (Math.random() - 0.5) * 12, grav: 120, fade: false, shrink: false });
+      m.won = { who: e.who, at: t };
+      if (e.who === 0) confetti(fx, s.me.x, 4, NET - s.me.y - 2, e.game ? 110 : 30, 9);
     }
   }
 
-  // Camera flashes in the stands, more of them after a point.
-  m.flash = Math.max(0, m.flash - view.dt * 0.5);
-  if (Math.random() < 0.06 + m.flash * 0.9) m.lit.push({ x: W / 2 + (Math.random() * 2 - 1) * 1100, y: 100 + Math.random() * 220, at: t });
-  m.lit = m.lit.filter(f => t - f.at < 0.3);
-  g.save();
-  g.globalCompositeOperation = 'lighter';
-  for (const f of m.lit) glow(g, f.x, f.y, 34, '#ffffff', 1 - (t - f.at) / 0.3);
-  g.restore();
+  // The camera leans after the ball a little, and jumps in on a perfect hit.
+  m.punch = Math.max(0, m.punch - dt * 3.5);
+  glide(m.cam, [clamp(b.live ? b.x : 0, -5, 5) * 0.14 + s.me.x * 0.06, s.me.x * 0.1], dt, 3);
+  sc.look({ ...NIGHT, ...CAM, eye: [CAM.eye[0] + m.cam[0], CAM.eye[1], CAM.eye[2]], target: [CAM.target[0] + m.cam[0] * 0.5 + m.cam[1], CAM.target[1], CAM.target[2]], fov: CAM.fov - m.punch * 1.2 });
+  sc.mesh(arena);
+  sc.box(0, -0.004, 0, WIDE * 2 + 9.3, 0.02, LEN + 2 * WALL + 0.5, '#0c4a58', { gloss: 0.35, fx: 2, p: 4 });
+  sc.box(0, 0.006, 0, WIDE * 2, 0.02, LEN, '#2a6ad6', { gloss: 0.55, fx: 2, p: 5 });
+  // The floodlights pool on the court.
+  sc.light(0, 9, 5, '#9fc4ff', 19, 1.3).light(0, 9, -6, '#9fc4ff', 19, 1.3);
+
+  // Where the ball has landed, for a few seconds.
+  for (const k of m.marks) {
+    const age = (t - k.at) / 6;
+    if (age < 1) sc.disc(k.x, 0.026, k.z, 0.11, '#dfeaff', { alpha: 0.5 * (1 - age) });
+  }
+
+  // The net: a dark sheet you can see through, its cords, and the white tape.
+  const sway = spring(m.net, 0, dt, 90, 6) * 0.05, across = (HALF + 1.6) * 2;
+  sc.box(0, NET_H / 2, sway * 0.5, across, NET_H, 0.02, '#0a1230', { alpha: 0.42 });
+  for (let i = 1; i < 6; i++) sc.box(0, (NET_H * i) / 6, sway * 0.5, across, 0.012, 0.025, '#dfe6ff', { alpha: 0.2 });
+  for (let i = -17; i <= 17; i++) sc.box(i * 0.33, NET_H / 2, sway * 0.5, 0.012, NET_H, 0.025, '#dfe6ff', { alpha: 0.16 });
+  sc.box(0, NET_H, sway, across, 0.07, 0.05, '#f4f7ff', 0.3);
+  sc.box(0, NET_H / 2, sway * 0.5, 0.06, NET_H, 0.04, '#f4f7ff', 0.2);
 
   // The ring: it closes on the spot where the ball will be, at the moment to tap.
   const mine = (s.phase === 'rally' && b.by === 1 && b.live && !b.dead) || (s.phase === 'serve' && s.server === 0 && b.tossed);
   if (mine) {
-    const left = b.due - s.t, [cx, cy, cs] = project(b.cx, Math.max(0, b.cy));
+    const left = b.due - s.t, [cx, , cz] = P(b.cx, Math.max(0, b.cy));
     if (left > -WEAK) {
       // White for an ordinary ball, amber for a fast one, red for one that
       // takes a perfect tap. It turns green for the moment to tap.
       const k = clamp(left / 0.9, 0, 1), now = Math.abs(left) <= LIMIT[Math.max(1, b.press || 0)];
       const tone = now ? '#d8ff3e' : ['#ffffff', '#ffb347', '#ff5d73'][b.press || 0];
-      g.beginPath();
-      g.ellipse(cx, cy, cs * 0.55, cs * 0.17, 0, 0, TAU);
-      g.fillStyle = now ? 'rgba(216,255,62,.3)' : 'rgba(255,255,255,.08)';
-      g.fill();
-      g.lineWidth = 9;
-      g.strokeStyle = tone;
-      g.stroke();
-      g.globalAlpha = 1 - k * 0.5;
-      g.lineWidth = 7;
-      g.beginPath();
-      g.ellipse(cx, cy, cs * (0.55 + k * 1.9), cs * (0.17 + k * 0.59), 0, 0, TAU);
-      g.stroke();
-      g.globalAlpha = 1;
+      sc.disc(cx, 0.03, cz, 0.58, tone, { alpha: now ? 0.3 : 0.08 });
+      sc.disc(cx, 0.034, cz, 0.62, tone, { alpha: 0.95, glow: 2.5 }, 0.86);
+      sc.disc(cx, 0.038, cz, 0.62 * (1 + k * 3.2), tone, { alpha: 1 - k * 0.5, glow: 1.6 }, 1 - 0.1 / (1 + k * 3.2));
+      if (now) sc.light(cx, 0.6, cz, '#d8ff3e', 3.5, 1.6);
     }
   }
 
-  // Shadows first, then everything from the far end to the near end.
-  const [bx, by, bs] = project(b.x, b.y, b.z), [gx, gy] = project(b.x, b.y, 0);
-  for (const p of [s.cpu, s.me]) { const [x, y, k] = project(p.x, p.y); shadow(g, x, y, k * 0.42, k * 0.12, 0.34); }
+  // The two players. How fast and which way each one moves is read from
+  // where they were a moment ago.
+  [[s.me, YOU, 0], [s.cpu, CPU, 1]].forEach(([p, look, who]) => {
+    const w = m.who[who], far = who === 1;
+    if (dt > 0) glide(w.v, [(p.x - w.x) / dt, (p.y - w.y) / dt], dt, 10);
+    w.x = p.x; w.y = p.y;
+    const speed = Math.hypot(w.v[0], w.v[1]), dir = speed > 0.05 ? [w.v[0] / speed, w.v[1] / speed] : [0, 0];
+    const serving = s.phase === 'serve' && s.server === who && b.tossed;
+    const kind = p.swing >= 0 ? (b.serve && s.rally <= 1 ? 'serve' : far ? b.kind : { up: 'lob', down: 'drop', ok: 'smash' }[p.key] || 'flat') : 'flat';
+    // You face away from the camera, the CPU faces it.
+    // For two seconds after a point the winner cheers and the loser sags.
+    const since = m.won && s.phase !== 'rally' ? t - m.won.at : 9, mood = since > 0.25 && since < 2 ? (m.won.who === who ? 1 : -1) * clamp((since - 0.25) * 4, 0, 1) * clamp((2 - since) * 3, 0, 1) : 0;
+    const o = { t, far: who, speed: clamp(speed, 0, 9), lx: far ? dir[0] : -dir[0], lz: far ? -dir[1] : dir[1], swing: p.swing, kind, toss: serving && p.swing < 0, mood, since };
+    const [x, , z] = P(p.x, p.y);
+    sc.push().move(x, 0, z).turnY(far ? 0 : Math.PI);
+    const j = human(sc, stance(o), look);
+    sc.pop();
+    racket(sc, j, look.hatColor);
+    if (p.swing >= 0 && p.swing < 0.2) {
+      // The path the racket has just cut through the air.
+      w.arc ??= [];
+      w.arc.push(add(j.haR, mulS(norm(sub(j.haR, j.elR)), 0.5)));
+      if (w.arc.length > 6) w.arc.shift();
+      for (let i = 1; i < w.arc.length; i++) sc.streak(...w.arc[i - 1], ...w.arc[i], 0.12, '#ffffff', 0.25 * (i / w.arc.length));
+    } else w.arc = null;
+  });
+
+  // The ball, the light it leaves behind, and a soft dark spot under it.
   const showBall = b.live || s.phase === 'point';
-  if (showBall) shadow(g, gx, gy, bs * 0.13 * (1 + b.z * 0.08), bs * 0.045, clamp(0.5 - b.z * 0.06, 0.12, 0.5));
-
-  m.trail.push([bx, by, bs, showBall && b.live]);
+  const [bx, by, bz] = P(b.x, b.y, Math.max(b.z, 0));
+  m.squash = Math.max(0, m.squash - dt * 9);
+  m.trail.push([bx, by + 0.06, bz, showBall && b.live]);
   if (m.trail.length > 12) m.trail.shift();
-  const ball = () => {
-    if (!showBall) return;
-    g.lineCap = 'round';
+  if (showBall) {
     for (let i = 1; i < m.trail.length; i++) {
-      const [x0, y0, , on0] = m.trail[i - 1], [x1, y1, k, on1] = m.trail[i];
-      if (!on0 || !on1 || Math.hypot(x1 - x0, y1 - y0) > 400) continue;
-      g.strokeStyle = `rgba(216,255,62,${(i / m.trail.length) * 0.5})`;
-      g.lineWidth = k * 0.14 * (i / m.trail.length);
-      g.beginPath();
-      g.moveTo(x0, y0);
-      g.lineTo(x1, y1);
-      g.stroke();
+      const a = m.trail[i - 1], c = m.trail[i];
+      if (!a[3] || !c[3] || Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]) > 4) continue;
+      sc.streak(a[0], a[1], a[2], c[0], c[1], c[2], 0.07 * (i / m.trail.length), '#d8ff3e', 0.55 * (i / m.trail.length));
     }
-    g.save();
-    g.globalCompositeOperation = 'lighter';
-    glow(g, bx, by, bs * 0.34, '#d8ff3e', 0.6);
-    g.restore();
-    disc(g, bx, by, bs * 0.075 + 2, '#e6ff5a');
-    disc(g, bx - bs * 0.02, by - bs * 0.02, bs * 0.03, '#f7ffc4');
-  };
-  const you = { t, far: false, run: s.me.run > 0.01, swing: s.me.swing, color: '#ff7a4d', dark: '#22264a', accent: '#ffd166', skin: '#f2c7a5', hair: '#3a2a22' };
-  const cpu = { t, far: true, run: s.cpu.run > 0.01, swing: s.cpu.swing, color: '#35c9f5', dark: '#16224a', accent: '#b8f3ff', skin: '#e8b895', hair: '#1c1a2e' };
-  if (b.y > s.cpu.y) ball();
-  figure(g, s.cpu, cpu);
-  if (b.y > NET && b.y <= s.cpu.y) ball();
-  net(g);
-  if (b.y <= NET && b.y > s.me.y) ball();
-  figure(g, s.me, you);
-  if (b.y <= s.me.y) ball();
-  view.fx.draw(g);
+    sc.disc(bx, 0.028, bz, 0.13 + by * 0.03, '#02040c', { alpha: clamp(0.5 - by * 0.07, 0.1, 0.5) });
+    sc.ball(bx, by + 0.06, bz, 0.062 * (1 + m.squash * 0.3), '#e6ff5a', { glow: 1.6, gloss: 0.3 }, 0.062 * (1 - m.squash * 0.4));
+    sc.glow(bx, by + 0.06, bz, 0.3, '#d8ff3e', 0.5);
+  }
 
-  // How good the tap was, beside your player.
+  // Camera flashes in the stands, more of them after a point.
+  m.flash = Math.max(0, m.flash - dt * 0.5);
+  if (seats.length && Math.random() < 0.08 + m.flash * 0.9) m.lit.push({ at: t, p: seats[Math.floor(Math.random() * seats.length)] });
+  m.lit = m.lit.filter(f => t - f.at < 0.3);
+  for (const f of m.lit) sc.glow(f.p[0], f.p[1], f.p[2], 0.9, '#ffffff', 1 - (t - f.at) / 0.3);
+  fx.draw(sc);
+
+  // The words over the world. How good the tap was, beside your player.
   if (s.grade && s.t - s.grade.at < 0.8) {
-    const k = (s.t - s.grade.at) / 0.8, [x, y, ks] = project(s.me.x, s.me.y);
+    const k = (s.t - s.grade.at) / 0.8, [x, y] = sc.project(...P(s.me.x, s.me.y, 2.1));
     g.save();
     g.globalAlpha = 1 - ease.in(k);
     const pop = 1 + (1 - ease.out(clamp(k * 5, 0, 1))) * 0.6;
-    g.translate(x, y - ks * 2.25 - k * 46);
+    g.translate(x, y - k * 46);
     g.scale(pop, pop);
     big(g, s.grade.text.toUpperCase(), 0, 0, s.grade.level === 2 ? 76 : 56, ['#ffd166', '#ffffff', '#d8ff3e'][s.grade.level] || '#ff6b7a');
     g.restore();
