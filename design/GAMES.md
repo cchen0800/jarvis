@@ -51,6 +51,12 @@ So each game is made for taps:
 - **Brawl** moves in dash steps, one tap for one step, and keeps a tap for a
   moment if it comes early.
 - **Rift** is about choices: go forward, hold, go back, and when to cast.
+- **Skate's camera rides low and close behind him.** Chris, 2026-12-22:
+  "Work on the skate more. I want it to be just like skate four." What
+  was taken from that kind of game is the view (low, close, behind his
+  shoulder, looking down the street, staying on the body in a fall) and a
+  street closed in on both sides. The map, the skater and the screen are
+  our own. The rules did not change.
 - **Skate** rolls by itself. One tap is one trick, and the room to clear an
   obstacle is wide.
 

@@ -617,15 +617,17 @@ export const peek = s => ({
 // count in pixels, and U turns a pixel into metres: 100 pixels are 1 metre,
 // so the skater is 1.8 metres tall and a cone is 62 centimetres.
 // x runs along the street, y is height, and z is depth: the skater rides
-// the line z = 0, the camera stands at +z, the road is behind him at -z.
+// the line z = 0 and the road is at -z. The camera rides low and close
+// behind him, a little to the +z side, and looks down the street the way a
+// filmer on a second board would.
 const U = 0.01;
 // The pavement he rides runs from BACK (the kerb at the road) to FRONT
-// (out of sight under the camera). PIECE is how long one stretch of the
+// (the wall on the near side). PIECE is how long one stretch of the
 // town beside the road is. LAMP is the gap between street lamps.
-const BACK = -1.7, FRONT = 14, PIECE = 48, LAMP = 24;
+const BACK = -1.7, FRONT = 7, PIECE = 48, LAMP = 24;
 const DUSK = {
-  sky: ['#1c1060', '#ff905e', '#4a2a55'], sun: [0.765, 0.123, -0.632], sunColor: '#ffb070', sunPower: 4.2, sunDisc: 0.45, clouds: 0.34,
-  skyLight: '#b78c9c', groundLight: '#96586a', fog: 0.0026, fogColor: '#ee8f7c', bloom: 0.9, exposure: 1, vignette: 0.85, far: 900,
+  sky: ['#24347e', '#ffa468', '#4a2a55'], sun: [0.765, 0.123, -0.632], sunColor: '#ffb070', sunPower: 4.2, sunDisc: 0.45, clouds: 0.34,
+  skyLight: '#a9a0b4', groundLight: '#8a6468', fog: 0.0042, fogColor: '#eba286', bloom: 0.9, exposure: 1, vignette: 0.85, far: 900,
 };
 const COL = { skin: '#f3c9a4', tee: '#fbf4e6', pants: '#e3a93f', shoe: '#231531', hat: '#e8443b', band: '#c4322f', grip: '#241a38', wood: '#f0cf9c', under: '#ff4f7a', wheel: '#fff3d4' };
 const LOOK = { skin: COL.skin, shirt: COL.tee, pants: COL.pants, shoes: COL.shoe, hair: '#3a2418' };
@@ -754,12 +756,50 @@ const TOWN = ['#5a3468', '#6b3a62', '#4a2c66', '#74486a', '#3f2a5c', '#63406e'];
 // One stretch of the town, PIECE metres of it, as one shape. The same
 // number always gives the same stretch. It holds only what the rules do not
 // touch: the far side of the road, the palms, the lamps, the houses.
-function buildPiece(n) {
+function* buildNear(n) {
+  const b = new Builder(), dice = { seed: (n * 7477 + 911) | 0 }, r = (lo, hi) => lo + rnd(dice) * (hi - lo), x0 = n * PIECE;
+  yield;
+  // The near side of the pavement: a long wall with painted panels, a
+  yield;
+  // planter at its foot, palms, and blocks of flats behind it. Their fronts
+  yield;
+  // face the low sun.
+  b.box(x0 + PIECE / 2, 0.1, FRONT + 0.25, PIECE, 6.4, 0.5, '#57465a');
+  b.box(x0 + PIECE / 2, 3.34, FRONT + 0.2, PIECE, 0.1, 0.62, '#8a6a72');
+  for (let x = 0; x < PIECE; x += 4.8) b.box(x0 + x, 0.1, FRONT - 0.03, 0.32, 6.5, 0.12, '#463850');
+  for (let x = 2.4, i = 0; x < PIECE; x += 9.6, i++) {
+    if (r(0, 1) < 0.35) continue;
+    const w = r(2.6, 4.2), tone = pick(dice, ['#a8402f', '#2d5a6c', '#a87a2a', '#b05452', '#47826f', '#b8b0a2']);
+    b.box(x0 + x, 1.75, FRONT - 0.02, w, r(1.5, 2.6), 0.05, tone, 0.06);
+    if (r(0, 1) < 0.6) b.ball(x0 + x + r(-0.8, 0.8), 1.8, FRONT - 0.05, r(0.4, 0.8), pick(dice, ['#c4b8a0', '#40195a', '#c49a2a']), 0.08, r(0.4, 0.8), 0.03);
+  }
+  b.box(x0 + PIECE / 2, -1.2, FRONT - 0.55, PIECE, 3.2, 0.9, '#6e5c66');
+  for (let i = 0; i < 16; i++) b.ball(x0 + r(0, PIECE), 0.42, FRONT - 0.55, r(0.3, 0.6), i % 2 ? '#3a5a40' : '#4a6a3c', 0, r(0.25, 0.5), 0.4);
+  for (const x of [r(4, 14), r(26, 40)]) palm(b, dice, x0 + x, FRONT + 1.6, r(8, 13), r(-1.4, 1.4), r(2.1, 2.8));
+  for (let x = 0; x < PIECE;) {
+    const w = Math.min(PIECE - x, r(9, 16)), h = r(7, 15), z = FRONT + 4 + r(0, 3), tone = pick(dice, ['#7c5a62', '#6e5068', '#86665e', '#644a66', '#7a5c58']), mid = x0 + x + w / 2;
+    b.box(mid, h / 2, z + 6, w - 0.6, h, 12, tone);
+    b.box(mid, h + 0.2, z + 6, w - 0.2, 0.4, 12.4, '#7a4a6c');
+    for (let wy = 4.6; wy < h - 1.2; wy += 2.7) {
+      b.box(mid, wy - 0.75, z - 0.35, w - 1.6, 0.1, 0.8, '#7a4a6c');
+      for (let wx = x0 + x + 1.5; wx < x0 + x + w - 1.6; wx += 2.2) {
+        const lit = rnd(dice) < 0.3;
+        b.box(wx, wy, z - 0.03, 1.1, 1.4, 0.06, lit ? '#ffd696' : '#4a2c5c', lit ? 1.6 : 0);
+      }
+    }
+    x += w;
+    yield;
+  }
+  return b.done();
+}
+function* buildPiece(n) {
   const b = new Builder(), dice = { seed: (n * 9973 + 4421) | 0 }, r = (lo, hi) => lo + rnd(dice) * (hi - lo), x0 = n * PIECE;
+  yield;
   // Paint on the road: two yellow lines down the middle, white dashes, a bike lane.
   for (const z of [-8.3, -8.05]) b.box(x0 + PIECE / 2, -0.115, z, PIECE, 0.012, 0.1, '#d9a23a', 0.08);
   for (let x = 1.5; x < PIECE; x += 6) b.box(x0 + x, -0.115, -11.2, 2.4, 0.012, 0.1, '#e8dcd8', 0.06);
   b.box(x0 + PIECE / 2, -0.115, -4.3, PIECE, 0.012, 0.1, '#e8dcd8', 0.06);
+  yield;
   // The kerb of the far pavement, and the wall behind it with its hedge.
   b.box(x0 + PIECE / 2, -0.04, -13.45, PIECE, 0.16, 0.16, '#b98aa0');
   b.box(x0 + PIECE / 2, 0.75, -16.5, PIECE, 1.5, 0.3, '#3a2156');
@@ -767,6 +807,7 @@ function buildPiece(n) {
   for (let x = 0; x < PIECE; x += 3.2) b.box(x0 + x + 0.1, 0.83, -16.42, 0.2, 1.66, 0.4, '#2c1549');
   for (let i = 0; i < 11; i++) b.ball(x0 + r(0, PIECE), 1.55, -17.2, r(0.8, 1.6), i % 2 ? '#2a4a40' : '#243c48', 0, r(0.35, 0.8), 0.8);
 
+  yield;
   // What stands at the far kerb: parked cars, and sometimes a taco truck.
   let truck = -1;
   if (n % 2 && r(0, 1) < 0.55) truck = Math.floor(r(0, 5));
@@ -792,6 +833,7 @@ function buildPiece(n) {
     });
     b.pop();
   }
+  yield;
   // The bus stop: two posts, a roof, a bench and a lit panel.
   if (r(0, 1) < 0.55) {
     b.push().move(x0 + r(6, PIECE - 8), 0.04, -15.2);
@@ -805,6 +847,7 @@ function buildPiece(n) {
     b.pop();
   }
 
+  yield;
   // The near side of the road: street lamps, a few tall palms, low plants.
   for (let x = 6; x < PIECE; x += LAMP) {
     b.rod(x0 + x, -0.1, -2.3, x0 + x, 6.2, -2.3, 0.075, '#241238');
@@ -814,6 +857,7 @@ function buildPiece(n) {
   }
   for (const x of [r(12, 22), r(36, 46)]) palm(b, dice, x0 + x, -2.35, r(9, 14), r(-1.6, 1.6), r(2, 2.7));
   for (let i = 0; i < 5; i++) b.ball(x0 + r(0, PIECE), 0.02, -2.3, r(0.25, 0.5), i % 2 ? '#3a5a40' : '#4a6a3c', 0, r(0.2, 0.4), 0.4);
+  yield;
   // Behind the wall: a row of palms, and the poles that carry the wires.
   for (let i = 0; i < 6; i++) palm(b, dice, x0 + (i + r(0.15, 0.85)) * (PIECE / 6), r(-23, -18.5), r(8, 16), r(-2, 2), r(2.2, 3.2));
   for (const x of [12, 36]) {
@@ -826,6 +870,7 @@ function buildPiece(n) {
     }
   }
 
+  yield;
   // The low town: flat roofs, a lit window here and there, a billboard.
   for (let x = 0; x < PIECE;) {
     const w = Math.min(PIECE - x, r(8, 17)), h = r(3, 5.4), z = -27 - r(0, 5), tone = pick(dice, TOWN), mid = x0 + x + w / 2, kind = Math.floor(r(0, 4));
@@ -841,6 +886,7 @@ function buildPiece(n) {
     }
     b.box(mid, 2.75, z + 0.5, w * 0.6, 0.08, 1, pick(dice, ['#e3563f', '#3d7890', '#b98a3c']));
     x += w;
+    yield;
   }
   if (n % 2 === 0) {
     const x = x0 + r(8, PIECE - 12);
@@ -851,6 +897,7 @@ function buildPiece(n) {
     b.box(x + 2.3, 9.6, -24.78, 2.8, 0.4, 0.04, '#40195a');
     b.box(x + 1.9, 8.8, -24.78, 2, 0.4, 0.04, '#40195a');
   }
+  yield;
   // Further back, a few taller blocks with more windows.
   for (let x = 0; x < PIECE; x += 16) {
     if (r(0, 1) < 0.45) continue;
@@ -860,22 +907,26 @@ function buildPiece(n) {
   }
   return b.done();
 }
-// The stretches near the camera, kept by their number. One is built in a
-// frame at most, so the picture never stops to build. Those left behind
-// are handed back.
+// The stretches near the camera, kept by their number. A stretch is two
+// shapes, the far side and the near side. One is built at a time, a
+// little in each frame (the builders stop at every `yield`), so the picture
+// never waits on it. Those left behind are handed back.
 const town = new Map();
+let making = null;
 function showTown(sc, at, all) {
-  const first = Math.floor((at - 40) / PIECE), last = Math.floor((at + 150) / PIECE);
-  let built = false;
-  for (let n = first; n <= last; n++) {
-    if (!town.has(n)) {
-      if (built && !all) continue;
-      town.set(n, buildPiece(n));
-      built = true;
-    }
-    sc.mesh(town.get(n));
+  const first = Math.floor((at - 40) / PIECE), last = Math.floor((at + 300) / PIECE);
+  if (making && (making.i < first * 2 || making.i > last * 2 + 1)) making = null;
+  for (let i = first * 2; i <= last * 2 + 1; i++) {
+    if (town.has(i)) { sc.mesh(town.get(i)); continue; }
+    const now = all && i <= first * 2 + 5;
+    if (!now && making && making.i !== i) continue;
+    if (!making || making.i !== i) making = { i, run: i % 2 ? buildNear((i - 1) / 2) : buildPiece(i / 2) };
+    const until = performance.now() + (now ? 1e9 : 2.5);
+    let step = making.run.next();
+    while (!step.done && performance.now() < until) step = making.run.next();
+    if (step.done) { town.set(i, step.value); making = null; sc.mesh(step.value); }
   }
-  for (const [n, mesh] of town) if (n < first - 1 || n > last + 1) { sc.drop(mesh); town.delete(n); }
+  for (const [i, mesh] of town) if (i < first * 2 - 2 || i > last * 2 + 3) { sc.drop(mesh); town.delete(i); }
 }
 
 // ------------------------------------------------------------- the street he rides
@@ -894,7 +945,7 @@ function ahead(s, m, far) {
 // the slope of a bank, and the plywood of a kicker.
 function pavement(sc, L, from, to) {
   const deep = FRONT - BACK, mid = (FRONT + BACK) / 2;
-  const slab = (x0, x1, y, tone = '#d8a48e') => {
+  const slab = (x0, x1, y, tone = '#b8a69c') => {
     if (x1 - x0 < 0.005) return;
     sc.box((x0 + x1) / 2, y - 1.5, mid, x1 - x0, 3, deep, tone, PAVE);
     // The kerb: red paint for a no-parking zone, then a pale lip.
@@ -904,8 +955,8 @@ function pavement(sc, L, from, to) {
   const flat = (x0, x1, y) => {
     slab(x0, x1, y);
     // The joints between the slabs.
-    for (let x = Math.ceil((x0 + 0.2) / 2.6) * 2.6; x < x1 - 0.2; x += 2.6) sc.box(x, y + 0.003, mid + 0.25, 0.035, 0.01, deep - 0.5, '#9c6a7c');
-    if (x1 - x0 > 0.3) sc.box((x0 + x1) / 2, y + 0.003, 2.3, x1 - x0, 0.01, 0.035, '#9c6a7c');
+    for (let x = Math.ceil((x0 + 0.2) / 2.6) * 2.6; x < x1 - 0.2; x += 2.6) sc.box(x, y + 0.003, mid + 0.25, 0.035, 0.01, deep - 0.5, '#857478');
+    if (x1 - x0 > 0.3) sc.box((x0 + x1) / 2, y + 0.003, 2.3, x1 - x0, 0.01, 0.035, '#857478');
   };
   let x = from, y = floor(L, from / U, true) * U;
   for (const p of L.street) {
@@ -914,10 +965,10 @@ function pavement(sc, L, from, to) {
     const x0 = p.x0 * U, x1 = p.x1 * U, y0 = p.from * U, y1 = p.to * U;
     if (x0 > x) flat(x, x0, y0);
     if (p.kind === 'stairs') {
-      for (let i = 0; i < p.steps; i++) slab(x0 + i * RUN * U, x0 + (i + 1) * RUN * U, y0 - (i + 1) * RISE * U, i % 2 ? '#e2a58c' : '#eeb699');
+      for (let i = 0; i < p.steps; i++) slab(x0 + i * RUN * U, x0 + (i + 1) * RUN * U, y0 - (i + 1) * RISE * U, i % 2 ? '#bfaca0' : '#cbb8aa');
     } else if (p.kind === 'bank') {
       const run = x1 - x0, rise = y1 - y0, len = Math.hypot(run, rise);
-      sc.push().move((x0 + x1) / 2, (y0 + y1) / 2, mid).turnZ(Math.atan2(rise, run)).box(0, -1.5, 0, len, 3, deep, '#d09a88', PAVE).pop();
+      sc.push().move((x0 + x1) / 2, (y0 + y1) / 2, mid).turnZ(Math.atan2(rise, run)).box(0, -1.5, 0, len, 3, deep, '#b3a096', PAVE).pop();
       sc.box((x0 + x1) / 2, y0 - 1.5, mid, run, 3, deep - 0.02, '#b98294', PAVE);
     } else {
       // A plywood ramp: the slope, its seams, the struts in its side, the pale lip.
@@ -1301,7 +1352,7 @@ export function draw(g, s, view) {
   const { sc, fx } = three(view);
   const k = s.sk, t = view.t, dt = Math.min(view.dt || DT, 0.1);
   let m = mem.get(s);
-  if (!m) mem.set(s, (m = { at: -9, pose: null, footL: null, footR: null, joints: null, rag: null, loose: null, copy: null, props: new Map(), cam: [0, 0], sink: { x: 0, v: 0 }, dip: { x: 0, v: 0 }, wide: 0, spin: 0, leaf: 0, jet: null }));
+  if (!m) mem.set(s, (m = { at: -9, pose: null, footL: null, footR: null, joints: null, rag: null, loose: null, copy: null, props: new Map(), cam: [0, 0], swing: 0, sink: { x: 0, v: 0 }, dip: { x: 0, v: 0 }, wide: 0, spin: 0, leaf: 0, jet: null }));
   // When the clock was run forward (a new run, the checks) nothing eases.
   const snap = Math.abs(s.t - m.at) > 0.25;
   m.at = s.t;
@@ -1337,21 +1388,27 @@ export function draw(g, s, view) {
     else if (e.type === 'trick' && k.mode === 'air') fx.burst(kx, ky + 0.14, 0, 7, { kind: 'glow', speed: 2.4, life: 0.35, size: 0.07, colors: ['#ffffff', '#ffe14d'], drag: 3 });
   }
 
-  // The camera rides beside him, a little above and looking up the street.
-  // It follows with some weight: it trails a push, pulls back and opens up
-  // with speed, rises with a big jump and dips when he lands.
-  const level = floor(L, k.x + 150, true) * U, air = Math.max(0, ky - fl), quick = clamp((k.v - 520) / 560, 0, 1);
-  const goal = [kx + vx * 0.16, level + air * 0.22];
-  if (snap) { m.cam = [kx, goal[1]]; m.wide = quick; m.dip.x = m.dip.v = 0; } else {
-    m.cam[0] += (goal[0] - m.cam[0]) * (1 - Math.exp(-dt * 6));
-    m.cam[1] += (goal[1] - m.cam[1]) * (1 - Math.exp(-dt * 4.5));
+  // The camera rides low behind him, on the near side, looking down the
+  // street past his shoulder. It follows with some weight: it trails a
+  // push, drops back and opens up with speed, lifts a little with a big
+  // jump, dips when he lands, and swings wide to watch a fall.
+  const air = Math.max(0, ky - fl), quick = clamp((k.v - 520) / 560, 0, 1), fall = k.mode === 'bail' ? 1 : 0;
+  // In a fall it stays on the body, and comes back to the board as he gets up.
+  const back = ease2(clamp((k.bailT - 1.05) / 0.45, 0, 1)), body = fall && m.rag && !snap ? lerp(m.rag.mid[0], kx, s.over ? 0 : back) : kx;
+  const goal = [body - vx * 0.05, fl + air * 0.3];
+  if (snap) { m.cam = [...goal]; m.wide = quick; m.dip.x = m.dip.v = 0; m.swing = fall; } else {
+    m.cam[0] += (goal[0] - m.cam[0]) * (1 - Math.exp(-dt * 7));
+    m.cam[1] += (goal[1] - m.cam[1]) * (1 - Math.exp(-dt * 5));
     m.wide += (quick - m.wide) * (1 - Math.exp(-dt * 1.5));
+    m.swing += (fall - m.swing) * (1 - Math.exp(-dt * 3));
     spring(m.dip, 0, dt, 60, 9);
   }
-  const [cx, cy] = m.cam, dip = clamp(m.dip.x, -0.5, 0.3);
+  const [cx, cy] = m.cam, dip = clamp(m.dip.x, -0.35, 0.25), sw = m.swing;
   sc.look({
-    ...DUSK, eye: [cx - 1.6 - m.wide * 0.8, cy + 2.7 + dip + m.wide * 0.3, 13.6 + m.wide * 2], target: [cx + 5.6 + m.wide, cy + 2.45 + dip * 0.6, 0], fov: 36 + m.wide * 3,
-    shadow: { x: cx + 6, y: cy, z: 0, r: 11 },
+    ...DUSK,
+    eye: [cx - 4.7 - m.wide * 1.1 + sw * 0.8, cy + 1.2 + dip + m.wide * 0.15 + sw * 0.35, 2.7 + m.wide * 0.4 + sw * 1.1],
+    target: [cx + 4.2 + m.wide - sw * 2.6, cy + 0.95 + dip * 0.5 + air * 0.25, -0.7], fov: 46 + m.wide * 7, near: 0.2,
+    shadow: { x: cx + 7, y: cy, z: -1, r: 13 },
   });
 
   // The far things, then the town beside the road, then the road itself.
@@ -1360,13 +1417,13 @@ export function draw(g, s, view) {
   for (let n = 0, at = Math.floor((cx - 150) / HILLS) * HILLS; n < 3; n++) sc.push().move(at + n * HILLS, 0, -440).mesh(hills).pop();
   for (let n = 0, at = Math.floor((cx - 60) / CITY) * CITY; n < 3; n++) sc.push().move(at + n * CITY + 130, 0, -300).mesh(city).pop();
   showTown(sc, cx, snap);
-  const gx = Math.round(cx / 20) * 20;
-  sc.box(gx, -1.62, -8.2, 520, 3, 10.6, '#4a3458', ROAD);
-  sc.box(gx, -1.54, -2.3, 520, 3, 1.2, '#5c4a44', { fx: 2, p: 8 });
-  sc.box(gx, -1.53, -1.76, 520, 3, 0.12, '#b08a96', PAVE);
-  sc.box(gx, -1.47, -14.9, 520, 3, 2.8, '#c9988a', PAVE);
-  sc.box(gx, -1.5, -96, 700, 3, 160, '#38223f');
-  pavement(sc, L, kx - 14, kx + 120);
+  const gx = Math.round(cx / 20) * 20 + 300;
+  sc.box(gx, -1.62, -8.2, 1000, 3, 10.6, '#4a3458', ROAD);
+  sc.box(gx, -1.54, -2.3, 1000, 3, 1.2, '#5c4a44', { fx: 2, p: 8 });
+  sc.box(gx, -1.53, -1.76, 1000, 3, 0.12, '#b08a96', PAVE);
+  sc.box(gx, -1.47, -14.9, 1000, 3, 2.8, '#c9988a', PAVE);
+  sc.box(gx, -1.5, -96, 1200, 3, 160, '#38223f');
+  pavement(sc, L, kx - 14, kx + 300);
 
   // The pieces of the street the rules laid.
   for (const p of L.street) {
@@ -1384,7 +1441,7 @@ export function draw(g, s, view) {
   // Cars go by on the road, lamps lit, each way.
   for (let i = 0; i < 3; i++) {
     for (const [z, speed, turn] of [[-5.9, 11.5, 0], [-9.7, -10, Math.PI]]) {
-      const x = cx - 70 + ((((i * 87 + (turn ? 31 : 0) + t * speed - cx + 70) % 261) + 261) % 261);
+      const x = cx - 40 + ((((i * 87 + (turn ? 31 : 0) + t * speed - cx + 40) % 261) + 261) % 261);
       sc.push().move(x, -0.12, z).turnY(turn);
       car(sc, ['car', 'van', 'truck'][(i + (turn ? 1 : 0)) % 3], CARS[(i * 2 + (turn ? 3 : 0)) % CARS.length], true);
       sc.pop();
@@ -1404,7 +1461,7 @@ export function draw(g, s, view) {
   }
 
   // The skater. A warm lamp that only he has keeps him out of his own shade.
-  sc.light(kx - 1, ky + 2.4, 5.5, '#ffb48c', 9, 1.25);
+  sc.light(kx - 2.6, ky + 2.2, 2.4, '#ffc4a0', 8, 1.5);
   if (k.mode === 'bail') m.joints = wipeout(sc, s, m, L, t, dt, snap);
   else m.joints = rider(sc, s, m, L, t, dt, snap, !(k.safe > 0 && Math.floor(t * 12) % 2));
   if (!snap) {
@@ -1422,13 +1479,6 @@ export function draw(g, s, view) {
     }
   }
   fx.draw(sc);
-  // Speed, as thin lines of light that go by.
-  const rush = clamp((k.v - 700) / 520, 0, 0.5) + clamp(k.push / 0.8, 0, 1) * 0.35;
-  if (rush > 0.02) for (let i = 0; i < 12; i++) {
-    const lane = (i * 0.618) % 1, x = cx + 24 - ((t * (15 + lane * 9) + i * 5.17) % 32), y = cy + 0.3 + lane * 2.6, z = 1 + ((i * 0.37) % 1) * 5, len = 0.7 + lane * 0.9;
-    sc.streak(x, y, z, x + len, y, z, 0.012, '#ffecce', rush * 0.3);
-  }
-
   // The words over the world.
   const [px, py] = sc.project(kx, ky, 0), gy = sc.project(kx, fl, 0)[1];
   view.fx.draw(g);
@@ -1438,7 +1488,7 @@ export function draw(g, s, view) {
     const p = (s.t - s.pop.at) / 0.9, pop = ease.back(clamp(p * 6, 0, 1));
     g.save();
     g.globalAlpha = p > 0.6 ? (1 - p) / 0.4 : 1;
-    g.translate(px + 150, clamp(py - 290 - p * 40, 250, 620));
+    g.translate(clamp(px + 380, 300, W - 420), clamp(py - 150 - p * 40, 300, 700));
     g.scale(pop, pop);
     inked(g, s.pop.name.toUpperCase(), 0, 0, 72, '#fff');
     g.restore();
@@ -1447,7 +1497,7 @@ export function draw(g, s, view) {
     const p = k.bailT / 1.1;
     g.save();
     g.globalAlpha = p > 0.7 ? (1 - p) / 0.3 : 1;
-    g.translate(px + 150, 470 - p * 30);
+    g.translate(clamp(px + 380, 300, W - 420), 470 - p * 30);
     g.scale(ease.back(clamp(p * 6, 0, 1)), ease.back(clamp(p * 6, 0, 1)));
     inked(g, 'BAIL', 0, 0, 96, '#ff6b7a');
     g.restore();

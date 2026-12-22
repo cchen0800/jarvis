@@ -329,7 +329,7 @@ export class Builder extends Pen {
       nrm[i * 3] = V[o + 3]; nrm[i * 3 + 1] = V[o + 4]; nrm[i * 3 + 2] = V[o + 5];
       col[i * 4] = V[o + 6]; col[i * 4 + 1] = V[o + 7]; col[i * 4 + 2] = V[o + 8]; col[i * 4 + 3] = V[o + 9];
     }
-    return { id: ++meshes, n, pos, nrm, col, idx: n > 65535 ? this.I.slice(0, this.ni) : Uint16Array.from(this.I.subarray(0, this.ni)) };
+    return { id: ++meshes, n, pos, nrm, col, packed: V.subarray(0, n * 10), idx: n > 65535 ? this.I.slice(0, this.ni) : Uint16Array.from(this.I.subarray(0, this.ni)) };
   }
 }
 
@@ -688,12 +688,13 @@ export class Renderer {
   shape(mesh) {
     let m = this.gpu.get(mesh.id);
     if (m) return m;
-    const gl = this.gl, data = new Float32Array(mesh.n * 10);
-    for (let i = 0; i < mesh.n; i++) {
-      data.set(mesh.pos.subarray(i * 3, i * 3 + 3), i * 10);
-      data.set(mesh.nrm.subarray(i * 3, i * 3 + 3), i * 10 + 3);
-      if (mesh.col) data.set(mesh.col.subarray(i * 4, i * 4 + 4), i * 10 + 6);
-      else { data[i * 10 + 6] = data[i * 10 + 7] = data[i * 10 + 8] = 1; }
+    // A built shape comes with its rows already side by side (`packed`).
+    const gl = this.gl, data = mesh.packed || new Float32Array(mesh.n * 10), { pos, nrm, col } = mesh;
+    if (!mesh.packed) for (let i = 0, o = 0; i < mesh.n; i++, o += 10) {
+      data[o] = pos[i * 3]; data[o + 1] = pos[i * 3 + 1]; data[o + 2] = pos[i * 3 + 2];
+      data[o + 3] = nrm[i * 3]; data[o + 4] = nrm[i * 3 + 1]; data[o + 5] = nrm[i * 3 + 2];
+      if (col) { data[o + 6] = col[i * 4]; data[o + 7] = col[i * 4 + 1]; data[o + 8] = col[i * 4 + 2]; data[o + 9] = col[i * 4 + 3]; }
+      else data[o + 6] = data[o + 7] = data[o + 8] = 1;
     }
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
