@@ -323,9 +323,9 @@ test('real browser: the list, each game, Pause and the way out, through the phon
     // The practice player takes it forward; the page must not throw on the way.
     assert.match(await tv.read('jarvisGame.advance(12, true)'), /^(play|over)$/);
     // Something is on the board: the picture is not one flat colour.
-    const tones = await tv.read(`(() => { const c = document.getElementById('stage'), g = c.getContext('2d'), seen = new Set();
-      for (let y = 60; y < 1080; y += 120) for (let x = 60; x < 1920; x += 120) seen.add(g.getImageData(x, y, 1, 1).data.slice(0, 3).join());
-      return seen.size; })()`);
+    // The world is its own canvas now, so the page counts its colours itself,
+    // in the moment it paints them.
+    const tones = await tv.read('jarvisGame.tones()');
     assert.ok(tones > 12, `${id} drew only ${tones} colours`);
     assert.equal(await tv.read('document.getElementById("stage").width + "x" + document.getElementById("stage").height'), '1920x1080');
     if (await tv.read('jarvisGame.scene') === 'play') {

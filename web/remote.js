@@ -2626,6 +2626,10 @@
     s.lookUntil = performance.now() + 5500; s.left = left;
     readMediaSoon(left ? 700 : 1200);
   };
+  // A page title without the app's own name, which the header already says:
+  // "All Her Fault - Peacock", "Prime Video: Elf".
+  const showName = t => String(t || '').replace(/\s+[-|–—•]\s+(Peacock|Netflix|Hulu|HBO\s?Max|Disney\+|Prime Video|Apple\s?TV\+?|Paramount\+|Crunchyroll|Tubi)\s*$/i, '')
+    .replace(/^Prime Video:\s+/i, '');
   // Which episode is on: "S3 E4", and its own name when it has one.
   const epCode = e => !e || e.number === null || e.number === undefined ? ''
     : e.season ? 'S' + e.season + ' E' + e.number : 'Episode ' + e.number;
@@ -2722,7 +2726,7 @@
       movieOffer(m);
       playIcon($('#np-play'), m.paused);
       playIcon($('#pl-play'), m.paused);
-      const ep = m.episode, name = (ep && ep.show) || m.title || here().status?.title || 'Playing';
+      const ep = m.episode, name = (ep && ep.show) || showName(m.title || here().status?.title) || 'Playing';
       setText($('#pl-title'), name);
       setText($('#np-title'), name);
       const epLine = [epCode(ep), epName(ep)].filter(Boolean).join(' · ');

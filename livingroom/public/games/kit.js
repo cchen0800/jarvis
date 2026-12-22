@@ -4,13 +4,18 @@
 // A game is a module with three parts (see tennis.js for the pattern):
 //   create(opts)            the starting state, a plain object
 //   step(state, dt, input)  the rules, one sixtieth of a second at a time
-//   draw(g, state, view)    one picture of that state, on a 1920 by 1080 board
+//   draw(g, state, view)    one picture of that state: the world in 3D
+//                           (view.w3, see world.js and body.js) and the
+//                           words over it on a 1920 by 1080 board (g)
 // The rules never touch the page, so `node --test` plays whole matches with
 // no browser (livingroom/test/games.test.mjs).
 //
 // A press from the phone arrives here as one key going down and up at once
 // (browser.mjs, input). Nothing can be held, so every game is played with
 // taps: `input.left` is true for the one step in which the tap arrived.
+
+import { Scene, Renderer } from './world.js';
+import { Sparks3 } from './body.js';
 
 export const W = 1920, H = 1080, DT = 1 / 60;
 export const KEYS = ['up', 'down', 'left', 'right', 'ok'];
@@ -336,6 +341,52 @@ export function sound(name) {
   try { SOUNDS[name]?.(); } catch {}
 }
 
+// ------------------------------------------------------------- the world
+// The 3D world sits on its own canvas under the board of words. `sc` is the
+// frame a game describes, `fx` its sparks and broken pieces.
+export function mount(canvas) {
+  const sc = new Scene(), fx = new Sparks3();
+  let paint = null, fixed = false;
+  if (typeof document !== 'undefined' && canvas?.parentNode) {
+    const el = document.createElement('canvas'), asked = new URLSearchParams(location.search).get('q');
+    el.id = 'world';
+    canvas.parentNode.insertBefore(el, canvas);
+    fixed = asked !== null;
+    paint = new Renderer(el, fixed ? Number(asked) | 0 : 2);
+  }
+  // A machine that cannot keep up gets a lighter picture: softer shadows,
+  // then none. It is tried one level at a time. If the lighter picture is
+  // no quicker, the screen itself is the slow part (a TV at 30 pictures a
+  // second), so the full picture comes back and stays.
+  let n = 0, sum = 0, wait = 90, tried = null;
+  return {
+    sc, fx,
+    get quality() { return paint?.ok ? paint.quality : -1; },
+    show(dt, shake = 0) {
+      sc.env.jitter = shake > 0.5 ? [(Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake] : null;
+      paint?.render(sc, dt);
+    },
+    tones: () => paint?.tones() ?? 0,
+    pace(gap) {
+      // A wait of a quarter second is the page asleep, not a slow picture.
+      if (fixed || !paint?.ok || gap > 250) return;
+      if (wait > 0) return void wait--;
+      sum += gap;
+      if (++n < 120) return;
+      const mean = sum / n;
+      sum = n = 0;
+      wait = 60;
+      if (tried) {
+        if (mean >= tried.mean * 0.85) { paint.setQuality(tried.q); fixed = true; }
+        tried = null;
+      } else if (mean > 21 && paint.quality > 0) {
+        tried = { q: paint.quality, mean };
+        paint.setQuality(paint.quality - 1);
+      }
+    },
+  };
+}
+
 // ------------------------------------------------------------- the runner
 const store = {
   get(key, fallback) { try { const v = JSON.parse(localStorage.getItem('jarvis.games.' + key)); return v ?? fallback; } catch { return fallback; } },
@@ -368,15 +419,15 @@ export function run(game, { canvas = document.getElementById('stage'), hub = '/g
   const newSeed = () => fixedSeed ?? (Math.random() * 2 ** 31) | 0;
   let opts = optionsOf(game, store.get(game.id + '.opts', {}));
   let scene = 'title', state = null, demo = null, taps = [], row = (game.options || []).length, menu = 0, sceneAt = 0, clock = 0, last = 0, acc = 0, shake = 0, quiet = 0;
-  const fx = new Particles(), party = new Particles(260);
-  const view = { t: 0, dt: 0, fx, events: [], demo: false, shake(n) { shake = Math.max(shake, n); } };
+  const fx = new Particles(), party = new Particles(260), w3 = mount(canvas);
+  const view = { t: 0, dt: 0, fx, w3, events: [], demo: false, shake(n) { shake = Math.max(shake, n); } };
   const rows = () => (game.options || []).length + 1;       // the options, then Play
   // One best score for each way to set the game up: a 3 hole round and a 9
   // hole round are not the same contest.
   const bestKey = () => game.id + '.best.' + (game.options || []).map(o => opts[o.key]).join('-');
   const go = to => { scene = to; sceneAt = clock; menu = 0; };
   const newDemo = () => { demo = game.create({ ...opts, seed: newSeed(), demo: true }); };
-  const start = () => { state = game.create({ ...opts, seed: newSeed() }); fx.list = []; party.list = []; go('play'); };
+  const start = () => { state = game.create({ ...opts, seed: newSeed() }); fx.list = []; party.list = []; w3.fx.list = []; go('play'); };
   const leave = () => { sound('back'); location.replace(hub + '#' + game.id); };
 
   function press(key) {
@@ -444,6 +495,7 @@ export function run(game, { canvas = document.getElementById('stage'), hub = '/g
     // A game left alone for three minutes waits, the way a paused film does.
     if (scene === 'play' && (quiet += real) > 180) go('paused');
     fx.step(real);
+    w3.fx.step(real);
     party.step(real);
     shake = Math.max(0, shake - real * 60);
   }
@@ -514,10 +566,12 @@ export function run(game, { canvas = document.getElementById('stage'), hub = '/g
     if (scene !== 'title') for (const e of events) if (e.sfx) sound(e.sfx);
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = 1;
+    g.clearRect(0, 0, W, H);
     g.save();
-    if (shake > 0.5) g.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
     game.draw(g, s, view);
     g.restore();
+    // A hit shakes the world, and the words over it stay still to be read.
+    w3.show(view.dt, shake);
     if (scene === 'over') party.draw(g);
     if (scene === 'title') title();
     else if (scene === 'paused') panel('Paused', '', ['Resume', 'Restart', 'Games']);
@@ -541,6 +595,7 @@ export function run(game, { canvas = document.getElementById('stage'), hub = '/g
     if (watch && scene === 'play') for (const key of game.bot?.(state) || []) taps.push(key);
     tick(real);
     render();
+    w3.pace(gap);
     // What is up, written where a check with no way into the page can read
     // it: the screen, and whether the page may play sound.
     const look = 'is-' + scene + (audio && audio.state === 'running' ? ' loud' : '');
@@ -576,12 +631,17 @@ export function run(game, { canvas = document.getElementById('stage'), hub = '/g
           if (bot) for (const key of game.bot?.(state) || []) taps.push(key);
           stepPlay();
         } else if (scene === 'over') game.step(state, DT, {});
-        if ((i & 1) === 0) { clock += DT * 2; fx.step(DT * 2); }
+        if ((i & 1) === 0) { clock += DT * 2; fx.step(DT * 2); w3.fx.step(DT * 2); }
       }
       view.t = clock;
+      view.dt = DT;
       render();
       return scene;
     },
+    // How many different colours the world's picture holds, read in the
+    // moment it is painted: a check that something is on the screen.
+    tones() { render(); return w3.tones(); },
+    get quality() { return w3.quality; },
     // The game played in real time for `seconds` by its practice player:
     // how long the page worked on each frame, and how long the screen
     // waited between two frames. A wait far over 16.7 ms is a picture the
@@ -609,6 +669,7 @@ export function run(game, { canvas = document.getElementById('stage'), hub = '/g
         view.t = clock;
         view.dt = DT;
         fx.step(DT);
+        w3.fx.step(DT);
         render();
         worst = Math.max(worst, performance.now() - f0);
       }
