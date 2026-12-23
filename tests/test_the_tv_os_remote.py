@@ -1041,3 +1041,12 @@ class TheThemeStepperTests(unittest.TestCase):
             self.assertNotIn("theme", self.kept(bad), repr(bad))
         cut = self.kept({"scene": "flow", "name": "n" * 500, "n": 10 ** 9, "of": -5})["theme"]
         self.assertEqual((len(cut["name"]), cut["n"], cut["of"]), (60, 999, 0))
+
+
+class TheSearchBoxKeepsWhatHeTypesTests(unittest.TestCase):
+    def test_the_iphone_does_not_correct_a_typed_address(self) -> None:
+        # The box takes web addresses. On 2026-12-22 two typed addresses
+        # opened as ordinary words with ".com" behind them, both wrong sites.
+        page = (Path(__file__).resolve().parent.parent / "web" / "remote.html").read_text()
+        box = re.search(r'<input id="search"[^>]*>', page).group(0)
+        self.assertIn('autocorrect="off"', box)
