@@ -30,13 +30,8 @@ SPEAK_FLAG = config.APP_DIR / "var" / "speaking_until"
 QUIET_START = int(config.ENV.get("AMBIENT_QUIET_START", "23"))
 QUIET_END = int(config.ENV.get("AMBIENT_QUIET_END", "8"))
 BRIEF_HOUR = int(config.ENV.get("AMBIENT_BRIEF_HOUR", "8"))
-# The alarm: the one moment Jarvis is allowed to end night mode on his own.
-# Time, days and on/off live in settings so Chris can change them from the
-# phone. Only the scene it wakes into stays a machine fact.
+# The look "good morning" puts on. The alarms are homectl/alarms.py.
 WAKE_SCENE = config.ENV.get("AMBIENT_WAKE_SCENE", "deep_work")
-WAKE_WINDOW_S = 2700.0    # a late tick (the Mini was down) must not wake him
-ALARM_DAYS = {"weekdays": (0, 1, 2, 3, 4), "weekends": (5, 6),
-              "every": (0, 1, 2, 3, 4, 5, 6), "never": ()}
 MANUAL_GRACE_S = float(config.ENV.get("AMBIENT_MANUAL_GRACE_S", "7200"))
 MOOD_ENABLED = config.ENV.get("AMBIENT_MOOD", "on").lower() != "off"
 
@@ -64,7 +59,10 @@ HELD_KEEP = 40            # cap the overnight log
 
 # Hour of the day -> the look the room drifts to. The schedule only adjusts a
 # room that is already lit, so a dark bedroom is never woken by the clock.
-MOOD_SLOTS = ((8, "deep_work"), (18, "evening"), (22, "wind_down"))
+# No look in the morning since 2026-12-25. Deep Work at 8:00 took a room left
+# dim overnight to 85% white, on weekends too, while Chris slept ("it wakes me
+# up on the weekends"). Mornings belong to his alarms (homectl/alarms.py).
+MOOD_SLOTS = ((18, "evening"), (22, "wind_down"))
 
 
 # ------------------------------------------------------------------- the clock
@@ -771,57 +769,6 @@ def brief_tick(now: float | None = None) -> dict | None:
     return deliver_brief(now)
 
 
-# ----------------------------------------------------------------- the alarm
-
-def alarm() -> dict:
-    """The alarm as the phone panel has it set."""
-    hour, minute = (int(part) for part in settings.get("alarm_time").split(":"))
-    days = settings.get("alarm_days")
-    return {"on": bool(settings.get("alarm")), "hour": hour, "minute": minute,
-            "days": days, "weekdays": ALARM_DAYS.get(days, ())}
-
-
-def wake_tick(now: float | None = None) -> dict | None:
-    """End night mode at the alarm: TV back on the Mini, lights back up.
-
-    This runs once a day and only while night mode is still in force, so it
-    never fights a room Chris already brought back himself.
-    """
-    now = now or time.time()
-    stamp = datetime.fromtimestamp(now)
-    today = stamp.strftime("%Y-%m-%d")
-    state = config.read_state()
-    if state.get("wake_done_on") == today:
-        return None
-    clock = alarm()
-    if not clock["on"] or stamp.weekday() not in clock["weekdays"]:
-        return None          # no stamp: tomorrow decides for itself
-    due = stamp.replace(hour=clock["hour"], minute=clock["minute"],
-                        second=0, microsecond=0).timestamp()
-    if now < due:
-        return None
-    config.update_state(wake_done_on=today)
-    if now - due > WAKE_WINDOW_S:
-        return {"ok": True, "woke": False, "reason": "the alarm window passed"}
-    if state.get("scene") != "night":
-        return {"ok": True, "woke": False, "reason": "night mode was already over"}
-    out: dict = {"ok": True, "woke": True, "at": stamp.strftime("%H:%M")}
-    try:
-        out["tv"] = _post("/tv", {"action": "on"})
-        out["input"] = _post("/tv", {"action": "input", "value": "mini"})
-    except Exception as e:
-        out["tv_error"] = str(e)
-    try:
-        out["scene"] = _post("/presets/apply", {"name": WAKE_SCENE})
-    except Exception as e:
-        out["scene_error"] = str(e)
-    try:
-        out["screen"] = _post("/tv/show", {"kind": "dashboard"})
-    except Exception as e:
-        out["screen_error"] = str(e)
-    return out
-
-
 # ---------------------------------------------------------------------- tick
 
 # --- idle drawings ----------------------------------------------------------
@@ -1026,9 +973,8 @@ def tick(now: float | None = None, force: bool = False) -> dict:
             out["mood"] = mood
     except Exception as e:
         out["mood_error"] = str(e)
-    # The alarm rings from the server now (homectl/wake.py, 2026-10-28): a
-    # sunrise, the morning screen and music, whatever the voice switch says.
-    # wake_tick stays for its tests and the status below, and no longer runs.
+    # The alarms ring from the server (homectl/wake.py): a sunrise, the
+    # morning screen and music, whatever the voice switch says.
     try:
         brief = brief_tick(now)
         if brief:
@@ -1054,7 +1000,7 @@ def status(now: float | None = None) -> dict:
     now = now or time.time()
     state = config.read_state()
     slot = _slot_for(now)
-    from . import standby
+    from . import alarms, standby
     return {"announce_enabled": announce_enabled(),
             "power": standby.state(),
             "quiet_hours": is_quiet(now),
@@ -1063,9 +1009,8 @@ def status(now: float | None = None) -> dict:
             "mood_slot": slot[0] if slot else None,
             "mood_applied": state.get("mood_result"),
             "brief_hour": BRIEF_HOUR,
-            "alarm": alarm(),
+            "alarm": alarms.status(now)["next"],
             "wake_scene": WAKE_SCENE,
-            "wake_done_on": state.get("wake_done_on"),
             "brief_done_on": state.get("brief_done_on"),
             "shapes_enabled": SHAPES_ENABLED,
             "shapes_every_s": SHAPES_EVERY_S,

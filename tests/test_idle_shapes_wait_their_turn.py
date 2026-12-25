@@ -208,7 +208,7 @@ class IdleShapeTests(unittest.TestCase):
     def test_the_ambient_tick_carries_the_drawing(self) -> None:
         from homectl import standby
         quiet = {name: mock.patch.object(ambient, name, lambda now=None: None)
-                 for name in ("mood_tick", "wake_tick", "brief_tick",
+                 for name in ("mood_tick", "brief_tick",
                               "screen_tick")}
         with mock.patch.object(standby, "is_off", lambda: False):
             for p in quiet.values():

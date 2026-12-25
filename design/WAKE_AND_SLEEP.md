@@ -3,6 +3,53 @@
 Chris and Claude designed this together on 2026-10-28, and it was built the
 same night. Each line says who chose it. "How it is built" is at the end.
 
+## The alarms and the master switch (2026-12-25, this replaces what is below it)
+
+Chris: "The lights keep turning on when I don't want them to, especially in
+the morning, even I hit like lights off. ... make it so that the lights off
+in the morning is like master. Also allow me to set like a schedule too ...
+similar to how Apple does it in the app."
+
+**What went wrong that morning,** from the Mini's logs:
+
+- 8:11:12: the clock's 8:00 look (Deep Work, 85% white) took the bedroom,
+  because a light was on. It ran every day a light was left on, weekends
+  too (Saturday 12 December, 8:06). It fades in over a minute, in the
+  watcher program.
+- 8:12:05: he pressed All off. That went through the server, and the watcher
+  did not know. Its fade went on until 8:12:12 and lit the room again.
+- 8:15: the sunrise started, because the room was dark.
+- 8:16:59: he put the lights off. The sunrise did not look, and its next
+  step lit the room at 8:25. At 8:35 it rang.
+
+**Lights off is the master now.**
+
+- Off in the hour before a sunrise, or during it, skips that alarm: no
+  light, no TV, no music. The hour is Claude's pick (`alarms.HOLD_S`). Off
+  at bedtime skips nothing. Undo on the Alarms screen takes a skip back.
+- Off while it rings stops the music. The meetings stay on the TV.
+- It counts from anywhere: the phone, a look, Night, a voice, leaving home.
+  Each program writes what a light was last told (`lights.claim`), and the
+  sunrise reads that once a second. An off in Govee's own app is not seen.
+- A light he sets to something else during the sunrise keeps it, and the
+  alarm still rings.
+- A fade of 10 seconds or more stops when another program sets the light
+  (`fade._overruled`).
+- The clock has no morning look (`ambient.MOOD_SLOTS`). Evening at 18:00 and
+  Wind Down at 22:00 stay.
+
+**The alarms** are a list (`homectl/alarms.py`, `var/alarms.json`). Each has
+a time, its own days (none means once), a sunrise of 0, 10, 20 or 30
+minutes, the morning on the TV, music, and a name. The phone's Alarms screen
+opens from Lights and from Settings, for Chris only. Skip leaves out the
+next ring. The old alarm, 8:35 on weekdays, is the first row.
+
+- `GET /wake` answers `on`, `alarms`, `next`, `next_id`, `sunrise` (minutes),
+  `skipped`, `state`, `alarm` and `ring_at` (while a sunrise runs), `music`.
+- `POST /wake` takes `{"action": "add", "alarm"}`, `{"action": "edit", "id",
+  "alarm"}`, `{"action": "set", "id", "on"}`, or `delete`, `skip`, `undo`
+  with an `id`.
+
 ## Wake up
 
 **What starts it** (Chris, 2026-10-28): 8:35 on weekdays only, the same

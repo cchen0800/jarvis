@@ -64,6 +64,14 @@ for the last physical inch.
   for 15 minutes. The living room lights go off only with its TV. Nothing
   turns back on when he comes home. `touch var/leave-home-off` stops it,
   and `var/leave_home.jsonl` has every act.
+- **In the bedroom, lights off is the master.** Chris, 2026-12-25: "make it
+  so that the lights off in the morning is like master". Every bedroom light
+  turned off by hand in the hour before a sunrise, or during it, skips that
+  alarm. Nothing on a clock may light the bedroom in the morning except his
+  own alarms (`homectl/alarms.py`): the 8:00 Deep Work look is gone, because
+  it lit the room while he slept, on weekends too. A new thing that fades a
+  light over more than a few seconds must stop when another program sets
+  that light (`fade._overruled`). `design/WAKE_AND_SLEEP.md` has the story.
 - **The living room TV is shared too, and it is a Fire TV, not the LG.**
   On 2026-10-04 `homectl/lgtv.py` and `POST /living-tv` were built for an LG
   found on the Wi-Fi (192.168.1.101). That LG is someone else's TV in the

@@ -16,7 +16,7 @@
 //          server with the real TV app behind it. tools/remote_real.py starts
 //          both and runs this; "YouTube" there is a test menu and a silent film.
 //
-//   node tools/remote_rpa.mjs [--only tv|phone|saver|games|slips|wake] [--live] [--shots DIR] [--media FILE] [--css FILE] [--js FILE]
+//   node tools/remote_rpa.mjs [--only tv|phone|saver|games|slips|wake|wake-light|wake-dark] [--live] [--shots DIR] [--media FILE] [--css FILE] [--js FILE]
 //   node tools/remote_rpa.mjs --real URL [--shots DIR]
 //
 // --media runs the TV part on another copy of media.js, such as the last
@@ -60,6 +60,8 @@ catch {
 // Exit 2 means "this machine cannot run the robot", not "a check failed".
 const launch = async options => {
   try { return await chromium.launch(options); }
+  catch { /* no browser of Playwright's own: the Chrome on this Mac, as the other tools use */ }
+  try { return await chromium.launch({...options, channel: 'chrome'}); }
   catch (e) { console.error('Playwright has no browser to start: ' + String(e.message).split('\n')[0]); process.exit(2); }
 };
 const need = (tool, flag) => {
@@ -1595,13 +1597,13 @@ async function handsOffRow(browser, url) {
 }
 
 // The bedroom's Night and Morning chip on Home, the room key's hold, and
-// Wake up in Settings (design/WAKE_AND_SLEEP.md, "How the pieces talk").
+// the Alarms screen (design/WAKE_AND_SLEEP.md, "How the pieces talk").
 // Chris, 2026-10-28: "make it so that it is very obvious and stands out,
 // maybe its fully shaded blue with stars and a moon". The pretend room
 // (tools/remote_preview.py) answers /wake, /wake/start and /night as the
 // contract says, with the alarm at the next 8:35 whatever the day.
 async function wakeChips(browser, dark = false) {
-  console.log(`\n== the phone, Night, Morning and Wake up${dark ? ', dark' : ''} (real taps on /remote and /living-room/)`);
+  console.log(`\n== the phone, Night, Morning and Alarms${dark ? ', dark' : ''} (real taps on /remote and /living-room/)`);
   const ctx = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
     colorScheme: dark ? 'dark' : 'light'});
   await ctx.route('**/rtc/offer', route => route.fulfill({status: 200, contentType: 'application/json', body: '{"ok":true,"sdp":""}'}));
@@ -1703,26 +1705,95 @@ async function wakeChips(browser, dark = false) {
       'and no look, and the room stays the bedroom', JSON.stringify(asked.map(a => a.path)));
     await page.tap('#home-key');
     await until(async () => (await chip(page))?.mode === 'night');
-    // Wake up in Settings: the switch and the time each write /wake.
-    await goScreen(page, 'settings');
-    ok(await until(async () => await page.locator('#wake-row').isVisible() && await page.locator('#wake-on').isChecked()),
-      'Settings has Wake up, switched on, with "Weekdays"', await page.locator('#wake-row').textContent());
-    ok(await page.inputValue('#wake-time') === '08:35', 'and the time reads 08:35', await page.inputValue('#wake-time'));
-    if (SHOTS) {
-      await page.evaluate(() => document.querySelector('#wake-row').scrollIntoView({block: 'center'}));
-      await sleep(500);
-      await page.screenshot({path: join(SHOTS, `wake${dark ? '-dark' : ''}-3-settings.png`)});
-    }
+    // The Alarms screen (2026-12-25), from its card on Lights and from Settings.
+    const pic = async name => { if (SHOTS) { await sleep(450); await page.screenshot({path: join(SHOTS, `alarms${dark ? '-dark' : ''}-${name}.png`)}); } };
+    const set = body => fetch(base + '/preview/wake', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const text = sel => page.evaluate(q => document.querySelector(q).textContent, sel);
+    const list = () => page.evaluate(() => [...document.querySelectorAll('.al-item')].map(n => ({time: n.querySelector('.t').textContent,
+      line: n.querySelector('.d').textContent, on: n.querySelector('input').checked})));
+    const posts = () => sent('POST', '/wake').map(x => JSON.parse(x.body));
+    const turn = async (sel, by) => { await page.locator(sel).focus(); for (let i = 0; i < Math.abs(by); i++) await page.keyboard.press(by > 0 ? 'ArrowDown' : 'ArrowUp'); await sleep(200); };
+    await page.locator('#lights-key').tap();
+    ok(await until(async () => /8:35 AM/.test(await text('#alarms-card-line'))), 'the Lights screen has an Alarms card with the next alarm', await text('#alarms-card-line'));
+    await page.evaluate(() => document.querySelector('#open-alarms').scrollIntoView({block: 'center'}));
+    await pic('1-card');
+    await page.locator('#open-alarms').tap();
+    ok(await until(async () => (await list()).length === 1 && /8:35/.test(await text('#al-time'))), 'a tap opens the list, with the next alarm on top', JSON.stringify(await list()));
+    ok(await text('#al-when') === 'Sunrise at 8:15 AM', 'and when its sunrise starts', await text('#al-when'));
+    // A weekend alarm, made the way he would.
     asked.length = 0;
-    await page.locator('#wake-on').tap();
-    ok(await until(async () => sent('POST', '/wake').some(a => JSON.parse(a.body).on === false)), 'the switch sends POST /wake {"on": false}', JSON.stringify(asked));
-    await page.locator('#wake-time').fill('07:45');
-    ok(await until(async () => sent('POST', '/wake').some(a => JSON.parse(a.body).time === '07:45')), 'a new time sends POST /wake {"time": "07:45"}', JSON.stringify(asked));
-    await page.locator('#wake-on').tap();
-    ok(await until(async () => sent('POST', '/wake').some(a => JSON.parse(a.body).on === true)), 'and the switch turns it on again', JSON.stringify(asked));
-    const saved = await pretend();
-    ok(saved.some(a => a.route === '/wake' && a.time === '07:45'), 'the room got the new time', JSON.stringify(saved));
-    // Home shows the new time.
+    await page.locator('#alarm-add').tap();
+    await until(async () => page.locator('#alarm-sheet').isVisible());
+    await pic('2-add');
+    await turn('#al-hour', 2);
+    await turn('#al-minute', 15);
+    await page.locator('#al-days [data-day="5"]').tap();
+    await page.locator('#al-days [data-day="6"]').tap();
+    ok(await text('#al-days-text') === 'Weekends', 'two day buttons read Weekends', await text('#al-days-text'));
+    await page.locator('#al-rise [data-rise="30"]').tap();
+    ok(await text('#al-rise-text') === 'Starts at 9:45 AM', 'the sunrise line follows the wheels', await text('#al-rise-text'));
+    await page.locator('#al-tv').tap();
+    ok(await page.locator('#al-music').isDisabled(), 'no TV means no music');
+    await page.locator('#al-rise [data-rise="0"]').tap();
+    ok(await page.locator('#alarm-save').isDisabled(), 'an alarm that does nothing cannot be saved');
+    await page.locator('#al-rise [data-rise="30"]').tap();
+    await pic('3-weekend');
+    await page.locator('#alarm-save').tap();
+    ok(await until(async () => (await list()).length === 2), 'Save adds it to the list', JSON.stringify(await list()));
+    const added = posts().find(x => x.action === 'add')?.alarm;
+    ok(added && added.time === '10:15' && added.days.join() === '5,6' && added.sunrise === 30 && !added.tv && !added.music, 'with the time, days and sunrise he picked', JSON.stringify(added));
+    await until(async () => !(await page.locator('#alarm-sheet').isVisible()));
+    await pic('4-list');
+    // Skip, and take it back.
+    await page.locator('#al-skip').tap();
+    ok(await until(async () => await page.locator('#al-skipped').isVisible()), 'Skip leaves a line that says so', await text('#al-skipped-text'));
+    await pic('5-skipped');
+    await page.locator('#al-undo').tap();
+    ok(await until(async () => !(await page.locator('#al-skipped').isVisible())), 'and Undo brings it back');
+    // The switch, then a change of time, then Delete.
+    await page.locator('.al-item input').first().tap();
+    ok(await until(async () => (await list())[0].on === false), 'the switch turns one alarm off', JSON.stringify(await list()));
+    await page.locator('.al-item > button').first().tap();
+    await until(async () => page.locator('#alarm-sheet').isVisible());
+    await sleep(350);
+    ok(await page.evaluate(() => ['#al-hour', '#al-minute', '#al-half'].map(q => document.querySelector(q).getAttribute('aria-valuetext')).join()) === '8,35,AM', 'a tap on an alarm opens it at its own time');
+    await turn('#al-hour', -1);
+    await turn('#al-minute', 10);
+    await page.locator('#alarm-save').tap();
+    ok(await until(async () => (await list())[0].time === '7:45AM' && (await list())[0].on), 'a new time is saved and the alarm is on', JSON.stringify(await list()));
+    await until(async () => !(await page.locator('#alarm-sheet').isVisible()));
+    await page.locator('.al-item > button').nth(1).tap();
+    await until(async () => page.locator('#al-delete').isVisible());
+    await page.evaluate(() => { const d = document.querySelector('#alarm-sheet'); d.scrollTop = d.scrollHeight; });
+    await pic('6-edit');
+    await page.locator('#al-delete').tap();
+    ok(await until(async () => (await list()).length === 1), 'Delete takes it off the list', JSON.stringify(await list()));
+    await until(async () => !(await page.locator('#alarm-sheet').isVisible()));
+    // While the lights rise, and while it rings.
+    for (const [state, kind, button, path] of [['sunrise', 'Sunrise now', 'Skip', '/wake'], ['ringing', 'Now', 'Stop', '/wake/stop']]) {
+      await set({state});
+      await page.locator('#alarms-done').tap();
+      await until(async () => !(await page.locator('#alarms').isVisible()));
+      await page.locator('#open-alarms').tap();
+      ok(await until(async () => await text('#al-kind') === kind) && await text('#al-skip') === button, `${state}: it says "${kind}" with ${button}`, `${await text('#al-kind')}, ${await text('#al-skip')}`);
+      await pic('7-' + state);
+      asked.length = 0;
+      await page.locator('#al-skip').tap();
+      ok(await until(async () => sent('POST', path).length === 1), `${button} sends POST ${path}`, JSON.stringify(asked.map(x => x.path)));
+      await until(async () => await text('#al-kind') !== kind);
+    }
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing is wider than the phone');
+    await page.locator('#alarms-done').tap();
+    await until(async () => !(await page.locator('#alarms').isVisible()));
+    await goScreen(page, 'settings');
+    ok(await until(async () => /7:45 AM/.test(await text('#wake-line'))), 'Settings has the same Alarms, with the next one', await text('#wake-line'));
+    await page.locator('#wake-row').tap();
+    ok(await until(async () => await page.locator('#alarms').isVisible()), 'and opens the same screen');
+    await page.locator('#alarms-done').tap();
+    await until(async () => !(await page.locator('#alarms').isVisible()));
+    // Home shows the new time. The Skip above took tomorrow's: put it back.
+    await fetch(base + '/wake', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'undo', id: 'first'})});
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await goScreen(page, 'tv');
     ok(await until(async () => /^Night 7:45$/.test((await chip(page))?.text || ''), 6000), 'Home\'s Night chip shows the new time', JSON.stringify(await chip(page)));
     await page.close();
@@ -1756,7 +1827,7 @@ async function wakeChips(browser, dark = false) {
     ok(!c || !c.mode, 'the living room has no Night chip', JSON.stringify(c));
     await goScreen(page, 'settings');
     await sleep(600);
-    ok(!await page.locator('#wake-row').isVisible(), 'its Settings have no Wake up');
+    ok(await page.locator('#wake-row').isVisible(), 'its Settings have the same Alarms');
     // Back to the TV screen, where the room key's hold is checked and Home
     // wakes the TV below.
     await goScreen(page, 'tv');
@@ -2440,6 +2511,7 @@ async function phonePart() {
     if (ONLY === 'slips') { await phoneSlips(browser); return; }
     if (ONLY === 'dark') { await phoneRoom(browser, 'bedroom', '/remote', true); return; }
     if (ONLY === 'living') { await livingTv(browser); return; }
+    if (ONLY === 'wake-light' || ONLY === 'wake-dark') { await wakeChips(browser, ONLY === 'wake-dark'); return; }
     if (ONLY === 'wake') { await wakeChips(browser); await wakeChips(browser, true); return; }
     if (ONLY !== 'saver') {
       await phoneRoom(browser, 'bedroom', '/remote');
@@ -2468,7 +2540,7 @@ if (REAL) {
     await saverFaces(browser, 'bedroom, the real TV app', REAL);
   } finally { await browser.close(); }
 } else {
-  if (!['phone', 'saver', 'games', 'slips', 'dark', 'living', 'wake'].includes(ONLY)) { await tvPart(); if (LIVE) await livePart(); }
+  if (!['phone', 'saver', 'games', 'slips', 'dark', 'living', 'wake', 'wake-light', 'wake-dark'].includes(ONLY)) { await tvPart(); if (LIVE) await livePart(); }
   if (ONLY !== 'tv') await phonePart();
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nevery check passed');

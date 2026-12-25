@@ -276,6 +276,26 @@ def _jump(ip: str, turn_no: int, want: dict) -> None:
         lan.color_temp(ip, want["kelvin"], glide=turn_no)
 
 
+def _overruled(name: str, asked: float, want: dict) -> bool:
+    """Has another program set this light since a long glide began? A turn
+    (lan.claim) is known only inside one program. On 2026-12-25 the clock's
+    60 second glide ran in the watcher while his All off went through the
+    server, and the glide lit the room again. The record of what each light
+    was last told (lights.claim) is a file every program writes."""
+    from . import lights
+    if lights.claimed_at(name) <= asked:
+        return False
+    look = lights.claimed_look(name)
+    if look.get("on") is False or want["on"] is False:
+        return (look.get("on") is False) != (want["on"] is False)
+    if look.get("brightness") is not None and want["brightness"] is not None \
+            and int(look["brightness"]) != int(want["brightness"]):
+        return True
+    if look.get("color"):
+        return not want["rgb"] or tuple(lights.parse_colour(look["color"])) != tuple(want["rgb"])
+    return look.get("color_temp") is not None and look["color_temp"] != want["kelvin"]
+
+
 def _run(name: str, ip: str, turn_no: int, want: dict, seconds: float) -> None:
     try:
         _glide(name, ip, turn_no, want, seconds)
@@ -284,6 +304,7 @@ def _run(name: str, ip: str, turn_no: int, want: dict, seconds: float) -> None:
 
 
 def _glide(name: str, ip: str, turn_no: int, want: dict, seconds: float) -> None:
+    asked = time.time()
     start = _start(ip)
     if not lan.holds(ip, turn_no):
         return
@@ -318,13 +339,14 @@ def _glide(name: str, ip: str, turn_no: int, want: dict, seconds: float) -> None
         else:
             lan.color(ip, *to_rgb, glide=turn_no)
         lan.turn(ip, True, glide=turn_no)
+    long = seconds >= LONG_S
     steps = max(1, min(MAX_STEPS, int(seconds / STEP_S)))
     gap = seconds / steps
     sent_level, sent_colour = None, None
     began = time.time()
     for i in range(1, steps):
         time.sleep(max(0.0, began + i * gap - time.time()))
-        if not lan.holds(ip, turn_no):
+        if not lan.holds(ip, turn_no) or (long and _overruled(name, asked, want)):
             return
         f = ease(i / steps)
         level = max(1, min(100, round(level_at(from_level, to_level, f))))
@@ -347,7 +369,7 @@ def _glide(name: str, ip: str, turn_no: int, want: dict, seconds: float) -> None
                     return
                 sent_colour = rgb
     time.sleep(max(0.0, began + seconds - time.time()))
-    if not lan.holds(ip, turn_no):
+    if not lan.holds(ip, turn_no) or (long and _overruled(name, asked, want)):
         return
     # The last step is the look itself, sent twice like any change.
     if going_off:

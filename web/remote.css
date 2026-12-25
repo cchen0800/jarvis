@@ -828,6 +828,49 @@ body:has(#foot.menu-open) .rest-note { opacity: 0; }
 .lamps-card b { font-size: 15px; font-weight: 600; }
 .lamps-card .ic { flex: none; color: var(--ink-3); }
 
+/* The Alarms card, and the Alarms screen it opens. */
+.alarms-card .lc-pic { color: #ffe0a8; background: linear-gradient(180deg, #232a63, #8a4a72 62%, #e98a5c); }
+.alarms .lp-scroll { border-top: 0; gap: 14px; padding-top: 6px; }
+/* The next alarm, on the sky it comes with. */
+.al-next { position: relative; overflow: hidden; display: flex; flex-direction: column; min-height: 188px; padding: 16px 18px; border-radius: 26px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24), 0 12px 34px rgba(90, 40, 90, .28);
+  background: radial-gradient(90% 62% at 50% 112%, rgba(255, 205, 128, .95), rgba(255, 140, 92, .55) 42%, transparent 74%), linear-gradient(180deg, #141a45, #35306f 46%, #8b4675 82%, #c4626a); }
+.al-next.dim { background: rgba(255, 255, 255, .08); box-shadow: none; min-height: 0; }
+.al-kind { font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .86); }
+.al-time { margin-top: 2px; font-size: 64px; line-height: 1.05; font-weight: 300; letter-spacing: -.035em; }
+.al-time small, .al-item .t small { font-size: .38em; font-weight: 500; letter-spacing: 0; margin-left: .22em; }
+.al-next.dim .al-time { font-size: 28px; font-weight: 500; letter-spacing: -.02em; }
+.al-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: auto; padding-top: 12px; font-size: 14px; font-weight: 500; text-shadow: 0 1px 8px rgba(40, 10, 40, .45); }
+.al-next .pill { flex: none; height: 44px; padding: 0 20px; border-radius: 22px; font-size: 14px; background: rgba(12, 12, 32, .5); border-color: rgba(255, 255, 255, .26); }
+.al-skipped { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 6px 8px 6px 16px; border-radius: 20px; background: rgba(255, 255, 255, .1); font-size: 14px; }
+.al-skipped .pill { flex: none; height: 44px; border-radius: 22px; }
+.al-list { display: flex; flex-direction: column; gap: 8px; }
+.al-item { position: relative; display: flex; align-items: center; padding-right: 16px; border-radius: 22px; background: rgba(255, 255, 255, .1); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); }
+.al-item > button { --press: .985; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 12px 8px 13px 18px; text-align: left; }
+.al-item .t { font-size: 42px; line-height: 1; font-weight: 300; letter-spacing: -.03em; }
+.al-item .d { max-width: 100%; font-size: 13px; color: var(--ink-2); }
+.al-item .t, .al-item .d { transition: opacity .2s ease; }
+.al-item.off :is(.t, .d) { opacity: .5; }
+.al-note { padding: 0 6px; }
+
+/* One alarm. The time is three wheels; a wheel is a list that snaps. */
+/* Darker glass than the other sheets: large times lie under it. */
+.al-sheet { scrollbar-width: none; background: rgba(20, 22, 32, .88); }
+.al-sheet::-webkit-scrollbar, .al-wheel::-webkit-scrollbar { display: none; }
+.al-sheet .head { margin: 0; }
+.al-sheet .head h3 { flex: 1; text-align: center; }
+.al-wheels { position: relative; display: flex; justify-content: center; gap: 4px; height: 200px; -webkit-mask-image: linear-gradient(180deg, transparent, #000 38%, #000 62%, transparent); mask-image: linear-gradient(180deg, transparent, #000 38%, #000 62%, transparent); }
+.al-band { position: absolute; left: 8px; right: 8px; top: 80px; height: 40px; border-radius: 13px; background: rgba(255, 255, 255, .13); pointer-events: none; }
+.al-wheel { position: relative; width: 74px; height: 200px; padding: 80px 0; overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; touch-action: pan-y; -webkit-overflow-scrolling: touch; border-radius: 13px; }
+.al-wheel > div { height: 40px; display: flex; align-items: center; justify-content: center; scroll-snap-align: center; font-size: 25px; font-weight: 500; font-variant-numeric: tabular-nums; cursor: pointer; }
+.al-field { display: flex; flex-direction: column; gap: 9px; font-size: 15px; }
+.al-field .lines { align-items: baseline; }
+.al-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); justify-items: center; }
+.al-days button { --press: .9; width: 100%; max-width: 44px; aspect-ratio: 1; border-radius: 50%; font-size: 15px; font-weight: 600; color: var(--ink-2); background: rgba(255, 255, 255, .1); transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease; }
+.al-days button[aria-pressed="true"] { background: var(--white); color: var(--dark); }
+.al-rows .row:first-child { border-top: 0; }
+.al-rows .row input[type="text"] { width: 62%; height: 44px; padding: 0; border: 0; background: transparent; text-align: right; }
+.al-delete { color: var(--bad); }
+
 /* The Lamps screen. */
 .lamps { width: 100vw; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; color: var(--ink); overflow: hidden;
   background: rgba(10, 12, 18, .84); -webkit-backdrop-filter: blur(30px) saturate(1.2); backdrop-filter: blur(30px) saturate(1.2); }
@@ -997,11 +1040,6 @@ a.row.link { color: inherit; text-decoration: none; -webkit-tap-highlight-color:
 .lines { display: flex; flex-direction: column; gap: 2px; }
 .lines .note { font-size: 12px; color: rgba(255, 255, 255, .66); }
 .lines.across { flex-direction: row; justify-content: space-between; }
-/* Wake up: its time, then its switch. The phone draws the time its own way. */
-.wake-set { display: flex; align-items: center; gap: 10px; }
-.wake-set input[type="time"] { width: 104px; height: 40px; padding: 0; border: 0; background: transparent; color: var(--ink); color-scheme: dark; font-size: 16px; font-weight: 500; text-align: right; -webkit-user-select: text; user-select: text; }
-.wake-set input[type="time"]::-webkit-calendar-picker-indicator { display: none; }
-.wake-set input[type="time"]::-webkit-date-and-time-value { text-align: right; }
 input[type="range"]#speed, input[type="range"]#tv-bright { width: 100%; margin: 0; accent-color: var(--accent); }
 .scene-list { display: flex; flex-direction: column; }
 /* Island friends: an address, Add, and who is in. */

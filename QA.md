@@ -110,15 +110,13 @@ failure is a failure—"usually fast" is not the contract.
 
 ## 5. The alarm
 
-- [ ] On the phone panel, set the alarm for two minutes from now, today's day
-      checked, alarm on.
-- [ ] Wait. At the minute, the TV comes on, lands on the Mini's input, the
-      wake look applies, and the tiles are up.
-- [ ] Turn the alarm off on the panel. Set it for two minutes out again. It
-      does not fire.
-- [ ] Set the alarm for a day that is not today. It does not fire today.
-- [ ] After the alarm has fired once, put the room back into night mode. The
-      alarm does not fire a second time the same day.
+- [ ] On the phone, Lights, Alarms, add one for two minutes from now with no
+      days, the sunrise off, the TV and the music on. At the minute the
+      morning is on the TV and music plays. The alarm turns itself off.
+- [ ] Add one for 11 minutes from now with a 10 minute sunrise. When the
+      lights start to rise, press All off. They stay off, nothing rings, and
+      the Alarms screen says it was skipped.
+- [ ] Set one for a day that is not today. It does not ring today.
 
 ## 6. The TV
 

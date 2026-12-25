@@ -1,4 +1,4 @@
-"""The bedroom's Night and Morning on the phone, and Wake up in Settings.
+"""The bedroom's Night and Morning on the phone, and its Alarms.
 
 Chris, 2026-10-28: "make it so that it is very obvious and stands out,
 maybe its fully shaded blue with stars and a moon". The build contract is
@@ -11,16 +11,18 @@ in design/WAKE_AND_SLEEP.md, "How the pieces talk":
   warm amber with a sun. A tap sends POST /wake/start.
 - Holding the room key in the bedroom sends POST /night too. The living
   room's hold is as before.
-- Settings has Wake up: a switch and a time, both through POST /wake, with
-  "Weekdays" beside them. Not on a guest's page.
+- Alarms (2026-12-25) is a card on Lights and a row in Settings. Both open
+  one screen: every alarm with its days and a switch, through POST /wake.
+  Not on a guest's page.
 
-The phone reads /wake when Home comes up, when Settings opens and after
+The phone reads /wake when Home, Lights, Settings or Alarms opens and after
 each press, never on a clock of its own. tools/remote_rpa.mjs --only wake
 taps all of it against a pretend room.
 """
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import unittest
@@ -73,18 +75,21 @@ class ThePage(unittest.TestCase):
         self.assertIn("if (path === ROOMS.bedroom.api + '/actions' && payload?.actions?.some(a => a.type !== 'volume')) "
                       "st.bedroom.nightSaid = null;", cut("  async function call("))
 
-    def test_wake_up_is_a_bedroom_row_a_guest_never_sees(self) -> None:
-        row = HTML[HTML.index('id="wake-row"'):]
-        row = row[:row.index("</div>")]
-        self.assertIn('data-only="bedroom" data-owner hidden', row)
-        self.assertIn("<span>Wake up</span><span class=\"note\">Weekdays</span>", row)
-        self.assertIn('<input type="time" id="wake-time"', row)
-        self.assertIn('id="wake-on"', row)
-        self.assertIn("n.hidden = n.dataset.only !== room.key || (Boolean(LOCK) && 'owner' in n.dataset);", JS)
+    def test_alarms_are_the_owners_alone(self) -> None:
+        # server.py cuts everything between these marks from a guest's page.
+        guest = re.sub(r"<!--owner-->.*?<!--/owner-->", "", HTML, flags=re.S)
+        for name in ("open-alarms", "wake-row", "alarms", "alarm-sheet"):
+            with self.subTest(id=name):
+                self.assertIn(f'id="{name}"', HTML)
+                self.assertNotIn(f'id="{name}"', guest)
+        self.assertIn("if (!alarmsBox) return;", cut("  function paintAlarms() {"))
 
-    def test_the_row_writes_the_switch_and_the_time(self) -> None:
-        self.assertIn("takeWake(await call('/wake', {on}));", JS)
-        self.assertIn("takeWake(await call('/wake', {time}));", JS)
+    def test_the_card_stands_above_the_shows_on_lights(self) -> None:
+        lights = HTML[HTML.index('data-panel="lights"'):]
+        self.assertLess(lights.index('id="open-alarms"'), lights.index('id="shows-block"'))
+
+    def test_every_change_goes_through_one_door_in_order(self) -> None:
+        self.assertIn("alarmTurn = alarmTurn.then(", cut("  function alarmDo("))
 
     def test_wake_is_read_on_no_clock_of_its_own(self) -> None:
         read = cut("  async function readWake() {")
@@ -109,7 +114,7 @@ class TheRules(unittest.TestCase):
                   "let wake = null, wakeDue = 0;\n"
                   "const st = {bedroom: {}};\n"
                   + cut("  function alarmSoon(") + cut("  function takeWake(") + cut("  function nightOn(")
-                  + "const SUNRISE_MS = 20 * 60000;\n" + setup
+                  + setup
                   + f"\nconsole.log(JSON.stringify({expr}));\n")
         done = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr[-800:])
@@ -149,7 +154,7 @@ class TheRules(unittest.TestCase):
 
     def test_the_answer_goes_stale_when_the_sunrise_starts(self) -> None:
         got = self.run_js("const next = Date.now() + 3600e3;"
-                          "takeWake({ok: true, on: true, next: new Date(next).toISOString(), state: 'idle'});",
+                          "takeWake({ok: true, on: true, next: new Date(next).toISOString(), sunrise: 20, state: 'idle'});",
                           "Math.round((wakeDue - Date.now()) / 60000)")
         self.assertEqual(got, 40)
 

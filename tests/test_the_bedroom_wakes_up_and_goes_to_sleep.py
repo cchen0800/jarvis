@@ -3,6 +3,9 @@
 Chris, 2026-10-28: 8:35 on weekdays, a sunrise from twenty minutes before,
 the morning on the TV with music, and any press stops it without doing
 anything else. Night puts the whole room out at once.
+
+Chris, 2026-12-25: "make it so that the lights off in the morning is like
+master", and a list of alarms with days of their own (homectl/alarms.py).
 """
 from __future__ import annotations
 
@@ -14,7 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests import support  # noqa: F401  dev profile before actuator imports
-from homectl import config, finhub, settings, stage, tvos, wake
+from homectl import alarms, config, fade, finhub, lan, lights, settings, stage, tvos, wake
 
 MONDAY_8_15 = datetime(2026, 11, 2, 8, 15).timestamp()
 MONDAY_8_35 = datetime(2026, 11, 2, 8, 35).timestamp()
@@ -22,12 +25,25 @@ FRIDAY_NIGHT = datetime(2026, 10, 30, 23, 30).timestamp()
 SATURDAY_8_15 = datetime(2026, 10, 31, 8, 15).timestamp()
 
 
+SUNRISE = wake._sunrise          # the real one: Room puts a stand-in there
+LAMPS = ("Bedroom bulb", "Chris Light Bars", "RGBIC TV Backlight")
+
+
 class Room(unittest.TestCase):
     def setUp(self) -> None:
         wake._end()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        mock.patch.object(alarms, "FILE", Path(tmp.name) / "alarms.json").start()
+        # The one alarm there was before the list: 8:35 on weekdays.
         self.values = {"alarm": True, "alarm_time": "08:35", "alarm_days": "weekdays"}
-        mock.patch.object(settings, "get",
-                          lambda name: self.values.get(name, settings.BY_NAME[name]["default"])).start()
+        mock.patch.object(settings, "_stored", lambda: self.values).start()
+        mock.patch.object(wake, "_bedroom_lights", lambda: [{"name": n} for n in LAMPS]).start()
+        mock.patch.object(lights, "claimed_look", lambda n: dict(self.told.get(n, ({}, 0))[0])).start()
+        mock.patch.object(lights, "claimed_at", lambda n: self.told.get(n, ({}, 0))[1]).start()
+        mock.patch.object(lights, "claim", self.tell).start()
+        self.applied = mock.patch.object(lights, "apply", return_value={"ok": True}).start()
+        self.told, self.clock = {}, 0.0
         config.update_state(wake_rang_on=None, scene="night",
                             room_scenes={config.DEFAULT_ROOM: "night"}, last_manual_at=0)
         self.sunrise = mock.patch.object(wake, "_sunrise").start()
@@ -45,6 +61,15 @@ class Room(unittest.TestCase):
         self.addCleanup(wake._end)
         self.addCleanup(setattr, wake, "on_tv", None)
         self.addCleanup(setattr, wake, "on_ring", None)
+
+    def tell(self, names, look=None) -> None:
+        for name in names:
+            self.told[name] = (dict(look or {}), self.clock)
+
+    def off_at(self, at: float) -> None:
+        """He turns every bedroom light off, from the phone or by voice."""
+        self.clock = at
+        self.tell(LAMPS, {"on": False})
 
 
 class TheAlarmRingsOnWeekdays(Room):
@@ -64,7 +89,7 @@ class TheAlarmRingsOnWeekdays(Room):
         self.assertEqual(wake.status(MONDAY_8_15)["state"], "sunrise")
         self.sunrise.assert_called_once()
         start, end = self.sunrise.call_args.args[1:]
-        self.assertEqual(end - start, wake.SUNRISE_S)
+        self.assertEqual(end - start, 20 * 60)
 
     def test_the_weekend_sleeps_in(self) -> None:
         self.assertIsNone(wake.tick(SATURDAY_8_15))
@@ -85,7 +110,7 @@ class TheAlarmRingsOnWeekdays(Room):
         self.sunrise.assert_not_called()
 
     def test_a_server_back_late_never_rings_late(self) -> None:
-        out = wake.tick(MONDAY_8_35 + wake.LATE_S + 60)
+        out = wake.tick(MONDAY_8_35 + alarms.LATE_S + 60)
         self.assertFalse(out["woke"])
         self.sunrise.assert_not_called()
 
@@ -268,15 +293,217 @@ class NightPutsTheRoomOut(Room):
         self.assertEqual(wake.status()["state"], "idle")
 
 
-class ThePhoneSetsIt(Room):
-    def test_time_and_switch_go_to_the_alarm_settings(self) -> None:
-        with mock.patch.object(settings, "update") as update:
-            wake.change({"time": "07:45", "on": True})
-        update.assert_called_once_with({"alarm": True, "alarm_time": "07:45"})
+class LightsOffIsTheMaster(Room):
+    """2026-12-25: All off at 8:12, the sunrise lit the room at 8:15. Off
+    again at 8:16, and its next step lit the room at 8:25. It rang at 8:35."""
 
-    def test_an_empty_change_is_refused(self) -> None:
+    def test_off_just_before_the_sunrise_skips_that_morning(self) -> None:
+        self.off_at(MONDAY_8_15 - 180)
+        self.assertEqual(wake.next_alarm(MONDAY_8_15 - 100).day, 3)     # Night says so already
+        out = wake.tick(MONDAY_8_15)
+        self.assertEqual(out, {"woke": False, "why": "he turned the lights off"})
+        self.assertIsNone(wake.tick(MONDAY_8_35))
+        self.sunrise.assert_not_called()
+        self.shown.assert_not_called()
+
+    def test_off_at_bedtime_skips_nothing(self) -> None:
+        self.off_at(MONDAY_8_15 - 8 * 3600)
+        self.assertEqual(wake.tick(MONDAY_8_15)["message"], "Good morning")
+
+    def test_one_light_still_on_is_not_the_room_off(self) -> None:
+        self.off_at(MONDAY_8_15 - 180)
+        self.tell(LAMPS[:1], {"on": True, "brightness": 20})
+        self.assertEqual(wake.tick(MONDAY_8_15)["message"], "Good morning")
+
+    def test_off_in_the_sunrise_ends_it_and_nothing_rings(self) -> None:
+        wake.tick(MONDAY_8_15)
+        self.off_at(MONDAY_8_15 + 119)
+        self.assertEqual(wake.tick(MONDAY_8_15 + 120), {"ended": "lights off"})
+        self.assertEqual(wake.status(MONDAY_8_15 + 121)["state"], "idle")
+        self.assertTrue(all(c.kwargs == {"on": False} for c in self.applied.call_args_list))
+        self.assertIsNone(wake.tick(MONDAY_8_35))
+        self.shown.assert_not_called()
+        self.assertEqual(wake.status(MONDAY_8_15 + 121)["skipped"]["why"], "lights")
+
+    def test_off_while_it_rings_stops_the_music_and_keeps_the_meetings(self) -> None:
+        with mock.patch("homectl.firetv.his_screen", return_value=False), \
+                mock.patch("homectl.spotify.pause") as pause:
+            wake.tick(MONDAY_8_15)
+            wake.tick(MONDAY_8_35)
+            self.stage_kind = "morning"
+            wake._run["music"] = "Bossa Nova Coffee"
+            self.off_at(MONDAY_8_35 + 30)
+            self.assertEqual(wake.tick(MONDAY_8_35 + 31), {"stopped": "lights off"})
+        pause.assert_called_once()
+        self.assertEqual(wake.status()["state"], "showing")
+
+    def test_undo_brings_the_alarm_back(self) -> None:
+        self.off_at(MONDAY_8_15 - 180)
+        now = MONDAY_8_15 - 100
+        self.assertEqual(alarms.status(now, self.clock)["skipped"]["why"], "lights")
+        alarms.change({"action": "undo", "id": "first"}, now, self.clock)
+        self.assertIsNone(alarms.status(now, self.clock)["skipped"])
+        self.assertEqual(wake.tick(MONDAY_8_15)["message"], "Good morning")
+
+    def test_undo_after_the_sunrise_was_ended_starts_it_again(self) -> None:
+        wake.tick(MONDAY_8_15)
+        self.off_at(MONDAY_8_15 + 60)
+        wake.tick(MONDAY_8_15 + 61)
+        alarms.change({"action": "undo", "id": "first"}, MONDAY_8_15 + 90, self.clock)
+        self.assertEqual(wake.tick(MONDAY_8_15 + 100)["message"], "Good morning")
+
+
+class TheSunriseGivesWay(Room):
+    """The real _sunrise thread, on a clock that only sleep() moves."""
+
+    def rise(self, at_s: float, look: dict | None) -> list:
+        mock.patch.stopall()
+        self.setUp()
+        clock = [1000.0]
+        self.clock = 1000.0
+
+        def sleep(s: float) -> None:
+            clock[0] += s
+            self.clock = clock[0]
+            if look is not None and clock[0] >= 1000 + at_s and not done:
+                done.append(True)
+                self.tell(LAMPS, look)
+        done: list = []
+        mock.patch.object(wake.time, "time", lambda: clock[0]).start()
+        mock.patch.object(wake.time, "sleep", sleep).start()
+        wake._run.update(state="sunrise", began=1000.0, ring_at=2200.0, alarm=None, tv=True)
+        SUNRISE(1000.0, 1000.0, 2200.0)
+        return [c.kwargs for c in self.applied.call_args_list]
+
+    def test_left_alone_it_rises_to_full(self) -> None:
+        sent = self.rise(0, None)
+        self.assertEqual([k["brightness"] for k in sent[::len(LAMPS)]], [1, 35, 100])
+
+    def test_off_a_minute_in_is_the_last_word(self) -> None:
+        sent = self.rise(60, {"on": False})
+        self.assertEqual([k.get("brightness") for k in sent], [1] * 3 + [35] * 3 + [None] * 3)
+        self.assertTrue(all(k["on"] is False for k in sent[6:]))
+        self.assertEqual(wake._run, {})
+
+    def test_a_light_he_set_keeps_what_he_set_and_the_alarm_still_rings(self) -> None:
+        sent = self.rise(60, {"on": True, "brightness": 40, "color_temp": 2700})
+        self.assertEqual([k["brightness"] for k in sent], [1] * 3 + [35] * 3)     # never the 100
+        self.assertEqual(wake._run["state"], "sunrise")
+
+
+class ALongGlideHearsOtherPrograms(unittest.TestCase):
+    """The clock's 60 second look ran in the watcher at 8:11:12. His All off
+    at 8:12:05 went through the server, and the glide lit the room again."""
+
+    WANT = {"on": True, "brightness": 85, "rgb": None, "kelvin": 5000}
+
+    def over(self, look: dict, at: float = 20.0, want: dict | None = None) -> bool:
+        with mock.patch.object(lights, "claimed_at", return_value=at), \
+                mock.patch.object(lights, "claimed_look", return_value=look):
+            return fade._overruled("Bedroom bulb", 10.0, want or self.WANT)
+
+    def test_a_newer_off_or_look_wins(self) -> None:
+        self.assertTrue(self.over({"on": False}))
+        self.assertTrue(self.over({"on": True, "brightness": 20, "color_temp": 5000}))
+        self.assertTrue(self.over({"on": True, "color": "ff2a0a"}))
+
+    def test_its_own_word_and_an_older_one_do_not(self) -> None:
+        self.assertFalse(self.over({"on": True, "brightness": 85, "color_temp": 5000}))
+        self.assertFalse(self.over({"on": False}, at=5.0))
+        self.assertFalse(self.over({"on": False}, want={"on": False, "brightness": None, "rgb": None, "kelvin": None}))
+
+    def test_the_glide_stops_sending(self) -> None:
+        sent, told = [], {"at": 0.0, "look": {}}
+
+        def brightness(ip, level, **k):
+            sent.append(level)
+            told.update(at=2e12, look={"on": False})      # he presses All off now
+            return True
+        start = {"on": True, "brightness": 20, "kelvin": 2200, "rgb": None}
+        with mock.patch.object(fade, "_start", return_value=start), \
+                mock.patch.object(lan, "holds", return_value=True), \
+                mock.patch.object(lan, "color_temp", return_value=True), \
+                mock.patch.object(lan, "brightness", brightness), \
+                mock.patch.object(fade.time, "sleep"), \
+                mock.patch.object(lights, "claimed_at", lambda n: told["at"]), \
+                mock.patch.object(lights, "claimed_look", lambda n: told["look"]):
+            fade._glide("Bedroom bulb", "1.2.3.4", 1, self.WANT, 60.0)
+        self.assertEqual(len(sent), 1)
+
+
+class ThePhoneKeepsAList(Room):
+    def add(self, now: float, **alarm) -> dict:
+        return alarms.change({"action": "add", "alarm": alarm}, now)["row"]
+
+    def test_the_old_alarm_is_the_first_row(self) -> None:
+        got = alarms.status(FRIDAY_NIGHT)["alarms"]
+        self.assertEqual([(a["time"], a["days"], a["on"], a["sunrise"]) for a in got],
+                         [("08:35", [0, 1, 2, 3, 4], True, 20)])
+
+    def test_a_weekend_alarm_rings_on_the_weekend_with_its_own_sunrise(self) -> None:
+        self.add(FRIDAY_NIGHT, time="10:00", days=[5, 6], sunrise=30, tv=False)
+        ten = datetime(2026, 10, 31, 10, 0).timestamp()
+        self.assertIsNone(wake.tick(ten - 31 * 60))
+        self.assertEqual(wake.tick(ten - 30 * 60)["message"], "Good morning")
+        self.assertEqual(wake.tick(ten), {"woke": True, "rang": True})
+        self.shown.assert_not_called()                    # lights only
+        self.pick.assert_not_called()
+        self.assertEqual(wake.status(ten)["state"], "idle")
+
+    def test_no_days_rings_once_then_switches_off(self) -> None:
+        row = self.add(SATURDAY_8_15, time="08:20", days=[], sunrise=0)
+        at = SATURDAY_8_15 + 300
+        with mock.patch("homectl.firetv.his_screen", return_value=False):
+            wake.tick(at)
+            wake.tick(at + 1)
+        self.sunrise.assert_not_called()
+        self.shown.assert_called()
+        kept = next(a for a in alarms.status(at)["alarms"] if a["id"] == row["id"])
+        self.assertEqual((kept["on"], kept["next"]), (False, None))
+
+    def test_a_time_already_past_waits_for_its_next_day(self) -> None:
+        now = MONDAY_8_35 + 60
+        row = self.add(now, time="08:35", days=[0])
+        self.assertNotIn(row["id"], [r["id"] for r, _, _ in alarms.due(now)])
+
+    def test_skip_is_one_day_and_undo_takes_it_back(self) -> None:
+        alarms.change({"action": "skip", "id": "first"}, FRIDAY_NIGHT)
+        got = alarms.status(FRIDAY_NIGHT)
+        self.assertEqual((got["next"][:10], got["skipped"]["at"][:10]), ("2026-11-03", "2026-11-02"))
+        self.assertEqual(wake.tick(MONDAY_8_15), {"woke": False, "why": "he skipped it"})
+        self.assertIsNone(wake.tick(MONDAY_8_15 + 15))
+        alarms.change({"action": "undo", "id": "first"}, FRIDAY_NIGHT)
+        self.assertEqual(alarms.status(FRIDAY_NIGHT)["next"][:10], "2026-11-02")
+
+    def test_switching_the_alarm_off_in_its_sunrise_ends_it(self) -> None:
+        wake.tick(MONDAY_8_15)
+        with mock.patch.object(wake.time, "time", return_value=MONDAY_8_15 + 60):
+            wake.change({"action": "set", "id": "first", "on": False})
+        self.assertEqual(wake.status(MONDAY_8_15 + 61)["state"], "idle")
+        self.assertIsNone(wake.tick(MONDAY_8_35))
+
+    def test_skip_in_the_sunrise_is_today_not_tomorrow(self) -> None:
+        wake.tick(MONDAY_8_15)
+        with mock.patch.object(wake.time, "time", return_value=MONDAY_8_15 + 60):
+            got = wake.change({"action": "skip", "id": "first"})
+        self.assertEqual((got["state"], got["next"][:10]), ("idle", "2026-11-03"))
+
+    def test_a_sunrise_that_starts_before_midnight(self) -> None:
+        self.add(FRIDAY_NIGHT, time="00:10", days=[5], sunrise=20)
+        at = datetime(2026, 10, 31, 0, 10).timestamp()
+        self.assertEqual(wake.tick(at - 20 * 60)["message"], "Good morning")
+
+    def test_bad_alarms_are_refused(self) -> None:
+        for bad in ({"time": "8:35"}, {"time": "24:00"}, {"time": "08:00", "days": [7]},
+                    {"time": "08:00", "sunrise": 15}, {"time": "08:00", "sunrise": 0, "tv": False}, {}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                alarms.change({"action": "add", "alarm": bad}, FRIDAY_NIGHT)
         with self.assertRaises(ValueError):
             wake.change({})
+
+    def test_no_look_by_the_clock_in_the_morning(self) -> None:
+        from homectl import ambient
+        self.assertEqual([hour for hour, _ in ambient.MOOD_SLOTS], [18, 22])
 
     def test_a_sent_playlist_must_be_spotify(self) -> None:
         with self.assertRaises(ValueError):

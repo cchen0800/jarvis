@@ -30,7 +30,7 @@ SCHEMA = [
     # accident since 30 Sep, and Chris wants them back.
     {"name": "clock_looks", "label": "Clock looks", "kind": "toggle",
      "default": True,
-     "hint": "Deep Work at 8:00, Evening at 18:00, Wind Down at 22:00, in the bedroom. Only when a light is already on, and never for 2 hours after you change one."},
+     "hint": "Evening at 18:00 and Wind Down at 22:00, in the bedroom. Only when a light is already on, and never for 2 hours after you change one."},
     # Labs (Chris, 2026-12-08): new features sit behind their own switch,
     # off, so nothing changes in a room until he turns one on.
     {"name": "timed_lights", "label": "Timed lights", "kind": "toggle",
@@ -79,17 +79,6 @@ SCHEMA = [
      "env": "LIVE_ENGAGE_S", "format": "s",
      "hint": "How long you can reply without saying his name again. "
              "Anything the room says after this he does not even hear."},
-    {"name": "alarm", "label": "Morning alarm", "kind": "toggle",
-     "default": True,
-     "hint": "The bedroom's wake up (homectl/wake.py): a sunrise on the lights, then your morning and music on the TV."},
-    {"name": "alarm_time", "label": "Alarm time", "kind": "time",
-     "default": "08:35",
-     "hint": "Local time. The sunrise starts 20 minutes before. Nothing happens if the room is already lit."},
-    {"name": "alarm_days", "label": "Alarm days", "kind": "choice",
-     "default": "weekdays",
-     "options": [["weekdays", "Weekdays"], ["every", "Every day"],
-                 ["weekends", "Weekends"], ["never", "Never"]],
-     "hint": "Weekdays means Monday to Friday."},
     # The camera's microphone, and the only one that listens all day. Off,
     # and the room hears nothing at all: no wake word, no snaps, no near-miss
     # second opinion. Chris asked for that on 2026-09-08, because the thing

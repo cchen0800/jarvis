@@ -1902,7 +1902,7 @@ const GROUPS = [
   {id: "voice",    label: "His voice",         names: ["engine", "voice_id", "speech_speed"]},
   {id: "ears",     label: "His ears",          names: ["room_mic", "wake_sensitivity", "snap_wake", "followup_s"]},
   {id: "answer",   label: "When he answers",   names: ["address_mode", "engage_s"]},
-  {id: "mornings", label: "Mornings",          names: ["alarm", "alarm_time", "alarm_days", "announce", "announce_texts"]},
+  {id: "mornings", label: "Mornings",          names: ["announce", "announce_texts"]},
   {id: "pilot",    label: "The browser pilot", names: ["pilot_model", "buy", "buy_limit", "buy_day_limit", "pilot_voice"]},
 ];
 let schema = [], values = {}, voices = [], devices = [], voiceData = null, saveTimer = null;
@@ -1970,9 +1970,7 @@ function groupStatus(g){
     has("followup_s") && fmt(byName.followup_s, values.followup_s) + " follow-up"].filter(Boolean).join(" · ");
   if (g.id === "answer") return [has("address_mode") && optionLabel(byName.address_mode, values.address_mode).toLowerCase(),
     has("engage_s") && fmt(byName.engage_s, values.engage_s) + " reply window"].filter(Boolean).join(" · ");
-  if (g.id === "mornings") return [has("alarm") && (values.alarm ? "alarm " + (values.alarm_time || "") + " " +
-      (has("alarm_days") ? optionLabel(byName.alarm_days, values.alarm_days).toLowerCase() : "") : "alarm off"),
-    has("announce") && "announcements " + on("announce"),
+  if (g.id === "mornings") return [has("announce") && "announcements " + on("announce"),
     has("announce_texts") && "texts " + on("announce_texts")].filter(Boolean).join(" · ");
   if (g.id === "pilot") return [has("pilot_model") && optionLabel(byName.pilot_model, values.pilot_model),
     has("buy") && "buying " + on("buy")].filter(Boolean).join(" · ");

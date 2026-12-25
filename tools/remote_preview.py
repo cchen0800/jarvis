@@ -31,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tests import support  # noqa: E402,F401  dev profile before anything else
 import server  # noqa: E402
-from homectl import feeder, firetv, lgtv, livingroom_gateway as gw, remote_scenes, tvos, wallpapers, ytsearch  # noqa: E402
+from homectl import alarms, feeder, firetv, lgtv, livingroom_gateway as gw, remote_scenes, tvos, wallpapers, ytsearch  # noqa: E402
 
 args = [a for a in sys.argv[1:]]
 POOL = None
@@ -548,49 +548,58 @@ class PretendHands:
 MC_SENT: list[dict] = []
 
 
-# The bedroom's wake up and Night (design/WAKE_AND_SLEEP.md, "How the pieces
-# talk"), pretended. The real routes reach the lights, the TV and the
-# HomePod. Here the alarm rings at the next 8:35 (or the time set), whatever
-# the day, so the phone always has a time to show. Night closes the pretend
-# TV's app, and Morning runs a sunrise of a minute. `asked` is every call,
-# for a robot to read at /preview/wake.
-WAKE = {"on": True, "time": "08:35", "sunrise_until": 0.0, "asked": []}
+# The bedroom's alarms and Night (design/WAKE_AND_SLEEP.md), pretended. The
+# list and its rules are the real ones (homectl/alarms.py), in a file of
+# their own, with one alarm at 8:35 every day so the phone always has a time
+# to show. The real routes reach the lights, the TV and the HomePod: here
+# Night closes the pretend TV's app, and Morning runs a sunrise of a minute.
+# `asked` is every call, for a robot to read at /preview/wake, which can also
+# set the state and an hour he turned the lights off (`dark`).
+WAKE = {"sunrise_until": 0.0, "state": "", "dark": 0.0, "black": False, "asked": []}
+alarms.FILE = Path(tempfile.mkdtemp()) / "alarms.json"
+
+
+def wake_reset() -> None:
+    WAKE.update(sunrise_until=0.0, state="", dark=0.0, black=False)
+    WAKE["asked"].clear()
+    alarms.FILE.unlink(missing_ok=True)
+    alarms.change({"action": "edit", "id": "first", "alarm": {"time": "08:35", "days": list(range(7))}}, time.time())
 
 
 def wake_answer() -> dict:
-    from datetime import datetime, timedelta
-    now = datetime.now().astimezone()
-    hour, minute = map(int, WAKE["time"].split(":"))
-    at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if at <= now:
-        at += timedelta(days=1)
-    return {"ok": True, "on": WAKE["on"], "time": WAKE["time"], "days": "weekdays",
-            "next": at.isoformat() if WAKE["on"] else None,
-            "state": "sunrise" if time.time() < WAKE["sunrise_until"] else "idle"}
+    from datetime import datetime
+    got = alarms.status(time.time(), WAKE["dark"])
+    rising = time.time() < WAKE["sunrise_until"]
+    state = WAKE["state"] or ("sunrise" if rising else "idle")
+    ring = WAKE["sunrise_until"] if rising else time.time() + 600
+    return {"ok": True, **got, "state": state, "music": "Bossa Nova Coffee" if state == "ringing" else None,
+            "alarm": got["next_id"] if WAKE["state"] else None,
+            "ring_at": datetime.fromtimestamp(ring).astimezone().isoformat() if state == "sunrise" else None}
 
 
 def wake_set(b: dict) -> dict:
     WAKE["asked"].append({"route": "/wake", **b})
-    if "time" in b:
-        hour, _, minute = str(b["time"]).partition(":")
-        if not (hour.isdigit() and minute.isdigit() and len(hour) == len(minute) == 2
-                and int(hour) < 24 and int(minute) < 60):
-            raise ValueError("The time is HH:MM, 24-hour.")
-        WAKE["time"] = b["time"]
-    if "on" in b:
-        WAKE["on"] = bool(b["on"])
+    if WAKE["state"] and b.get("action") == "skip":
+        WAKE["state"] = ""
+    alarms.change(b, time.time(), WAKE["dark"])
     return wake_answer()
 
 
 def install_wake(hands: tvos.Hands) -> None:
+    # The bedroom's status says `night` from the stage (server.py), so the
+    # pretend Night must turn the pretend stage black, and a press lift it.
+    stage_state = server.stage.state
+    server.stage.state = lambda *a, **k: {"kind": "black"} if WAKE["black"] else stage_state(*a, **k)
+    hands.lift_black = lambda: WAKE.update(black=False)
+
     def start(q, b):
         WAKE["asked"].append({"route": "/wake/start"})
-        WAKE["sunrise_until"] = time.time() + 60
+        WAKE.update(sunrise_until=time.time() + 60, black=False)
         return {"ok": True, "message": "Good morning"}
 
     def night(q, b):
         WAKE["asked"].append({"route": "/night"})
-        WAKE["sunrise_until"] = 0.0
+        WAKE.update(sunrise_until=0.0, black=True)
         hands.home()
         nxt = wake_answer()["next"]
         alarm = None
@@ -601,9 +610,15 @@ def install_wake(hands: tvos.Hands) -> None:
 
     def seen(q, b):
         if b.get("reset"):
-            WAKE.update(on=True, time="08:35", sunrise_until=0.0)
-            WAKE["asked"].clear()
+            wake_reset()
+        WAKE.update({k: b[k] for k in ("state", "dark") if k in b})
         return {"ok": True, "asked": list(WAKE["asked"])}
+    def stop(q, b):
+        WAKE["asked"].append({"route": "/wake/stop"})
+        WAKE.update(state="", sunrise_until=0.0)
+        return {"ok": True, "message": "Alarm off"}
+    wake_reset()
+    server.ROUTES["POST"]["/wake/stop"] = stop
     server.ROUTES["GET"]["/wake"] = lambda q, b: wake_answer()
     server.ROUTES["POST"]["/wake"] = lambda q, b: wake_set(b)
     server.ROUTES["POST"]["/wake/start"] = start

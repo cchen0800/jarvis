@@ -1,8 +1,8 @@
 """The bedroom's wake up and Night (design/WAKE_AND_SLEEP.md).
 
-Chris chose every part of this on 2026-10-28, one question at a time: the
-alarm at 8:35 on weekdays, the same minute as his phone. A sunrise on the
-bedroom lights from twenty minutes before. At the alarm the TV shows his
+Chris chose every part of this on 2026-10-28, one question at a time. Since
+2026-12-25 he keeps a list of alarms (homectl/alarms.py). A sunrise on the
+bedroom lights from some minutes before. At the alarm the TV shows his
 morning (the time, his sleep, the weather, every meeting, and on a weekday
 his three brokerage balances) and a calm Latin jazz playlist plays on the
 TV, a different one each day. Any press stops the music and the sunrise and
@@ -12,10 +12,18 @@ the dimmest and every speaker stopped, all at once.
 
 How it runs:
 - One thread in the server (start()) looks every TICK_S. The sunrise starts
-  SUNRISE_S before the alarm and the morning rings at the alarm minute. A
-  server that comes up late in that window starts a shorter sunrise; more
-  than LATE_S after the alarm the day is missed, never rung late. The day
-  is stamped (`wake_rang_on`), so a restart never rings it twice.
+  its alarm's minutes before the time, and the morning rings at the time. A
+  server that comes up late in that window starts a shorter sunrise. Long
+  after the alarm the day is missed, never rung late. Each day is stamped
+  on its alarm, so a restart never rings it twice.
+- Lights off is the master (Chris, 2026-12-25: "make it so that the lights
+  off in the morning is like master"). Every bedroom light turned off by
+  hand, from anywhere, ends a sunrise: the lights stay off, and nothing
+  rings. While it rings, lights off stops the music. Off in the hour before
+  a sunrise skips it (alarms.HOLD_S). A light he sets to something else
+  keeps what he set, and the alarm still rings. All of it is read from the
+  record of what each light was last told (lights.claimed_look), which every
+  program that moves a light writes.
 - It rings only into a dark bedroom: a lit room with no Night on means he
   is already up. The phone's Morning press skips every check and starts a
   one-minute sunrise now.
@@ -29,9 +37,6 @@ How it runs:
 - The music stops itself after RING_MAX_S, and the morning screen goes home
   after SCREEN_MAX_S (its stage lease), so an empty room is not loud and lit
   all day.
-- The alarm's time, days and switch are the old alarm's settings (`alarm`,
-  `alarm_time`, `alarm_days`), which the voice era's ambient.wake_tick used.
-  That tick no longer runs: this is the one alarm.
 """
 from __future__ import annotations
 
@@ -41,12 +46,11 @@ import threading
 import time
 from datetime import date, datetime
 
-from . import config
+from . import alarms, config
 
 TICK_S = 15.0
-SUNRISE_S = 20 * 60.0       # the lights start rising this long before the alarm
+BUSY_TICK_S = 2.0           # while a morning runs, so lights off is answered at once
 QUICK_S = 60.0              # the phone's Morning press: a one-minute sunrise
-LATE_S = 15 * 60.0          # a server back this late after the alarm lets the day go
 RING_MAX_S = 60 * 60.0      # the music stops itself after an hour
 SCREEN_MAX_S = 3 * 3600.0   # the morning screen goes home after three hours
 REFRESH_S = 180.0           # the morning screen's numbers, sent again
@@ -90,29 +94,17 @@ _run: dict = {}             # the morning in progress; empty when there is none
 
 # ---------------------------------------------------------------- the alarm
 
-def _clock() -> dict:
-    from . import ambient
-    return ambient.alarm()
-
-
-def next_alarm(now: float | None = None) -> datetime | None:
-    """The next alarm still to ring, within a week, or None."""
-    now = now or time.time()
-    clock = _clock()
-    if not clock["on"] or not clock["weekdays"]:
-        return None
-    stamp = datetime.fromtimestamp(now).astimezone()
-    rang = config.read_state().get("wake_rang_on")
-    for ahead in range(8):
-        day = date.fromordinal(stamp.date().toordinal() + ahead)
-        if day.weekday() not in clock["weekdays"]:
-            continue
-        at = stamp.replace(year=day.year, month=day.month, day=day.day,
-                           hour=clock["hour"], minute=clock["minute"],
-                           second=0, microsecond=0)
-        if at.timestamp() > now and not (ahead == 0 and rang == day.isoformat()):
-            return at
-    return None
+def _dark_at() -> float:
+    """When he last turned the whole bedroom off by hand: the newest "off"
+    when every bedroom light was last told to be off, else 0."""
+    from . import lights
+    try:
+        names = [light["name"] for light in _bedroom_lights()]
+    except Exception:
+        return 0.0
+    if not names or any(lights.claimed_look(n).get("on") is not False for n in names):
+        return 0.0
+    return max(lights.claimed_at(n) for n in names)
 
 
 def _short(at: datetime) -> str:
@@ -120,40 +112,37 @@ def _short(at: datetime) -> str:
     return f"{at.hour % 12 or 12}:{at.minute:02d}"
 
 
+def next_alarm(now: float | None = None) -> datetime | None:
+    """The next alarm still to ring, or None."""
+    got = alarms.status(now or time.time(), _dark_at())["next"]
+    return datetime.fromisoformat(got) if got else None
+
+
 def status(now: float | None = None) -> dict:
-    clock = _clock()
-    nxt = next_alarm(now)
     with _lock:
-        state, music = _run.get("state", "idle"), _run.get("music")
-    return {"ok": True, "on": clock["on"],
-            "time": f"{clock['hour']:02d}:{clock['minute']:02d}",
-            "days": clock["days"], "next": nxt.isoformat() if nxt else None,
-            "state": state, "music": music}
+        run = {"state": _run.get("state", "idle"), "music": _run.get("music"),
+               "alarm": _run.get("alarm")}
+        ring_at = _run.get("ring_at") if run["state"] == "sunrise" else None
+    return {"ok": True, **alarms.status(now or time.time(), _dark_at()), **run,
+            "ring_at": datetime.fromtimestamp(ring_at).astimezone().isoformat() if ring_at else None}
 
 
 def change(body: dict) -> dict:
-    """The phone's Wake up row: {"on": bool} and {"time": "HH:MM"}."""
-    from . import settings
-    changes: dict = {}
-    if "on" in body:
-        changes["alarm"] = bool(body["on"])
-    if "time" in body:
-        changes["alarm_time"] = str(body["time"])
-    if "days" in body:
-        changes["alarm_days"] = str(body["days"])
-    if not changes:
-        raise ValueError("Send on, time or days.")
-    settings.update(changes)             # checks the time and the days
+    """The phone's Alarms screen (alarms.change). Turning off, skipping,
+    moving or deleting the alarm whose sunrise runs now ends that sunrise."""
+    body = body if isinstance(body, dict) else {}
+    action = body.get("action")
+    with _lock:
+        mine = _run.get("began") if (_run.get("state") == "sunrise"
+                                     and _run.get("alarm") == body.get("id")) else None
+    if mine and action == "skip":
+        _call_off(mine, "he skipped it", by="you")
+        return status()
+    done = alarms.change(body, time.time(), _dark_at())
+    if mine and (action == "delete" or (action == "set" and not done["row"]["on"])
+                 or (action == "edit" and done["moved"])):
+        _call_off(mine, f"the phone: {action}", by="")
     return status()
-
-
-def _today_alarm(now: float) -> float | None:
-    clock = _clock()
-    stamp = datetime.fromtimestamp(now)
-    if not clock["on"] or stamp.weekday() not in clock["weekdays"]:
-        return None
-    return stamp.replace(hour=clock["hour"], minute=clock["minute"],
-                         second=0, microsecond=0).timestamp()
 
 
 def _already_up() -> bool:
@@ -173,20 +162,25 @@ def tick(now: float | None = None) -> dict | None:
     """One look at the clock. Returns what it did, or None."""
     now = now or time.time()
     with _lock:
-        if _run:
-            return _step(now)
-    at = _today_alarm(now)
-    if at is None or now < at - SUNRISE_S:
-        return None
-    day = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
-    if config.read_state().get("wake_rang_on") == day:
-        return None
-    config.update_state(wake_rang_on=day)
-    if now > at + LATE_S:
-        return {"woke": False, "why": "the alarm window passed"}
-    if _already_up():
-        return {"woke": False, "why": "the bedroom was already lit"}
-    return begin(max(at, now + QUICK_S), now)
+        running = bool(_run)
+    did = _step(now) if running else None
+    for row, at, why in alarms.due(now, _dark_at()):
+        with _lock:
+            state = _run.get("state")
+            if not why and state == "sunrise":
+                # Two sunrises at once are one: the earlier time rings.
+                _run["ring_at"] = min(_run["ring_at"], at)
+                continue
+        if not why and state == "ringing":
+            why = "it already rings"
+        if not why and _already_up():
+            why = "the bedroom was already lit"
+        if why:
+            did = did or {"woke": False, "why": {"lights": "he turned the lights off", "you": "he skipped it",
+                                                 "late": "the alarm window passed"}.get(why, why)}
+            continue
+        did = begin(max(at, now + QUICK_S) if row["sunrise"] else at, now, row)
+    return did
 
 
 def morning_now() -> dict:
@@ -199,22 +193,26 @@ def morning_now() -> dict:
     return begin(now + QUICK_S, now)
 
 
-def begin(ring_at: float, now: float | None = None) -> dict:
-    """Start the sunrise now; the morning rings at `ring_at`."""
+def begin(ring_at: float, now: float | None = None, row: dict | None = None) -> dict:
+    """Start the sunrise now; the morning rings at `ring_at`. `row` is the
+    alarm, or None for the phone's Morning press, which does everything."""
     now = now or time.time()
+    row = row or {"id": None, "sunrise": 1, "tv": True, "music": True}
     from . import tvlock
     with _lock:
         _run.clear()
         _run.update(state="sunrise", began=now, ring_at=ring_at,
-                    tv=not tvlock.locked(), music=None, pick=None,
+                    alarm=row["id"], tv=row["tv"] and not tvlock.locked(),
+                    plays=row["music"], music=None, pick=None,
                     shown_at=0.0, refreshed=0.0, ramp_stop=False)
         mine = now
     # The clock's 8:00 look would take a lit room; a light he set this
     # recently is his for two hours (ambient.mood_tick).
     config.update_state(last_manual_at=now)
-    threading.Thread(target=_sunrise, args=(mine, now, ring_at),
-                     daemon=True, name="wake-sunrise").start()
-    if _run["tv"]:
+    if row["sunrise"]:
+        threading.Thread(target=_sunrise, args=(mine, now, ring_at),
+                         daemon=True, name="wake-sunrise").start()
+    if _run.get("tv") and _run.get("plays"):
         threading.Thread(target=_pick_music, args=(mine,), daemon=True,
                          name="wake-music").start()
     return {"ok": True, "message": "Good morning",
@@ -234,42 +232,89 @@ def _bedroom_lights() -> list[dict]:
             if not lights.feeds_lamps(light)]
 
 
-def _lights_to(colour: str, level: int, seconds: float) -> None:
-    """Every bedroom light to one colour and level, gliding (homectl/fade.py)."""
+def _lights_to(colour: str, level: int, seconds: float) -> dict:
+    """Every bedroom light to one colour and level, gliding (homectl/fade.py).
+    Answers the look it asked for. The claim goes first, so an off pressed
+    while the lights are being sent is newer than it and is seen."""
     from . import lights
     room = _bedroom_lights()
+    look = {"on": True, "brightness": level, "color": colour}
+    lights.claim([light["name"] for light in room], look=look)
     for light in room:
         try:
             lights.apply(light, on=True, brightness=level, color=colour, fade_s=seconds)
         except Exception as e:
             print(f"wake: {light['name']} did not take the sunrise: {e}")
-    lights.claim([light["name"] for light in room],
-                 look={"on": True, "brightness": level, "color": colour})
+    return look
+
+
+def _still_mine(mine: float, look: dict) -> bool:
+    """May the sunrise go on? Not when he turned the room off (nothing rings
+    then) or set a light himself (it keeps what he set)."""
+    from . import lights
+    if not _live(mine, "sunrise"):
+        return False
+    if _dark_at() > mine:
+        _call_off(mine, "he turned the lights off")
+        return False
+    if any(lights.claimed_look(light["name"]) != look for light in _bedroom_lights()):
+        print("wake: he set a light, so the sunrise leaves them alone")
+        _freeze_lights()
+        return False
+    return True
 
 
 def _sunrise(mine: float, start: float, end: float) -> None:
     span = max(1.0, end - start)
     _, colour, level = SUNRISE[0]
-    _lights_to(colour, level, 2.0)
-    time.sleep(3.0)
-    for (f0, _, _), (f1, colour, level) in zip(SUNRISE, SUNRISE[1:]):
-        if not _live(mine, "sunrise"):
+    look, until = _lights_to(colour, level, 2.0), time.time() + 3.0
+    for (f1, colour, level) in (*SUNRISE[1:], (None, "", 0)):
+        while True:
+            if not _still_mine(mine, look):
+                return
+            if time.time() >= until:
+                break
+            time.sleep(min(1.0, max(0.05, until - time.time())))
+        if f1 is None:
             return
         until = start + f1 * span
-        _lights_to(colour, level, max(1.0, until - time.time()))
-        while time.time() < until:
-            if not _live(mine, "sunrise"):
-                return
-            time.sleep(1.0)
+        look = _lights_to(colour, level, max(1.0, until - time.time()))
 
 
 def _freeze_lights() -> None:
-    """A press stops the sunrise where it is."""
-    from . import fade
+    """Stop the sunrise's glides where they are."""
+    from . import fade, lan
     try:
-        fade.cancel([light["name"] for light in _bedroom_lights()])
+        room = _bedroom_lights()
+        fade.cancel([light["name"] for light in room])
+        for light in room:
+            if light.get("ip"):
+                lan.claim(light["ip"])      # a Wi-Fi light's glide stops at a new turn
     except Exception as e:
         print(f"wake: the sunrise did not stop: {e}")
+
+
+def _call_off(mine: float, why: str, by: str = "lights") -> None:
+    """End a sunrise for good: nothing rings, and the lights go off again in
+    case a step of the glide landed after his off. `by` is kept on the alarm
+    as why the day was skipped, and "" keeps nothing."""
+    from . import lights
+    with _lock:
+        if _run.get("began") != mine or _run.get("state") != "sunrise":
+            return
+        alarm, ring_at = _run.get("alarm"), _run.get("ring_at", mine)
+        _run.clear()
+    print(f"wake: the sunrise is off ({why})")
+    if alarm and by:
+        alarms.skipped_now(alarm, datetime.fromtimestamp(ring_at).date(), by)
+    _freeze_lights()
+    room = _bedroom_lights()
+    lights.claim([light["name"] for light in room], look={"on": False})
+    for light in room:
+        try:
+            lights.apply(light, on=False)
+        except Exception as e:
+            print(f"wake: {light['name']} did not go off: {e}")
 
 
 # ---------------------------------------------------------------- the music
@@ -426,6 +471,11 @@ def _ring(now: float) -> None:
             # silent, and a press is theirs, not the alarm's.
             _run["state"] = "showing"
             return
+        if not _run.get("plays") and _run.get("began") == mine:
+            _run["state"] = "showing"        # no music: nothing to stop
+    if not _live(mine, "ringing"):
+        _refresh(force=True)
+        return
     threading.Thread(target=_music_on, args=(mine,), daemon=True, name="wake-ramp").start()
     threading.Thread(target=_watch_remote, args=(mine, now), daemon=True,
                      name="wake-remote").start()
@@ -494,7 +544,13 @@ def _step(now: float) -> dict | None:
             return {"ended": "twelve hours"}
         state = _run.get("state")
         ring_at, rang = _run.get("ring_at", 0.0), _run.get("rang", 0.0)
-        shown = bool(_run.get("shown_at"))
+        shown, mine = bool(_run.get("shown_at")), _run.get("began", 0.0)
+    if state in ("sunrise", "ringing") and _dark_at() > mine:
+        if state == "sunrise":
+            _call_off(mine, "he turned the lights off")
+            return {"ended": "lights off"}
+        stop(why="he turned the lights off")
+        return {"stopped": "lights off"}
     if state == "sunrise":
         if now >= ring_at:
             _ring(now)
@@ -742,7 +798,9 @@ def start() -> threading.Thread:
                     print(f"wake: {did}")
             except Exception as e:
                 print(f"wake: the tick failed: {type(e).__name__}: {e}")
-            time.sleep(TICK_S)
+            with _lock:
+                busy = _run.get("state") in ("sunrise", "ringing")
+            time.sleep(BUSY_TICK_S if busy else TICK_S)
     t = threading.Thread(target=loop, daemon=True, name="wake")
     t.start()
     return t

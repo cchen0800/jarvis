@@ -1,10 +1,11 @@
 """The clock looks have their own switch, and so do the reminders.
 
-The audit of 2026-10-25 found the bedroom's looks by the hour (Deep Work at
-8:00, Evening at 18:00, Wind Down at 22:00) had not run since 30 Sep. The old
+The audit of 2026-10-25 found the bedroom's looks by the hour (Evening at
+18:00, Wind Down at 22:00, and until 2026-12-25 Deep Work at 8:00) had not run
+since 30 Sep. The old
 voice switch (var/power.json) was turned off that day, and it stopped them
 too. Chris wants them back, with reminders and For you on a switch of their
-own. The 10:30 alarm stays behind the old switch: it moves the TV's input.
+own.
 """
 from __future__ import annotations
 
@@ -42,8 +43,7 @@ class Room(unittest.TestCase):
 
 class TheClockLooksRunWithTheVoiceOff(Room):
     def test_the_old_voice_switch_off_still_runs_the_clock(self) -> None:
-        with mock.patch.object(standby, "is_off", return_value=True), \
-                mock.patch.object(ambient, "wake_tick", side_effect=AssertionError("the alarm moves the TV")):
+        with mock.patch.object(standby, "is_off", return_value=True):
             out = ambient.tick(self.now, force=True)
         self.assertTrue(out["off"])
         self.assertEqual(out["mood"]["scene"], "evening")

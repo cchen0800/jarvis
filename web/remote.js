@@ -1421,7 +1421,7 @@
     boxes.forEach(begin);
     if (next === 'lights') {
       paintLights(); paintLooks(); paintShows();
-      loadLights();
+      loadLights(); readWake();
       if (!here().looks.length) loadLooks();
     }
     if (next === 'tj') { paintTj(); loadTj(true); }
@@ -1716,7 +1716,6 @@
   // last answer named has passed (a sunrise starts or ends). Never on a
   // clock of its own. A read that fails leaves a plain Night chip with no
   // time, and Settings keeps what it showed.
-  const SUNRISE_MS = 20 * 60000;   // the sunrise starts 20 minutes before the alarm
   async function readWake() {
     if (LOCK) return;
     wakeAsked = true; wakeDue = 0;
@@ -1728,9 +1727,10 @@
     if (!out || out.ok === false || typeof out.on !== 'boolean') throw new Error(failed(out || {}, 'The wake up did not answer.'));
     wake = out;
     const now = Date.now(), next = Date.parse(out.next || '') || 0;
-    const marks = [next - SUNRISE_MS, next];
-    // A Morning press rises for a minute, with no alarm close behind it.
-    if (out.state === 'sunrise' && !(next > now && next - now <= SUNRISE_MS)) marks.push(now + 65000);
+    // The next sunrise starts so many minutes before its alarm. One that
+    // runs now ends at its own ring.
+    const marks = [next - (out.sunrise || 0) * 60000, next];
+    if (out.state === 'sunrise') marks.push((Date.parse(out.ring_at || '') || now + 60000) + 5000);
     const due = marks.filter(t => t > now);
     wakeDue = due.length ? Math.min(...due) : 0;
   }
@@ -1750,10 +1750,7 @@
   }
   function paintWake() {
     paintHomeLooks();
-    if (!wake) return;
-    $('#wake-on').checked = wake.on;
-    const t = $('#wake-time');
-    if (document.activeElement !== t && /^\d\d:\d\d$/.test(wake.time || '')) t.value = wake.time;
+    paintAlarms();
   }
   // The old Jarvis app, from Settings. Not on a page fixed to one room.
   if (LOCK) $('#app-link').hidden = true;
@@ -5130,6 +5127,8 @@
       if (out.ok === false) say(failed(out, 'Not every light answered.'), true);
     } catch (e) { say(e.message, true); }
     rereadSoon();
+    // Off near a sunrise skips the alarm, so its card may say something new.
+    if (r.key === 'bedroom') readWake();
   });
 
   // A finger is on a row. The rows are drawn again on every read of the room,
@@ -7060,7 +7059,7 @@
     setTimeout(readCam, 1500);
   }
 
-  for (const d of [sceneSheet, $('#tv-sheet'), $('#colour'), $('#send-sheet'), camSheet].filter(Boolean)) {
+  for (const d of [sceneSheet, $('#tv-sheet'), $('#colour'), $('#send-sheet'), camSheet, $('#alarm-sheet')].filter(Boolean)) {
     d.addEventListener('cancel', e => { e.preventDefault(); closeSheet(d); });
     // A tap on the shade around the sheet closes it.
     d.addEventListener('click', e => {
@@ -7069,6 +7068,164 @@
       if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeSheet(d);
     });
     for (const b of d.querySelectorAll('[data-close]')) b.addEventListener('click', () => closeSheet(d));
+  }
+
+  // ------------------------------------------------------------- alarms
+  // The bedroom's alarms (homectl/alarms.py), drawn from what GET /wake last
+  // said. Chris, 2026-12-25: "a schedule similar to how Apple does it".
+  // Every change goes to POST /wake, which answers with the whole list. A
+  // guest's page has none of this.
+  const alarmsBox = $('#alarms'), alarmSheet = $('#alarm-sheet');
+  const DAY = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const WEEK = [6, 0, 1, 2, 3, 4, 5];           // Sunday first, as on the iPhone
+  // The Mini writes its own clock into every time, so the words come off the
+  // text and stay right on a phone in another time zone.
+  const alarmClock = iso => clock(iso.slice(11, 16));
+  function alarmDay(iso, short = false) {
+    const d = new Date(iso.slice(0, 10) + 'T12:00'), t = new Date(); t.setHours(12, 0, 0, 0);
+    const n = Math.round((d - t) / 864e5);
+    if (n === 0) return 'Today';
+    if (n === 1) return 'Tomorrow';
+    const name = DAY[(d.getDay() + 6) % 7];
+    return n < 7 ? (short ? name.slice(0, 3) : name) : `${name.slice(0, 3)}, ${d.toLocaleDateString('en-US', {month: 'short', day: 'numeric'})}`;
+  }
+  function daysText(days) {
+    const k = [...days].sort().join('');
+    if (!k) return 'Once';
+    if (k === '0123456') return 'Every day';
+    if (k === '01234') return 'Weekdays';
+    if (k === '56') return 'Weekends';
+    if (days.length === 1) return 'Every ' + DAY[days[0]];
+    return WEEK.filter(d => days.includes(d)).map(d => DAY[d].slice(0, 3)).join(', ');
+  }
+  // 8:35 with a small AM.
+  const bigTime = hm => { const [t, half] = clock(hm).split(' '); return [t, el('small', {}, half)]; };
+  const minutesBefore = (hm, n) => { const [h, m] = hm.split(':').map(Number), at = (h * 60 + m - n + 1440) % 1440; return clock(String(Math.floor(at / 60)).padStart(2, '0') + ':' + String(at % 60).padStart(2, '0')); };
+  function alarmLine() {
+    if (!wake) return 'Bedroom';
+    if (wake.state === 'sunrise') return 'Sunrise now';
+    if (wake.state === 'ringing') return 'Ringing';
+    if (wake.next) return `${alarmDay(wake.next)}, ${alarmClock(wake.next)}`;
+    return 'Off';
+  }
+  function paintAlarms() {
+    if (!alarmsBox) return;
+    $('#alarms-card-line').textContent = $('#wake-line').textContent = alarmLine();
+    if (!alarmsBox.open || !wake) return;
+    const {state, next, skipped} = wake, list = wake.alarms || [];
+    const rising = state === 'sunrise', rings = state === 'ringing';
+    const at = rising ? wake.ring_at : next;
+    $('#al-next').classList.toggle('dim', !at && !rings);
+    $('#al-kind').textContent = rings ? 'Now' : rising ? 'Sunrise now' : at ? alarmDay(at) : '';
+    $('#al-kind').hidden = !at && !rings;
+    $('#al-time').replaceChildren(...(rings ? ['Ringing'] : at ? bigTime(at.slice(11, 16)) : [list.length ? 'All alarms are off' : 'No alarms']));
+    $('#al-when').textContent = rings ? wake.music || '' : rising ? 'The lights are rising' : at && wake.sunrise ? 'Sunrise at ' + minutesBefore(at.slice(11, 16), wake.sunrise) : '';
+    $('#al-when').parentElement.hidden = !at && !rings;
+    $('#al-skip').textContent = rings || (rising && !wake.alarm) ? 'Stop' : 'Skip';
+    $('#al-skipped').hidden = !skipped;
+    if (skipped) $('#al-skipped-text').textContent = `${alarmDay(skipped.at, true)} ${alarmClock(skipped.at)} skipped` + (skipped.why === 'lights' ? ', lights off' : '');
+    $('#al-list').replaceChildren(...list.map(a => el('div', {class: 'al-item' + (a.on ? '' : ' off'), data: {alarm: a.id}},
+      el('button', {type: 'button', onclick: () => openAlarm(a)},
+        el('span', {class: 't'}, ...bigTime(a.time)),
+        el('span', {class: 'd'}, [a.label, daysText(a.days), a.sunrise ? 'sunrise ' + a.sunrise + ' min' : '', a.music ? 'music' : a.tv ? 'TV' : ''].filter(Boolean).join(' · '))),
+      Object.assign(el('input', {type: 'checkbox', switch: true, class: 'switch', 'aria-label': clock(a.time) + ', ' + daysText(a.days),
+        onchange: e => { const on = e.target.checked; e.target.closest('.al-item').classList.toggle('off', !on); alarmDo({action: 'set', id: a.id, on}); }}), {checked: a.on}))));
+  }
+  // One change at a time, in the order they were pressed: two quick flips of
+  // a switch must not land the wrong way round.
+  let alarmTurn = Promise.resolve();
+  function alarmDo(body, words = '', path = '/wake') {
+    return alarmTurn = alarmTurn.then(async () => {
+      try {
+        const out = await call(path, body, {timeout: 20000});
+        if (out.ok === false) throw new Error(failed(out, 'The alarm did not change.'));
+        if (path === '/wake') takeWake(out); else takeWake(await call('/wake'));
+        if (words) say(words);
+        return true;
+      } catch (e) { say(e.message, true); return false; }
+      finally { paintWake(); }
+    });
+  }
+  function openAlarms() { openSheet(alarmsBox); alarmsBox.focus({preventScroll: true}); paintAlarms(); readWake(); }
+
+  // A wheel: the values over and over, so it turns either way without an end.
+  // It snaps to a row, and the row in the middle is the value.
+  const ROW = 40;
+  function timeWheel(box, name, values, turns) {
+    const n = values.length, rowsAll = [];
+    for (let t = 0; t < turns; t++) for (const v of values) rowsAll.push(el('div', {}, v));
+    box.replaceChildren(...rowsAll);
+    const top = () => Math.max(0, Math.min(rowsAll.length - 1, Math.round(box.scrollTop / ROW)));
+    const tell = () => { const i = top() % n; box.setAttribute('aria-valuenow', i); box.setAttribute('aria-valuetext', values[i]); };
+    const go = (i, smooth) => box.scrollTo({top: i * ROW, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant'});
+    for (const [k, v] of Object.entries({role: 'spinbutton', tabindex: '0', 'aria-label': name, 'aria-valuemin': 0, 'aria-valuemax': n - 1})) box.setAttribute(k, v);
+    let was = -1;
+    box.addEventListener('scroll', () => { const i = top(); if (i === was) return; if (was >= 0) haptic(); was = i; tell(); wheelsMoved(); }, {passive: true});
+    box.addEventListener('click', e => { const i = rowsAll.indexOf(e.target); if (i >= 0) go(i, true); });
+    box.addEventListener('keydown', e => {
+      const by = {ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10}[e.key];
+      if (!by) return;
+      e.preventDefault(); go(Math.max(0, Math.min(rowsAll.length - 1, top() + by)));
+    });
+    return {get: () => top() % n, set: i => { was = -1; go(Math.floor(turns / 2) * n + i); tell(); }};
+  }
+  let wheels = null, alarmId = null, alarmDays = [], alarmRise = 20;
+  const wheelTime = () => { const h = wheels.hour.get(), m = wheels.minute.get(); return String((h + (wheels.half.get() ? 12 : 0)) % 24).padStart(2, '0') + ':' + String(m).padStart(2, '0'); };
+  function wheelsMoved() { if (wheels) $('#al-rise-text').textContent = alarmRise ? 'Starts at ' + minutesBefore(wheelTime(), alarmRise) : ''; }
+  function paintAlarmSheet() {
+    for (const b of $$('#al-days button')) b.setAttribute('aria-pressed', String(alarmDays.includes(Number(b.dataset.day))));
+    $('#al-days-text').textContent = daysText(alarmDays);
+    for (const b of $$('#al-rise button')) b.setAttribute('aria-pressed', String(Number(b.dataset.rise) === alarmRise));
+    // Music comes out of the TV, and an alarm needs lights or the TV.
+    $('#al-music').disabled = !$('#al-tv').checked;
+    $('#alarm-save').disabled = !alarmRise && !$('#al-tv').checked;
+    wheelsMoved();
+  }
+  function openAlarm(a = null) {
+    alarmId = a?.id || null;
+    alarmDays = a ? [...a.days] : [];
+    alarmRise = a ? a.sunrise : 20;
+    $('#alarm-sheet-title').textContent = a ? 'Edit alarm' : 'Add alarm';
+    $('#al-tv').checked = a ? a.tv : true;
+    $('#al-music').checked = a ? a.music : true;
+    $('#al-label').value = a?.label || '';
+    $('#al-delete').hidden = !a;
+    openSheet(alarmSheet);
+    alarmSheet.scrollTop = 0;
+    // The rows have a height only once the sheet is open.
+    wheels ||= {hour: timeWheel($('#al-hour'), 'Hour', ['12', ...Array.from({length: 11}, (_, i) => String(i + 1))], 21),
+      minute: timeWheel($('#al-minute'), 'Minute', Array.from({length: 60}, (_, i) => String(i).padStart(2, '0')), 7),
+      half: timeWheel($('#al-half'), 'AM or PM', ['AM', 'PM'], 1)};
+    const [h, m] = (a?.time || '08:00').split(':').map(Number);
+    wheels.hour.set(h % 12); wheels.minute.set(m); wheels.half.set(h < 12 ? 0 : 1);
+    paintAlarmSheet();
+  }
+  if (alarmsBox) {
+    for (const id of ['#open-alarms', '#wake-row']) $(id).addEventListener('click', openAlarms);
+    $('#alarms-done').addEventListener('click', () => closeSheet(alarmsBox));
+    alarmsBox.addEventListener('cancel', e => { if (e.target !== alarmsBox) return; e.preventDefault(); closeSheet(alarmsBox); });
+    $('#alarm-add').addEventListener('click', () => openAlarm());
+    $('#al-skip').addEventListener('click', () => {
+      if (!wake) return;
+      if (wake.state === 'ringing' || (wake.state === 'sunrise' && !wake.alarm)) alarmDo({}, 'Alarm off', '/wake/stop');
+      else alarmDo({action: 'skip', id: wake.state === 'sunrise' ? wake.alarm : wake.next_id});
+    });
+    $('#al-undo').addEventListener('click', () => { if (wake?.skipped) alarmDo({action: 'undo', id: wake.skipped.id}); });
+    $('#al-days').append(...WEEK.map(d => el('button', {type: 'button', 'aria-label': DAY[d], 'aria-pressed': 'false', data: {day: d},
+      onclick: () => { alarmDays = alarmDays.includes(d) ? alarmDays.filter(x => x !== d) : [...alarmDays, d]; paintAlarmSheet(); }}, DAY[d][0])));
+    for (const b of $$('#al-rise button')) b.addEventListener('click', () => { alarmRise = Number(b.dataset.rise); paintAlarmSheet(); });
+    $('#al-tv').addEventListener('change', e => { $('#al-music').checked = e.target.checked; paintAlarmSheet(); });
+    $('#alarm-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      if ($('#alarm-save').disabled) return;
+      const alarm = {time: wheelTime(), days: [...alarmDays].sort(), label: $('#al-label').value.trim(), sunrise: alarmRise,
+        tv: $('#al-tv').checked, music: $('#al-tv').checked && $('#al-music').checked, on: true};
+      $('#alarm-save').disabled = true;
+      const done = await alarmDo(alarmId ? {action: 'edit', id: alarmId, alarm} : {action: 'add', alarm});
+      $('#alarm-save').disabled = false;
+      if (done) closeSheet(alarmSheet);
+    });
+    $('#al-delete').addEventListener('click', async () => { if (await alarmDo({action: 'delete', id: alarmId})) closeSheet(alarmSheet); });
   }
 
   // --------------------------------------------------------- the TV sheet
@@ -7837,27 +7994,6 @@
       await call('/settings', {[name]: on});
       say((name === 'clock_looks' ? 'Clock looks ' : 'Reminders ') + (on ? 'on' : 'off'));
     } catch (err) { e.target.checked = !on; say(err.message, true); }
-  });
-  // Wake up (homectl/wake.py): the bedroom's alarm, 8:35 on weekdays until
-  // Chris moves it. The switch and the time each go to POST /wake, which
-  // answers with the whole alarm. The time goes 24-hour, and the phone
-  // draws it its own way.
-  $('#wake-on').addEventListener('change', async e => {
-    const on = e.target.checked;
-    try {
-      takeWake(await call('/wake', {on}));
-      say(on ? 'Wake up on' : 'Wake up off');
-    } catch (err) { e.target.checked = !on; say(err.message, true); }
-    paintWake();
-  });
-  $('#wake-time').addEventListener('change', async e => {
-    const time = e.target.value.slice(0, 5), was = wake?.time;
-    if (!/^\d\d:\d\d$/.test(time) || time === was) return;
-    try {
-      takeWake(await call('/wake', {time}));
-      say('Wake up at ' + clock(time));
-    } catch (err) { if (was) e.target.value = was; say(err.message, true); }
-    paintWake();
   });
   $('#speed').addEventListener('input', () => {
     speed = Number($('#speed').value);
