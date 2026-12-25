@@ -15,6 +15,8 @@ why, force}:
   twice. `skip` is one day it stays quiet, and `why` says who chose that:
   "you" (the Skip button) or "lights" (lights off, below). `force` is a day
   the lights may not skip, because he pressed Undo.
+- `off_days` are dates further ahead it stays quiet, such as a holiday. They
+  are kept apart from `skip`, which holds one day and is written over.
 
 Lights off is the master. Every bedroom light turned off by hand between
 HOLD_S before the sunrise and the alarm skips that alarm. On 2026-12-25 he
@@ -122,6 +124,8 @@ def _quiet(row: dict, at: datetime, dark: float) -> str:
     day = at.date().isoformat()
     if row["skip"] == day:
         return row["why"] or "you"
+    if day in row.get("off_days", ()):
+        return "you"
     if row["rang"] == day:
         return "rang"
     if (dark and row["force"] != day
@@ -210,6 +214,22 @@ def skipped_now(row_id: str, day: date, why: str) -> None:
 
 # ---------------------------------------------------------------- the phone
 
+def _skip_date(row: dict, day, now: float) -> None:
+    """Leave out one named date, YYYY-MM-DD, from tomorrow to a year ahead.
+    Today is the plain skip, which also ends a sunrise that runs."""
+    today = datetime.fromtimestamp(now).date()
+    try:
+        when = date.fromisoformat(day)
+    except (TypeError, ValueError):
+        raise ValueError("The date is YYYY-MM-DD.") from None
+    if not today < when <= today + timedelta(days=366):
+        raise ValueError("The date is from tomorrow to a year ahead.")
+    if when.weekday() not in row["days"]:
+        raise ValueError("That alarm does not ring on that day.")
+    kept = {d for d in row.get("off_days", ()) if d >= today.isoformat()}
+    row["off_days"] = sorted(kept | {when.isoformat()})
+
+
 def _set_from(row: dict, now: float) -> None:
     """A row that is new, moved or switched on. Today's time, when it has
     passed, waits for its next day, and never rings at once."""
@@ -225,6 +245,7 @@ def _set_from(row: dict, now: float) -> None:
 def change(body: dict, now: float, dark: float = 0.0) -> dict:
     """POST /wake: {action: "add", alarm}, {action: "edit", id, alarm},
     {action: "set", id, on}, {action: "delete" | "skip" | "undo", id}.
+    A skip with a `date` leaves out that day, not the next ring.
     Answers the row, and whether its next ring moved or went."""
     body = body if isinstance(body, dict) else {}
     action = body.get("action")
@@ -254,6 +275,8 @@ def change(body: dict, now: float, dark: float = 0.0) -> dict:
                 _set_from(row, now)
         elif action == "delete":
             got.remove(row)
+        elif action == "skip" and body.get("date") is not None:
+            _skip_date(row, body["date"], now)
         elif action == "skip":
             at, _ = _look(row, now, dark)
             if at is None:
@@ -265,6 +288,7 @@ def change(body: dict, now: float, dark: float = 0.0) -> dict:
             _, missed = _look(row, now, dark)
             day = missed["at"][:10] if missed else ""
             row.update(skip="", why="", force=day)
+            row["off_days"] = [d for d in row.get("off_days", ()) if d != day]
             if row["rang"] == day:
                 row["rang"] = ""
         else:

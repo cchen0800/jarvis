@@ -135,7 +135,7 @@ def change(body: dict) -> dict:
     with _lock:
         mine = _run.get("began") if (_run.get("state") == "sunrise"
                                      and _run.get("alarm") == body.get("id")) else None
-    if mine and action == "skip":
+    if mine and action == "skip" and body.get("date") is None:
         _call_off(mine, "he skipped it", by="you")
         return status()
     done = alarms.change(body, time.time(), _dark_at())

@@ -475,6 +475,41 @@ class ThePhoneKeepsAList(Room):
         alarms.change({"action": "undo", "id": "first"}, FRIDAY_NIGHT)
         self.assertEqual(alarms.status(FRIDAY_NIGHT)["next"][:10], "2026-11-02")
 
+    def test_a_holiday_stays_skipped_through_the_days_before_it(self) -> None:
+        with mock.patch.object(wake.time, "time", return_value=FRIDAY_NIGHT):
+            got = wake.change({"action": "skip", "id": "first", "date": "2026-11-06"})
+        self.assertEqual((got["next"][:10], got["skipped"]), ("2026-11-02", None))
+        # A press of Skip, lights off and a new time do not write over it.
+        alarms.change({"action": "skip", "id": "first"}, FRIDAY_NIGHT)
+        alarms.skipped_now("first", date(2026, 11, 3), "lights")
+        alarms.change({"action": "edit", "id": "first", "alarm": {
+            "time": "08:35", "days": [0, 1, 2, 3, 4], "label": "Work"}}, FRIDAY_NIGHT)
+        thursday = datetime(2026, 11, 5, 12, 0).timestamp()
+        got = alarms.status(thursday)
+        self.assertEqual((got["next"][:10], got["skipped"]["at"][:10], got["skipped"]["why"]),
+                         ("2026-11-09", "2026-11-06", "you"))
+        friday = datetime(2026, 11, 6, 8, 15).timestamp()
+        self.assertEqual(wake.tick(friday), {"woke": False, "why": "he skipped it"})
+        self.assertIsNone(wake.tick(friday + 20 * 60))
+        self.sunrise.assert_not_called()
+
+    def test_undo_takes_a_holiday_back(self) -> None:
+        alarms.change({"action": "skip", "id": "first", "date": "2026-11-06"}, FRIDAY_NIGHT)
+        thursday = datetime(2026, 11, 5, 12, 0).timestamp()
+        alarms.change({"action": "undo", "id": "first"}, thursday)
+        self.assertEqual(alarms.status(thursday)["next"][:10], "2026-11-06")
+
+    def test_a_date_it_cannot_skip_is_refused(self) -> None:
+        for bad in ("2026-10-30", "2026-11-07", "2028-01-03", "Friday", "", 5):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                alarms.change({"action": "skip", "id": "first", "date": bad}, FRIDAY_NIGHT)
+
+    def test_a_dated_skip_leaves_todays_sunrise_running(self) -> None:
+        wake.tick(MONDAY_8_15)
+        with mock.patch.object(wake.time, "time", return_value=MONDAY_8_15 + 60):
+            got = wake.change({"action": "skip", "id": "first", "date": "2026-11-06"})
+        self.assertEqual(got["state"], "sunrise")
+
     def test_switching_the_alarm_off_in_its_sunrise_ends_it(self) -> None:
         wake.tick(MONDAY_8_15)
         with mock.patch.object(wake.time, "time", return_value=MONDAY_8_15 + 60):

@@ -42,13 +42,15 @@ similar to how Apple does it in the app."
 a time, its own days (none means once), a sunrise of 0, 10, 20 or 30
 minutes, the morning on the TV, music, and a name. The phone's Alarms screen
 opens from Lights and from Settings, for Chris only. Skip leaves out the
-next ring. The old alarm, 8:35 on weekdays, is the first row.
+next ring. A skip with a date leaves out that day (a holiday) and is kept in
+`off_days`, so a Skip or lights off on an earlier day does not write over it.
+The phone has no button for a date yet. The old alarm, 8:35 on weekdays, is the first row.
 
 - `GET /wake` answers `on`, `alarms`, `next`, `next_id`, `sunrise` (minutes),
   `skipped`, `state`, `alarm` and `ring_at` (while a sunrise runs), `music`.
 - `POST /wake` takes `{"action": "add", "alarm"}`, `{"action": "edit", "id",
   "alarm"}`, `{"action": "set", "id", "on"}`, or `delete`, `skip`, `undo`
-  with an `id`.
+  with an `id`. `skip` also takes a `date` (YYYY-MM-DD, from tomorrow).
 
 ## Wake up
 
