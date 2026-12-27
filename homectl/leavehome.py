@@ -73,9 +73,32 @@ class Rule:
         self.clock = clock
         self.log = log or LOG
         self.off_flag = off_flag or OFF_FLAG
+        self.state_file: Path | None = None
         self.away_since: float | None = None
         self.done: set[str] = set()
         self.last: dict = {}
+
+    def _load_state(self) -> None:
+        if not self.state_file:
+            return
+        try:
+            saved = json.loads(self.state_file.read_text())
+            if isinstance(saved, dict):
+                self.away_since = saved.get("away_since")
+                self.done = set(saved.get("done") or ())
+        except (OSError, ValueError):
+            pass
+
+    def _save_state(self) -> None:
+        if not self.state_file:
+            return
+        try:
+            self.state_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.state_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"away_since": self.away_since, "done": sorted(self.done)}))
+            tmp.replace(self.state_file)
+        except OSError:
+            pass
 
     def tick(self) -> dict:
         now = self.clock()
@@ -90,11 +113,14 @@ class Rule:
         if home is not False:
             if home and self._ours():
                 self._do("lockdown off", lambda _: self.lock(False), "bedroom")
-            self.away_since, self.done = None, set()
+            if self.away_since is not None or self.done:
+                self.away_since, self.done = None, set()
+                self._save_state()
             self.last = {"at": now, "state": "home" if home else "not known"}
             return self.last
         if self.away_since is None:
             self.away_since = now
+            self._save_state()
         away_s = now - self.away_since
         if away_s < AWAY_WAIT_S:
             self.last = {"at": now, "state": "away, waiting", "away_min": int(away_s // 60)}
@@ -132,6 +158,7 @@ class Rule:
         # (the morning screen, a press in the living room) and go off again.
         if ok and (what.endswith("lights") or what == "lockdown"):
             self.done.add(what)
+            self._save_state()
         self._write({"t": round(self.clock(), 3), "did": what, "ok": ok,
                      **({"why": why} if why else {}),
                      **({} if ok else {"error": str(got.get("error") or got.get("said") or "")[:160]})})
@@ -164,6 +191,8 @@ def start(every_s: float = 60.0, **kw) -> Rule | None:
     if devmode.ACTIVE or _rule is not None:
         return _rule
     _rule = Rule(**kw)
+    _rule.state_file = config.APP_DIR / "var" / "leave_home_state.json"
+    _rule._load_state()
 
     def loop() -> None:
         while True:

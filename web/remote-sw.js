@@ -66,7 +66,7 @@ async function page(e, key) {
         await cache.put(key, r.clone());
         const was = version(keptText);
         const now = version(text);
-        if (now) await prune(cache, now);
+        if (now) await prune(cache, [now, was].filter(Boolean));
         if (kept && was && now && was !== now) tell({remote: 'update'});
       } else if (r.type === 'opaqueredirect' || r.status === 401 || r.status === 403) {
         // The gate wants a sign-in. Forget the copy, so the page asks again.
@@ -76,9 +76,8 @@ async function page(e, key) {
       return r;
     });
   if (!kept) {
-    // Nothing kept yet: the network, exactly as before this worker.
-    e.waitUntil(fresh.catch(() => {}));
-    try { return await fetch(e.request); } catch { return Response.error(); }
+    // Nothing kept yet: return the same fresh fetch instead of hitting the server twice.
+    try { return await fresh; } catch { return Response.error(); }
   }
   e.waitUntil(fresh.catch(() => {}));
   const text = keptText.replace('<body ', '<body data-cached="1" ');
@@ -95,10 +94,12 @@ async function file(req) {
   return r;
 }
 
-// Files from an older version go once the page names a new one.
-async function prune(cache, now) {
+// Files from older versions go, while keeping both the new version and the
+// version served to the currently booting page.
+async function prune(cache, keep) {
+  const keepSet = new Set(Array.isArray(keep) ? keep : [keep]);
   for (const req of await cache.keys()) {
     const u = new URL(req.url);
-    if (FILES.has(u.pathname) && u.searchParams.get('v') !== now) await cache.delete(req);
+    if (FILES.has(u.pathname) && !keepSet.has(u.searchParams.get('v'))) await cache.delete(req);
   }
 }

@@ -43,9 +43,10 @@ PATH = "/youtubei/v1/search?prettyPrint=false"
 NEXT_PATH = "/youtubei/v1/next?prettyPrint=false"
 # The web client youtube.com itself sends. YouTube accepts versions months
 # old; if it ever stops, the answer has no results and the phone says so.
-CLIENT = {"clientName": "WEB", "clientVersion": "2.20251015.01.00", "hl": "en", "gl": "US"}
+CLIENT = {"clientName": "WEB", "clientVersion": "2.20261201.01.00", "hl": "en", "gl": "US"}
 TIMEOUT_S = 6.0
 KEEP_S = 20 * 60.0         # how long an answer is kept
+KEEP_EMPTY_S = 30.0        # empty results expire fast so a hiccup never poisons search
 KEEP_MAX = 300             # answers kept at once
 PICKS_FROM = 6             # the videos watched last that `picks` starts from
 PICKS_MAX = 40
@@ -187,7 +188,10 @@ def _have(q: str) -> bool:
     key = _key(q)
     with _lock:
         hit = _cache.get(key)
-        return bool(hit and time.monotonic() - hit[0] < KEEP_S) or key in _flying
+        if not hit:
+            return key in _flying
+        ttl = KEEP_S if hit[1] else KEEP_EMPTY_S
+        return time.monotonic() - hit[0] < ttl
 
 
 def _get(q: str, background: bool = False) -> tuple[list | None, bool, str]:
@@ -196,7 +200,7 @@ def _get(q: str, background: bool = False) -> tuple[list | None, bool, str]:
     key = _key(q)
     with _lock:
         hit = _cache.get(key)
-        if hit and time.monotonic() - hit[0] < KEEP_S:
+        if hit and time.monotonic() - hit[0] < (KEEP_S if hit[1] else KEEP_EMPTY_S):
             _cache.move_to_end(key)
             return hit[1], True, ""
         trip = _flying.get(key)
@@ -313,6 +317,11 @@ def parse(answer: dict) -> list:
                 if v and v["id"] not in seen:
                     seen.add(v["id"])
                     out.append(v)
+            elif "lockupViewModel" in item:
+                v = _lockup(item["lockupViewModel"])
+                if v and v["id"] not in seen:
+                    seen.add(v["id"])
+                    out.append(v)
             elif "gridShelfViewModel" in item or "reelShelfRenderer" in item:
                 shelf = item.get("gridShelfViewModel") or item.get("reelShelfRenderer") or {}
                 for s in shelf.get("contents") or shelf.get("items") or []:
@@ -329,8 +338,19 @@ def _video(r: dict) -> dict | None:
         return None
     nav = r.get("navigationEndpoint") or {}
     url = ((nav.get("commandMetadata") or {}).get("webCommandMetadata") or {}).get("url", "")
-    badges = json.dumps(r.get("badges") or []) + json.dumps(r.get("thumbnailOverlays") or [])
-    live = "LIVE" in badges and not r.get("lengthText")
+    def _is_live(r: dict) -> bool:
+        if r.get("lengthText"):
+            return False
+        for b in r.get("badges") or []:
+            meta = b.get("metadataBadgeRenderer") or {}
+            if meta.get("style") == "BADGE_STYLE_TYPE_LIVE_NOW" or str(meta.get("label") or "").upper() == "LIVE":
+                return True
+        for o in r.get("thumbnailOverlays") or []:
+            ts = o.get("thumbnailOverlayTimeStatusRenderer") or {}
+            if ts.get("style") == "LIVE" or _text(ts.get("text")).upper() == "LIVE":
+                return True
+        return False
+    live = _is_live(r)
     return {
         "id": vid,
         "title": _text(r.get("title")),

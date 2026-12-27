@@ -351,7 +351,7 @@ def _media_row(got: dict) -> dict | None:
     return {"app": got.get("app"), "kind": "music" if got.get("kind") == "music" else "video",
             "title": got.get("title") or "", "artist": got.get("artist") or "",
             "at": got.get("at") or 0, "length": got.get("length") or 0,
-            "paused": bool(got.get("paused")), "skip": got.get("skip"),
+            "paused": bool(got.get("paused")), "muted": bool(got.get("muted")), "skip": got.get("skip"),
             "next": bool(got.get("next")), "previous": bool(got.get("previous")),
             "captions": got.get("captions"), "fullscreen": bool(got.get("fullscreen")),
             "liked": got.get("liked"), "shuffle": got.get("shuffle"),
@@ -1256,23 +1256,23 @@ class Remote:
                 press.done(last)
             return last
         try:
-            # Night is a black frame. The volume above may change in the dark;
-            # any other press brings the screen back first. Since 2026-10-25
-            # a press that opens nothing of its own brings back the app Night
-            # closed, at its second, and that is the whole answer: a Pause or
-            # a Back sent on into the page just reopened would undo it.
-            reopened = None
-            if (self.hands.reopen_after_black
-                    and not any(a["type"] in OPENS_A_SCREEN for a in checked)):
-                reopened = self.hands.reopen_after_black()
-            if reopened is None and self.hands.lift_black:
-                self.hands.lift_black()
             # A press that waits behind another one answers after BUSY_S
             # instead. On 20 Oct a Home waited 31 s behind a stuck press.
             if not self.lock.acquire(timeout=BUSY_S):
                 last = {"ok": False, "error": "Busy, try again", "busy": True}
             else:
                 try:
+                    # Night is a black frame. The volume above may change in the dark;
+                    # any other press brings the screen back first. Since 2026-10-25
+                    # a press that opens nothing of its own brings back the app Night
+                    # closed, at its second, and that is the whole answer: a Pause or
+                    # a Back sent on into the page just reopened would undo it.
+                    reopened = None
+                    if (self.hands.reopen_after_black
+                            and not any(a["type"] in OPENS_A_SCREEN for a in checked)):
+                        reopened = self.hands.reopen_after_black()
+                    if reopened is None and self.hands.lift_black:
+                        self.hands.lift_black()
                     if reopened is not None:
                         last = self._said(reopened, reopened.get("say") or "Back where you were")
                     else:
@@ -1316,6 +1316,8 @@ class Remote:
             self.x, self.y = 0.5, 0.5
             if seek and got.get("ok") is not False:
                 self._seek_when_back(*seek)
+            if got.get("ok") is not False and autofull.video_of(url):
+                autofull.follow("bedroom", url, lambda: h.media("status"), lambda: h.media("fullscreen"))
             return self._said(got, f"Opened {app['name']}")
         if kind == "open":
             # A link pasted on the phone. Its app, when it has one, joins
@@ -1661,7 +1663,10 @@ class Remote:
         got = h.media("exit_fullscreen" if now.get("fullscreen") else "fullscreen",
                       SEEK_S, None) or {}
         if got.get("ok") is False:
-            return {"ok": True, "message": "No video on this page"}
+            why = str(got.get("why") or "")
+            if not why or re.search(r"nothing is playing|no video|no full ?screen", why, re.I):
+                return {"ok": True, "message": "No video on this page"}
+            return {"ok": False, "error": _sentence(why)}
         return {"ok": True, "message": _sentence(got.get("say") or "Full screen"),
                 "media": _media_row(got)}
 
@@ -1815,7 +1820,10 @@ class Remote:
                 url = read["url"]
             title = read.get("title") or title
             video = bool(read.get("found"))
-            at, length = read.get("at"), read.get("length")
+            if read.get("ad"):
+                at = length = None
+            else:
+                at, length = read.get("at"), read.get("length")
         app = app_for(url)
         if app:
             self.recent.place(app, url, title, at=at, length=length, video=video)

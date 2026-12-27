@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -11,6 +12,25 @@ from datetime import date
 from . import config
 
 BASE = "https://developer-api.govee.com/v1"
+_RATE_LOCK = threading.Lock()
+_RATE_LOG: dict[str, list[float]] = {}
+_PER_DEVICE_PER_MIN = 10
+
+
+def _rate_allow(device: str | None) -> bool:
+    """Guard Govee's 10 req/min per-device limit so bursts do not trigger 429 bans."""
+    if not device:
+        return True
+    key = str(device).upper()
+    now = time.monotonic()
+    with _RATE_LOCK:
+        hits = [t for t in _RATE_LOG.get(key, ()) if now - t < 60.0]
+        if len(hits) >= _PER_DEVICE_PER_MIN:
+            _RATE_LOG[key] = hits
+            return False
+        hits.append(now)
+        _RATE_LOG[key] = hits
+    return True
 
 
 def _budget_check_and_count() -> None:
@@ -46,6 +66,9 @@ def usage_today() -> dict:
 
 
 def call(path: str, method: str = "GET", body: dict | None = None) -> dict:
+    dev = body.get("device") if isinstance(body, dict) else None
+    if dev and not _rate_allow(dev):
+        return {"error": "rate_limit", "message": "Govee per-device limit (10/min) reached."}
     _budget_check_and_count()
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(f"{BASE}{path}", data=data, method=method)
@@ -60,6 +83,8 @@ def call(path: str, method: str = "GET", body: dict | None = None) -> dict:
             return json.loads(detail)
         except ValueError:
             return {"error": f"HTTP {e.code}", "message": detail[:300]}
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        return {"error": f"{type(e).__name__}", "message": str(e)[:300]}
 
 
 # Govee's newer API: segments, scenes, and the models the old API does not
@@ -69,6 +94,10 @@ V2 = "https://openapi.api.govee.com/router/api/v1"
 
 def _call_v2(path: str, body: dict | None) -> dict:
     """POST a body, or GET when there is none."""
+    payload = body.get("payload") if isinstance(body, dict) else None
+    dev = payload.get("device") if isinstance(payload, dict) else None
+    if dev and not _rate_allow(dev):
+        return {"error": "rate_limit", "message": "Govee per-device limit (10/min) reached."}
     _budget_check_and_count()
     req = urllib.request.Request(f"{V2}{path}",
                                  data=None if body is None else json.dumps(body).encode(),
@@ -84,6 +113,8 @@ def _call_v2(path: str, body: dict | None) -> dict:
             return json.loads(detail)
         except ValueError:
             return {"error": f"HTTP {e.code}", "message": detail[:300]}
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        return {"error": f"{type(e).__name__}", "message": str(e)[:300]}
 
 
 def segment_colours(device: str, model: str,
@@ -156,7 +187,10 @@ def devices(refresh: bool = False) -> list[dict]:
         _failed_list()
         _note_newer(kept.get("newer") or [])
         return config.own_devices(kept["devices"] + (kept.get("newer") or []))
-    newer = _newer_lights({str(d.get("device", "")).upper() for d in found})
+    try:
+        newer = _newer_lights({str(d.get("device", "")).upper() for d in found})
+    except Exception:
+        newer = None
     if newer is None:
         # The newer list did not answer. Keep the lights it gave last time:
         # a bulb must not leave the room because of one failed call.
@@ -164,7 +198,9 @@ def devices(refresh: bool = False) -> list[dict]:
     if found:
         _failed_list(False)
         cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(json.dumps({"fetched": time.time(), "devices": found, "newer": newer}))
+        tmp = cache.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"fetched": time.time(), "devices": found, "newer": newer}))
+        tmp.replace(cache)
     _note_newer(newer)
     return config.own_devices(found + newer)
 
@@ -172,25 +208,30 @@ def devices(refresh: bool = False) -> list[dict]:
 # Which lights only the newer API knows: device id (upper case) -> model.
 _newer: dict[str, str] = {}
 _newer_read = False
+_newer_lock = threading.Lock()
 
 
 def _note_newer(rows: list[dict]) -> None:
-    global _newer_read
-    _newer.clear()
-    _newer.update({str(r.get("device", "")).upper(): r.get("model", "") for r in rows})
-    _newer_read = True
+    global _newer, _newer_read
+    fresh = {str(r.get("device", "")).upper(): r.get("model", "") for r in rows}
+    with _newer_lock:
+        _newer = fresh
+        _newer_read = True
 
 
 def is_newer(device: str) -> bool:
     """True for a light that only Govee's newer API can reach."""
     global _newer_read
-    if not _newer_read:
-        _newer_read = True
+    with _newer_lock:
+        read = _newer_read
+    if not read:
         try:
             _note_newer(json.loads(config.CACHE_FILE.read_text()).get("newer") or [])
         except (OSError, ValueError, AttributeError):
-            pass
-    return str(device).upper() in _newer
+            with _newer_lock:
+                _newer_read = True
+    with _newer_lock:
+        return str(device).upper() in _newer
 
 
 def _newer_lights(known: set[str]) -> list[dict] | None:
@@ -318,7 +359,9 @@ def scenes(device: str, model: str) -> dict[str, dict]:
         kept = kept if isinstance(kept, dict) else {}
         kept[model] = {"at": time.time(), "scenes": found}
         SCENES_FILE.parent.mkdir(parents=True, exist_ok=True)
-        SCENES_FILE.write_text(json.dumps(kept))
+        tmp = SCENES_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(kept))
+        tmp.replace(SCENES_FILE)
     except OSError:
         pass
     return found

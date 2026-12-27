@@ -101,8 +101,9 @@ final class PanelChrome: NSView {
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.12
             note.animator().alphaValue = 0
-        } completionHandler: { [note] in
+        } completionHandler: { [weak self, note] in
             MainActor.assumeIsolated {
+                guard let self, self.noteText == t else { return }
                 note.stringValue = t
                 NSAnimationContext.runAnimationGroup { ctx in
                     ctx.duration = 0.18

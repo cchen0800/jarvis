@@ -34,17 +34,18 @@ enum Home {
     /// a timeout. The state feed holds a poll open for 25 seconds on purpose,
     /// so the ordinary 8 second limit would call every healthy quiet minute
     /// a failure.
+    @discardableResult
     static func getRaw(_ path: String, timeout: Double,
-                       done: @escaping @Sendable ([String: Any]?) -> Void) {
+                       done: @escaping @Sendable ([String: Any]?) -> Void) -> URLSessionDataTask? {
         lock.lock()
         let (b, t) = (base, token)
         lock.unlock()
-        guard !b.isEmpty, let url = URL(string: b + path) else { return done(nil) }
+        guard !b.isEmpty, let url = URL(string: b + path) else { done(nil); return nil }
         var req = URLRequest(url: url)
         req.timeoutInterval = timeout
         req.cachePolicy = .reloadIgnoringLocalCacheData
         if !t.isEmpty { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
-        URLSession.shared.dataTask(with: req) { data, response, error in
+        let task = URLSession.shared.dataTask(with: req) { data, response, error in
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard let data, error == nil, code < 400,
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -53,7 +54,9 @@ enum Home {
                 return done(nil)
             }
             done(obj)
-        }.resume()
+        }
+        task.resume()
+        return task
     }
 
     /// Ask the room for something and wait. Used once, for the snapshot
@@ -88,12 +91,15 @@ enum Home {
     /// Fire and forget. Nothing here is worth making the caller wait, and a
     /// room that is briefly unreachable must not stall the screen.
     static func post(_ path: String, _ body: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
+        post(path, data: data, retryLeft: path == "/stage/act-result" ? 1 : 0)
+    }
+
+    private static func post(_ path: String, data: Data, retryLeft: Int) {
         lock.lock()
         let (b, t) = (base, token)
         lock.unlock()
-        guard !b.isEmpty, let url = URL(string: b + path),
-              let data = try? JSONSerialization.data(withJSONObject: body)
-        else { return }
+        guard !b.isEmpty, let url = URL(string: b + path) else { return }
 
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
@@ -104,6 +110,11 @@ enum Home {
         URLSession.shared.dataTask(with: req) { _, response, error in
             if let error {
                 Log.say("homectl \(path) failed: \(error.localizedDescription)")
+                if retryLeft > 0 {
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.15) {
+                        post(path, data: data, retryLeft: retryLeft - 1)
+                    }
+                }
             } else if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
                 Log.say("homectl \(path) returned \(http.statusCode)")
             }

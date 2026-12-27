@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, createReadStream } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { hostname, networkInterfaces } from 'node:os';
@@ -283,7 +283,7 @@ const episodeRow=ep=>{
 // The video or the song, the way the phone reads it in both rooms
 // (homectl/tvos.py _media_row is the same shape).
 const mediaRow=got=>got?{app:got.app || null,kind:got.kind==='music'?'music':'video',title:got.title || '',artist:got.artist || '',
-  at:got.at || 0,length:got.length || 0,paused:Boolean(got.paused),skip:got.skip || null,next:Boolean(got.next),
+  at:got.at || 0,length:got.length || 0,paused:Boolean(got.paused),muted:Boolean(got.muted),skip:got.skip || null,next:Boolean(got.next),
   previous:Boolean(got.previous),captions:got.captions ?? null,fullscreen:Boolean(got.fullscreen),liked:got.liked ?? null,shuffle:got.shuffle ?? null,episode:episodeRow(got.episode),
   ad:Boolean(got.ad),ad_left:Number.isFinite(got.ad_left)?got.ad_left:null,
   // The page's address, so the Mini knows which video is on (homectl/autofull.py).
@@ -795,7 +795,8 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       if(!id) return;
       const read=await Promise.race([browser.media?.('status',{all:true}).catch(()=>null),sleep(PLACE_READ_MS).then(()=>null)]);
       const video=read ? read.found!==false : null;
-      recent.place(id,state.url,(read?.found!==false && read?.title) || state.title || '',{at:read?.at,length:read?.length,video});
+      const ad=Boolean(read?.ad);
+      recent.place(id,state.url,(read?.found!==false && read?.title) || state.title || '',{at:ad?null:read?.at,length:ad?null:read?.length,video});
       if(!recent.fresh(id)) console.log(`leaving (${why}): ${id} kept no place, it was not a video page`);
     } catch(e) {console.log(`leaving (${why}): nothing saved: ${e.message}`);}
   }
@@ -878,12 +879,16 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       if(req.method==='GET' && (/^\/video\/[a-z0-9-]+\.mp4$/.test(path) || THEME_PICTURE.test(path))) {
         const file=path.startsWith('/themes/')?theme(path.slice('/themes/'.length)):shared(path.slice(1));
         if(!existsSync(file))return respond(404,{error:'No such video.'});
-        const body=readFileSync(file),size=body.length,head={'Content-Type':'video/mp4','Accept-Ranges':'bytes','Cache-Control':'max-age=300'};
+        const size=statSync(file).size,head={'Content-Type':'video/mp4','Accept-Ranges':'bytes','Cache-Control':'max-age=300'};
         const m=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
-        if(!m || (m[1]==='' && m[2]===''))return respond(200,body,head);
+        if(!m || (m[1]==='' && m[2]==='')) {
+          res.writeHead(200,{...head,'Content-Length':size});
+          return createReadStream(file).pipe(res);
+        }
         const first=m[1]===''?Math.max(0,size-Number(m[2])):Number(m[1]),last=m[1]===''||m[2]===''?size-1:Math.min(Number(m[2]),size-1);
         if(first>=size || first>last)return respond(416,'',{...head,'Content-Range':'bytes */'+size});
-        return respond(206,body.subarray(first,last+1),{...head,'Content-Range':`bytes ${first}-${last}/${size}`});
+        res.writeHead(206,{...head,'Content-Range':`bytes ${first}-${last}/${size}`,'Content-Length':last-first+1});
+        return createReadStream(file,{start:first,end:last}).pipe(res);
       }
       // frame.css asks for the clock fonts at /tvos/fonts/, the bedroom's address.
       if(req.method==='GET' && (/^\/logos\/[a-z0-9]+\.svg$/.test(path) || /^(\/tvos)?\/fonts\/[a-zA-Z0-9.-]+\.(woff2|ttf)$/.test(path))) {
@@ -1066,7 +1071,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       if(!res.headersSent) respond(status,{ok:false,error:error.message});else res.end();
     }
   });
-  server.requestTimeout=10000;server.headersTimeout=10000;
+  server.requestTimeout=35000;server.headersTimeout=10000;
   server.on('close',()=>videoSync?.close());
   return {server,pairing,run,enqueue,videoSync};
 }
@@ -1113,6 +1118,17 @@ async function main() {
   let stopping=false;
   const stop=async()=> {stopping=true;lampble?.close();server.close();server.closeAllConnections();await browser.close();process.exit(0);};
   process.on('SIGINT',stop);process.on('SIGTERM',stop);
-  if(args.includes('--open-tv') || args.includes('--headless')) attachTv(browser,{stopped:()=>stopping});
+  if(args.includes('--open-tv') || args.includes('--headless')) {
+    (async () => {
+      while(!stopping) {
+        await attachTv(browser,{stopped:()=>stopping});
+        // Re-check periodically so a later Chrome crash recovers without a manual restart.
+        while(!stopping) {
+          await new Promise(done=>setTimeout(done,10000));
+          try { await browser.pages(); } catch { break; }
+        }
+      }
+    })();
+  }
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) main().catch(error=> {console.error(error.message);process.exit(1);});

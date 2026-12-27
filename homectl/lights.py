@@ -239,28 +239,35 @@ def _claims_on_disk() -> dict:
 def claim(names, look: dict | None = None) -> None:
     """Mark these lights as deliberately set, now, and remember the look asked
     for. Animation must not call this."""
+    import fcntl
     now = time.time()
     look = {k: v for k, v in (look or {}).items() if v is not None}
     keys = [_norm(str(n)) for n in names]
     if not keys:
         return
     with _CLAIMED_LOCK:
-        data = {}
+        CLAIMS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = CLAIMS_FILE.with_suffix(".lock")
         try:
-            loaded = json.loads(CLAIMS_FILE.read_text())
-            if isinstance(loaded, dict):
-                data = loaded
-        except Exception:
-            pass
-        for key in keys:
-            data[key] = {"at": now, "look": look}
-        try:
-            CLAIMS_FILE.parent.mkdir(parents=True, exist_ok=True)
-            # A pid in the temp name: four daemons write this file, and a
-            # shared temp path would let one clobber another mid-write.
-            tmp = CLAIMS_FILE.with_name(f"{CLAIMS_FILE.name}.{os.getpid()}.tmp")
-            tmp.write_text(json.dumps(data))
-            tmp.replace(CLAIMS_FILE)
+            with open(lock_path, "w") as lock_file:
+                fcntl.flock(lock_file, fcntl.LOCK_EX)
+                try:
+                    data = {}
+                    try:
+                        loaded = json.loads(CLAIMS_FILE.read_text())
+                        if isinstance(loaded, dict):
+                            data = loaded
+                    except Exception:
+                        pass
+                    for key in keys:
+                        data[key] = {"at": now, "look": look}
+                    # A pid in the temp name: four daemons write this file, and a
+                    # shared temp path would let one clobber another mid-write.
+                    tmp = CLAIMS_FILE.with_name(f"{CLAIMS_FILE.name}.{os.getpid()}.tmp")
+                    tmp.write_text(json.dumps(data))
+                    tmp.replace(CLAIMS_FILE)
+                finally:
+                    fcntl.flock(lock_file, fcntl.LOCK_UN)
         except Exception:
             return
         _CLAIMS_CACHE.update(stamp=None, data={})     # force the next re-read

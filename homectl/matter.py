@@ -65,6 +65,9 @@ def enabled() -> bool:
 
 # ------------------------------------------------------------ the socket
 
+_connect_lock = threading.Lock()
+
+
 async def _reader(ws) -> None:
     global _ws
     try:
@@ -81,10 +84,10 @@ async def _reader(ws) -> None:
     finally:
         if _ws is ws:
             _ws = None
-        for fut in list(_waiting.values()):
-            if not fut.done():
-                fut.set_result({"error_code": -1, "details": "the Matter server went away"})
-        _waiting.clear()
+            for fut in list(_waiting.values()):
+                if not fut.done():
+                    fut.set_result({"error_code": -1, "details": "the Matter server went away"})
+            _waiting.clear()
 
 
 async def _open():
@@ -115,20 +118,25 @@ def _connected() -> bool:
         return True
     if not enabled() or time.time() - _failed_at < RETRY_S:
         return False
-    loop = _start_loop()
-    try:
-        asyncio.run_coroutine_threadsafe(_open(), loop).result(CONNECT_WAIT_S * 2 + 1)
-        return True
-    except Exception:
-        _failed_at = time.time()
-        return False
+    with _connect_lock:
+        if _ws is not None:
+            return True
+        if time.time() - _failed_at < RETRY_S:
+            return False
+        loop = _start_loop()
+        try:
+            asyncio.run_coroutine_threadsafe(_open(), loop).result(CONNECT_WAIT_S * 2 + 1)
+            return True
+        except Exception:
+            _failed_at = time.time()
+            return False
 
 
-async def _send(command: str, args: dict | None, wait: bool):
+async def _send(command: str, args: dict | None, wait: bool, mid: str | None = None):
     ws = _ws
     if ws is None:
         return {"error_code": -1, "details": "no Matter server"}
-    mid = str(next(_ids))
+    mid = mid or str(next(_ids))
     fut = None
     if wait:
         fut = asyncio.get_running_loop().create_future()
@@ -141,12 +149,17 @@ def ask(command: str, args: dict | None = None, timeout: float = 10.0) -> dict:
     """One command, and its answer: {"result": ...} or {"error_code", "details"}."""
     if not _connected():
         return {"error_code": -1, "details": "no Matter server"}
+    mid = str(next(_ids))
     try:
-        answer = asyncio.run_coroutine_threadsafe(_send(command, args, True), _loop)
+        answer = asyncio.run_coroutine_threadsafe(_send(command, args, True, mid=mid), _loop)
         if command == "device_command" and args:
             _unanswered[args.get("node_id")] = (answer, time.time())
         return answer.result(timeout)
     except Exception as e:
+        try:
+            _loop.call_soon_threadsafe(_waiting.pop, mid, None)
+        except Exception:
+            pass
         return {"error_code": -1, "details": f"{type(e).__name__}: {e}"}
 
 

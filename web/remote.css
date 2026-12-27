@@ -664,7 +664,10 @@ body[data-rest="off"] .rest-shade { opacity: .56; }
    the page and takes its taps, so the top row is lifted over it. */
 .resting .top { z-index: 1; }
 /* The one line sits just above the bar, in small spaced capitals, the way
-   a TV says "press any button". */
+   a TV says "press any button". The room name sits right above it so a
+   sleeping screen always says which TV wakes. */
+.rest-room { position: absolute; left: 24px; right: 24px; bottom: calc(var(--bottom) + 120px); margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .26em; text-transform: uppercase; color: rgba(255, 255, 255, .62); text-align: center; text-shadow: 0 1px 10px rgba(0, 0, 0, .55); pointer-events: none; transition: opacity .18s ease-out; }
+body:has(#foot.menu-open) .rest-room { opacity: 0; }
 .rest-note { position: absolute; left: 24px; right: 24px; bottom: calc(var(--bottom) + 92px); margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; color: rgba(255, 255, 255, .86); text-align: center; text-shadow: 0 1px 14px rgba(0, 0, 0, .55); pointer-events: none; }
 .rest-note.hint { font-size: 12px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; }
 .rest-note:empty { display: none; }
@@ -1087,7 +1090,9 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
    thumb that is still on a button. */
 /* The note sits on the top row, over the app's name: solid enough that
    the name does not read through it. */
-.toast { position: fixed; left: 16px; right: 16px; top: calc(var(--top) + 2px); display: flex; justify-content: center; pointer-events: none; }
+.toast { position: fixed; left: 16px; right: 16px; top: calc(var(--top) + 2px); bottom: auto; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; width: auto; height: auto; overflow: visible; display: flex; justify-content: center; pointer-events: none; }
+.toast[hidden] { display: none; }
+.toast:popover-open { display: flex; }
 .toast > span { max-width: 100%; min-height: 44px; padding: 10px 16px; border-radius: 22px; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; background: rgba(16, 18, 26, .9); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 8px 24px rgba(0, 0, 0, .25); }
 .toast > span > span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.25; }
 .toast.bad .ic { color: var(--bad); }
@@ -1103,6 +1108,7 @@ body[data-open="typing"] .foot, body[data-open="typing"] .top > * { opacity: 0; 
 .room-key .name, .room-key .alive { display: none; }
 /* A page fixed to one room has no other room to go to. */
 .one-room .room-key { display: none; }
+body[data-guest="1"] [data-tab="tj"], body[data-guest="1"] [data-panel="tj"] { display: none; }
 /* The screens. On a phone they rise out of the screen key as a column of
    round keys, nearest first, the column leaning a little as it climbs.
    Picking one opens it and puts them away. Shut, each key sits folded

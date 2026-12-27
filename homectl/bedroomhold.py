@@ -72,6 +72,7 @@ class Rule:
         self.log = log or LOG
         self.stray_reads = 0
         self.acted_at = 0.0
+        self.fail_streak = 0
         self.last: dict = {}
 
     def off(self) -> bool:
@@ -96,14 +97,17 @@ class Rule:
         stray, why = verdict(tv, quiet)
         self.stray_reads = self.stray_reads + 1 if stray else 0
         out = {"stray": stray, "why": why, "reads": self.stray_reads, "at": now}
+        cooldown = min(COOLDOWN_S * (2 ** min(self.fail_streak, 3)), 60 * 60)
         held = (None if not stray
-                else "it acted a moment ago" if now - self.acted_at < COOLDOWN_S
+                else "it acted a moment ago" if now - self.acted_at < cooldown
                 else "one more read first" if self.stray_reads < 2
                 else None)
         if stray and not held:
             out["did"] = self._act(why)
         elif held:
             out["held"] = held
+        elif not stray and self.fail_streak:
+            self.fail_streak = 0
         self.last = out
         return out
 
@@ -111,8 +115,19 @@ class Rule:
         self.acted_at = self.clock()
         self.stray_reads = 0
         got = self.to_jarvis() or {}
-        did = ("HDMI 2" if got.get("ok")
-               else f"HDMI 2 failed: {got.get('error') or 'no answer'}")
+        if got.get("ok"):
+            # Confirm the TV actually left Amazon's Home/screensaver; if it
+            # stays stuck on the screensaver, back off so we do not spam acts.
+            after = self.read_tv() or {}
+            if after.get("dreaming") or after.get("app") == "fire tv home":
+                self.fail_streak += 1
+                did = "HDMI 2 (still on TV screen, backing off)"
+            else:
+                self.fail_streak = 0
+                did = "HDMI 2"
+        else:
+            self.fail_streak += 1
+            did = f"HDMI 2 failed: {got.get('error') or 'no answer'}"
         self._write({"t": round(self.acted_at, 3), "why": why, "did": did})
         return did
 

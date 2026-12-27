@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -47,6 +48,23 @@ import urllib.parse
 import urllib.request
 from datetime import datetime
 from pathlib import Path
+
+
+def _prefer_ipv4() -> None:
+    """Sort IPv4 answers ahead of IPv6 so Telegram never stalls on broken IPv6."""
+    real = socket.getaddrinfo
+    if getattr(real, "_prefer_ipv4", False):
+        return
+
+    def wrapped(host, port, family=0, type=0, proto=0, flags=0):
+        rows = real(host, port, family, type, proto, flags)
+        return sorted(rows, key=lambda r: 0 if r[0] == socket.AF_INET else 1)
+
+    wrapped._prefer_ipv4 = True  # type: ignore[attr-defined]
+    socket.getaddrinfo = wrapped
+
+
+_prefer_ipv4()
 
 APP_DIR = Path(__file__).resolve().parent
 VAR = APP_DIR / "var"
@@ -171,9 +189,36 @@ def check_stage_report() -> list[str]:
         report = _http("/tv/report")
     except Exception:
         return []
+    faults = []
     if report.get("hosting") is False:
-        return ["the appliance is not hosting the stage: "
-                + str(report.get("because", "no reason given"))]
+        faults.append("the appliance is not hosting the stage: "
+                      + str(report.get("because", "no reason given")))
+    elif report.get("drawn") is False:
+        faults.append("the stage page stopped drawing: "
+                      + str(report.get("because", "no recent ack")))
+    elif report.get("agrees") is False:
+        faults.append("the TV disagrees with the server: "
+                      + str(report.get("because", "state mismatch")))
+    return faults
+
+
+def check_camera(now: float | None = None) -> list[str]:
+    """Alert if guard's status.json exists and recording stopped or went stale."""
+    status_file = VAR / "cam" / "status.json"
+    if not status_file.exists():
+        return []
+    now = time.time() if now is None else now
+    try:
+        row = json.loads(status_file.read_text())
+        age = now - status_file.stat().st_mtime
+    except (OSError, ValueError):
+        return ["the camera status is unreadable: check var/cam/status.json"]
+    if row.get("off") or row.get("call"):
+        return []
+    if age > 180:
+        return [f"the camera stopped reporting: status is {int(age)}s old"]
+    if row.get("recording") is False:
+        return ["the camera is not recording: check guard.py and camera permission"]
     return []
 
 
@@ -248,12 +293,21 @@ def check_feeder(now: float | None = None) -> list[str]:
 
 
 def rotate_logs() -> None:
-    for logfile in APP_DIR.glob("*.log"):
+    targets = list(APP_DIR.glob("*.log")) + [
+        APP_DIR / "BurseStage" / "stage.log",
+        VAR / "spotify-device.log",
+    ]
+    for logfile in targets:
         try:
+            if not logfile.exists():
+                continue
             if logfile.stat().st_size > LOG_MAX_MB * 1024 * 1024:
-                rolled = logfile.with_suffix(".log.1")
-                rolled.unlink(missing_ok=True)
-                logfile.rename(rolled)
+                rolled = logfile.with_suffix(logfile.suffix + ".1")
+                # Copy-and-truncate keeps open launchd file descriptors valid
+                # instead of leaking disk space on unlinked renamed inodes.
+                shutil.copyfile(logfile, rolled)
+                with open(logfile, "r+") as f:
+                    f.truncate(0)
                 log(f"rotated {logfile.name}")
         except Exception as e:
             log(f"could not rotate {logfile.name}: {e}")
@@ -352,7 +406,7 @@ def plan(faults: list[str], sent: dict, now: float,
 def tick() -> None:
     faults = (check_agents() + check_server() + check_ports()
               + check_stage_report() + check_stage_binary() + check_hook()
-              + check_feeder())
+              + check_feeder() + check_camera())
     rotate_logs()
 
     state = _state()
@@ -370,10 +424,10 @@ def tick() -> None:
                          "these are still machine faults)")
         if not _telegram("\n".join(lines)):
             log("no telegram configured; the fault is only in this log")
-            # Not marked sent: an unconfigured channel must not eat the
-            # notice, so it goes out the day the token lands in .env.
+            # Not marked sent: an unconfigured or failed channel must not eat
+            # the notice, so it retries next tick instead of waiting RENOTIFY_H.
             for f in p["notify"]:
-                p["sent"].pop(f, None)
+                p["sent"].pop(fault_key(f), None)
     if p["clears"]:
         _telegram("back to normal:\n"
                   + "\n".join(f"- {f}" for f in p["clears"]))

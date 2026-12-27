@@ -18,6 +18,7 @@ final class StateFeed: NSObject, @unchecked Sendable {
     private let lock = NSLock()
     private var since = 0
     private var stopped = false
+    private var running = false
     private var lastHeard = Date()
     private weak var web: WKWebView?
     private var task: URLSessionDataTask?
@@ -41,13 +42,25 @@ final class StateFeed: NSObject, @unchecked Sendable {
     }
 
     func start() {
-        lock.lock(); stopped = false; lock.unlock()
+        lock.lock()
+        stopped = false
+        if running {
+            lock.unlock()
+            return
+        }
+        running = true
+        lock.unlock()
         Log.say("state feed started")
         tick()
     }
 
     func stop() {
-        lock.lock(); stopped = true; let t = task; lock.unlock()
+        lock.lock()
+        stopped = true
+        running = false
+        let t = task
+        task = nil
+        lock.unlock()
         t?.cancel()
     }
 
@@ -68,8 +81,8 @@ final class StateFeed: NSObject, @unchecked Sendable {
             return retry(after: 1)
         }
 
-        Home.getRaw("/tv/state?since=\(from)&wait=\(hold)",
-                    timeout: Double(hold) + 10) { [weak self] obj in
+        let current = Home.getRaw("/tv/state?since=\(from)&wait=\(hold)",
+                                  timeout: Double(hold) + 10) { [weak self] obj in
             guard let self else { return }
             guard let obj, let version = obj["version"] as? Int else {
                 // Report the gap, then keep trying. A feed that gives up is
@@ -77,7 +90,6 @@ final class StateFeed: NSObject, @unchecked Sendable {
                 return self.retry(after: 2)
             }
             self.lock.lock()
-            self.since = version
             self.lastHeard = Date()
             self.lock.unlock()
             // Recorded, not logged: it happens every few seconds and the
@@ -85,9 +97,11 @@ final class StateFeed: NSObject, @unchecked Sendable {
             // file is what "the room stopped obeying" looks like from outside.
             Reporter.shared.set("feed", ["version": version,
                                          "at": Date().timeIntervalSince1970])
-            self.hand(obj)
-            self.retry(after: 0)
+            self.hand(obj, version: version)
         }
+        lock.lock()
+        task = current
+        lock.unlock()
     }
 
     private func retry(after seconds: Double) {
@@ -98,10 +112,15 @@ final class StateFeed: NSObject, @unchecked Sendable {
         }
     }
 
-    /// Hand the state to the page to draw.
-    private func hand(_ state: [String: Any]) {
+    /// Hand the state to the page to draw. Only advance `since` once
+    /// window.burseState actually accepted it, so a mid-reload page never
+    /// silently drops a state or act.
+    private func hand(_ state: [String: Any], version: Int) {
         guard let data = try? JSONSerialization.data(withJSONObject: state),
-              let json = String(data: data, encoding: .utf8) else { return }
+              let json = String(data: data, encoding: .utf8) else {
+            retry(after: 0.5)
+            return
+        }
         if let p = state["pointer"] as? [String: Any],
            let n = p["n"] as? Int, let x = p["x"] as? Double, let y = p["y"] as? Double {
             lock.lock()
@@ -109,21 +128,27 @@ final class StateFeed: NSObject, @unchecked Sendable {
             pointerSeen = n
             lock.unlock()
             let at = p["at"] as? Double ?? 0
-            // A position from before this app started (or a pause on the
-            // poll) is history, not a pointer; drawing it put a dot on the
-            // screen a minute after the finger left.
             if fresh, Date().timeIntervalSince1970 - at < 2.0 {
                 DispatchQueue.main.async { [weak self] in self?.onPointer?(x, y, n, at) }
             }
         }
         DispatchQueue.main.async { [weak self] in
-            // window.burseState is defined by the stage page. If it is not
-            // there the page has not finished loading, and the next poll
-            // carries the same state along, so nothing is lost.
-            self?.web?.evaluateJavaScript(
-                "window.burseState && window.burseState(\(json))") { _, error in
+            guard let self else { return }
+            let js = "(function(){if(typeof window.burseState!=='function')return false;window.burseState(\(json));return true;})()"
+            self.web?.evaluateJavaScript(js) { [weak self] value, error in
+                guard let self else { return }
                 if let error {
                     Log.say("stage could not draw: \(error.localizedDescription)")
+                    self.retry(after: 0.5)
+                    return
+                }
+                if value as? Bool == true {
+                    self.lock.lock()
+                    if version > self.since { self.since = version }
+                    self.lock.unlock()
+                    self.retry(after: 0)
+                } else {
+                    self.retry(after: 0.5)
                 }
             }
         }

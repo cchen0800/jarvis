@@ -54,7 +54,7 @@
     // A look after the change, so the answer is what the video does now.
     // Not after a read (the list of videos) or a scroll of the comments,
     // which change nothing a look would see.
-    if(!['status','list','comments_up','comments_down'].includes(a.verb)) out.readBack=mediaCall('status',{});
+    if(!['status','list','skip_at','comments_up','comments_down'].includes(a.verb)) out.readBack=mediaCall('status',{});
     return out;
   };
   // A scroll from the remote asks for a glide (real wheel events in the app,
@@ -64,7 +64,7 @@
     click:a=>({action:'panelClick',ref:a.ref,expect:a.expect,expectURL:a.expect_url,orderSelector:a.order_selector,expectOrder:a.expect_order,id:a.id}),
     type:a=>({action:'panelType',ref:a.ref,expect:a.expect,expectURL:a.expect_url,text:a.text,enter:a.enter,id:a.id}),
     media,nav:a=>({action:'panelNav',how:a.how,id:a.id}),
-    key:a=>({action:'panelKey',keys:a.keys,text:a.text,id:a.id}),peek:a=>({action:'panelPeek',x:a.x,y:a.y,id:a.id}),
+    key:a=>({action:'panelKey',keys:a.keys,text:a.text,human:!!a.human,id:a.id}),peek:a=>({action:'panelPeek',x:a.x,y:a.y,id:a.id}),
     click_at:a=>({action:'panelClickAt',x:a.x,y:a.y,expect:a.expect,expectURL:a.expect_url,direct:!!a.direct,id:a.id}),
     hover:a=>({action:'panelHover',x:a.x,y:a.y,id:a.id}),shot:a=>({action:'panelShot',width:a.width,id:a.id}),
     wait:a=>({action:'panelWait',text:a.text,url:a.url,seconds:a.seconds,id:a.id}),find:a=>({action:'panelFind',text:a.text,id:a.id}),

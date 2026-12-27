@@ -116,7 +116,7 @@ class Watch:
         if lit and unused:
             if self.unused_since[room] is None:
                 self.unused_since[room] = now
-        else:
+        elif lit is not None:
             self.unused_since[room] = None
         since = self.unused_since[room]
         unused_s = now - since if since is not None else 0.0

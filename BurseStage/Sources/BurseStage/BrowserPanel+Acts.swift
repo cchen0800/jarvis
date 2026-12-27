@@ -80,7 +80,7 @@ extension BrowserPanel {
     /// "cmd+a"); `text` is typed character by character. A short pause
     /// between presses, because a page that handles keydown by animating
     /// (2048 does) drops presses that arrive inside the animation.
-    func key(_ keys: String, text: String, id: Int) {
+    func key(_ keys: String, text: String, human: Bool = false, id: Int) {
         scrollStop(why: "key")
         guard isShowing, let win = window else {
             return Home.post("/stage/act-result",
@@ -107,8 +107,9 @@ extension BrowserPanel {
         let box = Counter()
         let list = presses
         // Typing lands in whatever has focus, and the room cannot see what
-        // that is. So the page is asked, and a password or card field gets
-        // the same flat refusal `type` gives: no words from Chris open it.
+        // that is. For AI/voice callers, a password or card field gets a flat
+        // refusal. Chris typing on his own phone remote (`human == true`) may
+        // sign into streaming apps.
         let focusedIsSecret = """
           (function () {
             var e = document.activeElement; if (!e) return false;
@@ -131,6 +132,9 @@ extension BrowserPanel {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
                 MainActor.assumeIsolated { next() }
             }
+        }
+        if human {
+            return next()
         }
         // Named keys may themselves be printable characters, so the secret
         // check applies to every key request, not only the separate text field.

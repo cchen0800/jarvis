@@ -86,7 +86,7 @@ class TheRoomPassesTheNewVerbsTests(unittest.TestCase):
 
     def test_a_read_and_a_scroll_wait_for_no_look_after_them(self) -> None:
         # The bridge's look after a press costs a third of a second.
-        self.assertIn("if(!['status','list','comments_up','comments_down'].includes(a.verb)) out.readBack=", BRIDGE)
+        self.assertIn("if(!['status','list','skip_at','comments_up','comments_down'].includes(a.verb)) out.readBack=", BRIDGE)
         self.assertIn("if(['list','comments_up','comments_down','skip_at'].includes(verb)) return got;", BROWSER)
 
     def test_they_are_not_presses_in_the_record(self) -> None:

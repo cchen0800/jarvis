@@ -16,6 +16,8 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+import sys
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -67,6 +69,7 @@ def remote_path(path: str, method: str) -> str | None:
 # that cannot reach one tries the next, and the one that answered is used
 # first from then on (in this process). Only a request that never reached a
 # server moves on: an answer, even a refusal, is the P3's.
+_answered_lock = threading.Lock()
 _answered: dict[str, str] = {}      # the first target -> the address that last answered
 
 
@@ -90,7 +93,8 @@ class Gateway:
         self.first = _checked(target)
         self.targets = [self.first] + [t for t in (_checked(a) for a in also) if t != self.first]
         # The address that answered last goes first.
-        best = _answered.get(self.first)
+        with _answered_lock:
+            best = _answered.get(self.first)
         if best in self.targets:
             self.targets.remove(best)
             self.targets.insert(0, best)
@@ -130,7 +134,8 @@ class Gateway:
                 mime = response.headers.get("Content-Type", "application/octet-stream")
                 csp = response.headers.get("Content-Security-Policy")
                 return status, data, mime, csp
-        except Exception:
+        except Exception as e:
+            print(f"livingroom gateway {method} {tail} failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
             return 503, b'{"error":"Living-room P3 is offline. Start Jarvis on its Windows desktop."}', "application/json", None
 
 
@@ -167,7 +172,15 @@ class Gateway:
                 except urllib.error.HTTPError as err:
                     response = err
             except (urllib.error.URLError, ConnectionRefusedError) as e:
-                last = e            # nothing answered here: the P3 may be at its other address
+                # For POST, only fail over to the second address when the TCP
+                # connection itself never established (refused / unreachable),
+                # never on a mid-flight read timeout or dropped response.
+                reason = getattr(e, "reason", e)
+                if method == "POST" and not isinstance(reason, (ConnectionRefusedError, OSError)):
+                    raise
+                if method == "POST" and isinstance(reason, TimeoutError):
+                    raise
+                last = e
                 continue
             except Exception as e:
                 # The press went out and no answer came in time (urllib
@@ -183,7 +196,8 @@ class Gateway:
                 self.target = target
                 self.targets.remove(target)
                 self.targets.insert(0, target)
-            _answered[self.first] = target
+            with _answered_lock:
+                _answered[self.first] = target
             return response
         raise last or OSError("no address for the P3")
 

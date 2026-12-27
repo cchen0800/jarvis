@@ -217,10 +217,19 @@ def _say(channel, message: dict) -> None:
         return
     text = json.dumps(message, separators=(",", ":"), default=str)
     if len(text) > MAX_REPLY:
-        # The page reads only these from a press's answer.
-        out = message.get("out") or {}
-        message = {**message, "out": {k: out[k] for k in ("ok", "message", "error", "woke", "tv_held") if k in out}}
-        text = json.dumps(message, separators=(",", ":"), default=str)
+        out = dict(message.get("out") or {})
+        if isinstance(out.get("results"), list) and out["results"]:
+            # Trim YouTube search/next results to fit one message instead of
+            # silently dropping every result while answering ok: true.
+            trimmed = list(out["results"])
+            while trimmed and len(text) > MAX_REPLY:
+                trimmed = trimmed[:max(1, len(trimmed) - max(1, len(trimmed) // 4))] if len(trimmed) > 1 else []
+                out["results"] = trimmed
+                text = json.dumps({**message, "out": out}, separators=(",", ":"), default=str)
+        if len(text) > MAX_REPLY:
+            # The page reads only these from a press's answer.
+            slim = {k: out[k] for k in ("ok", "message", "error", "woke", "tv_held") if k in out}
+            text = json.dumps({**message, "out": slim}, separators=(",", ":"), default=str)
     channel.send(text)
 
 

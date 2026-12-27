@@ -394,6 +394,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             case "panelKey":
                 window.panel.key((body["keys"] as? String) ?? "",
                                  text: (body["text"] as? String) ?? "",
+                                 human: (body["human"] as? Bool) ?? false,
                                  id: (body["id"] as? Int) ?? 0)
             case "panelPeek":
                 window.panel.peek(fx: (body["x"] as? Double) ?? 0.5,

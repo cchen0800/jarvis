@@ -2128,9 +2128,14 @@ class Session:
             # finished loading. Say so out loud rather than dying on a model
             # that is not there yet: he heard his name, which is the promise.
             log("woken before speech-to-text was ready; asking for a repeat")
+            line = "Still warming up, give me a second."
             loop.run_in_executor(None, DUCK.restore)
+            if self.in_room:
+                loop.run_in_executor(None, lambda: _post("/say", {"text": line, "asked": True}, 10))
+            else:
+                await self.send_self(say=line)
             self.state = "idle"
-            await self.send(state="idle", heard="")
+            await self.send(state="idle", heard="", text=line)
             return
         stt_started = time.perf_counter()
         try:

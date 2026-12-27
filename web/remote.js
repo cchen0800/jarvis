@@ -432,10 +432,16 @@
     lampsSaid(text, bad);
     t.querySelector('use').setAttribute('href', bad ? '#i-x' : '#i-check');
     reveal(t, true, 'rise');
+    if (typeof t.showPopover === 'function') {
+      try { if (!t.matches(':popover-open')) t.showPopover(); } catch { /* already open or unsupported */ }
+    }
     // Already up: the words change in place instead of the toast jumping.
     if (up) play(t.firstElementChild, [{opacity: .4, transform: 'scale(.97)'}, {opacity: 1, transform: 'none'}], {duration: 220});
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => reveal(t, false, 'rise'), bad ? 3600 : 1900);
+    toastTimer = setTimeout(() => {
+      reveal(t, false, 'rise');
+      if (typeof t.hidePopover === 'function') setTimeout(() => { try { if (t.hidden && t.matches(':popover-open')) t.hidePopover(); } catch {} }, 250);
+    }, bad ? 3600 : 1900);
   }
 
   // Haptics. Inside the iPhone app (JarvisRemote/) the page asks the app,
@@ -1527,10 +1533,14 @@
   // The screen key steps through TV, TJ and Settings, one tap each (Chris,
   // 2026-12-18: "that left button needs to cycle between TV, TJ and
   // settings"). Lights has its own key beside it, so it is not a step. From
-  // Lights the next tap goes to the TV.
+  // Lights the next tap goes to the TV. House guests never see TJ.
+  const IS_GUEST = body.dataset.guest === '1';
   const CYCLE = ['tv', 'tj', 'settings'];
   const TAB_NAMES = {tv: 'TV', lights: 'Lights', tj: 'TJ', settings: 'Settings'};
-  const nextScreen = () => CYCLE[(CYCLE.indexOf(panel) + 1) % CYCLE.length];
+  const nextScreen = () => {
+    const pick = CYCLE[(CYCLE.indexOf(panel) + 1) % CYCLE.length];
+    return IS_GUEST && pick === 'tj' ? 'settings' : pick;
+  };
   function paintModeKey() {
     const on = TABS.includes(panel) ? panel : 'tv';
     // Lights has its own key in the bar, so the screens key does not wear a
@@ -1590,6 +1600,9 @@
     body.dataset.room = room.key;
     if (APP) try { APP.postMessage({room: room.key}); } catch { /* the app went away */ }
     setText($('#room-name'), room.name);
+    if ($('#rest-room')) setText($('#rest-room'), room.name);
+    tvBright.want = null;
+    paintCam();
     // The key at the bottom right wears the room it is in, and says where
     // one tap goes.
     setIcon($('#room-icon'), {bedroom: 'bed', living: 'sofa'}[room.key] || 'home');
@@ -3007,6 +3020,7 @@
     if (s.status?.ambient?.sleeping) saverSaid(false, s);
     s.opening = {app: id, until: Date.now() + 9000};
     s.media = null; s.mediaMiss = 0; shown = '';
+    if (id === 'youtube') s.fullDone = '';
     speedOff();
     paintStatus();
     pollSoon(350, 1500, 3500);
@@ -3130,7 +3144,13 @@
           clearSearch();
         }, {more: 'Search'}))));
     }
-    if (ytHere()) ytTyped(q);
+    if (ytHere()) {
+      const box = $('#yt-list');
+      if (box && q.length <= 2 && !yt.cache.get(ytKey(q))) {
+        box.replaceChildren(el('p', {class: 'note'}, 'Type one more letter or press Search.'));
+      }
+      ytTyped(q);
+    }
   }
   function clearSearch() {
     searchBox.value = ''; searchFor = ''; searchBox.blur(); searchBox.placeholder = 'Search or paste a link';
@@ -3261,7 +3281,7 @@
     clearTimeout(yt.timer);
     // One or two letters find nothing he wants, and a list for them would
     // only be tapped by mistake: those wait for a third letter, or Search.
-    if (!hit && (now || q.length > 2)) yt.timer = setTimeout(() => ytLoad(q), now ? 0 : 60);
+    if (!hit && (now || q.length > 2)) yt.timer = setTimeout(() => ytLoad(q), now ? 0 : 180);
   }
   async function ytLoad(q) {
     clearTimeout(yt.timer);
@@ -6982,14 +7002,17 @@
     return ' · Lockdown from ' + new Date(c.armed_from * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
   };
   function paintCam() {
-    const c = camSeen;
+    const c = camSeen, isBed = room.key === 'bedroom';
     for (const line of [$('#cam-line'), $('#cam-line-set')]) if (line) line.textContent = c ? camWords(c) : '';
+    const camHead = $('#cam-head'), restCam = $('#rest-cam');
+    if (camHead) camHead.hidden = !isBed;
+    if (restCam) restCam.hidden = !isBed;
     // Lock / Unlock: a pill on the Home row, a key on the asleep page.
     const locked = Boolean(c && c.armed), up = Boolean(c && c.guard);
     const pill = $('#home-lock'), key = $('#rest-lock');
-    if (pill && !pill.disabled) { pill.hidden = !up; pill.textContent = locked ? 'Unlock' : 'Lock'; }
+    if (pill && !pill.disabled) { pill.hidden = !isBed || !up; pill.textContent = locked ? 'Unlock' : 'Lock'; }
     if (key && !key.disabled) {
-      key.hidden = !up; key.classList.toggle('on', locked);
+      key.hidden = !isBed || !up; key.classList.toggle('on', locked);
       key.setAttribute('aria-label', locked ? 'Unlock' : 'Lock');
       key.querySelector('use').setAttribute('href', locked ? '#i-lock' : '#i-unlock');
     }
@@ -7015,11 +7038,19 @@
   }
   if (camSheet) {
     const live = $('#cam-live');
-    // A stream that will not open: one still is better than a broken picture.
+    let camRetry = 0;
+    // A stream that will not open: one still is better than a broken picture,
+    // and retry live video after 10 s while the sheet stays open.
     live.addEventListener('error', () => {
       if (live.hidden || live.dataset.failed) return;
       live.dataset.failed = '1';
       live.src = camUrl('/cam/snap.jpg');
+      clearTimeout(camRetry);
+      camRetry = setTimeout(() => {
+        if (!camSheet.open || document.hidden) return;
+        delete live.dataset.failed;
+        live.src = camUrl('/cam/live.mjpg');
+      }, 10000);
     });
     const openCam = () => {
       haptic(); openSheet(camSheet); $('#cam-none').hidden = false; $('#cam-none').textContent = 'Loading…';
@@ -7032,7 +7063,7 @@
     $('#home-cam').addEventListener('click', openCam);
     $('#rest-cam')?.addEventListener('click', openCam);
     $('#settings-cam')?.addEventListener('click', openCam);
-    camSheet.addEventListener('close', () => { clearInterval(camTimer); camStop(); });
+    camSheet.addEventListener('close', () => { clearInterval(camTimer); clearTimeout(camRetry); camStop(); });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) camStop(); else if (camSheet.open) readCam();
     });
@@ -7184,7 +7215,9 @@
     for (const b of $$('#al-rise button')) b.setAttribute('aria-pressed', String(Number(b.dataset.rise) === alarmRise));
     // Music comes out of the TV, and an alarm needs lights or the TV.
     $('#al-music').disabled = !$('#al-tv').checked;
-    $('#alarm-save').disabled = !alarmRise && !$('#al-tv').checked;
+    const cantSave = !alarmRise && !$('#al-tv').checked;
+    $('#alarm-save').disabled = cantSave;
+    $('#alarm-save').title = cantSave ? 'Turn on Sunrise or Morning on the TV to save' : '';
     wheelsMoved();
   }
   function openAlarm(a = null) {
@@ -7293,7 +7326,7 @@
     }
     if (living) glideSeg($('#living-inputs'), true);
     $('#tv-sleep-row').hidden = living ? (!tv || tv.paired !== true) : Boolean(s.status) && !features().has('sleep');
-    $('#tv-bright-row').hidden = living && (!tv || tv.paired !== true);
+    $('#tv-bright-row').hidden = !awake || (living && (!tv || tv.paired !== true));
     paintSleep();
   }
   // A TV that is off turns on at one tap of the power key: the double tap
@@ -7333,7 +7366,7 @@
   // The TV's own brightness (Chris, 2026-10-16), from 10, the darkest its
   // backlight goes, to 255. Read when the sheet opens. A slide sends only
   // its newest level, one at a time, the way the volume slider does.
-  const tvBright = {busy: false, want: null};
+  const tvBright = {busy: false, want: null, room: null};
   const brightText = v => Math.round(v / 255 * 100) + '%';
   function showBright(v) {
     $('#tv-bright').value = String(v);
@@ -7348,7 +7381,8 @@
   }
   async function sendBright() {
     if (tvBright.busy || tvBright.want === null) return;
-    const r = room, level = tvBright.want;
+    if (!tvBright.room) return;
+    const r = tvBright.room, level = tvBright.want;
     tvBright.want = null; tvBright.busy = true;
     try {
       const out = await call(TV_PATH[r.key], {action: 'brightness', value: level}, {timeout: 15000});
@@ -7360,6 +7394,7 @@
   $('#tv-bright').addEventListener('input', () => {
     const v = Number($('#tv-bright').value);
     $('#tv-bright-text').textContent = brightText(v);
+    tvBright.room = room;
     tvBright.want = v;
     sendBright();
   });
@@ -7872,7 +7907,7 @@
     $('#gd-fav').hidden = $('#gd-del').hidden = Boolean(t.built || LOCK);
     $('#gd-fav').setAttribute('aria-pressed', String(fav));
     $('#gd-fav').disabled = gone;
-    $('#gd-fav span').textContent = fav ? 'Favorite' : 'Favorite';
+    $('#gd-fav span').textContent = fav ? 'Favorited' : 'Favorite';
     $('#gd-del span').textContent = gone ? 'Restore' : 'Delete';
     setIcon($('#gd-del use'), gone ? 'undo' : 'trash');
   }
@@ -8113,7 +8148,13 @@
       if (m === 'update' && CACHED) reloadWhenHidden = true;
     });
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden && reloadWhenHidden) location.reload(); });
+  // Reload on return to foreground after an update instead of while entering
+  // background (background reloads stall inside iOS standalone PWAs).
+  let updateHiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { updateHiddenAt = Date.now(); return; }
+    if (reloadWhenHidden && (!updateHiddenAt || Date.now() - updateHiddenAt > 30000)) location.reload();
+  });
 
   // ============================================================== start
   // The page came with the bedroom's status, so the first face draws before

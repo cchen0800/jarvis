@@ -88,7 +88,7 @@ struct PanelPlace {
             // the top, because that is how a model reads a screen.
             return NSRect(x: x, y: b.height - yTop - h, width: w, height: h)
         }
-        if size == .full { return b.insetForOrb() }
+        if size == .full { return b }
         let f = size.fraction
         let w = f.width * b.width, h = f.height * b.height
         let m = b.width * 0.035               // breathing room at the edges
@@ -435,7 +435,19 @@ final class BrowserPanel: NSView {
 
     /// No load ends for a page that waited, so what a load tells the room
     /// is told now: the page is in, its title, and its words (didFinish).
+    /// If the shelved web process died while out of sight, reload its URL.
     private func backFromWaiting() {
+        if let url = web.url, url.host != nil {
+            web.evaluateJavaScript("document.body && document.body.childElementCount") { [weak self] value, error in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if error != nil || value == nil || value is NSNull {
+                        Log.say("panel: waiting page was dead; reloading \(url.host ?? "")")
+                        self.web.load(URLRequest(url: url))
+                    }
+                }
+            }
+        }
         publish(load: "ok")
         let host = web.url?.host ?? ""
         let shown = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host

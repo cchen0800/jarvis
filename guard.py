@@ -65,6 +65,23 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+
+def _prefer_ipv4() -> None:
+    """Sort IPv4 answers ahead of IPv6 so Telegram never stalls on broken IPv6."""
+    real = socket.getaddrinfo
+    if getattr(real, "_prefer_ipv4", False):
+        return
+
+    def wrapped(host, port, family=0, type=0, proto=0, flags=0):
+        rows = real(host, port, family, type, proto, flags)
+        return sorted(rows, key=lambda r: 0 if r[0] == socket.AF_INET else 1)
+
+    wrapped._prefer_ipv4 = True  # type: ignore[attr-defined]
+    socket.getaddrinfo = wrapped
+
+
+_prefer_ipv4()
+
 APP_DIR = Path(__file__).resolve().parent
 VAR = APP_DIR / "var"
 
@@ -972,11 +989,14 @@ def main() -> int:
                 if moving and hits:
                     last_motion_at = now
                     if armed(now) and may_alert(now, last_alert_at, alerts):
-                        last_alert_at = now
-                        alerts.append(now)
-                        tell_him(alert_text(time.strftime('%-I:%M %p'),
-                                            clips()), whole_jpeg(SNAP_JPG))
-                        log(f"alerted: score {score:.4f}, armed")
+                        alerts[:] = [t for t in alerts if now - t < 3600]
+                        if tell_him(alert_text(time.strftime('%-I:%M %p'),
+                                               clips()), whole_jpeg(SNAP_JPG)):
+                            last_alert_at = now
+                            alerts.append(now)
+                            log(f"alerted: score {score:.4f}, armed")
+                        else:
+                            log(f"alert send failed: score {score:.4f}, armed")
                     hits = 0
             previous = pixels
 

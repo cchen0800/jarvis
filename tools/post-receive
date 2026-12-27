@@ -48,6 +48,19 @@ fi
 
 CHANGED=$(git -C "$APP" diff --name-only "$OLD" "$NEW")
 
+# Syntax-check changed Python files before restarting anything. A broken file
+# rolls HEAD back so KeepAlive never crash-loops on bad code.
+py_changed=(${(f)"$(echo "$CHANGED" | grep -E '\.py$' || true)"})
+if (( ${#py_changed} )); then
+  for f in $py_changed; do
+    if [[ -f "$APP/$f" ]] && ! "$APP/.venv/bin/python" -m py_compile "$APP/$f"; then
+      tell "FAILED: syntax error in $f. Rolling back to $OLD."
+      git -C "$APP" reset --hard "$OLD" >/dev/null 2>&1 || true
+      exit 1
+    fi
+  done
+fi
+
 restart=()
 needs() { echo "$CHANGED" | grep -qE "$1" }
 
@@ -78,7 +91,8 @@ needs '^(ears\.py|miclink\.py)'                   && restart+=(com.chris.jarvis-
 needs '^brain\.py'                                && restart+=(com.chris.jarvis-brain)
 needs '^watcher\.py'                              && restart+=(com.chris.homectl-watcher)
 needs '^watchdog\.py'                             && restart+=(com.chris.jarvis-watchdog)
-needs '^(web/os\.html|tvos/)'                     && restart+=(com.chris.burse-stage)
+needs '^guard\.py'                                && restart+=(com.chris.jarvis-guard)
+needs '^(web/os\.html|tvos/|design/screensavers/|livingroom/public/games/)' && restart+=(com.chris.burse-stage)
 
 # The warm brain is the one daemon whose whole value is NOT being restarted.
 # It holds a live Claude session and a SIGTERM throws it away, so the next
@@ -106,9 +120,13 @@ fi
 # kickstart keeps the microphone grant alive across the new ad-hoc identity.
 if needs '^BurseStage/(Sources/|Package\.swift|build\.sh)'; then
   echo "BurseStage changed; rebuilding the appliance"
-  if (cd "$APP/BurseStage" && ./build.sh >/dev/null 2>&1); then
+  BUILD_LOG=$(mktemp -t burse-build.XXXXXX)
+  if (cd "$APP/BurseStage" && ./build.sh >"$BUILD_LOG" 2>&1); then
+    rm -f "$BUILD_LOG"
     restart+=(com.chris.burse-stage)
   else
+    tail -n 15 "$BUILD_LOG"
+    rm -f "$BUILD_LOG"
     tell "FAILED: BurseStage/build.sh did not build. The TV is still running the old stage binary."
   fi
 fi
@@ -132,8 +150,9 @@ fi
 # the daemon carried on serving the old code while the push looked clean.
 done_=()
 failed=()
+UID_NUM=$(id -u)
 for svc in $restart; do
-  if launchctl kickstart -k gui/502/$svc 2>/dev/null; then
+  if launchctl kickstart -k gui/$UID_NUM/$svc 2>/dev/null; then
     done_+=($svc)
   else
     failed+=($svc)
@@ -162,7 +181,11 @@ if (( ${done_[(Ie)com.chris.homectl]} )); then
     sleep 1
   done
   if (( ! up )); then
-    tell "FAILED: the server restarted but /health has not answered in 30s. The room API is down."
+    tell "FAILED: the server restarted but /health has not answered in 30s. Rolling back to $OLD."
+    git -C "$APP" reset --hard "$OLD" >/dev/null 2>&1 || true
+    for svc in $done_; do
+      launchctl kickstart -k gui/$UID_NUM/$svc 2>/dev/null || true
+    done
     exit 1
   fi
 fi

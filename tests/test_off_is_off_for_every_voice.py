@@ -79,7 +79,7 @@ class TheSayRouteTests(unittest.TestCase):
         from pathlib import Path
         src = (Path(server.__file__).parent / "ears.py").read_text()
         posts = src.split('_post("/say"')[1:]
-        self.assertEqual(len(posts), 4)
+        self.assertEqual(len(posts), 5)
         for body in posts:
             self.assertIn('"asked": True', body.split("30)")[0])
 

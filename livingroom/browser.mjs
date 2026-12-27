@@ -83,19 +83,23 @@ export function ultraScript() {
 }
 
 // The phone's video controls, shared with the bedroom (tvos/media.js). In
-// the repo it is read from tvos/; the P3's copy keeps it in public/. Read on
-// every call, so a copied file works without a restart.
+// the repo it is read from tvos/; the P3's copy keeps it in public/. Cached
+// for a few seconds so a copied file works without a restart and 4 Hz polls
+// do not block the event loop with readFileSync on every call.
+let mediaFile={at:0,text:''};
 export function mediaScript() {
+  if(Date.now()-mediaFile.at<5000 && mediaFile.text) return mediaFile.text;
   for(const file of [join(HERE,'public','media.js'),join(HERE,'..','tvos','media.js')])
-    if(existsSync(file)) return readFileSync(file,'utf8').trim();
+    if(existsSync(file)) {mediaFile={at:Date.now(),text:readFileSync(file,'utf8').trim()};return mediaFile.text;}
   throw new Error('The video controls are missing on this P3. Copy tvos/media.js to public/.');
 }
 // The intercom and the effects, shared with the bedroom (tvos/fx.js). In the
-// repo it is read from tvos/; the P3's copy keeps it in public/. Read on
-// every call, so a copied file works without a restart.
+// repo it is read from tvos/; the P3's copy keeps it in public/.
+let fxFile={at:0,text:''};
 export function fxScript() {
+  if(Date.now()-fxFile.at<5000 && fxFile.text) return fxFile.text;
   for(const file of [join(HERE,'public','fx.js'),join(HERE,'..','tvos','fx.js')])
-    if(existsSync(file)) return readFileSync(file,'utf8').trim();
+    if(existsSync(file)) {fxFile={at:Date.now(),text:readFileSync(file,'utf8').trim()};return fxFile.text;}
   throw new Error('The effects are missing on this P3. Copy tvos/fx.js to public/.');
 }
 export const mediaCall=(script,verb,arg={})=>`(\n${script}\n)(${JSON.stringify(verb)},${JSON.stringify(arg)})`;
@@ -123,7 +127,13 @@ export class CDP {
     if (this.socket.readyState !== WebSocket.OPEN) throw new Error('Browser tab disconnected.');
     const id = ++this.id;
     return new Promise((resolve,reject) => {
-      const timer = setTimeout(()=> {this.pending.delete(id);reject(new Error('Browser did not answer '+method+'.'));},5000);
+      const timer = setTimeout(()=> {
+        this.pending.delete(id);
+        // Close the wedged socket so the next call reconnects cleanly instead
+        // of poisoning the serial queue behind dead promises.
+        try { this.socket.close(); } catch {}
+        reject(new Error('Browser did not answer '+method+'.'));
+      },5000);
       this.pending.set(id,{resolve,reject,timer});
       try {this.socket.send(JSON.stringify({id,method,params}));} catch (e) {clearTimeout(timer);this.pending.delete(id);reject(e);}
     });
@@ -162,6 +172,7 @@ export class Browser {
     if (!['127.0.0.1','localhost'].includes(url.hostname) || Number(url.port) !== this.port)
       throw new Error('Refusing a browser connection outside this P3.');
     const session = new CDP(url.href); await session.ready; this.sessions.set(page.id,session);
+    session.socket.addEventListener('close',()=>{ if(this.sessions.get(page.id)===session) this.sessions.delete(page.id); },{once:true});
     // No scroll bars on the TV (Chris, 2026-10-25). --hide-scrollbars does it
     // for a Chrome this server launches. A Chrome that was already running
     // gets it here instead, from the page's next load, while this server is up.
@@ -744,7 +755,7 @@ export class Browser {
     const {page,session}=await this.active();
     let got=null;
     if(page.id!==this.homeId) {
-      const read=await session.send('Runtime.evaluate',{expression:'Boolean(document.fullscreenElement || document.webkitFullscreenElement)',returnByValue:true});
+      const read=await session.send('Runtime.evaluate',{expression:`(()=>{const mp=document.querySelector('#movie_player');if(mp&&location.hostname.endsWith('youtube.com'))return mp.classList.contains('ytp-fullscreen');return Boolean(document.fullscreenElement||document.webkitFullscreenElement);})()`,returnByValue:true});
       try {got=await this.media(read.result?.value ? 'exit_fullscreen' : 'fullscreen');}
       catch(error) {if(error.status!==409) throw error;}   // 409: no video on this page
     }

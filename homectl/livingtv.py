@@ -278,26 +278,30 @@ def _adb(*args: str, retry: bool = True) -> str:
     return out
 
 
+_reconnect_lock = threading.Lock()
+
+
 def _reconnect(out: str) -> None:
     """The TV's port answers and adb has no working link to it: drop the old
     link and make a new one. Two failed connects in a row while the port
     answers is the adb server itself (a wedged server, or the macOS network
     fault of 2026-11-01), so it is started again."""
-    try:
-        # Back from deep sleep, adb still holds the old link as "offline",
-        # and connect only says "already connected": it cost 13 s of a 22 s
-        # wake on 2026-10-23. Drop it first.
-        if "offline" in out.lower():
-            _run("disconnect", ADDR, timeout=5)
-        code, said = _run("connect", ADDR, timeout=5)
-    except Exception as e:
-        code, said = 1, str(e)
-    if code == 0 and "connected to" in said.lower():
-        _failed_connects["n"] = 0
-        return
-    _failed_connects["n"] += 1
-    if _failed_connects["n"] >= 2 and _on_network():
-        _restart_adb(said)
+    with _reconnect_lock:
+        try:
+            # Back from deep sleep, adb still holds the old link as "offline",
+            # and connect only says "already connected": it cost 13 s of a 22 s
+            # wake on 2026-10-23. Drop it first.
+            if "offline" in out.lower():
+                _run("disconnect", ADDR, timeout=5)
+            code, said = _run("connect", ADDR, timeout=5)
+        except Exception as e:
+            code, said = 1, str(e)
+        if code == 0 and "connected to" in said.lower():
+            _failed_connects["n"] = 0
+            return
+        _failed_connects["n"] += 1
+        if _failed_connects["n"] >= 2 and _on_network():
+            _restart_adb(said)
 
 
 def _restart_adb(why: str) -> bool:
@@ -882,7 +886,8 @@ def volume_known() -> dict | None:
 def volume_level() -> dict:
     """Ask the TV its volume now: {"ok", "level", "max", "muted"}."""
     try:
-        _heard(_adb("shell", _VOLUME_READ))
+        with _lock:
+            _heard(_adb("shell", _VOLUME_READ))
     except Exception as e:
         return _no_volume(e)
     return {"ok": True, **_volume_now()}
@@ -892,8 +897,9 @@ def volume_set(level: int) -> dict:
     """Set the TV's volume, and answer what the TV says it is after."""
     level = max(0, min(_level["max"], int(level)))
     try:
-        _heard(_adb("shell", f"cmd media_session volume --stream {VOLUME_STREAM} "
-                             f"--set {level}; {_VOLUME_READ}"))
+        with _lock:
+            _heard(_adb("shell", f"cmd media_session volume --stream {VOLUME_STREAM} "
+                                 f"--set {level}; {_VOLUME_READ}"))
     except Exception as e:
         return _no_volume(e)
     if _level["level"] != level:
@@ -917,7 +923,8 @@ def brightness(level: int | None = None) -> dict:
     send = read if level is None else \
         f"settings put system screen_brightness {max(BRIGHT_MIN, min(255, int(level)))}; {read}"
     try:
-        said = _adb("shell", send).strip().splitlines()
+        with _lock:
+            said = _adb("shell", send).strip().splitlines()
     except Exception as e:
         return _no_volume(e)
     if not said or not said[-1].strip().isdigit():
@@ -934,7 +941,8 @@ def volume_key(action: str) -> dict:
     else:
         raise KeyError(action)
     try:
-        _heard(_adb("shell", f"{send}; {_VOLUME_READ}"))
+        with _lock:
+            _heard(_adb("shell", f"{send}; {_VOLUME_READ}"))
     except Exception as e:
         return _no_volume(e)
     said = ("Muted" if _level["muted"] else "Sound on") if action == "mute" \

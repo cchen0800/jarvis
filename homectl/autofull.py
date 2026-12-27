@@ -93,11 +93,11 @@ def run(room: str, vid: str, read, press, *, sleep=time.sleep, now=time.monotoni
         # before could still be the one answering.
         here = vid in str(s.get("url") or "")
         found = bool(s) and s.get("found", True) and s.get("ok") is not False
-        if s.get("url") and not here and playing_since is not None:
+        if s and s.get("url") and not here and playing_since is not None:
             return "left"                 # he moved on before it went full
         if here and found and s.get("fullscreen"):
             return "full" if tries else "already"
-        if here and found and not s.get("paused"):
+        if here and found and not s.get("paused") and not s.get("ad"):
             if playing_since is None:
                 playing_since = now()
             elif now() - playing_since >= FULL_PLAYED_S and tries < TRIES:
@@ -108,7 +108,7 @@ def run(room: str, vid: str, read, press, *, sleep=time.sleep, now=time.monotoni
                     pass
                 sleep(LAND_S)
                 continue
-        else:
+        elif s:
             playing_since = None
         sleep(LOOK_S)
     return "gave up"

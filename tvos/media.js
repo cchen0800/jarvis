@@ -182,25 +182,42 @@
   function fullscreenNow() {
     var mp = app === 'youtube' && ytPlayer();
     if (mp && mp.classList.contains('ytp-fullscreen')) return true;
-    return !!fullEl() && !ytStuck();
+    var fe = fullEl();
+    return !!(fe && fe.isConnected !== false) && !ytStuck();
   }
   // Press YouTube's button, then look again: a page left pinned around a
   // small player is let go and pressed once more, up to three times. The
   // press waits until YouTube has heard the page let go, or it fails too.
   function ytFull(tries) {
+    if (window.__jarvisFullTimer) { clearTimeout(window.__jarvisFullTimer); window.__jarvisFullTimer = 0; }
+    var mp = ytPlayer();
+    if (mp && mp.classList.contains('ytp-fullscreen')) return;
     var b = ytFullButton();
     if (!b) return;
-    if (ytStuck()) { unpin(); setTimeout(function () { ytFull(tries); }, 400); return; }
+    if (ytStuck()) {
+      unpin();
+      window.__jarvisFullTimer = setTimeout(function () { window.__jarvisFullTimer = 0; ytFull(tries); }, 400);
+      return;
+    }
     window.__jarvisFullAt = Date.now();
     press(b);
-    if (tries > 1) setTimeout(function () { if (ytStuck()) ytFull(tries - 1); }, FULL_LAND_MS + 100);
+    if (tries > 1) {
+      window.__jarvisFullTimer = setTimeout(function () {
+        window.__jarvisFullTimer = 0;
+        var cur = ytPlayer();
+        if (cur && !cur.classList.contains('ytp-fullscreen') && ytStuck()) ytFull(tries - 1);
+      }, FULL_LAND_MS + 100);
+    }
   }
   // YouTube's own player, the one that may pause. A pause of its video
   // element behind its back did not hold while a video was starting: two
   // presses in ten on the real site, the player started the video again and
-  // it played on (2026-10-04).
+  // it played on (2026-10-04). On Shorts, never fall back to the hidden
+  // #movie_player left behind by a prior watch page.
   function youtube() {
-    var mp = app === 'youtube' && (ytPlayer() || $('#movie_player'));
+    if (app !== 'youtube') return null;
+    var mp = shorts() ? ($('#shorts-player') && shown($('#shorts-player')) ? $('#shorts-player') : null)
+      : (ytPlayer() || $('#movie_player'));
     return mp && typeof mp.pauseVideo === 'function' && typeof mp.playVideo === 'function' ? mp : null;
   }
   function unpin() {
@@ -741,6 +758,8 @@
   function picksRead(html) {
     var m = /var ytInitialData = (\{[\s\S]*?\});<\/script>/.exec(html || ''), out = [], seen = {};
     if (!m) return out;
+    var data;
+    try { data = JSON.parse(m[1]); } catch (e) { return out; }
     (function walk(o, depth) {
       if (!o || typeof o !== 'object' || depth > 40 || out.length >= 40) return;
       for (var k in o) {
@@ -750,7 +769,7 @@
           if (v && !seen[v.id]) { seen[v.id] = 1; out.push(v); }
         } else walk(o[k], depth + 1);
       }
-    })(JSON.parse(m[1]), 0);
+    })(data, 0);
     return out;
   }
   function picksAsk() {
@@ -822,12 +841,14 @@
       }
     }
     // Netflix draws its title only while the controls show, so the last one
-    // seen stands in until the page changes.
-    var key = location.pathname;
+    // seen stands in until the page changes. YouTube watch pages share
+    // /watch, so key on search params too to avoid leaking the prior video.
+    var key = location.pathname + (app === 'youtube' ? location.search : '');
     if (t) window.__jarvisTitle = {key: key, t: t};
     else if (window.__jarvisTitle && window.__jarvisTitle.key === key) t = window.__jarvisTitle.t;
-    if (!t) t = (document.title || '').replace(/\s*[-|·]\s*(YouTube|Netflix)\s*$/i, '').trim();
-    return t;
+    if (!t) t = (document.title || '').replace(/^\(\d+\)\s*/, '').replace(/\s*[-|·]\s*(YouTube|Netflix)\s*$/i, '').trim();
+    return t.replace(/^\(\d+\)\s*/, '')
+      .replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   }
 
   // ---------------------------------------------------------------- episode
@@ -1048,6 +1069,15 @@
       } catch (e) { /* the element's own numbers stand */ }
     }
     var skip = skipButton(), ad = adOn();
+    var ytLive = false;
+    if (app === 'youtube' && !ad) {
+      var yp = ytPlayer();
+      try { if (yp && typeof yp.getVideoData === 'function' && yp.getVideoData().isLive) ytLive = true; } catch (e) {}
+      if (!ytLive) {
+        var lb = $('.ytp-live-badge');
+        if (lb && shown(lb) && (lb.disabled || lb.getAttribute('disabled') !== null)) ytLive = true;
+      }
+    }
     return {
       ok: true, found: !!v, app: app, kind: v && v.tagName === 'AUDIO' ? 'music' : 'video', title: title(v), episode: episode(v),
       // An ad, and its seconds left (the element is the ad while it plays).
@@ -1057,7 +1087,7 @@
       // before. A close saves this one (Remote._leaving).
       url: String(location.href).slice(0, 300),
       at: Math.max(0, Math.round(at || 0)),
-      length: isFinite(length) && length > 0 ? Math.round(length) : 0,
+      length: ytLive ? 0 : (isFinite(length) && length > 0 ? Math.round(length) : 0),
       paused: !!paused, muted: !!(v && v.muted),
       skip: skip ? (text(skip) || 'Skip') : null,
       next: !!(app === 'netflix' || shorts() || nextButton()),

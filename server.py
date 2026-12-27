@@ -5308,7 +5308,7 @@ def _panel_media(body: dict) -> dict:
     # A read of the video waits 2 s at most. It holds the same lock as a
     # press, and a page that did not answer held every press behind it for
     # 6 s (audit 2026-12-06).
-    got = _act(act, timeout=MEDIA_READ_S if verb == "status" else None)
+    got = _act(act, timeout=MEDIA_READ_S if verb in ("status", "list", "skip_at") else None)
     if got.get("retry"):
         # The player's controls were asleep and the page has just woken them.
         time.sleep(0.4)
@@ -5474,15 +5474,24 @@ def _person_took_page(body: dict | None) -> None:
 # act through its answer keeps a pilot and a fast lane from interleaving the
 # physical effects.
 _ACT_LOCK = threading.Lock()
+_ACT_BG = threading.local()
 
 
-def _act(payload: dict, timeout: float | None = None) -> dict:
+def _act(payload: dict, timeout: float | None = None, background: bool = False) -> dict:
     """Send one act to the screen and wait for its answer.
 
     The answer, never the request: a missing one is reported as exactly that,
     with the seconds it was given, so the caller can read the panel rather
-    than assume."""
-    with _ACT_LOCK:
+    than assume. `background` gives way after 0.5 s when a foreground press
+    already holds _ACT_LOCK, so pollers cannot starve user taps."""
+    bg = background or bool(getattr(_ACT_BG, "on", False))
+    if bg:
+        if not _ACT_LOCK.acquire(timeout=0.5):
+            return {"ok": False, "answered": False, "busy": True,
+                    "why": "the screen is busy with another press"}
+    else:
+        _ACT_LOCK.acquire()
+    try:
         with _CLICK_LOCK:
             _CLICK["result"] = None
         # A click, a key or a video press may change what the video does, so
@@ -5493,6 +5502,8 @@ def _act(payload: dict, timeout: float | None = None) -> dict:
         act_id = _act_id(stage.act(payload))
         got = (_await_act(act_id, timeout) if timeout is not None
                else _await_act(act_id))
+    finally:
+        _ACT_LOCK.release()
     if got is None:
         return {"ok": False, "answered": False,
                 "why": f"the screen did not answer within "
@@ -5536,7 +5547,8 @@ def _panel_key(body: dict) -> dict:
     if body.get("source") == "pilot" and (text or not names or not names <= pilot_safe):
         return {"ok": False, "refused": True,
                 "why": "the pilot key tool only moves focus, pages or games; use a checked ref to type or activate"}
-    if pilot_policy.is_checkout_url(url) and (activation or text):
+    human = bool(body.get("human"))
+    if pilot_policy.is_checkout_url(url) and (activation or text) and not human:
         return {"ok": False, "needs_ceremony": True,
                 "why": "keyboard activation is disabled on checkout pages; use place_order"}
     acts = "enter" in keys.lower() or "return" in keys.lower() or bool(text)
@@ -5545,7 +5557,7 @@ def _panel_key(body: dict) -> dict:
                 "say": "Ask Chris out loud first: this is his mail or money, "
                        "and a keystroke here can send something. Call again "
                        "with confirm true only if he says yes."}
-    got = _act({"do": "key", "keys": keys, "text": text})
+    got = _act({"do": "key", "keys": keys, "text": text, "human": human})
     if not got.get("ok"):
         return {"ok": False, "keys": keys, "why": got.get("why", "it failed")}
     out = {"ok": True, "pressed": got.get("pressed", 0), "keys": keys}
@@ -6139,10 +6151,38 @@ VIDEO_LOOK_GAP_S = 2.5
 
 def _video_now() -> dict | None:
     """The video on the panel if the page says one is running, else None."""
-    got = _act({"do": "media", "verb": "status"}, timeout=3.0)
+    _ACT_BG.on = True
+    try:
+        got = _act({"do": "media", "verb": "status"}, timeout=3.0)
+    finally:
+        _ACT_BG.on = False
     if not got.get("ok") or not got.get("found", True) or got.get("paused", True):
         return None
     return got
+
+
+def _video_probe() -> bool | None:
+    """True when a video is playing, False when confirmed not playing, None on
+    a transient timeout/busy error so the sweeper waits instead of closing."""
+    snap = stage.state() or {}
+    if snap.get("kind") != "panel" or (snap.get("payload") or {}).get("ultra"):
+        return False
+    _ACT_BG.on = True
+    try:
+        first = _act({"do": "media", "verb": "status"}, timeout=3.0)
+        if first.get("answered") is False:
+            return None
+        if not first.get("ok") or not first.get("found", True) or first.get("paused", True):
+            return False
+        time.sleep(VIDEO_LOOK_GAP_S)
+        second = _act({"do": "media", "verb": "status"}, timeout=3.0)
+        if second.get("answered") is False:
+            return None
+        if not second.get("ok") or not second.get("found", True):
+            return False
+        return second.get("at") != first.get("at")
+    finally:
+        _ACT_BG.on = False
 
 
 # The newest read of the video on the bedroom's page (tvos/media.js status),
@@ -6190,7 +6230,11 @@ def _tvos_place_now() -> dict | None:
     row, at = _LAST_VIDEO["row"], _LAST_VIDEO["t"]
     if row and time.time() - at < PLACE_FRESH_S and at >= float(st.get("at") or 0):
         return row
-    got = _act({"do": "media", "verb": "status", "seconds": 1.0}, timeout=PLACE_READ_S)
+    _ACT_BG.on = True
+    try:
+        got = _act({"do": "media", "verb": "status", "seconds": 1.0}, timeout=PLACE_READ_S)
+    finally:
+        _ACT_BG.on = False
     if got.get("ok"):
         return got
     if row and time.time() - at < LAST_VIDEO_FRESH_S:
@@ -6296,7 +6340,12 @@ def _sweep_once() -> str:
         # minute, a page he just asked about would vanish mid-sentence.
         stage.touch()
         return "held"
-    if _video_is_playing():
+    verdict = _video_is_playing()
+    if verdict is None:
+        # Transient timeout or busy lock: wait for the next sweep rather than
+        # closing a film that may still be playing.
+        return "held"
+    if verdict:
         # The film's hours, and no claim that a person opened the page: a
         # page the room opened itself still gets its minute back on a pause.
         stage.video(playing=True)
@@ -6578,7 +6627,9 @@ def _tv_wake_worker() -> None:
             snap = stage.state() or {}
             played = max(float(_LAST_VIDEO.get("played") or 0), float(snap.get("at") or 0))
             if (snap.get("kind") == "panel" and not stage.expired()
-                    and time.time() - played < TV_ON_KEEPS_APP_S):
+                    and (time.time() - played < TV_ON_KEEPS_APP_S
+                         or bool(snap.get("held"))
+                         or _video_probe() is not False)):
                 print("tv wake protocol: the TV came on with an app open; left it", file=sys.stderr)
                 continue
             print(f'{time.strftime("%d/%b/%Y %H:%M:%S")} tv wake protocol: '
@@ -7520,6 +7571,9 @@ def _tvos_reopen_after_black() -> dict | None:
     got = _tvos_show(place["url"])
     if place.get("seek") and got.get("ok") is not False:
         _tvos()._seek_when_back(*place["seek"])
+    if got.get("ok") is not False and autofull.video_of(place["url"]):
+        h = _tvos().hands
+        autofull.follow("bedroom", place["url"], lambda: h.media("status"), lambda: h.media("fullscreen"))
     name = tvos_mod.BY_ID[place["app"]]["name"]
     return dict(got, say=f"Back to {place['title'] or name}")
 
@@ -7584,7 +7638,7 @@ def _ultra_grid(raw) -> dict | None:
 def _tvos_ultra(url: str, count: int, service: str) -> dict:
     """Ultra scroll on the bedroom TV: a person pressed it, so it fills the
     screen the way an app does, and a film-length lease keeps it up."""
-    out = _stage_show(dict(_tvos_fill_body(), kind="panel", src=url, asked=True,
+    out = _stage_show(dict(_tvos_fill_body(), kind="panel", src=url, asked=True, press=True,
                            ultra={"service": service, "count": count}))
     stage.hold()
     return dict(out, ok=True)
@@ -8126,13 +8180,19 @@ def _living_watch(tail: str, body: bytes | None, via: str = "web"):
             acts = read(body).get("actions")
             press = _ACTIVITY.press("living", acts, via)
             opened = [a.get("url") for a in acts or [] if isinstance(a, dict) and a.get("type") == "open"]
-            if opened:
+            launched_yt = any(isinstance(a, dict) and a.get("type") == "launch" and a.get("service") == "youtube"
+                              for a in acts or [])
+            if opened or launched_yt:
                 def done(status, data):
-                    press.done(dict(read(data), ok=False) if status >= 400 else read(data))
+                    ans = read(data)
+                    press.done(dict(ans, ok=False) if status >= 400 else ans)
                     # A YouTube video goes full screen once it plays
                     # (homectl/autofull.py), as in the bedroom.
-                    if status < 400 and read(data).get("ok") is not False:
-                        autofull.follow("living", str(opened[-1] or ""), _living_media, _living_full)
+                    if status < 400 and ans.get("ok") is not False:
+                        target = str(opened[-1] or "") if opened else str(
+                            ans.get("url") or (ans.get("media") or {}).get("url") or "")
+                        if autofull.video_of(target):
+                            autofull.follow("living", target, _living_media, _living_full)
                 return done
         elif tail == "/api/command":
             # "Ask Jarvis" in words. The words are typed text and stay out.
@@ -8558,8 +8618,8 @@ def _tvos() -> "tvos_mod.Remote":
             home_quiet=lambda: _stage_home(wake=False),
             launcher=_tvos_launcher,
             panel=_tvos_panel,
-            keys=lambda k: _panel_key({"keys": k, "quick": True, "confirm": True}),
-            type_text=lambda t: _panel_key({"text": t, "quick": True, "confirm": True}),
+            keys=lambda k: _panel_key({"keys": k, "quick": True, "confirm": True, "human": True}),
+            type_text=lambda t: _panel_key({"text": t, "quick": True, "confirm": True, "human": True}),
             click_at=_tvos_click_at,
             pointer=_tvos_pointer,
             scroll=_tvos_scroll,
@@ -9717,6 +9777,9 @@ class Handler(BaseHTTPRequestHandler):
         # The house guests' list is the owner's; the tour link is a guest's.
         text = re.sub(r"<!--owner-->.*?<!--/owner-->" if locked else r"<!--guest-->.*?<!--/guest-->",
                       "", text, flags=re.S)
+        if locked and self._proxied() and house_guest(self._sso()):
+            # House guests get the living room remote, never TJ's feeder.
+            text = text.replace('<body ', '<body data-guest="1" ', 1)
         for key, value in (("__REMOTE_ROOM__", room),
                            ("__REMOTE_LOCK__", room if locked else ""),
                            ("__REMOTE_VERSION__", _remote_version()),
@@ -10683,6 +10746,9 @@ class Handler(BaseHTTPRequestHandler):
         if confined and isinstance(body, dict):
             body["room"] = confined
             body["strict"] = True
+        if (path in ("/feeder", "/feeder/history") and self._proxied()
+                and house_guest(self._sso())):
+            return self._reply(403, {"ok": False, "error": "Only Chris and Aaron can change TJ's feeder."})
         try:
             if confined:
                 if not isinstance(body, dict):
@@ -10705,6 +10771,7 @@ class Handler(BaseHTTPRequestHandler):
             # answer is simply no.
             self._reply(400, {"ok": False, "error": str(e)})
         except Exception as e:
+            traceback.print_exc(file=sys.stderr)
             self._reply(500, {"ok": False, "error": str(e)})
 
     def _join(self, method: str, code: str) -> None:
@@ -10966,7 +11033,7 @@ def main() -> int:
         # two days. Past 12 minutes the page has gone quiet, and a quiet page
         # is not a screensaver.
         bedroom_saver=lambda: bool(_TVOS_STANDBY.get("on"))
-        and time.time() - _TVOS_STANDBY.get("at", 0.0) < 12 * 60,
+        and time.time() - _TVOS_STANDBY.get("at", 0.0) < 20 * 60,
         home=lambda: presence.status().get("anyone_home"),
         bedroom_home_quiet=lambda: _ACTIVITY.home_quiet_s("bedroom"))
     # When Chris leaves, his room goes dark, and an unwatched TV goes off

@@ -382,24 +382,28 @@ def status(ip: str, timeout: float = 1.5) -> dict | None:
     LAN command, so /devices/state keeps returning whatever was last set through
     the cloud. For LAN devices this is the only accurate read.
     """
-    s = _socket()
-    try:
-        s.sendto(json.dumps({"msg": {"cmd": "devStatus", "data": {}}}).encode(),
-                 (ip, CONTROL_PORT))
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            try:
-                data, addr = s.recvfrom(4096)
-            except socket.timeout:
-                continue
-            if addr[0] != ip:
-                continue
-            try:
-                msg = json.loads(data.decode()).get("msg", {})
-                if msg.get("cmd") == "devStatus":
-                    return msg.get("data", {})
-            except ValueError:
-                continue
-    finally:
-        s.close()
+    LAN_SCAN_LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with open(LAN_SCAN_LOCK_FILE, "w") as lock_file:
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+        s = _socket()
+        try:
+            s.sendto(json.dumps({"msg": {"cmd": "devStatus", "data": {}}}).encode(),
+                     (ip, CONTROL_PORT))
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                try:
+                    data, addr = s.recvfrom(4096)
+                except socket.timeout:
+                    continue
+                if addr[0] != ip:
+                    continue
+                try:
+                    msg = json.loads(data.decode()).get("msg", {})
+                    if msg.get("cmd") == "devStatus":
+                        return msg.get("data", {})
+                except ValueError:
+                    continue
+        finally:
+            s.close()
+            fcntl.flock(lock_file, fcntl.LOCK_UN)
     return None

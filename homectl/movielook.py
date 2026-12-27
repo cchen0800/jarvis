@@ -20,12 +20,14 @@ the living room's is read through the P3 (server.py _MOVIE_LIVING).
 """
 from __future__ import annotations
 
+import json
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import Callable
 
-from . import config
+from . import config, devmode
 
 LOOK = "movie"
 ROOM = config.DEFAULT_ROOM
@@ -52,6 +54,38 @@ class MovieLook:
         self.scene: str | None = None
         self.set_at = 0.0
         self.paused_since: float | None = None
+        self.state_file: Path | None = (
+            None if devmode.ACTIVE
+            else config.APP_DIR / "var" / f"movielook_{self.room.replace(' ', '_')}.json"
+        )
+        self._restore()
+
+    def _persist(self) -> None:
+        if not self.state_file:
+            return
+        try:
+            if not self.on:
+                self.state_file.unlink(missing_ok=True)
+                return
+            self.state_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.state_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"on": True, "saved": self.saved, "scene": self.scene, "set_at": self.set_at}))
+            tmp.replace(self.state_file)
+        except OSError:
+            pass
+
+    def _restore(self) -> None:
+        if not self.state_file:
+            return
+        try:
+            data = json.loads(self.state_file.read_text())
+            if isinstance(data, dict) and data.get("on") and isinstance(data.get("saved"), dict):
+                self.on = True
+                self.saved = data["saved"]
+                self.scene = data.get("scene")
+                self.set_at = float(data.get("set_at") or 0.0)
+        except (OSError, ValueError):
+            pass
 
     def status(self) -> dict:
         return {"on": self.on, "since": self.set_at if self.on else None}
@@ -77,6 +111,7 @@ class MovieLook:
             got = self.presets.apply(self.look, chosen=True, room=self.room)
             self.on, self.saved, self.scene = True, saved, scene
             self.set_at, self.paused_since = self.clock(), None
+            self._persist()
         threading.Thread(target=self._watch, daemon=True, name="movie-look").start()
         return {"ok": bool(got.get("ok", True)), "message": "Movie look"}
 
@@ -89,6 +124,7 @@ class MovieLook:
                 return {"ok": True, "put_back": False}
             self.on = False
             saved, scene, set_at = self.saved, self.scene, self.set_at
+            self._persist()
         self.sleep(SETTLE_S)
         changed = self._changed(saved, set_at)
         if changed:

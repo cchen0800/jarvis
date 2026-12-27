@@ -41,8 +41,8 @@ enum PageFullscreen {
       function enter() {
         const el = this;
         if (!(el instanceof Element)) return Promise.reject(new TypeError('Not an element'));
-        if (current !== el) {
-          if (current) current.removeAttribute(MARK);
+        if (current !== el || !el.hasAttribute(MARK)) {
+          if (current && current !== el) current.removeAttribute(MARK);
           current = el;
           if (!style.isConnected) (document.head || document.documentElement).append(style);
           el.setAttribute(MARK, '');
@@ -68,10 +68,17 @@ enum PageFullscreen {
         define(Document.prototype, name, {writable: true, value: exit});
       for (const name of ['fullscreenEnabled', 'webkitFullscreenEnabled'])
         define(Document.prototype, name, {get: () => true});
+      function liveCurrent() {
+        if (current && !current.isConnected) {
+          current = null;
+          document.documentElement.removeAttribute(MARK + '-on');
+        }
+        return current;
+      }
       for (const name of ['fullscreenElement', 'webkitFullscreenElement', 'webkitCurrentFullScreenElement'])
-        define(Document.prototype, name, {get: () => current});
+        define(Document.prototype, name, {get: liveCurrent});
       for (const name of ['fullscreen', 'webkitIsFullScreen'])
-        define(Document.prototype, name, {get: () => Boolean(current)});
+        define(Document.prototype, name, {get: () => Boolean(liveCurrent())});
       // YouTube picks the event to listen for by asking whether
       // `onfullscreenchange` exists. With full screen off it does not, so
       // YouTube never listened and the press changed nothing on screen.

@@ -46,7 +46,7 @@ import threading
 import time
 from datetime import date, datetime
 
-from . import alarms, config
+from . import alarms, config, devmode
 
 TICK_S = 15.0
 BUSY_TICK_S = 2.0           # while a morning runs, so lights off is answered at once
@@ -90,6 +90,51 @@ on_ring = None
 
 _lock = threading.RLock()
 _run: dict = {}             # the morning in progress; empty when there is none
+RUN_FILE = config.APP_DIR / "var" / ("wake_run.dev.json" if devmode.ACTIVE else "wake_run.json")
+
+
+def _save_run() -> None:
+    try:
+        with _lock:
+            snap = dict(_run)
+        if not snap:
+            RUN_FILE.unlink(missing_ok=True)
+            return
+        RUN_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = RUN_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(snap))
+        tmp.replace(RUN_FILE)
+    except (OSError, TypeError, ValueError):
+        pass
+
+
+def _restore_run(now: float | None = None) -> bool:
+    now = now or time.time()
+    try:
+        saved = json.loads(RUN_FILE.read_text())
+    except (OSError, ValueError):
+        return False
+    if not isinstance(saved, dict) or saved.get("state") not in ("sunrise", "ringing"):
+        RUN_FILE.unlink(missing_ok=True)
+        return False
+    began = float(saved.get("began") or 0)
+    if now - began > 2 * 3600:
+        RUN_FILE.unlink(missing_ok=True)
+        return False
+    with _lock:
+        if _run:
+            return False
+        _run.clear()
+        _run.update(saved)
+    return True
+
+
+def _anyone_home() -> bool | None:
+    try:
+        from . import presence
+        return presence.status().get("anyone_home")
+    except Exception:
+        return None
 
 
 # ---------------------------------------------------------------- the alarm
@@ -173,6 +218,8 @@ def tick(now: float | None = None) -> dict | None:
                 continue
         if not why and state == "ringing":
             why = "it already rings"
+        if not why and _anyone_home() is False:
+            why = "nobody is home"
         if not why and _already_up():
             why = "the bedroom was already lit"
         if why:
@@ -206,6 +253,7 @@ def begin(ring_at: float, now: float | None = None, row: dict | None = None) -> 
                     plays=row["music"], music=None, pick=None,
                     shown_at=0.0, refreshed=0.0, ramp_stop=False)
         mine = now
+    _save_run()
     # The clock's 8:00 look would take a lit room; a light he set this
     # recently is his for two hours (ambient.mood_tick).
     config.update_state(last_manual_at=now)
@@ -304,6 +352,7 @@ def _call_off(mine: float, why: str, by: str = "lights") -> None:
             return
         alarm, ring_at = _run.get("alarm"), _run.get("ring_at", mine)
         _run.clear()
+    _save_run()
     print(f"wake: the sunrise is off ({why})")
     if alarm and by:
         alarms.skipped_now(alarm, datetime.fromtimestamp(ring_at).date(), by)
@@ -596,6 +645,7 @@ def stop(why: str = "press") -> dict:
         _run.update(state="showing", ramp_stop=True, stopped=time.time())
         mine, played, tv = _run["began"], _run.get("music"), _run.get("tv")
         _run["music"] = None
+    _save_run()
     print(f"wake: alarm off ({why})")
     _freeze_lights()
     if played:
@@ -790,6 +840,7 @@ def night() -> dict:
 # ---------------------------------------------------------------- the thread
 
 def start() -> threading.Thread:
+    _restore_run()
     def loop():
         while True:
             try:
