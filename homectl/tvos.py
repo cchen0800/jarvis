@@ -1092,6 +1092,22 @@ class Hands:
     # only volume, True when the press stopped the alarm and must do nothing
     # else. Optional: a test leaves it out.
     alarm_off: Callable[[bool], bool] | None = None
+    # Whether the TV app that draws this screen is not running at all
+    # (server.py _stage_app_off). Optional: without it the app counts as on.
+    app_off: Callable[[], bool] | None = None
+
+
+# What the phone says while the TV app is not running. From 25 to 27 Dec 2026
+# it was off, and every press still answered "Opened YouTube".
+APP_OFF = "The bedroom TV app is off on the Mini"
+
+
+def needs_the_app(action: dict) -> bool:
+    """False for the presses that go to the television itself: its power, its
+    input, its volume and the sleep timer. They work with the TV app off."""
+    if action["type"] == "key":
+        return action["key"] not in ("volume_up", "volume_down", "mute")
+    return action["type"] not in ("tv", "volume", "sleep")
 
 
 # Presses that put a screen of their own up, so they never bring back the
@@ -1178,6 +1194,13 @@ class Remote:
         known = self.hands.volume_known() if self.hands.volume_known else None
         if known:
             out["volume"] = known
+        # Nothing draws the screen, so what was last asked for is not on it.
+        # The phone shows "Not connected" and `why` (web/remote.js paintNow).
+        if self.hands.app_off and self.hands.app_off():
+            out.update(connected=False, why=APP_OFF, app=None, title="Home",
+                       url=None, ultra=None, game=None)
+            out.pop("back", None)
+            out.pop("ambient", None)
         return out
 
     @staticmethod
@@ -1226,6 +1249,12 @@ class Remote:
                 self.hands.minecraft(action)
             return last
         press = self.activity.press("bedroom", checked, via) if self.activity else None
+        if (self.hands.app_off and any(needs_the_app(a) for a in checked)
+                and self.hands.app_off()):
+            last = {"ok": False, "error": APP_OFF + "."}
+            if press:
+                press.done(last)
+            return last
         try:
             # Night is a black frame. The volume above may change in the dark;
             # any other press brings the screen back first. Since 2026-10-25

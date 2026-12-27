@@ -6249,6 +6249,33 @@ def _on_a_call() -> bool:
         return False
 
 
+_STAGE_APP = {"at": 0.0, "off": False}
+
+
+def _stage_app_off() -> bool:
+    """The bedroom TV app is not running, so no press can reach the screen.
+
+    Two witnesses, because a wrong "off" would refuse a press that works: its
+    report (every 3 seconds) is over 12 seconds old, and no such process
+    exists. A slow or hung app still counts as on, and so does a machine
+    where the app has never reported (a laptop, a test)."""
+    try:
+        beat = (config.APP_DIR / "BurseStage" / "status.json").stat().st_mtime
+    except OSError:
+        return False
+    now = time.time()
+    if now - beat <= 12:
+        return False
+    if now - _STAGE_APP["at"] > 2:
+        try:
+            gone = subprocess.run(["pgrep", "-x", "BurseStage"], capture_output=True,
+                                  timeout=2).returncode == 1
+        except Exception:
+            gone = False
+        _STAGE_APP.update(at=now, off=gone)
+    return _STAGE_APP["off"]
+
+
 def _sweep_once() -> str:
     """One pass of the lease rule. Returns what it did, so this is a thing a
     test can ask rather than a thing a test has to read the source of."""
@@ -8560,6 +8587,7 @@ def _tvos() -> "tvos_mod.Remote":
             lift_black=_tvos_lift_black,
             reopen_after_black=_tvos_reopen_after_black,
             alarm_off=lambda volume: wake.press(volume=volume),
+            app_off=_stage_app_off,
             place_now=_tvos_place_now), activity=_ACTIVITY)
         # The bedroom's status is this process's own memory, so the record
         # of presses reads it fresh at every press and on its slow clock.

@@ -4652,6 +4652,10 @@
   // works. The top row still steps away. Every move is Framer Motion
   // (web/motion.js).
   const noP3 = () => room.key === 'living' && !here().status?.connected;
+  // The bedroom TV is on, but the app that draws its screen is not running
+  // on the Mini (homectl/tvos.py APP_OFF). Turning the TV on cannot help, so
+  // the page says what is wrong. With the TV off, turning it on comes first.
+  const noTvApp = () => room.key === 'bedroom' && here().status?.connected === false && !tvOff();
   function wakeNow() {
     const s = here(), r = room;
     lastTheme[r.key] = null;
@@ -4662,6 +4666,7 @@
   }
   function turnOnNow() {
     if (noP3()) { say('Asking the P3 again'); poll(); return; }
+    if (noTvApp()) { say('Checking the TV app again'); poll(); return; }
     turnOn();
   }
   onPress($('#wake'), wakeNow);
@@ -4696,6 +4701,7 @@
     const waking = kind === 'off' && !lost && tvGoing(s)?.what === 'on';
     const text = kind === 'saver' ? 'Double tap to wake'
       : lost ? (s.err || s.status?.why || 'The living room P3 is not answering. Start Jarvis on its desktop.')
+      : noTvApp() ? (s.status.why || 'The bedroom TV app is not answering') + '.'
       : handsOff() ? 'Hands off the TV is on, so the phone cannot turn the TV on. Switch it off in Settings.'
       : waking ? 'Turning on…' : s.tv?.wake === 'failed' ? 'The TV did not turn on. Try its own remote once.'
       : !living && s.tv?.reachable === false && !s.tv?.can_wake ? 'The TV is not answering. It may be unplugged.'
