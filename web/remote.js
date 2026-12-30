@@ -924,9 +924,11 @@
   // thumb (2026-10-26).
   // A feed needs a TV that reads the video on its page (`feed_buttons`):
   // the card's tap is the video's own pause.
+  // X is a feed in the bedroom only (`feed_in`, tvos/xfeed.js).
+  function isFeed(a) { return Boolean(a && (a.feed || (a.feed_in || []).includes(room.key))); }
   function feedApp() {
     const s = here(), a = BY_ID[(s.opening && s.opening.app) || s.status?.app];
-    return Boolean(a && a.feed && features().has('feed_buttons'));
+    return Boolean(isFeed(a) && features().has('feed_buttons'));
   }
   // Spotify is his library on the phone ("Spotify on the phone", below).
   function appFace() { return tubeApp() ? 'tube' : spotApp() ? 'music' : feedApp() ? 'feed' : 'browse'; }
@@ -2682,7 +2684,7 @@
     const r = room, x = st[r.key].status, s = movieOffer;
     const key = r.key + '|' + (x?.app || '') + '|' + (m.title || x?.title || '');
     if (key !== s.key) { s.key = key; s.since = 0; }
-    const film = m.kind !== 'music' && !BY_ID[x?.app]?.feed;
+    const film = m.kind !== 'music' && !isFeed(BY_ID[x?.app]);
     const playing = film && !m.paused && !m.ad;
     if (playing && !s.since) s.since = Date.now();
     const show = Boolean(MOVIE_PATH[r.key]) && playing && s.since && Date.now() - s.since >= MOVIE_AFTER_S * 1000
@@ -4066,7 +4068,7 @@
   // scrolls them, and the pad's scroll and Up and Down do too (send).
   // The phone believes its own press for three seconds: TikTok draws its
   // comments a moment after the press, and a read in that moment says shut.
-  const COMMENT_APPS = new Set(['youtube', 'tiktok', 'instagram']);
+  const COMMENT_APPS = new Set(['youtube', 'tiktok', 'instagram', 'x']);
   function commentsOn() {
     const s = here();
     return Boolean(s.comments?.open) && COMMENT_APPS.has(s.status?.app) && ['browse', 'tube', 'feed'].includes(face);

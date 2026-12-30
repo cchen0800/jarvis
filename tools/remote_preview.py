@@ -53,7 +53,7 @@ PORT = int(args[0]) if args else 18147
 # What a feed page answers to the ultra remote's buttons (tvos/feed.js).
 PRETEND_SAYS = {"like": "Liked", "comments": "Comments open", "save": "Saved", "pause": "Paused"}
 # The same three buttons on TikTok or Reels open as one app (tvos/media.js).
-FEED_APPS, FEED_VERBS = ("tiktok", "instagram"), ("like", "comments", "save", "speed")
+FEED_APPS, FEED_VERBS = ("tiktok", "instagram", "x"), ("like", "comments", "save", "speed")
 
 
 def feed_says(room, verb: str) -> str:

@@ -1,31 +1,41 @@
 // X's videos as a feed, one at a time and full screen, like TikTok and Reels.
 //
-// SAMPLE, 2026-12-29. Nothing loads this file yet: no TV and no phone button
-// reaches it. Chris asked for "Twitter videos much like reels and TikToks",
-// and X's website has no such page: its Down key only scrolls (checked on the
-// real site, signed in, the same day).
-//
-// It runs inside x.com and works on the list X already loaded (For you, a
-// profile, a search). It finds the next post with a video, scrolls it to the
+// Chris, 2026-12-29: "Do we have a build for Twitter videos much like reels
+// and TikToks", then "Build it". X's website has no such page: its Down key
+// only scrolls. So this runs inside x.com, on the list X already loaded (For
+// you, or a search). It finds the next post with a video, scrolls it to the
 // middle, and draws that post's own player over the whole screen. Everything
 // else on the page is hidden, not removed, so X keeps working underneath and
 // loads more posts as the list moves. Ads and GIFs are passed over.
 //
-// The caller wraps it as `(<this file>)(verb)` and reads back a plain object,
-// the way tvos/feed.js works.
+// The bedroom only. server.py puts it in front of tvos/media.js, in the file
+// the TV reads (`_media_script`), and it answers the same verbs with the same
+// words. On any other site, on X's other pages and before X has shown a post
+// (a sign-in page) it answers null, and media.js takes the press.
 //
-// Verbs: start, next, previous, toggle, like, save, status, stop.
-// On a keyboard: Down, Up, Space or Enter, Escape. A trackpad swipe works too.
-// `like` and `save` press X's own Like and Bookmark on the post.
-(function (verb) {
+// The feed starts by itself on X's Home and on a search, once this script
+// has run on the page once: homectl/autofull.py `wake` reads the page after
+// it opens. Up and Down are the last and the next video, from the phone's
+// card too. Escape puts X's own page back, and a play press the feed.
+//
+// Comments open the post's own page, where X keeps the replies, and closing
+// them comes back to the same video. `like` and `save` press X's own Like
+// and Bookmark on the post.
+(function (verb, arg) {
   'use strict';
   var X = window.__jarvisX;
   if (!X) X = window.__jarvisX = build();
-  return X.act(verb || 'status');
+  return X.act(verb || 'status', arg || {});
 
   function build() {
     var root = document.documentElement;
-    var on = false, busy = false, now = null, timer = 0, quiet = false, held = false;
+    var LIST = /^\/(home|search)\/?$/;
+    var on = false, busy = false, now = null, quiet = false, held = false;
+    var list = '';                       // the page the feed runs on
+    var shut = false;                    // closed by hand: it stays closed
+    var away = false, talk = false;      // on another page of X; that page is the replies
+    var playBy = 0, rate = 1;
+    var here = function () { return location.pathname + location.search; };
     var past = [], place = -1;           // the videos shown, in order, and where he is
     var sound = {id: '', tries: 0}, asked = 0, waited = null, box = null, swipeAt = 0;
 
@@ -153,7 +163,7 @@
       if (last && now.id !== p.id) last.pause();
       undress();
       var fresh = !now || now.id !== p.id, v = one(p.player, 'video');
-      now = p; held = false;
+      now = p; held = false; playBy = performance.now() + 3000;
       if (fresh && v && v.currentTime > 0.5) v.currentTime = 0;   // X plays what is near by itself
       for (var el = p.player.parentElement; el && el !== root; el = el.parentElement) el.classList.add('jx-open');
       p.player.scrollIntoView({block: 'center'});
@@ -166,9 +176,20 @@
     // X draws its list again as it likes, so ten times a second this puts the
     // video back on the screen, keeps it playing and turns its sound on.
     function tick() {
-      if (!on || !now) return;
+      if (!on) {
+        if (!shut && LIST.test(location.pathname) && document.querySelector('article[data-testid="tweet"]')) start();
+        return;
+      }
+      if (here() !== list) {
+        // Another list (a search) is a feed of its own.
+        if (LIST.test(location.pathname)) { stop(); return; }
+        if (!away) leave();
+        return;
+      }
+      if (away) { back(); return; }
+      if (!now) return;
       if (!now.player.isConnected) {
-        var again = find(now.id);
+        var again = !busy && find(now.id);
         if (again) put(again);
         return;
       }
@@ -178,8 +199,11 @@
       if (v.duration) one(box, '.line').style.transform = 'scaleX(' + Math.min(1, v.currentTime / v.duration) + ')';
       if (waited === null && v.readyState > 2 && !v.paused && v.currentTime > 0) waited = Math.round(performance.now() - asked);
       if (held || busy) return;
-      if (v.ended) v.currentTime = 0;
-      if (v.paused) { play(v); return; }
+      if (v.ended) { v.currentTime = 0; play(v); return; }
+      // Only a video that has just come up is started. Later a pause is
+      // somebody's: the TV going off, or a click on the picture.
+      if (v.paused) { if (performance.now() < playBy) play(v); return; }
+      if (v.playbackRate !== rate) v.playbackRate = rate;
       if (sound.id !== now.id) sound = {id: now.id, tries: 0};
       if (v.muted && !quiet && sound.tries < 3) {
         sound.tries++;
@@ -202,7 +226,7 @@
     // until there is one. X fetches more posts as the list nears its end.
     async function hunt(pick, step, limit) {
       var end = performance.now() + limit;
-      while (on && performance.now() < end) {
+      while (on && !away && performance.now() < end) {
         var p = posts().filter(pick)[0];
         if (p) return p;
         scrollBy(0, innerHeight * step);
@@ -211,7 +235,7 @@
       return null;
     }
     async function move(way) {
-      if (busy || !on) return;
+      if (busy || !on || away) return;
       if (way < 0 && place <= 0) { tell('This is the first video'); setTimeout(function () { tell(''); }, 1200); return; }
       busy = true; asked = performance.now(); waited = null;
       box.classList.add('moving');
@@ -229,11 +253,11 @@
         if (p) past.push({id: p.id, y: 0});
       }
       clearTimeout(slow);
-      if (p && on) {
+      if (p && on && !away) {
         place += way;
         put(p);
         past[place].y = scrollY;
-      } else if (on) {
+      } else if (on && !away) {
         box.classList.remove('moving');
         tell(way < 0 ? 'That video is no longer in the list' : 'No more videos here');
         setTimeout(function () { tell(''); }, 2500);
@@ -246,67 +270,138 @@
     // ---------------------------------------------------------- the presses
     var KEYS = {ArrowDown: 'next', ArrowUp: 'previous', Enter: 'toggle', ' ': 'toggle', Escape: 'stop'};
     function key(e) {
-      if (!on || !KEYS[e.key] || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!on || away || !KEYS[e.key] || e.metaKey || e.ctrlKey || e.altKey) return;
       e.preventDefault(); e.stopImmediatePropagation();
-      if (e.type === 'keydown' && !e.repeat) act(KEYS[e.key]);
+      if (e.type === 'keydown' && !e.repeat) act(KEYS[e.key], {});
     }
     // One swipe on a trackpad is many wheel events, with a long tail.
     function wheel(e) {
-      if (!on) return;
+      if (!on || away) return;
       e.preventDefault(); e.stopImmediatePropagation();
       var t = performance.now(), fresh = t - swipeAt > 260;
       if (Math.abs(e.deltaY) < 12 && fresh) return;
       swipeAt = t;
-      if (fresh) act(e.deltaY > 0 ? 'next' : 'previous');
+      if (fresh) act(e.deltaY > 0 ? 'next' : 'previous', {});
     }
     addEventListener('keydown', key, true);
     addEventListener('keyup', key, true);
     addEventListener('wheel', wheel, {capture: true, passive: false});
 
-    function status() {
-      var v = now && one(now.player, 'video');
-      return {ok: true, on: on, busy: busy, id: now ? now.id : '', place: place + 1, seen: past.length,
-        paused: v ? v.paused : null, muted: v ? v.muted : null, at: v ? Math.round(v.currentTime * 10) / 10 : null,
-        size: v ? v.videoWidth + 'x' + v.videoHeight : '', start_ms: waited,
-        liked: now ? Boolean(one(now.post, '[data-testid="unlike"]')) : null,
-        saved: now ? Boolean(one(now.post, '[data-testid="removeBookmark"]')) : null};
+    function start() {
+      on = true; shut = false; away = talk = false; list = here();
+      now = null; past = []; place = -1; busy = false;
+      dress(); move(1);
     }
-    function act(what) {
+    function stop() {
+      on = false; away = talk = false; undress(); now = null;
+      root.classList.remove('jx');
+      if (box) { box.remove(); box = null; }
+    }
+    // X moved to another of its pages: that page is shown as X draws it.
+    function leave() {
+      away = true; undress(); root.classList.remove('jx');
+      if (box) box.style.display = 'none';
+    }
+    // Back on the list. X puts its posts back a moment later, so the video
+    // he was on is waited for, then looked for where it was.
+    async function back() {
+      away = talk = false; dress(); box.style.display = '';
+      if (!now) { move(1); return; }
+      busy = true;
+      var id = now.id, y = past[place] ? past[place].y : 0, p = null;
+      for (var i = 0; i < 15 && !p && on; i++) { p = find(id); if (!p) await wait(100); }
+      if (!p && on) { scrollTo(0, y); p = await hunt(function (q) { return q.id === id; }, 0.4, 4000); }
+      busy = false;
+      if (p && on) put(p); else if (on) move(1);
+    }
+
+    function status() {
+      var v = now && now.player.isConnected && one(now.player, 'video');
+      var t = v ? v.currentTime : 0, d = v && isFinite(v.duration) ? v.duration : 0;
+      return {ok: true, found: false, app: 'x', kind: 'video', feed: true,
+        title: box ? words(one(box, '.who')) : '', url: location.origin + list,
+        at: Math.round(t), length: Math.round(d), paused: v ? v.paused : true, muted: Boolean(v && v.muted),
+        skip: null, next: true, captions: null, fullscreen: !away, comments: talk,
+        liked: now ? Boolean(one(now.post, '[data-testid="unlike"]')) : null,
+        saved: now ? Boolean(one(now.post, '[data-testid="removeBookmark"]')) : null,
+        // For the checks: which post, how many so far, and how fast it began.
+        post: now ? now.id : '', place: place + 1, seen: past.length, busy: busy, start_ms: waited};
+    }
+    function act(what, arg) {
+      if (!on) {
+        // Closed by hand: a play press on X's list brings the feed back.
+        if (shut && (what === 'toggle' || what === 'play') && LIST.test(location.pathname)) {
+          start();
+          return {ok: true, verb: what, say: 'X videos'};
+        }
+        tick();
+        if (!on) return null;
+      }
+      var done = function (say, want) {
+        var out = {ok: true, verb: what, say: say};
+        if (want) out.want = want;
+        return out;
+      };
       if (what === 'status') return status();
-      if (what === 'start') {
-        if (on) return status();
-        on = true; dress(); timer = setInterval(tick, 100);
-        if (now && now.player.isConnected) put(now); else { now = null; past = []; place = -1; move(1); }
-        return {ok: true, say: 'X videos'};
+      if (what === 'stop') { stop(); shut = true; return done('X\u2019s own page'); }
+      if (what === 'comments') {
+        if (talk) { talk = false; history.back(); return {ok: true, verb: what, say: 'Comments closed', comments: false, want: {comments: false}}; }
+        var link = now && one(now.post, 'a[href*="/status/"] time');
+        if (away || busy || !link) return {ok: false, why: 'No video on screen'};
+        var v0 = one(now.player, 'video');
+        if (v0) v0.pause();
+        talk = true; link.closest('a').click();
+        return {ok: true, verb: what, say: 'Comments open', comments: true, want: {comments: true}};
       }
-      if (!on) return {ok: false, why: 'The X feed is not open'};
-      if (what === 'stop') {
-        on = false; clearInterval(timer); undress(); root.classList.remove('jx');
-        if (box) { box.remove(); box = null; }
-        return {ok: true, say: 'Closed'};
+      if (what === 'comments_up' || what === 'comments_down') {
+        if (!talk) return {ok: false, why: 'No comments are open'};
+        scrollBy({top: innerHeight * 0.7 * (what === 'comments_up' ? -1 : 1), behavior: 'smooth'});
+        return {ok: true, verb: what, say: '', comments: true};
       }
+      // Any other page of X, opened by a click: its video is media.js's.
+      if (away) return null;
       if (what === 'next' || what === 'previous') {
         if (busy) return {ok: false, why: 'Still moving'};
         sound.id = '';
         move(what === 'next' ? 1 : -1);
-        return {ok: true, say: what === 'next' ? 'Next video' : 'Previous video'};
+        return done(what === 'next' ? 'Next video' : 'Previous video');
       }
+      if (what === 'fullscreen' || what === 'exit_fullscreen') return done('Already full screen');
+      if (what === 'mute' || what === 'unmute') quiet = what === 'mute';
+      if (what === 'speed') { rate = rate === 1 ? 2 : 1; }
       var v = now && one(now.player, 'video');
       if (!v) return {ok: false, why: 'No video on screen'};
-      if (what === 'toggle') {
-        held = !v.paused;
-        if (held) v.pause(); else play(v);
-        return {ok: true, say: held ? 'Paused' : 'Playing'};
+      if (what === 'speed') { v.playbackRate = rate; return done(rate === 1 ? 'Normal speed' : '2x speed'); }
+      if (what === 'toggle' || what === 'play' || what === 'pause') {
+        held = what === 'pause' || (what === 'toggle' && !v.paused);
+        if (held) v.pause(); else { playBy = performance.now() + 3000; play(v); }
+        return done('', {paused: held});
+      }
+      if (what === 'mute' || what === 'unmute') {
+        v.muted = quiet;
+        if (!quiet && v.volume < 0.3) v.volume = 0.3;
+        return done('', {muted: quiet});
+      }
+      if (what === 'back' || what === 'forward' || what === 'seek' || what === 'restart') {
+        var step = Math.max(1, Math.min(600, Number(arg.seconds) || 10));
+        var to = what === 'restart' ? 0 : what === 'seek' ? Number(arg.to) : v.currentTime + (what === 'back' ? -step : step);
+        if (!isFinite(to)) return {ok: false, why: 'Say a time to jump to'};
+        to = Math.max(0, Math.min(Math.max(0, (v.duration || to) - 0.5), to));
+        v.currentTime = to;
+        return done('', {at: to});
       }
       if (what === 'like' || what === 'save') {
-        var off = one(now.post, what === 'like' ? '[data-testid="unlike"]' : '[data-testid="removeBookmark"]');
-        var b = off || one(now.post, what === 'like' ? '[data-testid="like"]' : '[data-testid="bookmark"]');
+        var liking = what === 'like';
+        var off = one(now.post, liking ? '[data-testid="unlike"]' : '[data-testid="removeBookmark"]');
+        var b = off || one(now.post, liking ? '[data-testid="like"]' : '[data-testid="bookmark"]');
         if (!b) return {ok: false, why: 'No ' + what + ' button on this post'};
         b.click();
-        return {ok: true, say: what === 'like' ? (off ? 'Like taken back' : 'Liked') : (off ? 'Taken out of your saves' : 'Saved')};
+        return liking ? done(off ? 'Like taken back' : 'Liked', {liked: !off})
+          : done(off ? 'Taken out of your saves' : 'Saved', {saved: !off});
       }
-      return {ok: false, why: 'I do not know how to ' + what};
+      return null;
     }
+    setInterval(tick, 100);
     return {act: act};
   }
 })

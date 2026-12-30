@@ -112,3 +112,35 @@ def run(room: str, vid: str, read, press, *, sleep=time.sleep, now=time.monotoni
             playing_since = None
         sleep(LOOK_S)
     return "gave up"
+
+
+def wake(room: str, app: str, read, *, sleep=time.sleep, now=time.monotonic) -> bool:
+    """X's video feed (tvos/xfeed.js) starts once its script has run on the
+    page. The script rides in with a read, so the Mini reads the page after
+    it opens X, until the feed answers. Without this the feed waited for the
+    phone's next read, or for ever with no phone on the remote. Opening
+    anything else in the room takes over."""
+    if not ON:
+        return False
+    with _LOCK:
+        _RUN[room] = app
+    threading.Thread(target=run_wake, args=(room, app, read),
+                     kwargs={"sleep": sleep, "now": now}, daemon=True).start()
+    return True
+
+
+def run_wake(room: str, app: str, read, *, sleep=time.sleep, now=time.monotonic) -> str:
+    """The reads themselves: "on", "newer" or "gave up" (a sign-in page).
+    Never raises."""
+    end = now() + WAIT_S
+    while now() < end:
+        with _LOCK:
+            if _RUN.get(room) != app:
+                return "newer"
+        try:
+            if (read() or {}).get("app") == app:
+                return "on"
+        except Exception:
+            pass
+        sleep(LOOK_S * 2)
+    return "gave up"

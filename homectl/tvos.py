@@ -321,6 +321,13 @@ def app_for(url: str) -> str | None:
     return None
 
 
+def is_feed(app_id: str | None) -> bool:
+    """Whether the bedroom shows this app as a feed of short videos: `feed`
+    is every room's, `feed_in` names the rooms (X, by tvos/xfeed.js)."""
+    app = BY_ID.get(app_id or "", {})
+    return bool(app.get("feed") or "bedroom" in app.get("feed_in", ()))
+
+
 def _app_at(url: str) -> dict | None:
     """The app an address belongs to, for its front page. An app whose own
     site this is comes first: tv.youtube.com is YouTube TV, though it also
@@ -1318,6 +1325,8 @@ class Remote:
                 self._seek_when_back(*seek)
             if got.get("ok") is not False and autofull.video_of(url):
                 autofull.follow("bedroom", url, lambda: h.media("status"), lambda: h.media("fullscreen"))
+            if got.get("ok") is not False and "bedroom" in app.get("feed_in", ()):
+                autofull.wake("bedroom", app["id"], lambda: h.media("status"))
             return self._said(got, f"Opened {app['name']}")
         if kind == "open":
             # A link pasted on the phone. Its app, when it has one, joins
@@ -1328,6 +1337,8 @@ class Remote:
             app = app_for(url)
             if app:
                 self.recent.add(app)
+                if got.get("ok") is not False and "bedroom" in BY_ID[app].get("feed_in", ()):
+                    autofull.wake("bedroom", app, lambda: h.media("status"))
             self.x, self.y = 0.5, 0.5
             # A YouTube video goes full screen once it plays (homectl/autofull.py).
             if got.get("ok") is not False:
@@ -1633,7 +1644,7 @@ class Remote:
         """
         h = self.hands
         p = h.panel()
-        if not BY_ID.get(app_for(p.get("url") or p.get("src") or "") or "", {}).get("feed"):
+        if not is_feed(app_for(p.get("url") or p.get("src") or "")):
             return False
         if h.selected is None:
             return False

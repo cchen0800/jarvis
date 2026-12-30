@@ -7085,6 +7085,25 @@ def _voice_health():
 
 TVOS_HOME = f"http://127.0.0.1:{PORT}/tvos/home"
 # Served open, like the icons: nothing in them is secret.
+def _media_script() -> str:
+    """The video controls as the bedroom's TV gets them: tvos/media.js, and
+    on X's own address tvos/xfeed.js in front of it, which plays X's videos
+    as a feed and answers null for a press that is not its own.
+
+    Put together here and not in tvos/bridge.js, because the TV reads this
+    file again every minute, and it reads bridge.js only when its page loads.
+    The living room PC has its own copy of media.js and none of this."""
+    from urllib.parse import urlparse
+    media = (config.APP_DIR / "tvos" / "media.js").read_text().strip()
+    feed = (config.APP_DIR / "tvos" / "xfeed.js").read_text().strip()
+    host = (urlparse(tvos_mod.BY_ID["x"]["url"]).hostname or "").removeprefix("www.")
+    return ("(function (verb, arg) {\n"
+            f"var h = location.hostname.replace(/^www\\./, ''), x = {json.dumps(host)};\n"
+            "if (h === x || h.slice(-x.length - 1) === '.' + x) {\n"
+            f"var own = (\n{feed}\n)(verb, arg);\nif (own) return own;\n}}\n"
+            f"return (\n{media}\n)(verb, arg);\n}})")
+
+
 TVOS_ASSETS = {"/tvos/os.css": "text/css; charset=utf-8",
                "/tvos/os.js": "text/javascript; charset=utf-8",
                "/tvos/bridge.js": "text/javascript; charset=utf-8",
@@ -8513,6 +8532,7 @@ def _remote_boot(only: str | None = None) -> str:
             | ({"arrows": True} if a.get("arrows") else {})
             | ({"keys": True} if a.get("keys") else {})
             | ({"feed": True} if a.get("feed") else {})
+            | ({"feed_in": a["feed_in"]} if a.get("feed_in") else {})
             | ({"rooms": a["rooms"]} if a.get("rooms") else {}) for a in tvos_mod.APPS]
     boot = {"apps": apps, "groups": tvos_mod.GROUPS, "scenes": remote_scenes.load()}
     # Each room's screensaver pick, so the phone's first picture is the
@@ -10174,7 +10194,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path in TVOS_ASSETS:
             asset = config.APP_DIR / "tvos" / path.removeprefix("/tvos/")
-            body = asset.read_bytes()
+            body = _media_script().encode() if path == "/tvos/media.js" else asset.read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", TVOS_ASSETS[path])
             self.send_header("Content-Length", str(len(body)))

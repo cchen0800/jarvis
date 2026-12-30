@@ -1,27 +1,41 @@
 <!doctype html><meta charset="utf-8"><title>A pretend X</title>
 <!-- X's list as its real page builds it (measured signed in, 2026-12-29):
      each post in a cell moved by a transform, clipping boxes round the
-     player, and only the posts near the screen in the page at all. -->
+     player, and only the posts near the screen in the page at all. The link
+     round a post's time opens the post's own page with no load, and going
+     back draws the list again a moment later, where it was. ?clips= is the
+     folder of the two test videos, ?wait= the ms before the first post. -->
 <style>body{margin:0;background:#fff;font:15px sans-serif}#col{position:relative;width:598px;margin:0 auto}
 .cell{position:absolute;left:0;width:100%}article{position:relative;overflow:hidden;padding:12px;box-sizing:border-box}
 .clip{position:relative;overflow:hidden;border-radius:16px}[data-testid=videoPlayer]{position:absolute;inset:0}
 video{position:absolute;width:100%;height:100%}header{position:fixed;top:0;left:0;z-index:9;background:#fc0}</style>
 <header>THE SITE'S OWN BAR</header><div id="col"></div>
+<div id="post" hidden><article data-testid="tweet"><h1 id="which"></h1><video id="own" muted playsinline style="position:static;width:516px;height:290px"></video></article></div>
 <script>
+const ask=new URLSearchParams(location.search),CLIPS=ask.get('clips')||'/tests/fixtures/x/';
+history.replaceState(null,'','/home');history.scrollRestoration='manual';
 const KIND=['text','wide','ad','tall','gif','text','text','text','text','text','text','text','wide','tall','text'];
 const H={text:160,wide:470,ad:470,gif:470,tall:680};
 const posts=[];let y=0;KIND.forEach((k,i)=>{posts.push({k,i,y,id:String(1000+i),like:false,save:false});y+=H[k]});
-col.style.height=y+'px';const live=new Map();window.posts=posts;
+const col=document.getElementById('col'),post=document.getElementById('post'),own=document.getElementById('own');
+const live=new Map();window.posts=posts;let kept=0;
 function make(p){const c=document.createElement('div');c.className='cell';c.style.transform=`translateY(${p.y}px)`;
- const tall=p.k==='tall',w=tall&&p.i!==13?286:516,h=tall&&p.i!==13?508:290, /* 13: a tall clip in a wide box */
-src=p.k==='gif'?'../x/wide.mp4?tweet_video':tall?'../x/tall.mp4':'../x/wide.mp4';
+ const tall=p.k==='tall',box=tall&&p.i!==13,w=box?286:516,h=box?508:290; /* 13: a tall clip in a wide box */
+ const src=CLIPS+(tall?'tall.mp4':p.k==='gif'?'wide.mp4?tweet_video':'wide.mp4');
  c.innerHTML=`<article data-testid="tweet"><div data-testid="User-Name"><a href="/a${p.i}">Author ${p.i}</a> <a>@author${p.i}</a> <a href="/a${p.i}/status/${p.id}"><time>1h</time></a></div>
  ${p.k==='ad'?'<span>Ad</span>':''}<div data-testid="tweetText">Post number ${p.i} <img alt="🛹" width=1></div>
  ${p.k==='text'?'':`<div class="clip" style="width:${w}px;height:${h}px"><div data-testid="videoPlayer"><div class="clip" style="height:100%"><video muted playsinline src="${src}"></video></div></div></div>`}
  <button data-testid="${p.like?'unlike':'like'}">l</button><button data-testid="${p.save?'removeBookmark':'bookmark'}">s</button></article>`;
  const [l,s]=c.querySelectorAll('button');
- l.onclick=()=>{p.like=!p.like;l.dataset.testid=p.like?'unlike':'like'};s.onclick=()=>{p.save=!p.save;s.dataset.testid=p.save?'removeBookmark':'bookmark'};return c}
-function draw(){for(const p of posts){const near=p.y+H[p.k]>scrollY-900&&p.y<scrollY+innerHeight+900;
+ l.onclick=()=>{p.like=!p.like;l.dataset.testid=p.like?'unlike':'like'};s.onclick=()=>{p.save=!p.save;s.dataset.testid=p.save?'removeBookmark':'bookmark'};
+ c.querySelector('time').parentElement.onclick=e=>{e.preventDefault();kept=scrollY;history.pushState(null,'',e.currentTarget.getAttribute('href'));page()};
+ return c}
+function draw(){if(location.pathname!=='/home')return;for(const p of posts){const near=p.y+H[p.k]>scrollY-900&&p.y<scrollY+innerHeight+900;
  if(near&&!live.has(p.i)){const c=make(p);live.set(p.i,c);col.append(c)}else if(!near&&live.has(p.i)){live.get(p.i).remove();live.delete(p.i)}}}
-addEventListener('scroll',draw);draw();
+function page(){const list=location.pathname==='/home';
+ for(const c of live.values())c.remove();live.clear();col.hidden=!list;post.hidden=list;post.style.height='3000px';
+ if(list){own.pause();setTimeout(()=>{scrollTo(0,kept);draw()},300)}
+ else{scrollTo(0,0);document.getElementById('which').textContent='Replies to '+location.pathname;own.src=CLIPS+'wide.mp4';own.play()}}
+addEventListener('popstate',page);addEventListener('scroll',draw);
+setTimeout(()=>{col.style.height=y+'px';draw()},Number(ask.get('wait'))||0);
 </script>

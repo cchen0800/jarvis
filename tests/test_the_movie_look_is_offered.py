@@ -157,7 +157,7 @@ class ThePhoneOffersIt(unittest.TestCase):
         # ("offering to change the lights more often than not").
         self.assertIn("function movieOffer(", WEB)
         self.assertIn("MOVIE_AFTER_S = 30", WEB)
-        self.assertIn("m.kind !== 'music' && !BY_ID[x?.app]?.feed", WEB)
+        self.assertIn("m.kind !== 'music' && !isFeed(BY_ID[x?.app])", WEB)
         self.assertNotIn("MOVIE_LONG_S", WEB)
         self.assertIn("'/tvos/api/movie-look'", WEB)
         self.assertIn("function afterDark(", WEB)

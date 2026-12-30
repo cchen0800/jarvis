@@ -7,14 +7,14 @@
 "as": "xfeed"
 },
 {
-"js": "xfeed('start')",
-"as": "start"
+"js": "xfeed('status')",
+"as": "starts by itself"
 },
 {
 "wait": 1.2
 },
 {
-"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.post),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
 "as": "post 1"
 },
 {
@@ -27,7 +27,7 @@
 "wait": 1.2
 },
 {
-"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.post),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
 "as": "post 3, the ad passed over"
 },
 {
@@ -42,7 +42,7 @@
 "as": "save"
 },
 {
-"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.post),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
 "as": "liked and saved"
 },
 {
@@ -50,8 +50,85 @@
 "as": "like"
 },
 {
-"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.post),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
 "as": "like back"
+},
+{
+"js": "xfeed('comments')",
+"as": "comments open"
+},
+{
+"wait": 0.8
+},
+{
+"js": "(()=>{const s=xfeed('status')||{};return {path:location.pathname,comments:s.comments,post:s.post,y:Math.round(scrollY),feed_on:document.documentElement.className,url:s.url,paused:s.paused}})()",
+"as": "on the replies"
+},
+{
+"js": "xfeed('comments_down')",
+"as": "scroll"
+},
+{
+"wait": 0.8
+},
+{
+"js": "(()=>{const s=xfeed('status')||{};return {path:location.pathname,comments:s.comments,post:s.post,y:Math.round(scrollY),feed_on:document.documentElement.className,url:s.url,paused:s.paused}})()",
+"as": "scrolled"
+},
+{
+"js": "xfeed('comments')",
+"as": "comments shut"
+},
+{
+"wait": 1.5
+},
+{
+"js": "(()=>{const s=xfeed('status')||{};return {path:location.pathname,comments:s.comments,post:s.post,y:Math.round(scrollY),feed_on:document.documentElement.className,url:s.url,paused:s.paused}})()",
+"as": "back on the video"
+},
+{
+"js": "xfeed('speed')",
+"as": "2x"
+},
+{
+"wait": 0.3
+},
+{
+"js": "document.querySelector('.jx-on video').playbackRate",
+"as": "rate"
+},
+{
+"js": "xfeed('speed')",
+"as": "1x"
+},
+{
+"js": "(document.querySelector('.jx-on video').pause(),1)",
+"as": "paused by the page, not him (just after it came up it may start again)"
+},
+{
+"wait": 3.2
+},
+{
+"js": "(document.querySelector('.jx-on video').pause(),1)",
+"as": "paused later"
+},
+{
+"wait": 0.6
+},
+{
+"js": "(()=>{const s=xfeed('status')||{};return {path:location.pathname,comments:s.comments,post:s.post,y:Math.round(scrollY),feed_on:document.documentElement.className,url:s.url,paused:s.paused}})()",
+"as": "stays paused"
+},
+{
+"js": "xfeed('play')",
+"as": "play"
+},
+{
+"wait": 0.3
+},
+{
+"js": "(()=>{const s=xfeed('status')||{};return {path:location.pathname,comments:s.comments,post:s.post,y:Math.round(scrollY),feed_on:document.documentElement.className,url:s.url,paused:s.paused}})()",
+"as": "plays"
 },
 {
 "js": "xfeed('next')",
@@ -61,7 +138,7 @@
 "wait": 1.2
 },
 {
-"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.post),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
 "as": "post 12, the GIF passed over"
 },
 {
@@ -72,7 +149,7 @@
 "wait": 1.2
 },
 {
-"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.post),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
 "as": "post 13"
 },
 {
@@ -93,7 +170,7 @@
 "wait": 2
 },
 {
-"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.post),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
 "as": "back to 3, dropped from the page meanwhile"
 },
 {
@@ -104,7 +181,7 @@
 "wait": 0.5
 },
 {
-"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.post),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
 "as": "paused"
 },
 {
@@ -133,7 +210,7 @@
 "wait": 14
 },
 {
-"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.post),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
 "as": "the end, still 13"
 },
 {
@@ -147,7 +224,7 @@
 "shot": "after"
 },
 {
-"js": "({left:document.querySelectorAll('.jx-on,.jx-open,#jx').length,cls:document.documentElement.className})",
+"js": "({left:document.querySelectorAll('.jx-on,.jx-open,#jx').length,cls:document.documentElement.className,then:xfeed('next'),again:xfeed('toggle')})",
 "as": "tidy"
 }
 ]

@@ -919,7 +919,7 @@ async function phoneRoom(browser, room, path, dark = false) {
   // down its side, and on no other app. A press is the clip's own Like,
   // Comments or Save; a swipe up is the next video.
   ok(await page.locator('.face-feed').isHidden() && await page.locator('#feed-speed').isHidden(), 'Netflix has no feed card and no 2x key');
-  for (const [id, name] of [['tiktok', 'TikTok'], ['instagram', 'Reels']]) {
+  for (const [id, name] of [['tiktok', 'TikTok'], ['instagram', 'Reels'], ...(room === 'bedroom' ? [['x', 'X']] : [])]) {   // X is a feed in the bedroom only
     await tap('#home-key');
     await waitFace('home', 4000);
     if (!(await page.locator(`#apps [data-app="${id}"]`).count())) await tap('#all-apps');
@@ -979,6 +979,15 @@ async function phoneRoom(browser, room, path, dark = false) {
       await sleep(400);
       ok((await speed()).lit === 'false', 'the key is dark when the app opens again');
     }
+    if (await page.locator('#all-apps[aria-expanded="true"]').count()) { await tap('#home-key'); await waitFace('home', 4000); await tap('#all-apps'); }
+  }
+
+  if (room !== 'bedroom') {
+    await tap('#home-key');
+    await waitFace('home', 4000);
+    if (!(await page.locator('#apps [data-app="x"]').count())) await tap('#all-apps');
+    await tap('#apps [data-app="x"]');
+    ok(await waitFace('browse', 3000) >= 0 && await page.locator('.feed-rail').isHidden(), 'X here is the pad, with no feed card');
     if (await page.locator('#all-apps[aria-expanded="true"]').count()) { await tap('#home-key'); await waitFace('home', 4000); await tap('#all-apps'); }
   }
 
