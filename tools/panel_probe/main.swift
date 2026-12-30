@@ -101,6 +101,13 @@ import WebKit
 // a second. Without PROBE_SEEN on a locked screen the page is hidden, its
 // beats say run: false, and the watchdog rightly finds no fault.
 
+// x-feed.json presses X's videos as a feed (tvos/xfeed.js) on a pretend X:
+// next and previous, an ad and a GIF passed over, like and save, the end of
+// the list, and nothing left behind after it closes. About 40 seconds.
+//
+//   python3 -m http.server 18196 --bind 127.0.0.1 &
+//   PROBE_SEEN=1 /tmp/panel_probe "http://127.0.0.1:18196/tests/fixtures/pages/x-feed.html" tools/panel_probe/x-feed.json /tmp/shots tvos/media.js
+
 let SOFT = ProcessInfo.processInfo.environment["PROBE_SOUND"] == "soft"
 // Muted by default. "soft" leaves the sound on at 1 percent, to try a play
 // that WebKit may only allow for a silent video.

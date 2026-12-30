@@ -1,0 +1,153 @@
+[
+{
+"wait": 1
+},
+{
+"define": "tvos/xfeed.js",
+"as": "xfeed"
+},
+{
+"js": "xfeed('start')",
+"as": "start"
+},
+{
+"wait": 1.2
+},
+{
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"as": "post 1"
+},
+{
+"shot": "wide"
+},
+{
+"key": "down"
+},
+{
+"wait": 1.2
+},
+{
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"as": "post 3, the ad passed over"
+},
+{
+"shot": "tall"
+},
+{
+"js": "xfeed('like')",
+"as": "like"
+},
+{
+"js": "xfeed('save')",
+"as": "save"
+},
+{
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"as": "liked and saved"
+},
+{
+"js": "xfeed('like')",
+"as": "like"
+},
+{
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"as": "like back"
+},
+{
+"js": "xfeed('next')",
+"as": "next"
+},
+{
+"wait": 1.2
+},
+{
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"as": "post 12, the GIF passed over"
+},
+{
+"js": "xfeed('next')",
+"as": "next"
+},
+{
+"wait": 1.2
+},
+{
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"as": "post 13"
+},
+{
+"shot": "tall-in-wide"
+},
+{
+"js": "xfeed('previous')",
+"as": "previous"
+},
+{
+"wait": 1.2
+},
+{
+"js": "xfeed('previous')",
+"as": "previous"
+},
+{
+"wait": 2
+},
+{
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"as": "back to 3, dropped from the page meanwhile"
+},
+{
+"js": "xfeed('toggle')",
+"as": "toggle"
+},
+{
+"wait": 0.5
+},
+{
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"as": "paused"
+},
+{
+"js": "xfeed('toggle')",
+"as": "toggle"
+},
+{
+"js": "xfeed('next')",
+"as": "next"
+},
+{
+"wait": 1.2
+},
+{
+"js": "xfeed('next')",
+"as": "next"
+},
+{
+"wait": 1.2
+},
+{
+"js": "xfeed('next')",
+"as": "next"
+},
+{
+"wait": 14
+},
+{
+"js": "(()=>{const s=xfeed('status'),p=posts.find(p=>p.id===s.id),v=document.querySelector('.jx-on video'),r=v&&v.getBoundingClientRect();return {words:document.querySelector('#jx').classList.contains('wide')?'over the picture':'beside it',post:p&&p.i,place:s.place,seen:s.seen,paused:s.paused,liked:s.liked,saved:s.saved,start_ms:s.start_ms,box:r&&[r.left,r.top,r.width,r.height].map(Math.round),who:document.querySelector('#jx .who')?.textContent,say:document.querySelector('#jx .say')?.textContent,in_page:document.querySelectorAll('article').length}})()",
+"as": "the end, still 13"
+},
+{
+"js": "xfeed('stop')",
+"as": "stop"
+},
+{
+"wait": 0.5
+},
+{
+"shot": "after"
+},
+{
+"js": "({left:document.querySelectorAll('.jx-on,.jx-open,#jx').length,cls:document.documentElement.className})",
+"as": "tidy"
+}
+]
