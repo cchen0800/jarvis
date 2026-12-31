@@ -44,10 +44,15 @@ class TheClock(unittest.TestCase):
         self.assertEqual(newyear.midnight(NEW_YEAR + 3600), NEW_YEAR)
         self.assertEqual(newyear.midnight(NEW_YEAR + 13 * 3600), datetime(2028, 1, 1).timestamp())
 
-    def test_practice_has_a_midnight_every_five_minutes(self):
-        self.assertEqual(newyear.midnight(NEW_YEAR - 170, True), NEW_YEAR)
-        self.assertEqual(newyear.midnight(NEW_YEAR + 119, True), NEW_YEAR)
-        self.assertEqual(newyear.midnight(NEW_YEAR + 121, True), NEW_YEAR + 300)
+    def test_practice_is_the_last_20_seconds_again_every_minute(self):
+        self.assertEqual(newyear.midnight(NEW_YEAR - 20, True), NEW_YEAR)
+        self.assertEqual(newyear.midnight(NEW_YEAR + 39, True), NEW_YEAR)
+        self.assertEqual(newyear.midnight(NEW_YEAR + 40, True), NEW_YEAR + 60)
+
+    def test_the_practice_page_keeps_the_lights_times(self):
+        text = (ROOT / "design" / "screensavers" / f"{newyear.PRACTICE}.html").read_text()
+        self.assertIn(f"EVERY = {newyear.EVERY_S}, PARTY = PRACTICE ? {newyear.PARTY_PRACTICE_S} :", text)
+        self.assertNotIn("{{", text)
 
     def test_a_dark_room_is_lit_only_near_midnight(self):
         self.assertTrue(newyear.dark_ok(newyear.ID, NEW_YEAR - 60))
@@ -59,25 +64,40 @@ class TheClock(unittest.TestCase):
 class TheLamps(unittest.TestCase):
     def test_the_lit_bulbs_are_the_count(self):
         """Read back from what the PC is told: at each second, how many bulbs hit."""
-        for practice, t in ((False, NEW_YEAR), (True, NEW_YEAR)):
-            hits = {}
+        for practice, frm, party in ((False, -60, 110), (True, -20, 40)):
+            hits, t = {}, NEW_YEAR
             for side in range(2):
                 for height in range(3):
                     own = newyear.script(practice, side, height)
                     dark = "load " + " ".join(newyear.lampprog.packets(newyear._programs(height, side)["dark"].steps(0.0)[0]))
-                    runs = starts(own.lines(t - 170, 0, True), (t + 110) * 1000)
+                    runs = starts(own.lines(t + (-170 if not practice else -50), 0, True), (t + party) * 1000 - 1)
                     self.assertEqual([at for at, _ in runs], sorted({at for at, _ in runs}))
                     for at, load in runs:
                         if load != dark:
                             hits.setdefault(round(at / 1000 - t), set()).add((height, side))
-                    for d in range(0, 110, 10):
+                    for d in range(0, party, 10):
                         self.assertIn((height, side), hits[d])
             got = {d: len(hits.get(d, ())) for d in range(-60, 1)}
-            for d in range(-60, 0):
+            for d in range(frm, 0):
                 self.assertEqual(got[d], newyear.lit(d), d)
-            self.assertEqual([got[d] for d in (-60, -51, -50, -40, -30, -20, -11, -10, -7, -6, -5, -4, -3, -2, -1, 0)],
-                             [6, 6, 5, 4, 3, 2, 2, 6, 6, 6, 5, 4, 3, 2, 1, 6])
+            want = {-60: 6, -51: 6, -50: 5, -40: 4, -30: 3, -20: 2, -11: 2, -10: 6, -7: 6, -6: 6, -5: 5, -4: 4, -3: 3,
+                    -2: 2, -1: 1, 0: 6}
+            self.assertEqual({d: got[d] for d in want if d >= frm}, {d: n for d, n in want.items() if d >= frm})
             self.assertEqual(hits[-1], {(2, 1)})
+
+    def test_the_practice_counts_again_and_again(self):
+        """Ten times, every bulb, with a second to load each program."""
+        for side in range(2):
+            for height in range(3):
+                lines = newyear.script(True, side, height).lines(NEW_YEAR + 5, 0, True)
+                runs = starts(lines, (NEW_YEAR + 541) * 1000)
+                at = {a for a, _ in runs}
+                for n in range(1, 10):
+                    self.assertIn((NEW_YEAR + 60 * n) * 1000 + LATE, at)
+                    self.assertIn((NEW_YEAR + 60 * n - 10) * 1000 + LATE, at)
+                for (a, la), (b, lb) in zip(runs, runs[1:]):
+                    if la != lb:
+                        self.assertGreaterEqual(b - a, 1000)
 
     def test_the_next_program_has_time_to_load_before_its_start(self):
         """The sender loads after the last start of the part before."""

@@ -1185,7 +1185,7 @@ window.THEMES = [
   "name": "New Year practice",
   "group": "Design",
   "family": "New Year",
-  "pitch": "The New Year countdown with a midnight at every whole five minutes, to see and hear it before the night.",
+  "pitch": "The New Year countdown from 20 to midnight and the party, again every minute, to see and hear it before the night.",
   "lights": [
    "ffe9b8",
    "ffb040",

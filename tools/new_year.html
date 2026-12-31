@@ -39,7 +39,7 @@ html,body{background:#05060c}
   ?at=-8.4 starts d there (to look at one moment), &hold freezes it.
 */
 (function () {
-  const PRACTICE = {{PRACTICE}}, EVERY = 300, PARTY = PRACTICE ? 120 : 600, SALVO = 10;
+  const PRACTICE = {{PRACTICE}}, EVERY = {{EVERY}}, PARTY = PRACTICE ? {{PARTY}} : 600, SALVO = 10;
   const q = new URLSearchParams(location.search), born = Date.now();
   const at = q.has('at') ? Number(q.get('at')) : null, hold = q.has('hold');
   const TAU = Math.PI * 2, W = 1920, H = 1080, clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -99,10 +99,11 @@ html,body{background:#05060c}
   // ------------------------------------------------------------ the song
   // Auld Lang Syne (1788, nobody's property). Beats of 0.625 s, so its
   // four-bar lines are ten seconds: each line starts on a volley.
+  // Nothing plays it: Chris, 2026-12-31, "music sucks". Its notes still place
+  // the small sparks in the sky.
   const BEAT = .625, C4 = 60, N = {c: 0, d: 2, f: 5, g: 7, a: 9, C: 12, D: 14, F: 17};
   const TUNE = 'c1 f1.5 f.5 f1 a1 g1.5 f.5 g1 a1 f1.5 f.5 a1 C1 D3 D1 C1.5 a.5 a1 f1 g1.5 f.5 g1 a1 f1.5 d.5 d1 c1 f3'
     + ' D1 C1.5 a.5 a1 f1 g1.5 f.5 g1 D1 C1.5 a.5 a1 C1 D3 D1 C1.5 a.5 a1 f1 g1.5 f.5 g1 a1 f1.5 d.5 d1 c1 f3';
-  const CHORDS = ['f a C', 'c g', 'f a C', 'f D', 'f a C', 'c g', 'd f a', 'f a C'];
   const SONG = [];
   for (let time = 0; time < 2; time++) {
     let b = -1;
@@ -150,8 +151,6 @@ html,body{background:#05060c}
   EVENTS.push({d: -4, play: t => noise(t, .16, 3.95, 'bandpass', 250, 3.8, 5000)});
   EVENTS.push({d: 0, play: t => { boom(t, 1); [65, 69, 72, 77, 81, 84].forEach((n, i) => bell(t + i * .06, n, .16, 4)); }});
   for (let k = 1; k * SALVO < PARTY; k++) EVENTS.push({d: k * SALVO, play: t => boom(t, k < 9 ? .32 : .5)});
-  for (const s of SONG) EVENTS.push({d: s.d, play: t => bell(t, s.note + 12, .2, Math.max(1.3, s.len * 1.6))});
-  for (let bar = 0; bar < 32; bar++) CHORDS[bar % 8].split(' ').forEach((n, i) => EVENTS.push({d: 10 + bar * 4 * BEAT, play: t => tone(t + i * .012, hz(C4 + N[n] - 12), .085, 2.6, 'triangle')}));
   EVENTS.sort((a, b) => a.d - b.d);
   function hear(ms) {
     const T = midnight(ms), d = (ms - T) / 1000;
@@ -181,6 +180,7 @@ html,body{background:#05060c}
   let made = new Map();
   function grains(text) {
     if (made.has(text)) return made.get(text);
+    if (steady(text)) return keep(text, places(text));
     const tall = /^\d$/.test(text) ? 440 : /^\d\d$/.test(text) ? 400 : 300;
     pc.clearRect(0, 0, 960, 540); pc.fillStyle = '#fff'; pc.textAlign = 'center'; pc.textBaseline = 'alphabetic';
     let size = tall; const face = s => `800 ${s}px Geist, "Helvetica Neue", Arial, sans-serif`;
@@ -196,8 +196,37 @@ html,body{background:#05060c}
       const at = n ? (rnd(i, 5) < .14 ? Math.floor(rnd(i, 6) * n) : Math.floor(i / COUNT * n)) : 0;
       a[i * 2] = n ? (spots[at * 2] + rnd(i, 1)) / 480 - 1 : 0; a[i * 2 + 1] = n ? 1 - (spots[at * 2 + 1] + rnd(i, 2)) / 270 : 0;
     }
-    if (made.size > 12) made.delete(made.keys().next().value);
-    made.set(text, a); return a;
+    return keep(text, a);
+  }
+  function keep(text, a) { if (made.size > 12) made.delete(made.keys().next().value); made.set(text, a); return a; }
+  // Only the digit that changes moves (Chris, 2026-12-31): each digit has its
+  // own place and its own grains, so the same digit is the same grains. From
+  // 15 on ("make it change all at once the last 15 seconds") and for the
+  // year, the whole number is one shape and all of it moves.
+  const steady = text => text.includes(':') || (/^\d\d$/.test(text) && Number(text) >= 15);
+  function places(text) {
+    let size = text.includes(':') ? 300 : 400;
+    const face = s => { pc.font = `800 ${s}px Geist, "Helvetica Neue", Arial, sans-serif`; try { pc.letterSpacing = '0px'; } catch {} };
+    const wide = c => c === ':' ? pc.measureText(c).width * .9 : Math.max(...'023456789'.split('').map(n => pc.measureText(n).width)) * .965;
+    const all = () => text.split('').reduce((sum, c) => sum + wide(c), 0);
+    face(size); if (all() > 860) { size *= 860 / all(); face(size); }
+    const mid = text.includes(':') ? 236 : 270, share = c => c === ':' ? .3 : 1;
+    const whole = text.split('').reduce((sum, c) => sum + share(c), 0), a = new Float32Array(COUNT * 2);
+    let x0 = 480 - all() / 2, i = 0, part = 0;
+    pc.fillStyle = '#fff'; pc.textAlign = 'center'; pc.textBaseline = 'alphabetic';
+    for (const c of text) {
+      const w = wide(c), left = Math.max(0, Math.floor(x0) - 12), across = Math.min(960 - left, Math.ceil(w) + 24), spots = [];
+      pc.clearRect(0, 0, 960, 540); pc.fillText(c, x0 + w / 2, mid + size * .355);
+      const px = pc.getImageData(left, 0, across, 540).data;
+      for (let x = 0; x < across; x++) for (let y = 0; y < 540; y++) if (px[(y * across + x) * 4 + 3] > 120) spots.push(left + x, y);
+      part += share(c); const from = i, end = Math.round(COUNT * part / whole), n = spots.length / 2;
+      for (; i < end; i++) {
+        const at = n ? (rnd(i, 5) < .14 ? Math.floor(rnd(i, 6) * n) : Math.floor((i - from) / (end - from) * n)) : 0;
+        a[i * 2] = n ? (spots[at * 2] + rnd(i, 1)) / 480 - 1 : 0; a[i * 2 + 1] = n ? 1 - (spots[at * 2 + 1] + rnd(i, 2)) / 270 : 0;
+      }
+      x0 += w;
+    }
+    return a;
   }
   // What the grains spell at a moment that is not on a whole second.
   function word(d, T) {
@@ -206,6 +235,8 @@ html,body{background:#05060c}
     if (d >= -600 && d < 0) { const s = Math.ceil(-d); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
     const t = new Date(T + d * 1000); return (t.getHours() % 12 || 12) + ':' + String(t.getMinutes()).padStart(2, '0');
   }
+
+  if (at !== null) window.NewYear.grains = grains;      // for the check, on a page held at one moment
 
   // ------------------------------------------------------------ the picture
   const canvas = document.createElement('canvas'); canvas.id = 'ny'; Frame.stage.querySelector('.fr-scene').append(canvas);
@@ -331,7 +362,7 @@ html,body{background:#05060c}
     const px = new Uint8Array(4), T = midnight(wall()), done = () => g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px), took = {};
     for (share of SIZES) {
       let worst = 0;
-      for (const d of [.35, 41]) {
+      for (const d of [.35, {{HEAVY}}]) {
         picture(T, d, 1); done();
         let best = 1e9;
         for (let i = 0; i < 5; i++) { const a = performance.now(); picture(T, d + i / 60, 1); done(); best = Math.min(best, performance.now() - a); }

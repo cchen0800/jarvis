@@ -17,8 +17,9 @@ of day, so a slow message or a lost network cannot make one of them late.
   one on its own clock, the clock the page beside it reads.
 
 The practice theme (99-new-year-practice) is the same page and the same
-lights with a midnight at every whole five minutes, so the night can be
-watched before it happens.
+lights with a midnight at every whole minute: 20 seconds of count, 40 of
+party, and again. So the night can be watched before it happens, with no wait
+(Chris, 2026-12-31: "make it just count down from like 20 for the test").
 
 This is the one theme that flashes a whole room, and only for its last ten
 seconds and at midnight. Chris asked for it. Do not copy it to another theme.
@@ -35,10 +36,12 @@ from datetime import datetime
 from . import config, devmode, lampprog
 
 ID, PRACTICE = "99-new-year", "99-new-year-practice"
-EVERY_S = 300               # practice: a midnight this often
+EVERY_S = 60                # practice: a midnight this often
+PRACTICE_S = 20             # and the count before it begins here
+PRACTICE_TIMES = 10         # the lamps are given this many of them
 AFTER_S = 12 * 3600         # this long past midnight, the page still shows the new year
 MINUTE_S, TEN_S = 60, 10    # the seconds are counted from here, and strongly from here
-PARTY_S, PARTY_PRACTICE_S = 600, 120
+PARTY_S, PARTY_PRACTICE_S = 600, EVERY_S - PRACTICE_S
 SALVO_S = 10                # after midnight a volley of fireworks this often
 DARK_OK_S = (-2 * 3600, 3600)   # near midnight a dark room may be lit: he picked a countdown
 # The TV shows a picture this long after the page draws it, and the strip waits
@@ -189,10 +192,12 @@ def parts(now: float, is_practice: bool = False, rank: int = BULBS - 1) -> list[
     out_at = min(-TEN_S, -MINUTE_S + 10 * (rank + 1))       # dark from here to ten
     last = BULBS - rank                                     # its last hit
     party = PARTY_PRACTICE_S if is_practice else PARTY_S
+    count = PRACTICE_S if is_practice else MINUTE_S
+    out_at = max(out_at, -count)                            # practice begins with those bulbs dark
     t, out = midnight(now, is_practice), []
-    start = min(now, t - MINUTE_S)
-    for _ in range(3 if is_practice else 1):
-        out += [("calm", start, t - MINUTE_S, CALM_ROUND), ("minute", t - MINUTE_S, t + out_at, 1),
+    start = min(now, t - count)
+    for _ in range(PRACTICE_TIMES if is_practice else 1):
+        out += [("calm", start, t - count, CALM_ROUND), ("minute", t - count, t + out_at, 1),
                 ("dark", t + out_at, t - TEN_S, 10), ("ten", t - TEN_S, t - last, 1),
                 ("last", t - last, t, last), ("party", t, t + party, SALVO_S)]
         start, t = t + party, t + EVERY_S
