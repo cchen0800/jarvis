@@ -138,6 +138,8 @@ window.JARVIS_SKINS = {"smiski":{"s":"soft","bg":"#cfe9c6","ink":"#2f5a3a","acc"
 "99-night-sea":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#ff2a1f","l":{"shape":"small","x":"right","y":"bottom"}},
 "99-rain-city":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#ff2a1f","l":{"shape":"small","x":"full","y":"bottom"}},
 "99-chrome-bloom":{"s":"dot","bg":"#0a0a0a","ink":"#f2f2f2","acc":"#ff2a1f","l":{"shape":"small","x":"left","y":"bottom"}},
+"99-new-year":{"s":"neon","bg":"#120d09","ink":"#c9ae98","acc":"#c9ae98","l":{"shape":"tall","x":"center","y":"bottom"}},
+"99-new-year-practice":{"s":"neon","bg":"#120d09","ink":"#c9ae98","acc":"#c9ae98","l":{"shape":"wide","x":"full","y":"bottom"}},
 "flow":{"s":"glass","bg":"#0d0e12","ink":"#d7d7d8","acc":"#ffffff","l":{"shape":"wide","x":"center","y":"bottom"}},
 "aurora":{"s":"glass","bg":"#05070c","ink":"#dfe9ec","acc":"#ffffff","l":{"shape":"small","x":"full","y":"bottom"}},
 "sky":{"s":"glass","bg":"#091026","ink":"#d9d8da","acc":"#ffffff","l":{"shape":"square","x":"right","y":"lifted"}}};

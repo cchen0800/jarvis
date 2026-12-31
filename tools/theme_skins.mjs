@@ -30,7 +30,7 @@ const STYLE = {
   paper: ['06-kanso', '27-ink-mountains', '31-paper-hills', '20-evening-edition', '34-rams', '97-ink-harbour', '77-blue-hill-town', '76-bokeh', '99-caustics', '99-gyroid', '63-paper-layers'],
   block: ['11-bauhaus-works', '02-tonhalle-grid', '61-topo-shapes', '95-japan-fish', '56-colour-fields'],
   soft: ['78-smiski-town', '99-puff-flower', '99-soft-knots', '99-clay-clock', '99-soft-stack', '99-petal-orb', '99-soft-rings', '99-pinwheel', '99-soft-wreath', '47-breathe', '28-bloom-cycle', '86-warm-and-cool', '52-aura', '69-clouds', '64-bounce', '66-orbit'],
-  neon: ['18-nostromo', '13-marquee', '26-event-horizon', '29-wind-map', '39-night-globe', '46-red-observatory', '59-laser-fan', '65-laser-spin', '99-thermal', '99-waterfall', '99-lidar', '99-corona', '99-fibre', '15-orrery', '19-field-of-light', '99-chladni', '40-title-card'],
+  neon: ['99-new-year', '99-new-year-practice', '18-nostromo', '13-marquee', '26-event-horizon', '29-wind-map', '39-night-globe', '46-red-observatory', '59-laser-fan', '65-laser-spin', '99-thermal', '99-waterfall', '99-lidar', '99-corona', '99-fibre', '15-orrery', '19-field-of-light', '99-chladni', '40-title-card'],
 };
 // A logo colour picked by hand, where the theme's light is too small for
 // the poster to show it (the orrery's gold sun, the field's lilac stems).
