@@ -319,6 +319,30 @@ html,body{background:#05060c}
     put($.mute, d > -600 && d < PARTY && !(ac && ac.state === 'running') ? 'Sound is off' : '');
   }
 
+  // How large the picture is drawn: as many of the screen's own pixels as
+  // this graphics card can fill in time. A late frame is out of step, and
+  // the living room PC's card is small. So the page draws its two heaviest
+  // moments a few times when it opens, waits for each to be done, and takes
+  // the largest size whose frame is done in FRAME_MS. The size never changes
+  // after that. window.NewYear.size says what it chose.
+  const FRAME_MS = 10.5, SIZES = [1, .8, .667, .5, .375];
+  let share = 1;
+  function measure() {
+    const px = new Uint8Array(4), T = midnight(wall()), done = () => g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px), took = {};
+    for (share of SIZES) {
+      let worst = 0;
+      for (const d of [.35, 41]) {
+        picture(T, d, 1); done();
+        let best = 1e9;
+        for (let i = 0; i < 5; i++) { const a = performance.now(); picture(T, d + i / 60, 1); done(); best = Math.min(best, performance.now() - a); }
+        worst = Math.max(worst, best);
+      }
+      took[share] = Math.round(worst * 10) / 10;
+      if (worst <= FRAME_MS) break;
+    }
+    window.NewYear.size = {share, took};
+  }
+
   let saidAt = 0, seenD = null;
   function draw() {
     const ms = wall(), T = midnight(ms), d = (ms - T) / 1000, t = ms / 1000 % 3600;
@@ -326,8 +350,10 @@ html,body{background:#05060c}
     lend(d);
     if (Date.now() - saidAt > 200 || (seenD < 0) !== (d < 0) || (d > 2.4 && d < 4.4)) { saidAt = Date.now(); words(d, ms); }
     seenD = d; window.NewYear.d = d;
-    if (gone) return;
-    const k = Frame.pixels(W, H, canvas), cw = Math.round(W * k), ch = Math.round(H * k);
+    if (!gone) picture(T, d, t);
+  }
+  function picture(T, d, t) {
+    const k = Frame.pixels(W, H, canvas) * share, cw = Math.round(W * k), ch = Math.round(H * k);
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
     g.viewport(0, 0, cw, ch);
     // A word changes round the second it belongs to: it starts a fifth of
@@ -365,6 +391,7 @@ html,body{background:#05060c}
   const start = () => { made.clear(); haveA = haveB = null; };
   Promise.all([document.fonts.load('800 300px Geist', '0123456789:'), document.fonts.load('500 30px Geist')]).then(start, start);
   Frame.face?.({family: 'Geist', weight: 800, style: 'normal', color: '#f6e7cd'}, {family: 'Geist', weight: 500, style: 'normal', color: '#f6e7cd'});
+  try { measure(); } catch { share = .667; }
   Frame.loop(draw);
 })();
 </script></body></html>

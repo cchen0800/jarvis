@@ -140,7 +140,8 @@ class EveryChoiceHasItsPosters(unittest.TestCase):
         size = sum(p.stat().st_size for p in (THEMES / "posters").glob("*.jpg"))
         # 36 MB since the Future themes (2026-11-18): dithered dots, halftone
         # and fine lines stay large as JPEGs, about 5.6 MB for twenty.
-        self.assertLess(size, 36_000_000, "the posters stay small enough to push")
+        # 37 MB since the New Year's fireworks (2026-12-31).
+        self.assertLess(size, 37_000_000, "the posters stay small enough to push")
 
     def test_each_theme_has_its_card(self) -> None:
         """Chris, 2026-11-03: "make sure all the theme cards line up to what
