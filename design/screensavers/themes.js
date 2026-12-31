@@ -1166,5 +1166,31 @@ window.THEMES = [
    "4a4f5c",
    "15161c"
   ]
+ },
+ {
+  "id": "99-new-year",
+  "name": "New Year",
+  "group": "Design",
+  "family": "New Year",
+  "pitch": "The time in 60,000 grains of gold light. They count the last ten minutes and the last sixty seconds, burst at midnight into fireworks and come back as the new year, with the lamps, the strips and Auld Lang Syne on the same clock.",
+  "lights": [
+   "ffe9b8",
+   "ffb040",
+   "c86a24",
+   "7a3a1c"
+  ]
+ },
+ {
+  "id": "99-new-year-practice",
+  "name": "New Year practice",
+  "group": "Design",
+  "family": "New Year",
+  "pitch": "The New Year countdown with a midnight at every whole five minutes, to see and hear it before the night.",
+  "lights": [
+   "ffe9b8",
+   "ffb040",
+   "c86a24",
+   "7a3a1c"
+  ]
  }
 ];

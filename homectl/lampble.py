@@ -44,6 +44,7 @@ POLL_S = 1.5            # how often the bulbs' lines are read while a show plays
 RETRIES = 2             # a bulb whose sender ended is linked again this many times
 NO_SENDER_S = 600.0     # after the P3 says it has no sender, it is not asked again for this long
 JOIN_WALL_S = 300.0     # a beat round longer than this is joined where the PC's clock is, not at its next start
+MOST_LINES = 12         # livingroom/lampble.mjs refuses more for one bulb in one message
 _no_sender_until = 0.0
 
 
@@ -317,6 +318,7 @@ class Player:
                         # was "new" by the exit, and the exit then counted
                         # it as lost (2026-10-21 audit).
                         bulb["tries"] += 1
+                        bulb["script"] = False      # its waiting lines went with the sender
                         played = bulb["state"] in ("up", "told", "loaded", "playing")
                         if word == "exit" and played and bulb["tries"] <= RETRIES:
                             bulb["state"] = "new"
@@ -470,7 +472,10 @@ class Player:
                     if bulb["state"] not in ("up", "loaded", "playing") or name not in moments or name in told:
                         continue
                     mine = each.get(name, program)
-                    if name in wall and mine.loop_s > JOIN_WALL_S and len(mine.points) < lampprog.MOST_STEPS:
+                    if name in wall and hasattr(mine, "lines"):
+                        # A whole night's script (homectl/newyear.py): it has its own ends.
+                        lines = mine.lines(at + skew, self.until + skew, fresh=bulb["state"] != "playing")
+                    elif name in wall and mine.loop_s > JOIN_WALL_S and len(mine.points) < lampprog.MOST_STEPS:
                         # A long round with no flash (Skyspace, ten minutes):
                         # waiting for its next start would leave the bulb on
                         # the wrong colour for minutes. It joins the round
@@ -486,14 +491,25 @@ class Player:
                     else:
                         want = (moments[name] + at - ref) % mine.loop_s
                         lines = self._lines(mine, want, at + skew, self.until + skew)
+                    if bulb.get("script"):
+                        # The rest of a night's script still waits in the
+                        # sender, and new lines would wait behind it. "still"
+                        # throws it away; the bulb plays on by itself.
+                        lines = ["still"] + lines
+                    bulb["script"] = hasattr(mine, "lines")
                     tell[bulb["address"]] = lines
                     # The beat that comes again every round, kept for extend.
                     again = [line.split() for line in lines if line.startswith("beat ") and line.split()[2] != "0"]
-                    bulb["beat"] = (int(again[-1][1]), int(again[-1][2])) if again else None
+                    bulb["beat"] = (int(again[-1][1]), int(again[-1][2])) if again and not hasattr(mine, "lines") else None
                     before[name] = bulb["state"]
                     bulb["state"] = "told"
                     told.append(name)
-                lost = bool(tell) and self._tell(tell) is None
+                lost = bool(tell) and self._tell({a: rows[:MOST_LINES] for a, rows in tell.items()}) is None
+                # The P3 takes MOST_LINES lines for a bulb at a time. The rest of a long script follows.
+                for k in range(MOST_LINES, max(map(len, tell.values()), default=0), MOST_LINES):
+                    more = {a: rows[k:k + MOST_LINES] for a, rows in tell.items() if rows[k:]}
+                    if not lost and self._tell(more) is None and self._tell(more) is None:
+                        break
                 if lost:
                     # The lines did not reach the P3, so these bulbs were not
                     # told. Left "told", nothing ever told them again: one

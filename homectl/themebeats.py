@@ -56,7 +56,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import lampprog
+from . import lampprog, newyear
 
 HOUR_MS = 3_600_000     # the page counts the clock this far, then from 0 again
 ASPECT = 16 / 9         # the screen is this many heights across
@@ -542,13 +542,24 @@ def _picture(theme_id: str) -> dict[tuple[int, int], Bulb]:
     return out
 
 
+# -- New Year: every bulb gets the whole night's script (homectl/newyear.py).
+def _new_year(theme_id: str) -> dict[tuple[int, int], Bulb]:
+    out = {}
+    for side in range(2):
+        for height in range(3):
+            got = newyear.script(newyear.practice(theme_id), side, height)
+            out[(side, height)] = Bulb(got, 0.0, ((0.0, lampprog.plains(got.points[0])),))
+    return out
+
+
 THEMES = {"64-bounce": _bounce, "65-laser-spin": _laser, "66-orbit": _orbit, "69-clouds": _clouds,
-          "07-skyspace": _skyspace, "99-soft-knots": _knots, **{tid: (lambda tid=tid: _picture(tid)) for tid in PICTURES}}
+          "07-skyspace": _skyspace, "99-soft-knots": _knots, **{tid: (lambda tid=tid: _picture(tid)) for tid in PICTURES},
+          **{tid: (lambda tid=tid: _new_year(tid)) for tid in (newyear.ID, newyear.PRACTICE)}}
 _made: dict[str, dict] = {}
 # A theme whose every light, not only the lamp bulbs, wears one picture on
 # the same clock as the lamps: fn(x, y, seconds into the hour) -> plain
 # colour, with the TV as the ruler (x 0..1 across, y 0..1 down).
-PAINT = {"99-soft-knots": knot_paint}
+PAINT = {"99-soft-knots": knot_paint, newyear.ID: newyear.paint(False), newyear.PRACTICE: newyear.paint(True)}
 
 
 def covers(theme_id: str | None) -> bool:

@@ -1,0 +1,154 @@
+"""The New Year countdown (homectl/newyear.py, tools/new_year.html).
+
+Chris, 2026-12-31: "make sure its synced perfectly". The page, the strips,
+the bulbs and the lamps never talk to each other: each works from the clock.
+So the tests hold the sums together: the page's against Python's, and the
+lamps' queued starts against the seconds."""
+import json
+import re
+import shutil
+import subprocess
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+from homectl import lampble, newyear, themebeats, themelights, wallshow
+
+ROOT = Path(__file__).resolve().parents[1]
+NEW_YEAR = datetime(2027, 1, 1).timestamp()
+EVE = datetime(2026, 12, 31, 21, 0).timestamp()
+
+
+def starts(lines, last=None):
+    """Every moment (ms) the PC starts a program, with the program's line."""
+    out, load = [], None
+    for line in lines:
+        w = line.split()
+        if w[0] == "load":
+            load = line
+        elif w[0] == "beat":
+            at, every, until = map(int, w[1:])
+            while at <= until and (last is None or at <= last):
+                out.append((at, load))
+                at += every
+    return out
+
+
+class TheClock(unittest.TestCase):
+    def test_it_counts_to_the_next_midnight_and_stays_for_the_party(self):
+        self.assertEqual(newyear.midnight(EVE), NEW_YEAR)
+        self.assertEqual(newyear.midnight(NEW_YEAR - 0.001), NEW_YEAR)
+        self.assertEqual(newyear.midnight(NEW_YEAR + 3600), NEW_YEAR)
+        self.assertEqual(newyear.midnight(NEW_YEAR + 13 * 3600), datetime(2028, 1, 1).timestamp())
+
+    def test_practice_has_a_midnight_every_five_minutes(self):
+        self.assertEqual(newyear.midnight(NEW_YEAR - 170, True), NEW_YEAR)
+        self.assertEqual(newyear.midnight(NEW_YEAR + 119, True), NEW_YEAR)
+        self.assertEqual(newyear.midnight(NEW_YEAR + 121, True), NEW_YEAR + 300)
+
+    def test_a_dark_room_is_lit_only_near_midnight(self):
+        self.assertTrue(newyear.dark_ok(newyear.ID, NEW_YEAR - 60))
+        self.assertFalse(newyear.dark_ok(newyear.ID, NEW_YEAR + 7200))
+        self.assertFalse(newyear.dark_ok(newyear.ID, NEW_YEAR - 9000))
+        self.assertFalse(newyear.dark_ok("99-soft-knots", NEW_YEAR))
+
+
+class TheLamps(unittest.TestCase):
+    def test_every_lamp_starts_on_every_second_and_on_midnight(self):
+        for side in range(2):
+            for height in range(3):
+                lines = newyear.script(False, side, height).lines(EVE, EVE, True)
+                got = [at for at, _ in starts(lines, NEW_YEAR * 1000 + 600_000)]
+                self.assertEqual(got, sorted(set(got)))
+                for d in [*range(-60, 1), *range(0, 600, 10)]:
+                    self.assertIn(round((NEW_YEAR + d) * 1000), got, d)
+
+    def test_the_next_program_has_time_to_load_before_its_start(self):
+        """The sender loads after the last start of the part before."""
+        runs = starts(newyear.script(False, 0, 0).lines(EVE, EVE, True), NEW_YEAR * 1000 + 600_000)
+        for (a, la), (b, lb) in zip(runs, runs[1:]):
+            if la != lb:
+                self.assertGreaterEqual(b - a, 1000)
+
+    def test_a_late_join_lands_on_the_seconds_too(self):
+        for d in (-59.4, -31.7, -9.2, -1.6, 0.3, 77.7, 599.0, 4000.0):
+            lines = newyear.script(False, 1, 1).lines(NEW_YEAR + d, 0, True)
+            first = starts(lines, (NEW_YEAR + d + 30) * 1000)[0][0]
+            self.assertGreaterEqual(first, (NEW_YEAR + d) * 1000 - 1)
+            self.assertEqual(first % 1000, 0)
+            if d < 0:
+                self.assertIn(round(NEW_YEAR * 1000), [at for at, _ in starts(lines, (NEW_YEAR + 5) * 1000)])
+
+    def test_the_pc_takes_every_line(self):
+        text = (ROOT / "livingroom" / "lampble.mjs").read_text()
+        most = int(re.search(r"lines\.length>(\d+)", text).group(1))
+        self.assertLessEqual(lampble.MOST_LINES, most)
+        rules = [r"(fast|then|still|read|quit)", r"colour \d{1,3} \d{1,3} \d{1,3}", r"beat \d{13} \d{1,8} \d{1,13}",
+                 r"load( a3[0-9a-f]{4,36}){1,24}"]
+        for practice in (False, True):
+            for line in newyear.script(practice, 0, 2).lines(EVE, 0, True):
+                self.assertTrue(any(re.fullmatch(r, line) for r in rules) and len(line) <= 1200, line)
+
+    def test_a_long_script_goes_in_parts_and_a_new_theme_empties_the_queue(self):
+        said = []
+
+        class Way:
+            def tell(self, bulbs=None, since=0):
+                out = {}
+                for addr, lines in (bulbs or {}).items():
+                    said.append(lines)
+                    out[addr] = {"alive": True, "out": [[len(said), "1 up"], [len(said), "2 loaded"], [len(said), "3 started"]]}
+                return {"ok": True, "now": EVE * 1000, "born": 1, "seq": len(said), "bulbs": out}
+
+        player = lampble.Player(Way(), EVE + 60, clock=lambda: EVE)
+        player.add("a", "112233445566")
+        part = newyear.script(True, 0, 0)
+        player._run((part, {"a": 0.0}, EVE, None, {"a": part}, {"a": 0.0}))
+        sent = [line for lines in said for line in lines if line != "fast"]
+        self.assertTrue(all(len(lines) <= lampble.MOST_LINES for lines in said))
+        self.assertEqual(sent, part.lines(EVE + lampble.LEAD_S, 0, True))
+        self.assertIsNone(player.bulbs["a"]["beat"])        # a longer show never touches the script's ends
+        said.clear()
+        other = themebeats.bulbs("64-bounce")[(0, 0)]
+        player._run((other.program, {"a": 0.0}, EVE, None, {"a": other.program}, {"a": 0.0}))
+        self.assertEqual(said[0][0], "still")
+
+
+class ThePage(unittest.TestCase):
+    def test_the_pages_are_written_from_the_source(self):
+        import runpy
+        for tid, text in runpy.run_path(str(ROOT / "tools" / "new_year.py"))["pages"]().items():
+            self.assertEqual((ROOT / "design" / "screensavers" / f"{tid}.html").read_text(), text, "run tools/new_year.py")
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_strip_on_the_page_wears_the_lights_colours(self):
+        text = (ROOT / "tools" / "new_year.html").read_text()
+        sums = text[text.index("  const CALM ="):text.index("  window.NewYear")]
+        places = [(y, d) for y in (0, 0.3, 0.5, 0.9, 1) for d in
+                  (-300.2, -61, -60, -30.4, -10, -9.6, -1, -0.03, 0, 0.2, 0.6, 7.7, 10, 599.9, 600, 5000)]
+        js = ("const TAU=Math.PI*2,PARTY=600,SALVO=10,clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));" + sums
+              + f"console.log(JSON.stringify({json.dumps(places)}.map(([y,d])=>glow(y,d))))")
+        got = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, timeout=20).stdout)
+        for (y, d), page in zip(places, got):
+            for a, b in zip(page, newyear.colour(y, d)):
+                self.assertAlmostEqual(a, b, places=6, msg=f"y={y} d={d}")
+
+
+class TheRoom(unittest.TestCase):
+    def test_the_theme_paints_every_light_with_its_own_brightness(self):
+        entry = themelights.themes()[newyear.ID]
+        name = wallshow.theme_show(newyear.ID, entry["name"], entry["lights"])
+        self.assertTrue(wallshow.SHOWS[name]["paint"].absolute)
+        run = wallshow._Run.__new__(wallshow._Run)
+        run.name, run.began = name, NEW_YEAR - 100
+        self.assertEqual(max(run._colour(0.5, 0.5, 100.0, 0)), 1.0)         # midnight is full
+        self.assertLess(max(run._colour(0.5, 0.5, 99.97, 0)), 0.02)         # the moment before is dark
+
+    def test_the_network_bulbs_are_quick_for_two_minutes_only(self):
+        self.assertEqual(newyear.bulb_gap(newyear.ID, NEW_YEAR), 0.5)
+        self.assertEqual(newyear.bulb_gap(newyear.ID, NEW_YEAR + 90), 1.0)
+        self.assertIsNone(newyear.bulb_gap("99-soft-knots", NEW_YEAR))
+
+
+if __name__ == "__main__":
+    unittest.main()

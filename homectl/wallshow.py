@@ -73,7 +73,7 @@ import re
 import threading
 import time
 
-from . import cloud, config, devmode, express, fade, lampble, lampprog, lamps, lan, lights, matter, strip, themebeats
+from . import cloud, config, devmode, express, fade, lampble, lampprog, lamps, lan, lights, matter, newyear, strip, themebeats
 from .livingroom_gateway import Gateway
 
 TICK_S = lampprog.TICK_S  # a strip frame at each tick of a lamp bulb's engine: 37 a second
@@ -1601,6 +1601,10 @@ class _Run:
         paints every light, each light wears the screen beside it at that
         moment of the hour, as the TV draws it: his speed does not move it."""
         paint = SHOWS[self.name].get("paint")
+        if paint is not None and getattr(paint, "absolute", False):
+            # The New Year countdown reads the whole time, and how bright a
+            # moment is belongs to its picture.
+            return self._fade_in(tuple(ch / 255 for ch in paint(x, y, self.began + t)), t, key)     # type: ignore
         if paint is not None:
             got = paint(x, y, (self.began + t) % 3600.0)
             return self._fade_in(_full(tuple(ch / 255 for ch in got)), t, key)     # type: ignore
@@ -1705,6 +1709,10 @@ class _Run:
                 bulb_due = now >= bulb_at
                 if bulb_due:
                     bulb_at = now + BULB_S
+                    gap = newyear.bulb_gap(SHOWS[self.name].get("theme"), now)
+                    if gap:     # the countdown: on the whole and half seconds of the clock
+                        t += newyear.LAN_LEAD_S
+                        bulb_at = (math.floor((now + newyear.LAN_LEAD_S + 0.01) / gap) + 1) * gap - newyear.LAN_LEAD_S
                 for m in live:
                     name, light = m["name"], m["light"]
                     if "points" in m:

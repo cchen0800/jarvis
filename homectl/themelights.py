@@ -59,7 +59,7 @@ from pathlib import Path
 import threading
 import time
 
-from . import config, firetv, lights, livingtv, strip, wallshow
+from . import config, firetv, lights, livingtv, newyear, strip, wallshow
 
 THEMES_FILE = config.APP_DIR / "design" / "screensavers" / "themes.js"
 THEME_ID = re.compile(r"^\d\d-[a-z0-9-]{1,56}$")
@@ -235,7 +235,8 @@ def _follow(room: str, on: bool, view: str | None, screen_strip: bool = False) -
         wallshow.extend(room, name, KEEP_S)
         return {"ok": True, "following": view}
     since = time.time() - float(config.read_state().get("last_manual_at") or 0.0)
-    if not may_take(playing, lit(room), since, master):
+    lit_now = max(1, lit(room)) if newyear.dark_ok(view) else lit(room)
+    if not may_take(playing, lit_now, since, master):
         if ours:
             wallshow.stop(room)     # the theme that played may not go on as another
         return {"ok": True, "following": None}

@@ -1,0 +1,370 @@
+<!doctype html><html><head><meta charset="utf-8"><title>{{NAME}}</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Written by tools/new_year.py from tools/new_year.html. Change it there, not here. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="frame.css">
+<style>
+html,body{background:#05060c}
+.fr-stage{background:#05060c}.fr-cards,.fr-shade,.fr-top{display:none!important}
+#ny{position:absolute;inset:0;width:100%;height:100%;display:block}
+.w{position:absolute;left:96px;right:96px;text-align:center;font-family:"Geist","Helvetica Neue",Arial,sans-serif;font-weight:500;letter-spacing:-.02em;color:#f6e7cd;transition:opacity 1.2s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#over{top:84px;font-size:34px;color:#cdb893}
+#line{top:792px;font-size:58px;font-weight:700}
+#wish{top:812px;font-size:104px;font-weight:800;letter-spacing:-.045em;opacity:0;overflow:visible;color:#fff3dc}
+#world{top:878px;font-size:30px;color:#cdb893}
+#news{top:948px;font-size:28px;color:#b7a88d}
+#foot{top:996px;font-size:28px;color:#b7a88d}
+#mute{top:1040px;font-size:22px;color:#8d8371}
+.w.off{opacity:0!important}
+.fr-home .w{display:none}
+</style></head><body>
+<script src="frame.js" data-id="{{ID}}" data-name="{{NAME}}" data-for-you="own"></script>
+<script>
+/*
+  The New Year countdown. homectl/newyear.py says why and lights the room.
+
+  Everything here is worked out from the clock, `d` seconds from midnight
+  (before it is below 0). No frame depends on the frame before it. So two
+  TVs whose clocks agree draw the same picture, a page opened at 11:59:50 is
+  right at once, and a slow frame is only a frame less.
+
+  The big words are 60,000 grains of light. They are the clock all evening,
+  the minutes left from 11:50, the seconds left in the last minute. Each of
+  the last ten seconds hits with a ring and a bell. At midnight the last "1"
+  falls into one point, bursts, and its grains come back as the new year.
+  Then fireworks: a volley every ten seconds, in step with the lamps, and
+  one small burst for each note of Auld Lang Syne.
+
+  ?at=-8.4 starts d there (to look at one moment), &hold freezes it.
+*/
+(function () {
+  const PRACTICE = {{PRACTICE}}, EVERY = 300, PARTY = PRACTICE ? 120 : 600, SALVO = 10;
+  const q = new URLSearchParams(location.search), born = Date.now();
+  const at = q.has('at') ? Number(q.get('at')) : null, hold = q.has('hold');
+  const TAU = Math.PI * 2, W = 1920, H = 1080, clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const ease = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+
+  // ------------------------------------------------------------ the clock
+  function midnight(ms) {
+    if (at !== null) return born - at * 1000;
+    if (PRACTICE) { const last = Math.floor(ms / (EVERY * 1000)) * EVERY * 1000; return ms - last < PARTY * 1000 ? last : last + EVERY * 1000; }
+    const y = new Date(ms).getFullYear(), last = new Date(y, 0, 1).getTime();
+    return ms - last < 12 * 3600e3 ? last : new Date(y + 1, 0, 1).getTime();
+  }
+  const nowMs = () => performance.timeOrigin + performance.now();
+  // performance.now() is even but walks away from the wall clock when the
+  // machine's clock is set right. Date.now() is the wall clock in whole
+  // milliseconds. So: the even one, pulled to the wall clock.
+  let pull = null;
+  function wall() {
+    if (hold) return born;
+    const p = nowMs(), off = Date.now() - p;
+    if (pull === null || Math.abs(off - pull) > 60) pull = off; else pull += (off - pull) * .02;
+    return p + pull;
+  }
+  // The year that begins. In practice, the one that begins next (or began last).
+  const YEAR = () => { const t = new Date(PRACTICE || at !== null ? wall() : midnight(wall()) + 1000); return t.getFullYear() + (t.getMonth() === 11 ? 1 : 0); };
+
+  // ------------------------------------------------------------ the strip
+  // The same sums as homectl/newyear.py colour().
+  const CALM = [[150, 86, 24], [120, 62, 20], [92, 40, 22]], GOLD = [255, 176, 64], WHITE = [255, 244, 220];
+  const OWN = [[255, 190, 70], [255, 70, 130], [60, 190, 255]];
+  const mix = (a, b, f) => { f = clamp(f); return a.map((x, i) => x + (b[i] - x) * f); };
+  const row = (r, y) => { const p = clamp(y) * 2, i = Math.min(1, Math.floor(p)); return mix(r[i], r[i + 1], p - i); };
+  function glow(y, d) {
+    if (d < -60 || d >= PARTY) return mix(row(CALM, y), [0, 0, 0], .18 - .18 * Math.cos(TAU * d / 20));
+    if (d < 0) {
+      const f = d - Math.floor(d);
+      if (d < -10) return mix(GOLD.map(c => c * .22), GOLD.map(c => c * .62), Math.exp(-3.5 * f));
+      return mix(GOLD, WHITE, (d + 10) / 10).map(c => c * Math.exp(-4 * f) * (1 - f ** 6));
+    }
+    const f = d % SALVO, own = row(OWN, y);
+    return f < .5 ? mix(WHITE, own, f / .5) : own.map(c => c * (.34 + .66 * Math.exp(-(f - .5) / 1.6)));
+  }
+  window.NewYear = {glow, midnight, draw: () => draw()};
+  let strips = null;
+  if (window.parent !== window) addEventListener('message', e => {
+    if (e.source !== window.parent || !e.data || !('edge' in e.data)) return;
+    strips = Array.isArray(e.data.edge) ? e.data.edge : null;
+  });
+  function lend(d) {
+    if (!strips) return;
+    const out = {};
+    for (const s of strips) if (s && s.name && Array.isArray(s.points))
+      out[s.name] = s.points.map(([, v]) => glow(v, d).map(c => Math.round(c).toString(16).padStart(2, '0')).join('')).join('');
+    window.parent.postMessage({edge: out}, location.origin);
+  }
+
+  // ------------------------------------------------------------ the song
+  // Auld Lang Syne (1788, nobody's property). Beats of 0.625 s, so its
+  // four-bar lines are ten seconds: each line starts on a volley.
+  const BEAT = .625, C4 = 60, N = {c: 0, d: 2, f: 5, g: 7, a: 9, C: 12, D: 14, F: 17};
+  const TUNE = 'c1 f1.5 f.5 f1 a1 g1.5 f.5 g1 a1 f1.5 f.5 a1 C1 D3 D1 C1.5 a.5 a1 f1 g1.5 f.5 g1 a1 f1.5 d.5 d1 c1 f3'
+    + ' D1 C1.5 a.5 a1 f1 g1.5 f.5 g1 D1 C1.5 a.5 a1 C1 D3 D1 C1.5 a.5 a1 f1 g1.5 f.5 g1 a1 f1.5 d.5 d1 c1 f3';
+  const CHORDS = ['f a C', 'c g', 'f a C', 'f D', 'f a C', 'c g', 'd f a', 'f a C'];
+  const SONG = [];
+  for (let time = 0; time < 2; time++) {
+    let b = -1;
+    for (const w of TUNE.split(' ')) { const len = Number(w.slice(1)); SONG.push({d: 10 + time * 40 + b * BEAT, note: C4 + N[w[0]], len: len * BEAT}); b += len; }
+  }
+  const SONG_END = 90;
+
+  // ------------------------------------------------------------ the sound
+  let ac = null, out = null, verb = null;
+  const booked = new Set();
+  function sound() {
+    try {
+      if (!ac) {
+        ac = new (window.AudioContext || window.webkitAudioContext)({latencyHint: 'playback'});
+        const press = ac.createDynamicsCompressor(); press.threshold.value = -14; press.ratio.value = 6;
+        out = ac.createGain(); out.gain.value = .7; out.connect(press); press.connect(ac.destination);
+        const n = ac.sampleRate * 2.6 | 0, buf = ac.createBuffer(2, n, ac.sampleRate);
+        for (let c = 0; c < 2; c++) { const x = buf.getChannelData(c); for (let i = 0; i < n; i++) x[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3; }
+        verb = ac.createConvolver(); verb.buffer = buf;
+        const wet = ac.createGain(); wet.gain.value = .3; verb.connect(wet); wet.connect(out);
+      }
+      if (ac.state !== 'running') ac.resume().catch(() => {});
+    } catch { ac = null; }
+    return ac && ac.state === 'running';
+  }
+  const env = (t, peak, dur, attack = .004) => { const g = ac.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + dur); g.connect(out); g.connect(verb); return g; };
+  function tone(t, hz, peak, dur, type = 'sine', to = 0) {
+    const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(hz, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur * .6);
+    o.connect(env(t, peak, dur)); o.start(t); o.stop(t + dur + .05);
+  }
+  let hiss = null;
+  function noise(t, peak, dur, kind, hz, attack, to) {
+    if (!hiss) { hiss = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); const x = hiss.getChannelData(0); for (let i = 0; i < x.length; i++) x[i] = Math.random() * 2 - 1; }
+    const s = ac.createBufferSource(), f = ac.createBiquadFilter(); s.buffer = hiss; s.loop = true; f.type = kind; f.frequency.setValueAtTime(hz, t);
+    if (to) f.frequency.exponentialRampToValueAtTime(to, t + dur);
+    s.connect(f); f.connect(env(t, peak, dur, attack)); s.start(t, Math.random()); s.stop(t + dur + .05);
+  }
+  const hz = n => 440 * 2 ** ((n - 69) / 12);
+  const bell = (t, n, v, dur = 1.8) => { tone(t, hz(n), v, dur); tone(t, hz(n) * 2.0, v * .35, dur * .6); tone(t, hz(n) * 5.4, v * .12, dur * .22); };
+  function boom(t, v) { tone(t, 120, v, 1.5, 'sine', 34); noise(t, v * .55, 1.1, 'lowpass', 900, .003, 120); for (let i = 0; i < 16; i++) noise(t + .35 + rnd(t * 10 | 0, i) * 1.3, v * .12, .05, 'highpass', 3000, .001); }
+  // What sounds, and when: {d, play(audio time)}.
+  const EVENTS = [];
+  for (let n = 60; n > 10; n--) EVENTS.push({d: -n, play: t => tone(t, 1250, .035, .06)});
+  for (let n = 10; n > 0; n--) EVENTS.push({d: -n, play: t => { tone(t, 95, .7, .5, 'sine', 42); bell(t, 65 + [0, 0, 0, 5, 5, 7, 7, 9, 9, 12][10 - n], .2, 1.2); }});
+  EVENTS.push({d: -4, play: t => noise(t, .16, 3.95, 'bandpass', 250, 3.8, 5000)});
+  EVENTS.push({d: 0, play: t => { boom(t, 1); [65, 69, 72, 77, 81, 84].forEach((n, i) => bell(t + i * .06, n, .16, 4)); }});
+  for (let k = 1; k * SALVO < PARTY; k++) EVENTS.push({d: k * SALVO, play: t => boom(t, k < 9 ? .32 : .5)});
+  for (const s of SONG) EVENTS.push({d: s.d, play: t => bell(t, s.note + 12, .2, Math.max(1.3, s.len * 1.6))});
+  for (let bar = 0; bar < 32; bar++) CHORDS[bar % 8].split(' ').forEach((n, i) => EVENTS.push({d: 10 + bar * 4 * BEAT, play: t => tone(t + i * .012, hz(C4 + N[n] - 12), .085, 2.6, 'triangle')}));
+  EVENTS.sort((a, b) => a.d - b.d);
+  function hear(ms) {
+    const T = midnight(ms), d = (ms - T) / 1000;
+    if (d < -62 || d > PARTY || hold) return;
+    if (!sound()) return;
+    // The moment the speaker plays the context's time, in the wall's time.
+    let ctx = ac.currentTime, seen = ms;
+    const s = ac.getOutputTimestamp && ac.getOutputTimestamp();
+    if (s && s.performanceTime > 0 && s.contextTime > 0 && performance.now() - s.performanceTime < 500) { ctx = s.contextTime; seen = ms - (performance.now() - s.performanceTime); }
+    else ctx -= ac.outputLatency || ac.baseLatency || 0;
+    for (let i = 0; i < EVENTS.length; i++) {
+      const e = EVENTS[i]; if (e.d < d - .02) continue; if (e.d > d + 1.2) break;
+      const key = T + '/' + i; if (booked.has(key)) continue;
+      const when = ctx + (T + e.d * 1000 - seen) / 1000;
+      if (when < ac.currentTime + .002) { if (e.d > d) booked.add(key); continue; }
+      booked.add(key); e.play(when);
+      window.NewYear.last = {d: e.d, when, state: ac.state};
+    }
+    if (booked.size > 900) booked.clear();
+  }
+
+  // ------------------------------------------------------------ the grains
+  const COUNT = 60000;
+  function rnd(a, b) { let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; }
+  const pen = document.createElement('canvas'); pen.width = 960; pen.height = 540;
+  const pc = pen.getContext('2d', {willReadFrequently: true});
+  let made = new Map();
+  function grains(text) {
+    if (made.has(text)) return made.get(text);
+    const tall = /^\d$/.test(text) ? 440 : /^\d\d$/.test(text) ? 400 : 300;
+    pc.clearRect(0, 0, 960, 540); pc.fillStyle = '#fff'; pc.textAlign = 'center'; pc.textBaseline = 'alphabetic';
+    let size = tall; const face = s => `800 ${s}px Geist, "Helvetica Neue", Arial, sans-serif`;
+    pc.font = face(size); try { pc.letterSpacing = -size * .045 + 'px'; } catch {}
+    const wide = pc.measureText(text).width; if (wide > 860) { size *= 860 / wide; pc.font = face(size); try { pc.letterSpacing = -size * .045 + 'px'; } catch {} }
+    const mid = /^\d\d?$/.test(text) ? 270 : 236;
+    pc.fillText(text, 480, mid + size * .355);
+    const px = pc.getImageData(0, 0, 960, 540).data, spots = [];
+    for (let x = 0; x < 960; x += 6) for (let y = 0; y < 540; y++) for (let i = x; i < x + 6; i++) if (px[(y * 960 + i) * 4 + 3] > 120) spots.push(i, y);
+    const n = spots.length / 2, a = new Float32Array(COUNT * 2);
+    for (let i = 0; i < COUNT; i++) {
+      // Most grains keep their order across the word, so a change flows; some cross it.
+      const at = n ? (rnd(i, 5) < .14 ? Math.floor(rnd(i, 6) * n) : Math.floor(i / COUNT * n)) : 0;
+      a[i * 2] = n ? (spots[at * 2] + rnd(i, 1)) / 480 - 1 : 0; a[i * 2 + 1] = n ? 1 - (spots[at * 2 + 1] + rnd(i, 2)) / 270 : 0;
+    }
+    if (made.size > 12) made.delete(made.keys().next().value);
+    made.set(text, a); return a;
+  }
+  // What the grains spell at a moment that is not on a whole second.
+  function word(d, T) {
+    if (d >= 0 && d < PARTY) return String(YEAR());
+    if (d >= -60 && d < 0) return String(Math.ceil(-d));
+    if (d >= -600 && d < 0) { const s = Math.ceil(-d); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+    const t = new Date(T + d * 1000); return (t.getHours() % 12 || 12) + ':' + String(t.getMinutes()).padStart(2, '0');
+  }
+
+  // ------------------------------------------------------------ the picture
+  const canvas = document.createElement('canvas'); canvas.id = 'ny'; Frame.stage.querySelector('.fr-scene').append(canvas);
+  let g, bg, gr, sp, bufA, bufB, haveA, haveB, seed, sparks;
+  const SPARK = 260, GHOST = 12;
+  const shader = (vs, fs) => {
+    const p = g.createProgram();
+    for (const [kind, src] of [[g.VERTEX_SHADER, vs], [g.FRAGMENT_SHADER, fs]]) {
+      const s = g.createShader(kind); g.shaderSource(s, '#version 300 es\nprecision highp float;\n' + src); g.compileShader(s);
+      if (!g.getShaderParameter(s, g.COMPILE_STATUS) && !g.isContextLost()) throw new Error(g.getShaderInfoLog(s)); g.attachShader(p, s);
+    }
+    g.linkProgram(p); const u = {}, n = g.getProgramParameter(p, g.ACTIVE_UNIFORMS) || 0;
+    for (let i = 0; i < n; i++) { const a = g.getActiveUniform(p, i); u[a.name] = g.getUniformLocation(p, a.name); }
+    return {p, u, a: name => g.getAttribLocation(p, name)};
+  };
+  const buffer = data => { const b = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, b); g.bufferData(g.ARRAY_BUFFER, data, g.DYNAMIC_DRAW); return b; };
+  function build() {
+    g = canvas.getContext('webgl2', {alpha: false, antialias: false, powerPreference: 'high-performance'});
+    if (!g) throw new Error('This screen has no WebGL 2.');
+    bg = shader(`void main(){ vec2 p = vec2((gl_VertexID<<1)&2, gl_VertexID&2); gl_Position = vec4(p*2.-1.,0,1); }`, `
+      uniform vec2 res; uniform float t, hit, ring, flash, warm; uniform vec3 tint; out vec4 o;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
+      void main(){
+        vec2 p = (gl_FragCoord.xy - .5*res)/res.y; float r = length(p*vec2(.62,1.));
+        vec3 c = mix(vec3(.030,.034,.066), vec3(.014,.016,.034), smoothstep(-.5,.5,p.y));
+        c += vec3(.20,.105,.03)*exp(-r*r*7.)*(.35+.65*warm)*(.55+hit*1.5);
+        c += vec3(.10,.04,.05)*exp(-pow(p.y+.62+.03*sin(p.x*3.+t*.1),2.)*9.)*warm;
+        float R = ring*1.25, w = .010+.05*ring;
+        c += vec3(1.,.72,.34)*exp(-pow((length(p)-R)/w,2.))*(1.-ring)*(1.-ring)*step(.001,ring)*.65;
+        c += tint*.16; c += vec3(1.,.93,.8)*flash;
+        o = vec4(c + (h(gl_FragCoord.xy+t)-.5)/255.*1.5, 1.); }`);
+    gr = shader(`in vec2 a, b; in vec4 s; uniform float u, t, d, k, size, hide, punch, aspect; out vec3 col; out float br;
+      void main(){
+        float e = clamp((u*1.35 - s.x*.35), 0., 1.); e = 1. - pow(1.-e, 3.);
+        vec2 p = mix(a, b, e), way = b - a; float mid = 4.*e*(1.-e);
+        p += vec2(-way.y, way.x)*mid*(s.y-.5)*.9 + (s.zw-.5)*mid*.22;
+        p *= 1. + punch*.055;
+        p += vec2(sin(t*.7+s.x*40.), cos(t*.6+s.y*40.))*.0011;
+        br = .55 + .45*sin(t*(1.+3.*s.z) + s.w*6.283); float big = 1.;
+        // The last "1" falls into one point, then bursts.
+        if (d > -.5 && d < 0.) { float f = (d+.5)/.5; f = f*f*f; p = mix(p, (s.zw-.5)*.006, f); br += f*1.6; }
+        if (d >= 0. && d < 4.2) {
+          float an = s.x*6.2832, sp = .04 + 1.15*sqrt(-log(1.-.992*s.y))*(.55+.45*s.w);
+          vec2 fly = vec2(cos(an)/aspect, sin(an))*sp*(1.-exp(-2.1*d)); fly.y -= .10*d*d;
+          float back = smoothstep(1.5+s.z*.7, 3.1+s.z*1.0, d);
+          p = mix(fly, b, back); big = 1. + 1.3*exp(-d*1.6); br += .9*exp(-d*2.6);
+        }
+        vec2 far = vec2(s.x*2.-1., s.y*2.-1.); p = mix(p, far + vec2(sin(t*.05+s.z*9.),cos(t*.04+s.w*9.))*.02, hide); br *= mix(1., .35*step(.93,s.z), hide);
+        gl_Position = vec4(p, 0, 1); gl_PointSize = size*big*(.62+.95*s.w*s.w);
+        col = mix(vec3(1.,.60,.20), vec3(1.,.93,.76), clamp(.35+p.y*.9+.5*(s.z-.4)+k*.4,0.,1.)); }`,
+      `in vec3 col; in float br; out vec4 o; void main(){ float r = length(gl_PointCoord-.5)*2.; float a = exp(-r*r*3.2)*smoothstep(1.,.75,r); o = vec4(col*a*br*.62, 1.); }`);
+    sp = shader(`in vec4 v; uniform vec2 at; uniform float age, life, reach, size, aspect, kind; uniform vec3 one, two; out vec3 col;
+      void main(){
+        float lag = v.w*.020, a = max(age-lag*(1.+age*.5), 0.), z = v.z*2.-1.; float an = v.x*6.2832, q = sqrt(max(0.,1.-z*z));
+        float sp = reach*(kind>.5 ? 1. : .72+.28*v.y);
+        vec2 p = vec2(cos(an)*q, kind>.5 ? sin(an)*q*.35+z*.05 : z)*sp*(1.-exp(-2.4*a))/.91; p.y -= .055*a*a*(1.+reach);
+        p = at + vec2(p.x/aspect, p.y);
+        float f = age/life, dim = pow(max(0.,1.-f),1.4)*(1.-v.w*.078)*.72*mix(.16,1.,smoothstep(0.,.3,age));
+        dim *= mix(1., .45+.55*step(.45, fract(sin(floor(age*22.)*7.1+v.x*91.)*43758.5)), smoothstep(.45,.8,f));
+        gl_Position = vec4(p,0,1); gl_PointSize = size*(1.-.055*v.w)*(1.+1.4*exp(-age*7.));
+        col = mix(vec3(1.,.95,.86), mix(one,two,v.y), smoothstep(0.,.22,age))*dim; }`,
+      `in vec3 col; out vec4 o; void main(){ float r = length(gl_PointCoord-.5)*2.; o = vec4(col*(exp(-r*r*3.6)*.9+exp(-r*r*14.)*.6)*smoothstep(1.,.75,r),1.); }`);
+    const s = new Float32Array(COUNT * 4); for (let i = 0; i < s.length; i++) s[i] = rnd(i, 77); seed = buffer(s);
+    const v = new Float32Array(SPARK * GHOST * 4); let j = 0;
+    for (let i = 0; i < SPARK; i++) for (let k = 0; k < GHOST; k++) { v[j++] = rnd(i, 11); v[j++] = rnd(i, 12); v[j++] = rnd(i, 13); v[j++] = k; }
+    sparks = buffer(v); bufA = buffer(new Float32Array(COUNT * 2)); bufB = buffer(new Float32Array(COUNT * 2)); haveA = haveB = null;
+  }
+  let gone = false;
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); gone = true; });
+  canvas.addEventListener('webglcontextrestored', () => { build(); gone = false; });
+  const give = (buf, a) => { g.bindBuffer(g.ARRAY_BUFFER, buf); g.bufferSubData(g.ARRAY_BUFFER, 0, a); };
+  const feed = (prog, name, buf, n) => { const l = prog.a(name); if (l < 0) return; g.bindBuffer(g.ARRAY_BUFFER, buf); g.enableVertexAttribArray(l); g.vertexAttribPointer(l, n, g.FLOAT, false, 0, 0); };
+  const hue = i => [[1, .72, .25], [1, .22, .45], [.22, .72, 1], [.66, .38, 1], [.25, .95, .62], [1, .45, .16], [1, .93, .75]][(i % 7 + 7) % 7];
+
+  // Every firework that is in the sky at d: worked out, never remembered.
+  function sky(d) {
+    const list = [];
+    const add = (b, x, y, reach, life, c, n = SPARK, size = 9, kind = 0) => { const age = d - b; if (age >= 0 && age < life) list.push({x, y, reach, life, age, one: hue(c), two: hue(c + (rnd(c, 3) < .5 ? 6 : 1)), n, size, kind}); };
+    if (d < 0 || d > PARTY + 4) return list;
+    const k0 = Math.floor(d / SALVO);
+    for (let k = Math.max(0, k0 - 1); k <= k0; k++) if (k * SALVO < PARTY) {
+      const many = k ? 5 : 9;
+      for (let i = 0; i < many; i++) { const a = many === 1 ? 0 : i / (many - 1) * 2 - 1; add(k * SALVO + Math.abs(a) * .55, a * .82, .42 - .3 * Math.abs(a) + .3 * (rnd(k, i) - .5), .5 + .22 * rnd(k, i + 20), 3.2, k + i, SPARK, 11, i % 3 === 1 ? 1 : 0); }
+    }
+    for (const s of SONG) if (s.d <= d && s.d > d - 1.8) add(s.d, clamp((s.note - 68) / 10, -1, 1) * .86, -.42 + .5 * rnd(s.d * 8 | 0, 4), .2, 1.7, s.note, 70, 7);
+    const from = Math.floor(d / .8);
+    for (let i = from - 4; i <= from; i++) { const b = i * .8 + rnd(i, 1) * .5; if (b < 3 || b > PARTY - 2 || (b > 9 && b < SONG_END)) continue; add(b, rnd(i, 2) * 1.8 - .9, rnd(i, 3) * .9 - .1, .24 + .3 * rnd(i, 4), 2.6, i * 3, 170, 9, rnd(i, 5) < .25 ? 1 : 0); }
+    return list;
+  }
+
+  const $ = {}; for (const id of ['over', 'line', 'wish', 'world', 'news', 'foot', 'mute']) { const e = document.createElement('div'); e.id = id; e.className = 'w'; Frame.stage.append(e); $[id] = e; }
+  const put = (e, text) => { if (e.textContent !== text) e.textContent = text; };
+  const CITIES = [['Auckland', 'Pacific/Auckland'], ['Sydney', 'Australia/Sydney'], ['Tokyo', 'Asia/Tokyo'], ['Taipei', 'Asia/Taipei'], ['Bangkok', 'Asia/Bangkok'], ['Mumbai', 'Asia/Kolkata'], ['Dubai', 'Asia/Dubai'], ['Istanbul', 'Europe/Istanbul'], ['Athens', 'Europe/Athens'], ['Paris', 'Europe/Paris'], ['London', 'Europe/London'], ['Rio de Janeiro', 'America/Sao_Paulo'], ['New York', 'America/New_York'], ['Chicago', 'America/Chicago'], ['Denver', 'America/Denver']];
+  function words(d, ms) {
+    const T = midnight(ms), year = YEAR(), near = d > -600 && d < PARTY, party = d >= 0 && d < PARTY, last = d >= -60 && d < 0;
+    const left = Math.ceil(-d / 60), h = Math.floor(left / 60), m = left % 60, say = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+    const date = new Date(ms).toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'});
+    put($.over, last ? '' : near ? party ? '' : (PRACTICE ? 'Practice' : date) : date);
+    put($.line, last ? '' : d >= PARTY ? 'Happy New Year' : near && !party ? 'left in ' + (year - 1) : party ? '' : (year - 1) + ' ends in ' + [h ? say(h, 'hour') : '', m ? say(m, 'minute') : ''].filter(Boolean).join(' '));
+    put($.wish, 'Happy New Year');
+    $.wish.style.opacity = party ? ease((d - 2.6) / 1.4) : 0;
+    $.wish.style.transition = 'none';
+    let there = '';
+    if (d < 0 && !near && !PRACTICE) for (const [name, zone] of CITIES) { try { if (Number(new Intl.DateTimeFormat('en-US', {timeZone: zone, year: 'numeric'}).format(ms)) === year) there = name; } catch {} }
+    put($.world, there ? 'It is already ' + year + ' in ' + there : '');
+    const D = Frame.data, w = D.weather, m2 = D.music, n = D.headline;
+    put($.news, n && n.title ? n.title + (n.source ? '  ·  ' + n.source : '') : '');
+    const mine = (D.forYou || []).map(x => x && (x.body || x.title)).filter(Boolean)[0];
+    put($.foot, [w ? Math.round(w.temp) + '° ' + w.sky : '', Frame.daysLine({n: 3}), m2 && m2.track ? m2.track + (m2.artist ? ', ' + m2.artist : '') : '', mine || ''].filter(Boolean).join('   ·   '));
+    for (const id of ['news', 'foot']) $[id].classList.toggle('off', near);
+    put($.mute, d > -600 && d < PARTY && !(ac && ac.state === 'running') ? 'Sound is off' : '');
+  }
+
+  let saidAt = 0, seenD = null;
+  function draw() {
+    const ms = wall(), T = midnight(ms), d = (ms - T) / 1000, t = ms / 1000 % 3600;
+    if (d > -640 && !hold) { hear(ms); if (d < -62 && Date.now() % 1000 < 20) sound(); }
+    lend(d);
+    if (Date.now() - saidAt > 200 || (seenD < 0) !== (d < 0) || (d > 2.4 && d < 4.4)) { saidAt = Date.now(); words(d, ms); }
+    seenD = d; window.NewYear.d = d;
+    if (gone) return;
+    const k = Frame.pixels(W, H, canvas), cw = Math.round(W * k), ch = Math.round(H * k);
+    if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+    g.viewport(0, 0, cw, ch);
+    // A word changes round the second it belongs to: it starts a fifth of
+    // a second early and is readable on the beat.
+    const near = Math.round(d), was = word(near - .5, T), will = word(near + .5, T), x = d - near;
+    let A = will, B = will, u = 1;
+    if (was !== will && near !== 0) { if (x < -.16) A = B = was; else if (x < .26) { A = was; B = will; u = (x + .16) / .42; } }
+    if (near === 0) { A = B = d < 0 ? was : will; }
+    if (haveA !== A) give(bufA, grains(haveA = A)); if (haveB !== B) give(bufB, grains(haveB = B));
+    if (x > .4 || x < -.3) grains(word(Math.floor(d) + 1.5, T));      // the next word, made before it is needed
+    const f = d - Math.floor(d), ten = d >= -10 && d < 0, minute = d >= -60 && d < 0;
+    const hit = ten ? Math.exp(-4.5 * f) : minute ? .35 * Math.exp(-4 * f) : d >= 0 && d < PARTY ? .8 * Math.exp(-(d % SALVO) * 1.1) : 0;
+    const flash = d >= 0 && d < 1.6 ? 1.15 * Math.exp(-d * 5.5) : 0;
+    g.disable(g.BLEND); g.useProgram(bg.p);
+    g.uniform2f(bg.u.res, cw, ch); g.uniform1f(bg.u.t, t % 100); g.uniform1f(bg.u.hit, hit); g.uniform1f(bg.u.flash, flash);
+    g.uniform1f(bg.u.ring, ten ? f : d >= 0 && d < 1.4 ? d / 1.4 : 0); g.uniform1f(bg.u.warm, ease((d + 3600) / 3600));
+    const tint = d >= 0 && d < PARTY ? hue(Math.floor(d / SALVO)).map(c => c * Math.exp(-(d % SALVO) * .9)) : [0, 0, 0]; g.uniform3f(bg.u.tint, ...tint);
+    g.drawArrays(g.TRIANGLES, 0, 3);
+    g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE);
+    g.useProgram(gr.p); feed(gr, 'a', bufA, 2); feed(gr, 'b', bufB, 2); feed(gr, 's', seed, 4);
+    const home = Frame.home;
+    g.uniform1f(gr.u.u, u); g.uniform1f(gr.u.t, t); g.uniform1f(gr.u.d, d); g.uniform1f(gr.u.k, hit); g.uniform1f(gr.u.size, 5.2 * ch / 1080);
+    g.uniform1f(gr.u.hide, home ? 1 : 0); g.uniform1f(gr.u.punch, ten ? hit : 0); g.uniform1f(gr.u.aspect, W / H);
+    g.drawArrays(g.POINTS, 0, COUNT);
+    const shells = sky(d);
+    if (shells.length) {
+      g.useProgram(sp.p); feed(sp, 'v', sparks, 4); g.uniform1f(sp.u.aspect, W / H);
+      for (const s of shells) {
+        g.uniform2f(sp.u.at, s.x, s.y); g.uniform1f(sp.u.age, s.age); g.uniform1f(sp.u.life, s.life); g.uniform1f(sp.u.reach, s.reach); g.uniform1f(sp.u.size, s.size * ch / 1080); g.uniform1f(sp.u.kind, s.kind);
+        g.uniform3f(sp.u.one, ...s.one); g.uniform3f(sp.u.two, ...s.two); g.drawArrays(g.POINTS, 0, s.n * GHOST);
+      }
+    }
+  }
+  build();
+  const start = () => { made.clear(); haveA = haveB = null; };
+  Promise.all([document.fonts.load('800 300px Geist', '0123456789:'), document.fonts.load('500 30px Geist')]).then(start, start);
+  Frame.face?.({family: 'Geist', weight: 800, style: 'normal', color: '#f6e7cd'}, {family: 'Geist', weight: 500, style: 'normal', color: '#f6e7cd'});
+  Frame.loop(draw);
+})();
+</script></body></html>

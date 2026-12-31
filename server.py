@@ -50,7 +50,7 @@ from homectl import (agenda, ambient, attention, audio, cloud, config, convo, co
                      firetv, initiative, keys, lanepick, lights, presets, scenes, settings, speech,
                      doodle as doodle_mod, shape as shape_mod, today,
                      tvlock, wallpapers, ytsearch,
-                     maps, projects, spotify, spotlib, stage, livenews, autofull, standby, suggest, tvqueue,
+                     maps, projects, spotify, spotlib, stage, livenews, newyear, autofull, standby, suggest, tvqueue,
                      voice_intents, voices, weather)
 from homectl import airmusic, keysend, tvwatch
 from homectl import tvos as tvos_mod
@@ -8045,8 +8045,46 @@ def _living_standby_state(body: dict) -> dict:
     except Exception as e:
         print(f"theme lights (living room): {e}", file=sys.stderr)
         got = {"following": None}
+    _new_year_sound(on, view)
     following = got.get("following")
     return {"ok": True, "following": following, "strip": bool(following and screen_strip)}
+
+
+_NEW_YEAR_SOUND = {"view": None}
+
+
+def _new_year_sound(on: bool, view: str | None) -> None:
+    """Chrome on the living room PC keeps a page silent until somebody has
+    pressed something in it, and a theme picked on the phone is no press. An
+    effect is sent as one (livingroom/browser.mjs fx), so when the New Year
+    countdown comes on, the volume bar is shown once. After it the
+    countdown can be heard. The bar says what the TV said last."""
+    view = view if on and newyear.covers(view) else None
+    if view == newyear.ID:
+        # And once more in the last minutes: the page may have loaded anew
+        # since, and a page that loads anew is silent again.
+        now = time.time()
+        view += " near" if -150 <= now - newyear.midnight(now) < 0 else ""
+    if view == _NEW_YEAR_SOUND["view"]:
+        return
+    _NEW_YEAR_SOUND["view"] = view
+    if view is None:
+        return
+
+    def press() -> None:
+        try:
+            got = livingtv.volume_level()
+            level = got.get("level")
+            if not isinstance(level, (int, float)):
+                level = (livingtv.volume_known() or {}).get("level") or 0
+            out = _fx_living(fx_mod.volume(level, bool(got.get("muted"))))
+            print(f"new year sound (living room): {out}", file=sys.stderr)
+            if not out.get("ok"):
+                _NEW_YEAR_SOUND["view"] = None      # the TV says it again within a minute
+        except Exception as e:
+            _NEW_YEAR_SOUND["view"] = None
+            print(f"new year sound (living room): {e}", file=sys.stderr)
+    threading.Thread(target=press, daemon=True, name="new-year-sound").start()
 
 
 def _theme_lights(on: bool, view: str | None) -> None:

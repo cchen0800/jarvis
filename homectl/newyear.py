@@ -1,0 +1,196 @@
+"""The New Year countdown: what every light does, worked out from the clock.
+
+Chris, 2026-12-31: "build a very special NYE countdown for jarvis at home,
+make sure its synced perfectly".
+
+The countdown is a screensaver theme (design/screensavers/99-new-year.html,
+made by tools/new_year.py). Nothing sends "now" to anything. The page, the
+strips, the bulbs and the lamps each work out the same picture from the time
+of day, so a slow message or a lost network cannot make one of them late.
+
+- The page draws from its own machine's clock.
+- A strip wears colour(), which the page works out too (tools/new_year.html,
+  `glow`). Change a number here and change it there: a test compares them.
+- A bulb on the local network takes colour() on the whole and half seconds.
+- A lamp bulb gets a Script: every program of the night with the moment each
+  one starts, queued on the living room PC ahead of time. The PC starts each
+  one on its own clock, the clock the page beside it reads.
+
+The practice theme (99-new-year-practice) is the same page and the same
+lights with a midnight at every whole five minutes, so the night can be
+watched before it happens.
+
+This is the one theme that flashes a whole room, and only for its last ten
+seconds and at midnight. Chris asked for it. Do not copy it to another theme.
+"""
+from __future__ import annotations
+
+import math
+import time
+from dataclasses import dataclass
+from datetime import datetime
+
+from . import lampprog
+
+ID, PRACTICE = "99-new-year", "99-new-year-practice"
+EVERY_S = 300               # practice: a midnight this often
+AFTER_S = 12 * 3600         # this long past midnight, the page still shows the new year
+MINUTE_S, TEN_S = 60, 10    # the seconds are counted from here, and strongly from here
+PARTY_S, PARTY_PRACTICE_S = 600, 120
+SALVO_S = 10                # after midnight a volley of fireworks this often
+DARK_OK_S = (-2 * 3600, 3600)   # near midnight a dark room may be lit: he picked a countdown
+LAN_LEAD_S = 0.04           # a bulb on the network is told this much early
+LIGHT_FOR_S = 7200          # a lamp's script runs this long past its last part's start
+
+# Plain colours, by height on the wall: top, middle, bottom.
+CALM = ((150, 86, 24), (120, 62, 20), (92, 40, 22))
+GOLD = (255, 176, 64)
+WHITE = (255, 244, 220)
+PARTY = ((255, 190, 70), (255, 70, 130), (60, 190, 255))
+CALM_ROUND = 20
+
+
+def practice(theme_id: str | None) -> bool:
+    return theme_id == PRACTICE
+
+
+def covers(theme_id: str | None) -> bool:
+    return theme_id in (ID, PRACTICE)
+
+
+def midnight(now: float, is_practice: bool = False) -> float:
+    """The midnight the countdown is about at this moment: the next one, or
+    the last one while its party is on."""
+    if is_practice:
+        last = math.floor(now / EVERY_S) * EVERY_S
+        return float(last if now - last < PARTY_PRACTICE_S else last + EVERY_S)
+    year = datetime.fromtimestamp(now).year
+    last = datetime(year, 1, 1).timestamp()
+    return last if now - last < AFTER_S else datetime(year + 1, 1, 1).timestamp()
+
+
+def dark_ok(theme_id: str | None, now: float | None = None) -> bool:
+    """May this theme light a dark room now? Only near its midnight."""
+    if not covers(theme_id):
+        return False
+    now = time.time() if now is None else now
+    d = now - midnight(now, practice(theme_id))
+    return DARK_OK_S[0] <= d <= DARK_OK_S[1]
+
+
+def _mix(a, b, f: float):
+    f = max(0.0, min(1.0, f))
+    return tuple(x + (y - x) * f for x, y in zip(a, b))
+
+
+def _at_height(row, y: float):
+    """A row of three colours read at a height (0 the screen's top, 1 its foot)."""
+    p = max(0.0, min(1.0, y)) * 2
+    i = min(1, int(p))
+    return _mix(row[i], row[i + 1], p - i)
+
+
+def colour(y: float, d: float, party_s: float = PARTY_S) -> tuple[float, float, float]:
+    """The plain colour (0 to 255, brightness in it) of a light at height y,
+    d seconds after midnight (before it is below 0)."""
+    calm = _mix(_at_height(CALM, y), (0, 0, 0), 0.18 - 0.18 * math.cos(2 * math.pi * d / CALM_ROUND))
+    if d < -MINUTE_S or d >= party_s:
+        return calm
+    if d < 0:
+        f = d - math.floor(d)
+        if d < -TEN_S:
+            return _mix(tuple(c * 0.22 for c in GOLD), tuple(c * 0.62 for c in GOLD), math.exp(-3.5 * f))
+        # The last ten: each second hits, whiter each time, and falls to black.
+        hit = _mix(GOLD, WHITE, (d + TEN_S) / TEN_S)
+        return tuple(c * math.exp(-4.0 * f) * (1 - f ** 6) for c in hit)
+    f = (d % SALVO_S)
+    own = _at_height(PARTY, y)
+    if f < 0.5:
+        return _mix(WHITE, own, f / 0.5)
+    return tuple(c * (0.34 + 0.66 * math.exp(-(f - 0.5) / 1.6)) for c in own)
+
+
+def paint(is_practice: bool):
+    """The picture for homectl/wallshow.py: (x, y, a moment since 1970)."""
+    party = PARTY_PRACTICE_S if is_practice else PARTY_S
+
+    def at(x: float, y: float, moment: float):
+        return colour(y, moment - midnight(moment, is_practice), party)
+    at.absolute = True          # it wants the whole time, and its own brightness
+    return at
+
+
+def bulb_gap(theme_id: str | None, now: float) -> float | None:
+    """How often a bulb on the local network takes a colour now, or None for
+    the usual. Twice a second for two minutes round midnight and no longer:
+    Govee called ten a second all day "abnormal requests"."""
+    if not covers(theme_id):
+        return None
+    d = now - midnight(now, practice(theme_id))
+    return 0.5 if -MINUTE_S - 1 <= d <= MINUTE_S else 1.0
+
+
+# ---------------------------------------------------------------- the lamps
+def _programs(height: int, side: int) -> dict[str, lampprog.Program]:
+    calm = tuple(round(c) for c in CALM[height])
+    low = tuple(round(c * 0.64) for c in CALM[height])
+    dim = tuple(round(c * 0.22) for c in GOLD)
+    own = PARTY[height]
+    embers = tuple(round(c * 0.36) for c in own)
+    # A second, softer burst inside each round, at another moment for each bulb.
+    again = 4.2 + 0.7 * height + 0.35 * side
+    return {
+        "calm": lampprog.compile_keys(((0, calm), (CALM_ROUND / 2, low), (CALM_ROUND - 0.6, calm)), CALM_ROUND),
+        "minute": lampprog.compile_keys(((0, tuple(round(c * 0.62) for c in GOLD)), (0.75, dim)), 1.0),
+        "ten": lampprog.compile_keys(((0, WHITE), (0.3, tuple(round(c * 0.3) for c in GOLD)), (0.8, (4, 2, 0))), 1.0),
+        "party": lampprog.compile_keys(((0, WHITE), (0.5, own), (2.6, embers), (again, embers), (again + 0.35, own),
+                                        (9.4, embers)), SALVO_S),
+    }
+
+
+def parts(now: float, is_practice: bool = False) -> list[tuple[str, float, float, float]]:
+    """What the lamps play from `now` on: (program, from, until, round)."""
+    party = PARTY_PRACTICE_S if is_practice else PARTY_S
+    t, out = midnight(now, is_practice), []
+    start = min(now, t - MINUTE_S)
+    for _ in range(3 if is_practice else 1):
+        out += [("calm", start, t - MINUTE_S, CALM_ROUND), ("minute", t - MINUTE_S, t - TEN_S, 1),
+                ("ten", t - TEN_S, t, 1), ("party", t, t + party, SALVO_S)]
+        start, t = t + party, t + EVERY_S
+    out.append(("calm", start, max(start, now) + LIGHT_FOR_S, CALM_ROUND))
+    return [p for p in out if p[2] > now and p[2] > p[1]]
+
+
+@dataclass(frozen=True)
+class Script(lampprog.Program):
+    """A lamp bulb's whole night. As a program it is the calm part."""
+    is_practice: bool = False
+    height: int = 0
+    side: int = 0
+
+    def lines(self, at: float, until: float, fresh: bool) -> list[str]:
+        """What the bulb's sender is told, from `at` on the PC's clock. Each
+        part's starts end half a second before the part does. The sender
+        then loads the next program (it does not disturb the one that
+        plays) and starts it exactly on time."""
+        made, out = _programs(self.height, self.side), []
+        if fresh:
+            r, g, b = lampprog.plains(self.points[-1])
+            out.append("colour %d %d %d" % (r, g, b))
+        said = False
+        for name, begins, ends, every in parts(at, self.is_practice):
+            first = max(begins, math.ceil(max(at, begins) / every) * every)
+            if first >= ends:
+                continue
+            if said:
+                out.append("then")
+            steps, _ = made[name].steps(0.0)
+            out += ["load " + " ".join(lampprog.packets(steps)),
+                    "beat %d %d %d" % (round(first * 1000), every * 1000, round(ends * 1000) - 500)]
+            said = True
+        return out
+
+
+def script(is_practice: bool, side: int, height: int) -> Script:
+    calm = _programs(height, side)["calm"]
+    return Script(calm.points, calm.speeds, calm.cut_ms, is_practice, height, side)
