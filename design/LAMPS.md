@@ -1289,6 +1289,25 @@ hour's clock (`design/screensavers/README.md`, "His pictures, moving").
   and the bottom bulbs wear the grass.
 - **No flash.** Every bulb glides.
 
+### New Year: the six bulbs are the count
+
+Chris, 2026-12-31: "you should make the lamps countdown for new years".
+
+- **The last minute:** the lit bulbs are the tens of seconds left. All six
+  pulse every second, and one goes dark every ten seconds, from the top
+  down, left then right. Two are left at 11 seconds.
+- **Ten:** all six come back and hit every second.
+- **Six to one:** the lit bulbs are the seconds left. The last is the right
+  lamp's bottom bulb.
+- **Midnight:** all six burst white, then colour, and again every ten
+  seconds for ten minutes, with the fireworks on the TV.
+
+Every bulb holds its own script, sent ahead (`homectl/newyear.py`, `lit` and
+`parts`). A bulb's last hit and the dark after it are one program, so the
+midnight program has seconds to load. A bulb that Bluetooth cannot reach is
+fed over Matter: it pulses with the strip and does not count. The Mini links
+missing bulbs again until 75 seconds before midnight, and never later.
+
 ## The phone's Lights tab is one screen
 
 He called the tab "way too crowded" (2026-10-11) and picked layout A from

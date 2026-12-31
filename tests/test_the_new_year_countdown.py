@@ -56,14 +56,27 @@ class TheClock(unittest.TestCase):
 
 
 class TheLamps(unittest.TestCase):
-    def test_every_lamp_starts_on_every_second_and_on_midnight(self):
-        for side in range(2):
-            for height in range(3):
-                lines = newyear.script(False, side, height).lines(EVE, EVE, True)
-                got = [at for at, _ in starts(lines, NEW_YEAR * 1000 + 600_000)]
-                self.assertEqual(got, sorted(set(got)))
-                for d in [*range(-60, 1), *range(0, 600, 10)]:
-                    self.assertIn(round((NEW_YEAR + d) * 1000), got, d)
+    def test_the_lit_bulbs_are_the_count(self):
+        """Read back from what the PC is told: at each second, how many bulbs hit."""
+        for practice, t in ((False, NEW_YEAR), (True, NEW_YEAR)):
+            hits = {}
+            for side in range(2):
+                for height in range(3):
+                    own = newyear.script(practice, side, height)
+                    dark = "load " + " ".join(newyear.lampprog.packets(newyear._programs(height, side)["dark"].steps(0.0)[0]))
+                    runs = starts(own.lines(t - 170, 0, True), (t + 110) * 1000)
+                    self.assertEqual([at for at, _ in runs], sorted({at for at, _ in runs}))
+                    for at, load in runs:
+                        if load != dark:
+                            hits.setdefault(round(at / 1000 - t), set()).add((height, side))
+                    for d in range(0, 110, 10):
+                        self.assertIn((height, side), hits[d])
+            got = {d: len(hits.get(d, ())) for d in range(-60, 1)}
+            for d in range(-60, 0):
+                self.assertEqual(got[d], newyear.lit(d), d)
+            self.assertEqual([got[d] for d in (-60, -51, -50, -40, -30, -20, -11, -10, -7, -6, -5, -4, -3, -2, -1, 0)],
+                             [6, 6, 5, 4, 3, 2, 2, 6, 6, 6, 5, 4, 3, 2, 1, 6])
+            self.assertEqual(hits[-1], {(2, 1)})
 
     def test_the_next_program_has_time_to_load_before_its_start(self):
         """The sender loads after the last start of the part before."""
@@ -208,9 +221,9 @@ class ItShowsBeforeMidnight(unittest.TestCase):
             self.keeper.look()
         self.assertEqual(self.did.count("relink"), 2)
         missing.append(["x"])
-        self.keeper.linked_at, self.now = 0, NEW_YEAR - 39
+        self.keeper.linked_at, self.now = 0, NEW_YEAR - 74
         self.keeper.look()
-        self.assertEqual(self.did.count("relink"), 2)       # never in the last 40 seconds
+        self.assertEqual(self.did.count("relink"), 2)       # never so near the last minute
 
     def test_a_dev_run_never_starts_it(self):
         with mock.patch.object(newyear.devmode, "ACTIVE", True), mock.patch.object(newyear.threading, "Thread") as thread:

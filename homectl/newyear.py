@@ -133,7 +133,31 @@ def bulb_gap(theme_id: str | None, now: float) -> float | None:
 
 
 # ---------------------------------------------------------------- the lamps
+# The six bulbs count (Chris, 2026-12-31: "you should make the lamps countdown
+# for new years"). In the last minute the lit bulbs are the tens of seconds
+# left: one goes dark every ten seconds, from the top down, left then right.
+# At ten all six come back and hit every second. From six on, the lit bulbs
+# are the seconds left: 6, 5, 4, 3, 2, 1, and at midnight all six burst.
+BULBS = 6
+DARK = (4, 2, 0)
+
+
+def lit(d: float) -> int:
+    """How many lamp bulbs are lit, d seconds after midnight."""
+    if d < -MINUTE_S or d >= 0:
+        return BULBS
+    left = math.ceil(-d)
+    return min(BULBS, left if left <= TEN_S else math.ceil(-d / 10))
+
+
+def _rank(height: int, side: int) -> int:
+    """A bulb's place in the count: 0 goes dark first."""
+    return height * 2 + side
+
+
 def _programs(height: int, side: int) -> dict[str, lampprog.Program]:
+    last = max(1, BULBS - _rank(height, side))
+    hit = ((0, WHITE), (0.3, tuple(round(c * 0.3) for c in GOLD)), (0.8, DARK))
     calm = tuple(round(c) for c in CALM[height])
     low = tuple(round(c * 0.64) for c in CALM[height])
     dim = tuple(round(c * 0.22) for c in GOLD)
@@ -144,20 +168,27 @@ def _programs(height: int, side: int) -> dict[str, lampprog.Program]:
     return {
         "calm": lampprog.compile_keys(((0, calm), (CALM_ROUND / 2, low), (CALM_ROUND - 0.6, calm)), CALM_ROUND),
         "minute": lampprog.compile_keys(((0, tuple(round(c * 0.62) for c in GOLD)), (0.75, dim)), 1.0),
-        "ten": lampprog.compile_keys(((0, WHITE), (0.3, tuple(round(c * 0.3) for c in GOLD)), (0.8, (4, 2, 0))), 1.0),
+        "dark": lampprog.compile_keys(((0, DARK), (9.4, DARK)), 10.0),
+        "ten": lampprog.compile_keys(hit, 1.0),
+        # Its last hit, then dark until midnight. One program, so midnight's
+        # has seconds to load.
+        "last": lampprog.compile_keys(hit, float(last)),
         "party": lampprog.compile_keys(((0, WHITE), (0.5, own), (2.6, embers), (again, embers), (again + 0.35, own),
                                         (9.4, embers)), SALVO_S),
     }
 
 
-def parts(now: float, is_practice: bool = False) -> list[tuple[str, float, float, float]]:
-    """What the lamps play from `now` on: (program, from, until, round)."""
+def parts(now: float, is_practice: bool = False, rank: int = BULBS - 1) -> list[tuple[str, float, float, float]]:
+    """What one bulb plays from `now` on: (program, from, until, round)."""
+    out_at = min(-TEN_S, -MINUTE_S + 10 * (rank + 1))       # dark from here to ten
+    last = BULBS - rank                                     # its last hit
     party = PARTY_PRACTICE_S if is_practice else PARTY_S
     t, out = midnight(now, is_practice), []
     start = min(now, t - MINUTE_S)
     for _ in range(3 if is_practice else 1):
-        out += [("calm", start, t - MINUTE_S, CALM_ROUND), ("minute", t - MINUTE_S, t - TEN_S, 1),
-                ("ten", t - TEN_S, t, 1), ("party", t, t + party, SALVO_S)]
+        out += [("calm", start, t - MINUTE_S, CALM_ROUND), ("minute", t - MINUTE_S, t + out_at, 1),
+                ("dark", t + out_at, t - TEN_S, 10), ("ten", t - TEN_S, t - last, 1),
+                ("last", t - last, t, last), ("party", t, t + party, SALVO_S)]
         start, t = t + party, t + EVERY_S
     out.append(("calm", start, max(start, now) + LIGHT_FOR_S, CALM_ROUND))
     return [p for p in out if p[2] > now and p[2] > p[1]]
@@ -180,7 +211,7 @@ class Script(lampprog.Program):
             r, g, b = lampprog.plains(self.points[-1])
             out.append("colour %d %d %d" % (r, g, b))
         said = False
-        for name, begins, ends, every in parts(at, self.is_practice):
+        for name, begins, ends, every in parts(at, self.is_practice, _rank(self.height, self.side)):
             first = max(begins, math.ceil(max(at, begins) / every) * every)
             if first >= ends:
                 continue
@@ -208,7 +239,7 @@ def script(is_practice: bool, side: int, height: int) -> Script:
 KEEP_FROM_S = 240
 KEEP_EVERY_S = 5.0
 RELINK_S = 45.0         # the lamps get this long to link before they are looked at
-RELINK_LAST_S = 40.0    # and nothing about them is changed this near midnight
+RELINK_LAST_S = 75.0    # and nothing about them is changed from here on: the count must not be cut
 OFF_FILE = config.APP_DIR / "var" / "new-year-off"
 LOG_FILE = config.APP_DIR / "var" / "new_year.jsonl"
 
