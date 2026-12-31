@@ -1712,7 +1712,8 @@ class _Run:
                     gap = newyear.bulb_gap(SHOWS[self.name].get("theme"), now)
                     if gap:     # the countdown: on the whole and half seconds of the clock
                         t += newyear.LAN_LEAD_S
-                        bulb_at = (math.floor((now + newyear.LAN_LEAD_S + 0.01) / gap) + 1) * gap - newyear.LAN_LEAD_S
+                        early = newyear.LAN_LEAD_S - newyear.PICTURE_LATE_S
+                        bulb_at = (math.floor((now + early + 0.01) / gap) + 1) * gap - early
                 for m in live:
                     name, light = m["name"], m["light"]
                     if "points" in m:
@@ -1799,6 +1800,11 @@ class _Run:
         rgb, _ = _split(moments[2])
         if rgb is None:
             return
+        steady = getattr(SHOWS[self.name].get("paint"), "steady", None)
+        if steady is not None:
+            # The New Year countdown: this light has one colour for the whole
+            # show, so it is a warm one, not whatever moment it was asked at.
+            rgb, _ = _split(tuple(ch / 255 for ch in steady))
         light = member["light"]
         threading.Thread(
             target=lambda: cloud.control(light["id"], light["model"], "color",

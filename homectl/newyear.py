@@ -41,6 +41,10 @@ MINUTE_S, TEN_S = 60, 10    # the seconds are counted from here, and strongly fr
 PARTY_S, PARTY_PRACTICE_S = 600, 120
 SALVO_S = 10                # after midnight a volley of fireworks this often
 DARK_OK_S = (-2 * 3600, 3600)   # near midnight a dark room may be lit: he picked a countdown
+# The TV shows a picture this long after the page draws it, and the strip waits
+# as long (lead_s in data/strips.json). So the bulbs wait too. Without it all
+# six hit before the picture (Chris, 2026-12-31: "lights are not synced").
+PICTURE_LATE_S = 0.4
 LAN_LEAD_S = 0.04           # a bulb on the network is told this much early
 LIGHT_FOR_S = 7200          # a lamp's script runs this long past its last part's start
 
@@ -117,8 +121,10 @@ def paint(is_practice: bool):
     party = PARTY_PRACTICE_S if is_practice else PARTY_S
 
     def at(x: float, y: float, moment: float):
+        moment -= PICTURE_LATE_S        # what the TV shows now, not what the page draws now
         return colour(y, moment - midnight(moment, is_practice), party)
     at.absolute = True          # it wants the whole time, and its own brightness
+    at.steady = CALM[1]         # a light on Govee's cloud keeps one colour for the whole show: a warm one
     return at
 
 
@@ -207,6 +213,8 @@ class Script(lampprog.Program):
         then loads the next program (it does not disturb the one that
         plays) and starts it exactly on time."""
         made, out = _programs(self.height, self.side), []
+        at -= PICTURE_LATE_S        # the TV's time from here; the PC is told its own
+        late = round(PICTURE_LATE_S * 1000)
         if fresh:
             r, g, b = lampprog.plains(self.points[-1])
             out.append("colour %d %d %d" % (r, g, b))
@@ -219,7 +227,7 @@ class Script(lampprog.Program):
                 out.append("then")
             steps, _ = made[name].steps(0.0)
             out += ["load " + " ".join(lampprog.packets(steps)),
-                    "beat %d %d %d" % (round(first * 1000), every * 1000, round(ends * 1000) - 500)]
+                    "beat %d %d %d" % (round(first * 1000) + late, every * 1000, round(ends * 1000) + late - 500)]
             said = True
         return out
 

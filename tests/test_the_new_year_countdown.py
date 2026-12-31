@@ -19,6 +19,7 @@ from homectl import lampble, newyear, themebeats, themelights, wallshow
 ROOT = Path(__file__).resolve().parents[1]
 NEW_YEAR = datetime(2027, 1, 1).timestamp()
 EVE = datetime(2026, 12, 31, 21, 0).timestamp()
+LATE = round(newyear.PICTURE_LATE_S * 1000)
 
 
 def starts(lines, last=None):
@@ -90,9 +91,20 @@ class TheLamps(unittest.TestCase):
             lines = newyear.script(False, 1, 1).lines(NEW_YEAR + d, 0, True)
             first = starts(lines, (NEW_YEAR + d + 30) * 1000)[0][0]
             self.assertGreaterEqual(first, (NEW_YEAR + d) * 1000 - 1)
-            self.assertEqual(first % 1000, 0)
+            self.assertEqual(first % 1000, LATE)
             if d < 0:
-                self.assertIn(round(NEW_YEAR * 1000), [at for at, _ in starts(lines, (NEW_YEAR + 5) * 1000)])
+                self.assertIn(round(NEW_YEAR * 1000) + LATE, [at for at, _ in starts(lines, (NEW_YEAR + 5) * 1000)])
+
+    def test_the_lamps_hit_when_the_tv_shows_it_and_the_strip_does(self):
+        """Chris, 2026-12-31: "lights are not synced". The strip waits lead_s
+        for the TV's picture, and the lamps did not."""
+        strips = json.loads((ROOT / "data" / "strips.json").read_text())["strips"]
+        self.assertEqual({-lay["lead_s"] for lay in strips.values()}, {newyear.PICTURE_LATE_S})
+        for side in range(2):
+            for height in range(3):
+                runs = starts(newyear.script(False, side, height).lines(NEW_YEAR - 90, 0, True), (NEW_YEAR + 60) * 1000)
+                self.assertIn(round(NEW_YEAR * 1000) + 400, [at for at, _ in runs])
+                self.assertEqual({at % 1000 for at, _ in runs}, {400})
 
     def test_the_pc_takes_every_line(self):
         text = (ROOT / "livingroom" / "lampble.mjs").read_text()
@@ -156,8 +168,8 @@ class TheRoom(unittest.TestCase):
         self.assertTrue(wallshow.SHOWS[name]["paint"].absolute)
         run = wallshow._Run.__new__(wallshow._Run)
         run.name, run.began = name, NEW_YEAR - 100
-        self.assertEqual(max(run._colour(0.5, 0.5, 100.0, 0)), 1.0)         # midnight is full
-        self.assertLess(max(run._colour(0.5, 0.5, 99.97, 0)), 0.02)         # the moment before is dark
+        self.assertEqual(max(run._colour(0.5, 0.5, 100.4, 0)), 1.0)         # midnight is full, when the TV shows it
+        self.assertLess(max(run._colour(0.5, 0.5, 100.37, 0)), 0.02)         # the moment before is dark
 
     def test_the_network_bulbs_are_quick_for_two_minutes_only(self):
         self.assertEqual(newyear.bulb_gap(newyear.ID, NEW_YEAR), 0.5)
