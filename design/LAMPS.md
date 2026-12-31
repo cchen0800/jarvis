@@ -980,6 +980,10 @@ Chris, 2026-10-15, about the thirteen gradient and shape screensavers (51 to
   again a minute later, and all six bulbs took their programs. Wait a minute
   after the adapter comes back before testing: a read 10 s after failed. The
   adapter also holds his Air75 keyboard and headphones, so ask first.
+  Since 2026-12-31 the sender cures this by itself: after a failed try it
+  listens for the bulb and tries again, and it says why the try failed
+  ("retry heard after ..."). 24 links of 24 came up that night, 13 of them
+  on a retry. The adapter reset is the last resort.
 - **Read it, do not guess:** `GET /wallshow` lists `screen` (strips wearing
   the TV's picture), `left_out` (the strip the PC drives), `program` (bulbs on
   their own program) and `yielded` (bulbs given back). The PC's strip helper

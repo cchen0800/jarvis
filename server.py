@@ -8072,6 +8072,21 @@ def _new_year_show() -> dict:
     return got
 
 
+def _new_year_lamps() -> list[str]:
+    """The lamp bulbs that do not play the countdown's own programs."""
+    got = wallshow.status(config.LIVING_ROOM)
+    want = {b["name"] for b in wallshow.cast(config.LIVING_ROOM) if b.get("matter")}
+    ours = got.get("running") and got.get("show") == wallshow.THEME_PREFIX + newyear.ID
+    return sorted(want - set(got.get("program") or ())) if ours else ["the show is not on"]
+
+
+def _new_year_relink() -> dict:
+    """The countdown's light show from the start, which links every lamp."""
+    wallshow.stop(config.LIVING_ROOM)
+    config.theme_picked(config.LIVING_ROOM)
+    return _living_standby_state({"on": True, "view": newyear.ID, "strip": True})
+
+
 def _new_year_first() -> dict:
     """The living room's lights are the countdown's: a show of his ends,
     and a light set by hand since the pick no longer holds the room."""
@@ -11134,7 +11149,8 @@ def main() -> int:
     # The New Year countdown shows in the living room for the last minutes of
     # the year (Chris, 2026-12-31). Never on a dev run.
     newyear.start(p3=_new_year_p3, tv=livingtv.status, show=_new_year_show,
-                  tv_on=livingtv.show_jarvis, first=_new_year_first)
+                  tv_on=livingtv.show_jarvis, first=_new_year_first,
+                  lamps=_new_year_lamps, relink=_new_year_relink)
     # Timed lights (Labs, off by default; Chris, 2026-12-08). Each row acts
     # through the phone's own presses. None of them reaches a TV.
     routines.start(_ROUTINE_DOERS)

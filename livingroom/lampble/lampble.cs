@@ -46,6 +46,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Threading;
 using Windows.Devices.Bluetooth;
+using Windows.Devices.Bluetooth.Advertisement;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using Windows.Foundation;
 using Windows.Storage.Streams;
@@ -77,6 +78,7 @@ static class LampBle
     static volatile string shows = "";
     static volatile int heard;
     static bool linked;
+    static string why = "";         // the last step a link got to, said when it fails
     static double lastWrite, lastTry, lastSaid;
     static double beatAt, beatEvery, beatUntil;
     static int beats, strays;
@@ -265,11 +267,29 @@ static class LampBle
         dev = null; svc = null; notifier = null; writer = null; key = null; quick = null; linked = false;
     }
 
+    // Windows can fail to link to a bulb it has not heard lately. Then all six
+    // bulbs said "gone" five seconds after a show began, four times since
+    // 2026-10-15, with every bulb there and advertising. Listening until the
+    // bulb is heard cures it (2026-12-31), so a failed try listens first.
+    static bool Hear(int most)
+    {
+        var there = new ManualResetEventSlim();
+        var w = new BluetoothLEAdvertisementWatcher();
+        w.ScanningMode = BluetoothLEScanningMode.Active;
+        w.Received += (s, e) => { if (e.BluetoothAddress == addr) there.Set(); };
+        w.Start();
+        bool ok = there.Wait(most);
+        w.Stop();
+        return ok;
+    }
+
     static bool Link()
     {
         dev = Wait(BluetoothLEDevice.FromBluetoothAddressAsync(addr));
+        why = "no device";
         if (dev == null) return false;
         var sr = Wait(dev.GetGattServicesAsync(BluetoothCacheMode.Uncached));
+        why = "services " + sr.Status + " " + sr.Services.Count;
         foreach (var s in sr.Services) if (s.Uuid == Service) svc = s;
         if (svc == null) return false;
         var cr = Wait(svc.GetCharacteristicsAsync(BluetoothCacheMode.Uncached));
@@ -278,10 +298,12 @@ static class LampBle
             if (c.Uuid == WriteId) writer = c;
             if (c.Uuid == NotifyId) notifier = c;
         }
+        why = "characteristics " + cr.Status;
         if (writer == null || notifier == null) return false;
         notifier.ValueChanged += OnValue;
         var sub = Wait(notifier.WriteClientCharacteristicConfigurationDescriptorAsync(
             GattClientCharacteristicConfigurationDescriptorValue.Notify));
+        why = "notify " + sub;
         return sub == GattCommunicationStatus.Success;
     }
 
@@ -301,8 +323,14 @@ static class LampBle
                     return true;
                 }
             }
-            catch (Exception) { }
-            if (i < tries - 1) Thread.Sleep(1500);
+            catch (Exception e) { why = e.GetType().Name + " " + e.Message.Split('\n')[0].Trim(); }
+            if (i < tries - 1)
+            {
+                Unlink();
+                bool there = Hear(5000);
+                Say("retry " + (there ? "heard" : "not-heard") + " after " + why);
+                Thread.Sleep(there ? 300 : 1000);
+            }
         }
         Unlink();
         return false;

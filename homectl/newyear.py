@@ -207,6 +207,8 @@ def script(is_practice: bool, side: int, height: int) -> Script:
 # `touch var/new-year-off` stops it. var/new_year.jsonl has every act.
 KEEP_FROM_S = 240
 KEEP_EVERY_S = 5.0
+RELINK_S = 45.0         # the lamps get this long to link before they are looked at
+RELINK_LAST_S = 40.0    # and nothing about them is changed this near midnight
 OFF_FILE = config.APP_DIR / "var" / "new-year-off"
 LOG_FILE = config.APP_DIR / "var" / "new_year.jsonl"
 
@@ -229,8 +231,9 @@ class Keeper:
     countdown up, tv_on() wakes the TV onto the PC's input, first() runs
     once at the start (the lights are the countdown's from there)."""
 
-    def __init__(self, p3, tv, show, tv_on, first, clock=time.time) -> None:
+    def __init__(self, p3, tv, show, tv_on, first, lamps=None, relink=None, clock=time.time) -> None:
         self.p3, self.tv, self.show, self.tv_on, self.first, self.clock = p3, tv, show, tv_on, first, clock
+        self.lamps, self.relink, self.linked_at = lamps, relink, 0.0
         self.began: float | None = None
         self.well = False
 
@@ -256,7 +259,7 @@ class Keeper:
         if not keep_due(now) or OFF_FILE.exists():
             return None
         if self.began != midnight(now):
-            self.began, self.well = midnight(now), False
+            self.began, self.well, self.linked_at = midnight(now), False, now
             self._do("first", self.first)
         try:
             shows = on_screen(self.p3())
@@ -271,11 +274,29 @@ class Keeper:
         lit = tv.get("on") is True and tv.get("input") is not None and tv.get("input") == tv.get("pc_input")
         if not lit:
             self._do("tv on", self.tv_on)
+        self._lamps(now)
         well = shows and lit
         if well and not self.well:
             self.note("it shows", {"ok": True})
         self.well = well
         return well
+
+    def _lamps(self, now: float) -> None:
+        """A lamp that Bluetooth did not reach is out of a show for good. So
+        while there is time, the show is begun again and links every lamp.
+        The first look at them comes RELINK_S after the keeper began."""
+        if self.lamps is None or now - self.linked_at < RELINK_S or midnight(now) - now < RELINK_LAST_S:
+            return
+        self.linked_at = now
+        try:
+            missing = self.lamps()
+        except Exception as e:
+            missing = [str(e)]
+        if missing:
+            self.note("lamps missing", ", ".join(missing))
+            self._do("relink", self.relink)
+        else:
+            self.note("lamps", {"ok": True})
 
     def run(self) -> None:
         while True:

@@ -200,6 +200,18 @@ class ItShowsBeforeMidnight(unittest.TestCase):
         self.assertIsNone(self.keeper.look())
         self.assertEqual(self.did, [])
 
+    def test_a_missing_lamp_is_linked_again_while_there_is_time(self):
+        missing = [["Left lamp top"], [], ["Left lamp top"], []]
+        self.keeper.lamps, self.keeper.relink = lambda: missing.pop(0), lambda: self.did.append("relink")
+        for d in range(-240, 0, 5):
+            self.now = NEW_YEAR + d
+            self.keeper.look()
+        self.assertEqual(self.did.count("relink"), 2)
+        missing.append(["x"])
+        self.keeper.linked_at, self.now = 0, NEW_YEAR - 39
+        self.keeper.look()
+        self.assertEqual(self.did.count("relink"), 2)       # never in the last 40 seconds
+
     def test_a_dev_run_never_starts_it(self):
         with mock.patch.object(newyear.devmode, "ACTIVE", True), mock.patch.object(newyear.threading, "Thread") as thread:
             self.assertIsNone(newyear.start(p3=None, tv=None, show=None, tv_on=None, first=None))
