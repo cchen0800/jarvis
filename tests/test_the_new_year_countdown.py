@@ -8,9 +8,11 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 from homectl import lampble, newyear, themebeats, themelights, wallshow
 
@@ -148,6 +150,70 @@ class TheRoom(unittest.TestCase):
         self.assertEqual(newyear.bulb_gap(newyear.ID, NEW_YEAR), 0.5)
         self.assertEqual(newyear.bulb_gap(newyear.ID, NEW_YEAR + 90), 1.0)
         self.assertIsNone(newyear.bulb_gap("99-soft-knots", NEW_YEAR))
+
+
+class ItShowsBeforeMidnight(unittest.TestCase):
+    """Chris, 2026-12-31: "make sure for the last minute of 2026 this is showing"."""
+
+    def setUp(self):
+        self.did, self.now = [], NEW_YEAR - 240
+        self.p3 = {"connected": True, "url": "https://www.netflix.com/watch/1", "ambient": {"sleeping": False}}
+        self.tv = {"on": False, "input": None, "pc_input": "HW2"}
+
+        def show():
+            self.did.append("show")
+            self.p3 = {"connected": True, "url": "http://127.0.0.1:18140/tv", "ambient": {"sleeping": True, "view": newyear.ID}}
+
+        def tv_on():
+            self.did.append("tv")
+            self.tv = {"on": True, "input": "HW2", "pc_input": "HW2"}
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for name in ("OFF_FILE", "LOG_FILE"):
+            p = mock.patch.object(newyear, name, Path(tmp.name) / name)
+            p.start()
+            self.addCleanup(p.stop)
+        self.keeper = newyear.Keeper(p3=lambda: self.p3, tv=lambda: self.tv, show=show, tv_on=tv_on,
+                                     first=lambda: self.did.append("first"), clock=lambda: self.now)
+
+    def test_a_dark_tv_and_a_film_both_give_way(self):
+        self.keeper.look()
+        self.assertEqual(self.did, ["first", "show", "tv"])
+        self.assertTrue(self.keeper.look())
+        self.assertEqual(self.did, ["first", "show", "tv"])        # nothing more once it shows
+
+    def test_something_over_it_at_the_last_minute_is_put_right(self):
+        self.keeper.look()
+        self.now, self.tv = NEW_YEAR - 40, {"on": True, "input": "HW3", "pc_input": "HW2"}
+        self.p3["ambient"]["sleeping"] = False
+        self.did.clear()
+        self.keeper.look()
+        self.assertEqual(self.did, ["show", "tv"])
+        self.assertTrue(self.keeper.look())
+
+    def test_it_touches_nothing_before_or_after_or_when_told_off(self):
+        for now in (EVE, NEW_YEAR - 241, NEW_YEAR, NEW_YEAR + 30):
+            self.now = now
+            self.assertIsNone(self.keeper.look())
+        self.now = NEW_YEAR - 100
+        newyear.OFF_FILE.touch()
+        self.assertIsNone(self.keeper.look())
+        self.assertEqual(self.did, [])
+
+    def test_a_dev_run_never_starts_it(self):
+        with mock.patch.object(newyear.devmode, "ACTIVE", True), mock.patch.object(newyear.threading, "Thread") as thread:
+            self.assertIsNone(newyear.start(p3=None, tv=None, show=None, tv_on=None, first=None))
+            thread.assert_not_called()
+        with mock.patch.object(newyear.devmode, "ACTIVE", False), mock.patch.object(newyear.threading, "Thread") as thread:
+            newyear.start(p3=None, tv=None, show=None, tv_on=None, first=None)
+            thread.assert_called_once()
+
+    def test_a_read_that_fails_does_not_stop_it(self):
+        def broken():
+            raise OSError("no answer")
+        self.keeper.p3 = self.keeper.tv = broken
+        self.assertFalse(self.keeper.look())
+        self.assertEqual(self.did, ["first", "show", "tv"])
 
 
 if __name__ == "__main__":

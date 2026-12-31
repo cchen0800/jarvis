@@ -25,12 +25,14 @@ seconds and at midnight. Chris asked for it. Do not copy it to another theme.
 """
 from __future__ import annotations
 
+import json
 import math
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
 
-from . import lampprog
+from . import config, devmode, lampprog
 
 ID, PRACTICE = "99-new-year", "99-new-year-practice"
 EVERY_S = 300               # practice: a midnight this often
@@ -194,3 +196,101 @@ class Script(lampprog.Program):
 def script(is_practice: bool, side: int, height: int) -> Script:
     calm = _programs(height, side)["calm"]
     return Script(calm.points, calm.speeds, calm.cut_ms, is_practice, height, side)
+
+
+# --------------------------------------------------- it shows before midnight
+# Chris, 2026-12-31: "turn it on for living room, make sure for the last
+# minute of 2026 this is showing". So from KEEP_FROM_S before the real
+# midnight until midnight, the living room TV is kept on the countdown,
+# whatever was on it: he asked for this one move of the input. After midnight
+# nothing is moved. The practice theme never does this.
+# `touch var/new-year-off` stops it. var/new_year.jsonl has every act.
+KEEP_FROM_S = 240
+KEEP_EVERY_S = 5.0
+OFF_FILE = config.APP_DIR / "var" / "new-year-off"
+LOG_FILE = config.APP_DIR / "var" / "new_year.jsonl"
+
+
+def keep_due(now: float) -> bool:
+    return -KEEP_FROM_S <= now - midnight(now) < 0
+
+
+def on_screen(p3: dict | None) -> bool:
+    """Does the living room PC show the countdown, with nothing over it?"""
+    p3 = p3 or {}
+    ambient = p3.get("ambient") or {}
+    return bool(p3.get("connected") and ambient.get("sleeping") and ambient.get("view") == ID
+                and str(p3.get("url") or "").endswith("/tv"))
+
+
+class Keeper:
+    """Looks every few seconds in the last minutes and puts right what is
+    not. The hands come from server.py: p3() and tv() read, show() puts the
+    countdown up, tv_on() wakes the TV onto the PC's input, first() runs
+    once at the start (the lights are the countdown's from there)."""
+
+    def __init__(self, p3, tv, show, tv_on, first, clock=time.time) -> None:
+        self.p3, self.tv, self.show, self.tv_on, self.first, self.clock = p3, tv, show, tv_on, first, clock
+        self.began: float | None = None
+        self.well = False
+
+    def _do(self, what: str, act) -> None:
+        try:
+            got = act()
+        except Exception as e:
+            got = {"ok": False, "error": str(e)}
+        self.note(what, got)
+
+    @staticmethod
+    def note(what: str, got) -> None:
+        try:
+            with LOG_FILE.open("a") as f:
+                f.write(json.dumps({"at": datetime.now().isoformat(timespec="seconds"), "did": what,
+                                    "got": got if isinstance(got, (dict, str, bool)) else str(got)}, default=str)[:600] + "\n")
+        except OSError:
+            pass
+
+    def look(self) -> bool | None:
+        """One look. None: not the time. True: it shows."""
+        now = self.clock()
+        if not keep_due(now) or OFF_FILE.exists():
+            return None
+        if self.began != midnight(now):
+            self.began, self.well = midnight(now), False
+            self._do("first", self.first)
+        try:
+            shows = on_screen(self.p3())
+        except Exception:
+            shows = False
+        if not shows:
+            self._do("show", self.show)
+        try:
+            tv = self.tv() or {}
+        except Exception:
+            tv = {}
+        lit = tv.get("on") is True and tv.get("input") is not None and tv.get("input") == tv.get("pc_input")
+        if not lit:
+            self._do("tv on", self.tv_on)
+        well = shows and lit
+        if well and not self.well:
+            self.note("it shows", {"ok": True})
+        self.well = well
+        return well
+
+    def run(self) -> None:
+        while True:
+            try:
+                due = self.look() is not None
+            except Exception:
+                due = True
+            now = self.clock()
+            wait = KEEP_EVERY_S if due else min(60.0, max(1.0, midnight(now) - KEEP_FROM_S - now))
+            time.sleep(wait)
+
+
+def start(**hands) -> Keeper | None:
+    if devmode.ACTIVE:
+        return None
+    keeper = Keeper(**hands)
+    threading.Thread(target=keeper.run, daemon=True, name="new-year").start()
+    return keeper

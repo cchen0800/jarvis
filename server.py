@@ -8053,6 +8053,35 @@ def _living_standby_state(body: dict) -> dict:
 _NEW_YEAR_SOUND = {"view": None}
 
 
+def _new_year_p3() -> dict | None:
+    """What the living room PC shows, whole. Not a press."""
+    from homectl import livingroom_gateway as gw
+    gate = gw.Gateway.from_file()
+    if gate is None:
+        return None
+    status, data, _mime, _csp = gate.request(gw.PREFIX + "/api/status", "GET", None)
+    return json.loads(data or b"{}") if status == 200 else None
+
+
+def _new_year_show() -> dict:
+    """The countdown on the living room PC, over whatever is there, and
+    kept as its screensaver."""
+    _living_actions([{"type": "ambient_settings", "saver": newyear.ID}], via="new year")
+    got = _living_actions([{"type": "standby", "scene": newyear.ID}], via="new year")
+    config.theme_picked(config.LIVING_ROOM)
+    return got
+
+
+def _new_year_first() -> dict:
+    """The living room's lights are the countdown's: a show of his ends,
+    and a light set by hand since the pick no longer holds the room."""
+    playing = wallshow.playing(config.LIVING_ROOM)
+    if playing and not playing.startswith(wallshow.THEME_PREFIX):
+        wallshow.stop(config.LIVING_ROOM)
+    config.theme_picked(config.LIVING_ROOM)
+    return {"ok": True, "ended": playing}
+
+
 def _new_year_sound(on: bool, view: str | None) -> None:
     """Chrome on the living room PC keeps a page silent until somebody has
     pressed something in it, and a theme picked on the phone is no press. An
@@ -11102,6 +11131,10 @@ def main() -> int:
                     tv_off=_room_tv_off, lights_off=_room_lights_off,
                     lock=lambda on: cam_arm({"on": on, "delay_s": 0, "by": leavehome.BY}),
                     lockdown=_lockdown_by)
+    # The New Year countdown shows in the living room for the last minutes of
+    # the year (Chris, 2026-12-31). Never on a dev run.
+    newyear.start(p3=_new_year_p3, tv=livingtv.status, show=_new_year_show,
+                  tv_on=livingtv.show_jarvis, first=_new_year_first)
     # Timed lights (Labs, off by default; Chris, 2026-12-08). Each row acts
     # through the phone's own presses. None of them reaches a TV.
     routines.start(_ROUTINE_DOERS)
